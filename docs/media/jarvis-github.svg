@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="440" viewBox="0 0 1120 440" role="img" aria-labelledby="title">
+<title id="title">Jarvis desktop: a small graphite island with two quiet amber indicators on a silver backdrop</title>
+<defs>
+  <linearGradient id="paper" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#f7f8fa"/><stop offset="1" stop-color="#d8dce4"/></linearGradient>
+  <radialGradient id="aura"><stop stop-color="#a8d9ed" stop-opacity=".75"/><stop offset="1" stop-color="#a8d9ed" stop-opacity="0"/></radialGradient>
+  <radialGradient id="lilac"><stop stop-color="#a99ff3" stop-opacity=".65"/><stop offset="1" stop-color="#a99ff3" stop-opacity="0"/></radialGradient>
+  <linearGradient id="rim" x2="0" y2="1"><stop stop-color="#606772"/><stop offset=".27" stop-color="#2d3038"/><stop offset="1" stop-color="#08090d"/></linearGradient>
+  <linearGradient id="face" x2="0" y2="1"><stop stop-color="#1a1c22"/><stop offset=".55" stop-color="#0c0e13"/><stop offset="1" stop-color="#06070a"/></linearGradient>
+  <radialGradient id="amber"><stop stop-color="#f8bd6a" stop-opacity=".45"/><stop offset="1" stop-color="#f8bd6a" stop-opacity="0"/></radialGradient>
+  <filter id="shadow" x="-30%" y="-80%" width="160%" height="290%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#212c47" flood-opacity=".24"/></filter>
+  <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#475263" stroke-opacity=".085"/></pattern>
+  <clipPath id="clip"><rect width="1120" height="440" rx="26"/></clipPath>
+</defs>
+<g clip-path="url(#clip)">
+  <rect width="1120" height="440" fill="url(#paper)"/>
+  <ellipse cx="710" cy="336" rx="450" ry="270" fill="url(#lilac)"/>
+  <ellipse cx="360" cy="315" rx="424" ry="270" fill="url(#aura)"/>
+  <path d="M0 276h1120v164H0z" fill="url(#grid)"/>
+  <path d="M-34 329c190 9 265 77 406 53 121-20 163-115 264-112 109 2 161 82 269 62 81-15 139-68 254-55" fill="none" stroke="#fff" stroke-opacity=".68" stroke-width="2"/>
+  <path d="M-37 345c188 3 283 77 410 52 120-24 163-114 262-112 107 2 164 78 270 58 84-16 140-66 253-52" fill="none" stroke="#fff" stroke-opacity=".34"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity=".8"><circle cx="388" cy="376" r="5"/><circle cx="919" cy="328" r="5"/></g>
+  <g text-anchor="middle" fill="#171922" font-family="Segoe UI, system-ui, sans-serif">
+    <text x="560" y="74" font-family="Consolas, monospace" font-size="17" letter-spacing="5" fill="#444c60">VOICE · WINDOWS · WORKSPACE</text>
+    <text x="557" y="184" font-size="111" font-weight="550" letter-spacing="-7">Jarvis</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="417" y="223" width="286" height="69" rx="34.5" fill="url(#rim)"/>
+    <rect x="419" y="225" width="282" height="64" rx="32" fill="url(#face)"/>
+    <path d="M450 228h220" stroke="#ffffff" stroke-opacity=".13" stroke-linecap="round"/>
+  </g>
+  <circle cx="549" cy="256" r="17" fill="url(#amber)"/><circle cx="571" cy="256" r="17" fill="url(#amber)"/>
+  <rect x="546" y="252" width="6" height="8" rx="3" fill="#ffcb83"/><rect x="568" y="252" width="6" height="8" rx="3" fill="#ffcb83"/>
+  <path d="M80 109v-24h24m912 0h24v24M80 331v24h24m912 0h24v-24" fill="none" stroke="#6c7585" stroke-opacity=".45"/>
+</g>
+<rect x=".75" y=".75" width="1118.5" height="438.5" rx="25.25" fill="none" stroke="#6c7585" stroke-opacity=".18" stroke-width="1.5"/>
+</svg>
