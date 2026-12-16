@@ -1,12 +1,8 @@
-<div align="center">
-  <img src="docs/media/jarvis-github.svg" width="100%" alt="Jarvis: графитовый остров с двумя янтарными индикаторами на серебристом фоне">
-</div>
-
 # Jarvis
 
 **Голосовой помощник в компактном острове на рабочем столе.** Скажи «Джарвис, поставь таймер на 25 минут» или попроси разложить окна рядом. Чат, фокус, файлы и быстрые команды остаются под рукой.
 
-[**↓ Скачать для Windows x64**](https://jarvis-island-next.vercel.app/download/windows) · [Релизы и macOS](https://github.com/Sansay411/jarvis-island/releases/latest) · [Интерактивное демо](https://jarvis-island-next.vercel.app/#cursor-story) · [English](docs/README-EN.md)
+[**↓ Скачать для Windows x64**](https://github.com/Sansay411/jarvis-island/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe) · [Релизы и macOS](https://github.com/Sansay411/jarvis-island/releases/latest) · [English](docs/README-EN.md)
 
 ## Что попробовать первым
 
@@ -18,15 +14,9 @@
 
 Перетащи файл на остров, чтобы открыть доступные действия. Для чата нажми `Ctrl+Alt+J`, для голосового режима на Windows — `Ctrl+Alt+K`.
 
-## Как выглядит Jarvis Next
-
-[<img src="docs/track1/01-island.png" width="920" alt="Сравнение двух версий острова Jarvis из документации проекта">](docs/track1/01-island.png)
-
-**Next 0.13 — превью интерфейса и исходники в `main`, не текущий установщик.** [Демо с курсором](https://jarvis-island-next.vercel.app/#cursor-story) показывает подсказку на экране. [Короткий ролик](https://jarvis-island-next.vercel.app/#film) открывается на лендинге.
-
 ## Установка
 
-- **Windows 10/11 x64:** [скачай `.exe`](https://jarvis-island-next.vercel.app/download/windows). Стабильная версия на момент обновления README — **0.12.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/jarvis-island/releases/tag/v0.12.0).
+- **Windows 10/11 x64:** [скачай `.exe`](https://github.com/Sansay411/jarvis-island/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe). Стабильная версия на момент обновления README — **0.12.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/jarvis-island/releases/tag/v0.12.0).
 - **macOS и portable:** открой [Assets последнего релиза](https://github.com/Sansay411/jarvis-island/releases/latest). Для macOS выбирай DMG `aarch64` (Apple Silicon) или `x64` (Intel); для Windows без установки — `jarvis-portable.exe` с WebView2. Возможности интеграции зависят от платформы.
 
 Текущий Windows-установщик не подписан сертификатом издателя. Скачивай его из официального релиза и сверяй хеш. Это не то же самое, что подпись пакета автообновления.
