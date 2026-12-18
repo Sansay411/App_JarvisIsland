@@ -2,7 +2,7 @@
 
 **Голосовой помощник в компактном острове на рабочем столе.** Скажи «Джарвис, поставь таймер на 25 минут» или попроси разложить окна рядом. Чат, фокус, файлы и быстрые команды остаются под рукой.
 
-[**↓ Скачать для Windows x64**](https://github.com/Sansay411/jarvis-island/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe) · [Релизы и macOS](https://github.com/Sansay411/jarvis-island/releases/latest) · [English](docs/README-EN.md)
+[**↓ Скачать для Windows x64**](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe) · [Релизы и macOS](https://github.com/Sansay411/App_JarvisIsland/releases/latest) · [English](docs/README-EN.md)
 
 ## Что попробовать первым
 
@@ -16,8 +16,8 @@
 
 ## Установка
 
-- **Windows 10/11 x64:** [скачай `.exe`](https://github.com/Sansay411/jarvis-island/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe). Стабильная версия на момент обновления README — **0.12.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/jarvis-island/releases/tag/v0.12.0).
-- **macOS и portable:** открой [Assets последнего релиза](https://github.com/Sansay411/jarvis-island/releases/latest). Для macOS выбирай DMG `aarch64` (Apple Silicon) или `x64` (Intel); для Windows без установки — `jarvis-portable.exe` с WebView2. Возможности интеграции зависят от платформы.
+- **Windows 10/11 x64:** [скачай `.exe`](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe). Стабильная версия на момент обновления README — **0.12.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0).
+- **macOS и portable:** открой [Assets последнего релиза](https://github.com/Sansay411/App_JarvisIsland/releases/latest). Для macOS выбирай DMG `aarch64` (Apple Silicon) или `x64` (Intel); для Windows без установки — `jarvis-portable.exe` с WebView2. Возможности интеграции зависят от платформы.
 
 Текущий Windows-установщик не подписан сертификатом издателя. Скачивай его из официального релиза и сверяй хеш. Это не то же самое, что подпись пакета автообновления.
 
@@ -28,7 +28,7 @@
 
 ## Для разработчиков
 
-[Архитектура](docs/ARCHITECTURE.md) · [Дизайн](docs/DESIGN.md) · [Голосовой конвейер](docs/VOICE-PERFORMANCE.md) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/Sansay411/jarvis-island/issues/new)
+[Архитектура](docs/ARCHITECTURE.md) · [Дизайн](docs/DESIGN.md) · [Голосовой конвейер](docs/VOICE-PERFORMANCE.md) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/Sansay411/App_JarvisIsland/issues/new)
 
 <details>
 <summary><b>Сборка из исходников</b></summary>

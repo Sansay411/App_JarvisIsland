@@ -4,7 +4,7 @@
 interface __BaseEnv_Env {
 	DB: D1Database;
 	ASSETS: Fetcher;
-	GITHUB_REPO: "Sansay411/jarvis-island";
+	GITHUB_REPO: "Sansay411/App_JarvisIsland";
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

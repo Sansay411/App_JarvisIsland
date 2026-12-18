@@ -12,10 +12,10 @@ use tao::window::WindowBuilder;
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{WebContext, WebViewBuilder};
 
-pub const RELEASE_URL: &str = "https://github.com/Sansay411/jarvis-island/releases/latest";
-pub const LICENSE_URL: &str = "https://github.com/Sansay411/jarvis-island/blob/main/LICENSE";
-pub const SOURCE_URL: &str = "https://github.com/Sansay411/jarvis-island";
-pub const PRIVACY_URL: &str = "https://github.com/Sansay411/jarvis-island/blob/main/PRIVACY.md";
+pub const RELEASE_URL: &str = "https://github.com/Sansay411/App_JarvisIsland/releases/latest";
+pub const LICENSE_URL: &str = "https://github.com/Sansay411/App_JarvisIsland/blob/main/LICENSE";
+pub const SOURCE_URL: &str = "https://github.com/Sansay411/App_JarvisIsland";
+pub const PRIVACY_URL: &str = "https://github.com/Sansay411/App_JarvisIsland/blob/main/PRIVACY.md";
 
 pub type Asset = (Cow<'static, [u8]>, &'static str);
 
