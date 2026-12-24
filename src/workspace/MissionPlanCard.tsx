@@ -7,6 +7,7 @@ import { WsIcon } from "./WorkspaceIcons";
 
 export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
   const storeSteps = useAgent((s) => s.planSteps);
+  const activeTurn = useAgent((s) => s.activeTurn);
   const clearPlan = useAgent((s) => s.clearPlan);
   const steps = propSteps ?? storeSteps;
   const [collapsed, setCollapsed] = useState(false);
@@ -73,13 +74,13 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
           </span>
         </button>
 
-        {allDone && (
+        {(allDone || (hasFailed && !activeTurn && !isRunning)) && (
           <button
             type="button"
             className="mission-plan-clear"
             onClick={() => clearPlan()}
-            title="Скрыть завершённый план"
-            aria-label="Скрыть завершённый план"
+            title="Закрыть план"
+            aria-label="Закрыть план"
           >
             <WsIcon name="close" size={12} />
           </button>
