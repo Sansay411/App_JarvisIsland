@@ -158,3 +158,30 @@ export function resolveMode(
   if (s.hovered || s.inputFocused || s.pinned) return "peek";
   return "compact";
 }
+
+export interface OverlayFlags {
+  secretPrompt?: boolean;
+  filesOpen?: boolean;
+  weatherCard?: boolean;
+  alerting?: boolean;
+  eventCard?: boolean;
+  helloCard?: boolean;
+  updateCard?: boolean;
+  greetCard?: boolean;
+  momentCard?: boolean;
+  inputFocused?: boolean;
+}
+
+export function resolveOverlayMode(base: IslandMode, flags: OverlayFlags): IslandMode {
+  if (base === "drop") return "drop";
+  if (flags.secretPrompt) return "secret";
+  if (flags.filesOpen) return "files";
+  if (flags.weatherCard && base !== "workspace") return "weather";
+  if (base === "voice") return "voice";
+  if (flags.alerting) return "notice";
+  if (flags.eventCard && (base === "compact" || base === "peek")) return "event";
+  if (flags.updateCard && (base === "compact" || (base === "peek" && !flags.inputFocused))) return "hello";
+  if ((flags.helloCard || flags.greetCard) && base === "compact") return "hello";
+  if (flags.momentCard && base === "compact") return "moment";
+  return base;
+}

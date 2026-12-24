@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { endInlineInput, resolveMode, useIsland } from "./island";
+import { endInlineInput, resolveMode, resolveOverlayMode, useIsland } from "./island";
 import { ipc } from "../lib/ipc";
 
 vi.mock("../lib/ipc", () => ({ ipc: { island: { endInput: vi.fn() } } }));
@@ -82,5 +82,63 @@ describe("area pick invited voice", () => {
         areaVoiceInvited: false,
       }),
     ).toBe("voice");
+  });
+});
+
+describe("updateCard overlay mode", () => {
+  const baseState = {
+    hovered: false,
+    dragOver: false,
+    workspaceOpen: false,
+    voiceOpen: false,
+    clipsOpen: false,
+    inputFocused: false,
+    pinned: false,
+  };
+
+  it("stays in hello mode while hovered or pinned and returns after dismissal", () => {
+    const compactBase = resolveMode(baseState);
+    expect(compactBase).toBe("compact");
+    expect(resolveOverlayMode(compactBase, { updateCard: true })).toBe("hello");
+    expect(resolveOverlayMode(compactBase, { updateCard: false })).toBe("compact");
+
+    const hoveredBase = resolveMode({ ...baseState, hovered: true });
+    expect(hoveredBase).toBe("peek");
+    expect(resolveOverlayMode(hoveredBase, { updateCard: true, inputFocused: false })).toBe("hello");
+    expect(resolveOverlayMode(hoveredBase, { updateCard: false, inputFocused: false })).toBe("peek");
+
+    const pinnedBase = resolveMode({ ...baseState, pinned: true });
+    expect(pinnedBase).toBe("peek");
+    expect(resolveOverlayMode(pinnedBase, { updateCard: true, inputFocused: false })).toBe("hello");
+    expect(resolveOverlayMode(pinnedBase, { updateCard: false, inputFocused: false })).toBe("peek");
+  });
+
+  it("yields to peek while an inline input is focused", () => {
+    const focusedBase = resolveMode({ ...baseState, inputFocused: true });
+    expect(focusedBase).toBe("peek");
+    expect(resolveOverlayMode(focusedBase, { updateCard: true, inputFocused: true })).toBe("peek");
+    expect(resolveOverlayMode(resolveMode({ ...baseState, hovered: true, inputFocused: true }), { updateCard: true, inputFocused: true })).toBe("peek");
+  });
+
+  it("yields to higher-priority modes and overlays", () => {
+    expect(resolveOverlayMode(resolveMode({ ...baseState, dragOver: true }), { updateCard: true })).toBe("drop");
+    expect(resolveOverlayMode("peek", { updateCard: true, secretPrompt: true })).toBe("secret");
+    expect(resolveOverlayMode("peek", { updateCard: true, filesOpen: true })).toBe("files");
+    expect(resolveOverlayMode("peek", { updateCard: true, weatherCard: true })).toBe("weather");
+    expect(resolveOverlayMode(resolveMode({ ...baseState, voiceOpen: true }), { updateCard: true })).toBe("voice");
+    expect(resolveOverlayMode("peek", { updateCard: true, alerting: true })).toBe("notice");
+    expect(resolveOverlayMode("peek", { updateCard: true, eventCard: true })).toBe("event");
+    expect(resolveOverlayMode(resolveMode({ ...baseState, workspaceOpen: true }), { updateCard: true })).toBe("workspace");
+    expect(resolveOverlayMode(resolveMode({ ...baseState, clipsOpen: true }), { updateCard: true })).toBe("clips");
+  });
+
+  it("keeps passive banners and growth moments compact-only", () => {
+    expect(resolveOverlayMode("compact", { helloCard: true })).toBe("hello");
+    expect(resolveOverlayMode("peek", { helloCard: true })).toBe("peek");
+    expect(resolveOverlayMode("compact", { greetCard: true })).toBe("hello");
+    expect(resolveOverlayMode("peek", { greetCard: true })).toBe("peek");
+    expect(resolveOverlayMode("compact", { momentCard: true })).toBe("moment");
+    expect(resolveOverlayMode("peek", { momentCard: true })).toBe("peek");
+    expect(resolveOverlayMode("peek", { helloCard: true, updateCard: true, inputFocused: false })).toBe("hello");
   });
 });
