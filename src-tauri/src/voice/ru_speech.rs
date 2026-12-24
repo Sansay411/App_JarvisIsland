@@ -281,9 +281,15 @@ fn replace_names(text: &str) -> String {
     s
 }
 
-/// Text for the synthesizer: everything spelled the way it is said.
-pub fn normalize(text: &str) -> String {
-    let text = replace_names(text)
+fn normalize_impl(text: &str, transliterate_latin: bool) -> String {
+    let owned;
+    let source = if transliterate_latin {
+        owned = replace_names(text);
+        owned.as_str()
+    } else {
+        text
+    };
+    let text = source
         .replace('№', " номер ")
         .replace('&', " и ")
         .replace('+', " плюс ")
@@ -345,7 +351,7 @@ pub fn normalize(text: &str) -> String {
             continue;
         }
         // Latin: abbreviations letter by letter, other words transliterated.
-        if is_latin_word(core_lead) {
+        if transliterate_latin && is_latin_word(core_lead) {
             let said = if core_lead.len() <= 5 && core_lead.chars().all(|c| c.is_ascii_uppercase()) {
                 spell_letters(core_lead)
             } else {
@@ -361,6 +367,11 @@ pub fn normalize(text: &str) -> String {
     out.join(" ").replace(" ,", ",").replace(" .", ".")
 }
 
+/// Text for the synthesizer: everything spelled the way it is said.
+pub fn normalize(text: &str) -> String {
+    normalize_impl(text, true)
+}
+
 /// Normalize text with awareness of multilingual and English neural voices:
 /// - Russian-only voices (`ru-RU-*`, Piper, Supertonic, Windows): full Russian
 ///   normalization including Latin transliteration so no word is skipped.
@@ -374,7 +385,7 @@ pub fn normalize_for_voice(text: &str, voice_id: &str) -> String {
     let is_multilingual = voice_id.contains("Multilingual");
     let is_english_only = (voice_id.starts_with("en-") || voice_id.contains(":en-")) && !is_multilingual;
 
-    if is_english_only && !has_cyrillic {
+    if (is_english_only || is_multilingual) && !has_cyrillic {
         return text
             .replace(['*', '#', '_', '`', '|'], " ")
             .split_whitespace()
@@ -383,75 +394,8 @@ pub fn normalize_for_voice(text: &str, voice_id: &str) -> String {
     }
 
     if is_multilingual {
-        if !has_cyrillic {
-            return text
-                .replace(['*', '#', '_', '`', '|'], " ")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-        }
         // Mixed Russian + English: expand numbers/times/units in Russian, but keep Latin words intact!
-        let cleaned = text
-            .replace('№', " номер ")
-            .replace('&', " и ")
-            .replace('+', " плюс ")
-            .replace(['*', '#', '_', '`', '|'], " ")
-            .replace('~', " около ")
-            .replace(" / ", ", ")
-            .replace('%', " %");
-        let tokens: Vec<&str> = cleaned.split_whitespace().collect();
-        let mut out: Vec<String> = Vec::with_capacity(tokens.len());
-        let mut i = 0;
-        while i < tokens.len() {
-            let tok = tokens[i];
-            let core = tok.trim_end_matches(['.', ',', '!', '?', ';', ':', '…', ')', '»']);
-            let tail = &tok[core.len()..];
-            let core_lead = core.trim_start_matches(['(', '«']);
-            let lead = &core[..core.len() - core_lead.len()];
-
-            if let Some((h, m)) = core_lead.split_once(':') {
-                if let (Ok(h), Ok(mm)) = (h.parse::<u64>(), m.parse::<u64>()) {
-                    if h < 24 && m.len() == 2 && mm < 60 {
-                        let minutes = if mm == 0 {
-                            "ноль ноль".to_string()
-                        } else if mm < 10 {
-                            format!("ноль {}", number_words(mm, Gender::Fem))
-                        } else {
-                            number_words(mm, Gender::Fem)
-                        };
-                        out.push(format!("{lead}{} {minutes}{tail}", number_words(h, Gender::Masc)));
-                        i += 1;
-                        continue;
-                    }
-                }
-            }
-            if let Some((a, b)) = core_lead.split_once(['.', ',']) {
-                if let (Ok(x), Ok(_)) = (a.parse::<u64>(), b.parse::<u64>()) {
-                    if !b.is_empty() && b.len() <= 3 {
-                        let digits: Vec<String> = b.chars().map(|c| UNITS[c.to_digit(10).unwrap_or(0) as usize].to_string()).collect();
-                        out.push(format!("{lead}{} и {}{tail}", number_words(x, Gender::Fem), digits.join(" ")));
-                        i += 1;
-                        continue;
-                    }
-                }
-            }
-            if let Ok(n) = core_lead.parse::<u64>() {
-                let next = tokens.get(i + 1).copied().unwrap_or("");
-                if let Some((one, few, many, g, replace)) = unit_after(next) {
-                    let ntail = &next[next.trim_end_matches(['.', ',', '!', '?', ';', ':']).len()..];
-                    let noun = if replace { plural(n, one, few, many).to_string() } else { next.to_string() };
-                    out.push(format!("{lead}{}{tail} {noun}{ntail}", number_words(n, g)));
-                    i += 2;
-                    continue;
-                }
-                out.push(format!("{lead}{}{tail}", number_words(n, noun_gender(next))));
-                i += 1;
-                continue;
-            }
-            out.push(tok.to_string());
-            i += 1;
-        }
-        return out.join(" ").replace(" ,", ",").replace(" .", ".");
+        return normalize_impl(text, false);
     }
 
     normalize(text)
@@ -526,5 +470,23 @@ mod tests {
 
         let ru = normalize_for_voice("Открыл VS Code за 25 мс.", "ru-RU-DmitryNeural");
         assert_eq!(ru, "Открыл Ви Эс Код за двадцать пять миллисекунд.");
+    }
+
+    #[test]
+    fn multilingual_non_cyrillic_markdown_and_mixed_cyrillic_forms() {
+        let multi_md = normalize_for_voice("**Build** `#42` _ready_ | 3.5s", "en-US-AndrewMultilingualNeural");
+        assert_eq!(multi_md, "Build 42 ready 3.5s");
+
+        let eng_md = normalize_for_voice("**Build** `#42` _ready_ | 3.5s", "en-GB-RyanNeural");
+        assert_eq!(eng_md, "Build 42 ready 3.5s");
+
+        let mixed_time = normalize_for_voice("Встреча в Zoom в 14:30 и 9:05.", "en-US-AndrewMultilingualNeural");
+        assert_eq!(mixed_time, "Встреча в Zoom в четырнадцать тридцать и девять ноль пять.");
+
+        let mixed_decimal = normalize_for_voice("Релиз Rust 3.5 и версия 1,25.", "en-US-AndrewMultilingualNeural");
+        assert_eq!(mixed_decimal, "Релиз Rust три и пять и версия одна и два пять.");
+
+        let eng_with_cyrillic = normalize_for_voice("Открыл VS Code за 25 мс.", "en-GB-RyanNeural");
+        assert_eq!(eng_with_cyrillic, "Открыл Ви Эс Код за двадцать пять миллисекунд.");
     }
 }
