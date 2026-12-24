@@ -6,9 +6,22 @@
 .sound-deck {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 16px 12px;
+}
+.sound-subhead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sound-body {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.04fr) 1px minmax(0, 1fr);
-  padding: 2px 16px 14px;
 }
 .sound-hero {
   padding-right: 15px;
@@ -22,13 +35,13 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .sound-foot {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 /* the ring */
@@ -302,7 +315,7 @@
   white-space: nowrap;
 }
 .bt-stats {
-  margin: 9px 0 0;
+  margin: 7px 0 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -322,7 +335,7 @@
   white-space: nowrap;
 }
 .bt-spark-wrap {
-  margin-top: 8px;
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -417,6 +430,21 @@
 }
 .brow-headset:hover {
   background: var(--graphite-3);
+  color: var(--text-1);
+}
+.brow-headset.is-active {
+  background: var(--graphite-3);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.brow-headset.is-sound {
+  padding: 0 8px;
+}
+.brow-headset.is-sound.is-muted {
+  padding: 0 6px;
+  color: var(--text-3);
+}
+.brow-headset.is-sound.is-muted.is-active {
   color: var(--text-1);
 }
 .brow-headset.is-low {

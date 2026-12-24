@@ -12,7 +12,7 @@ import { ipc } from "../../lib/ipc";
 import type { BtDevice, BtKind, BtPart } from "../../lib/types";
 import { humanMinutes, isAudio, isCharging, levelOf, levelTone, primaryAudio, useBluetooth } from "../../store/bluetooth";
 import { useSystem } from "../../store/system";
-import { useIsland } from "../../store/island";
+import { TOP_DECK_LABELS, useIsland } from "../../store/island";
 import "./sound.css";
 
 export function kindIcon(kind: BtKind): IconName {
@@ -298,6 +298,8 @@ export function SoundDeck() {
   const setVolume = useSystem((s) => s.setVolume);
   const toggleMute = useSystem((s) => s.toggleMute);
   const refreshControls = useSystem((s) => s.refreshControls);
+  const lastTopDeck = useIsland((s) => s.lastTopDeck);
+  const setDeck = useIsland((s) => s.setDeck);
   useEffect(() => {
     void ipc.bluetooth.refresh();
     void refreshControls();
@@ -306,43 +308,83 @@ export function SoundDeck() {
   const shown = main ?? devices.find((d) => isAudio(d) && d.battery != null) ?? null;
   const others = devices.filter((d) => d.id !== main?.id && (d.connected || d.battery != null) && !(main == null && isAudio(d))).slice(0, 3);
   const pods = main && (main.left || main.right || main.case);
+  const backLabel = TOP_DECK_LABELS[lastTopDeck];
   return (
     <div className="sound-deck">
-      <div className="sound-hero">{main ? pods ? <PodsHero d={main} /> : <SingleHero d={main} /> : <Away devices={devices} />}</div>
-      <div className="nook-hairline" aria-hidden="true" />
-      <div className="sound-side">
-        {main ? <Facts d={main} /> : shown ? <Facts d={shown} /> : <div className="bt-facts is-empty">Здесь будет всё о заряде гарнитуры</div>}
-        <div className="sound-foot">
-          <Slider
-            icon={audio?.muted ? "muted" : "volume"}
-            label={audio ? `Громкость — ${audio.device}` : "Громкость"}
-            value={audio ? (audio.muted ? 0 : audio.volume) : null}
-            iconActive={audio?.muted}
-            onIconClick={toggleMute}
-            onChange={setVolume}
-            disabled={!audio}
-            disabledReason="Нет активного устройства вывода звука"
-          />
-          <OtherDevices list={others} />
+      <div className="sound-subhead">
+        <button
+          type="button"
+          className="deck-back"
+          onClick={() => setDeck(lastTopDeck)}
+          aria-label={`Назад: ${backLabel}`}
+        >
+          <Icon name="chevronLeft" size={12} />
+          <span>{backLabel}</span>
+        </button>
+      </div>
+      <div className="sound-body">
+        <div className="sound-hero">{main ? pods ? <PodsHero d={main} /> : <SingleHero d={main} /> : <Away devices={devices} />}</div>
+        <div className="nook-hairline" aria-hidden="true" />
+        <div className="sound-side">
+          {main ? <Facts d={main} /> : shown ? <Facts d={shown} /> : <div className="bt-facts is-empty">Здесь будет всё о заряде гарнитуры</div>}
+          <div className="sound-foot">
+            <Slider
+              icon={audio?.muted ? "muted" : "volume"}
+              label={audio ? `Громкость — ${audio.device}` : "Громкость"}
+              value={audio ? (audio.muted ? 0 : audio.volume) : null}
+              iconActive={audio?.muted}
+              onIconClick={toggleMute}
+              onChange={setVolume}
+              disabled={!audio}
+              disabledReason="Нет активного устройства вывода звука"
+            />
+            <OtherDevices list={others} />
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-/** The brow's headphones chip: level at a glance, a click opens «Звук». */
+/** The brow's sound/headphones chip: always visible, toggles «Звук». */
 export function HeadsetChip() {
   const main = useBluetooth((s) => primaryAudio(s.devices));
+  const audio = useSystem((s) => s.audio);
+  const peekDeck = useIsland((s) => s.peekDeck);
+  const lastTopDeck = useIsland((s) => s.lastTopDeck);
   const setDeck = useIsland((s) => s.setDeck);
-  if (!main) return null;
+  const active = peekDeck === "sound";
+  const toggle = () => setDeck(active ? lastTopDeck : "sound");
+
+  if (!main) {
+    const muted = Boolean(audio?.muted);
+    const label = audio ? (muted ? "Звук выключен" : `Громкость ${audio.volume}%`) : "Звук и устройства";
+    return (
+      <button
+        type="button"
+        className={`brow-headset is-sound${muted ? " is-muted" : ""}${active ? " is-active" : ""}`}
+        aria-label={label}
+        aria-pressed={active}
+        title={label}
+        onClick={toggle}
+      >
+        <Icon name={muted ? "muted" : "volume"} size={13} />
+        {audio && !muted && <span>{audio.volume}%</span>}
+      </button>
+    );
+  }
+
   const level = levelOf(main);
   const charging = isCharging(main);
+  const name = main.model ?? main.name;
   return (
     <button
       type="button"
-      className={`brow-headset is-${levelTone(level, charging)}`}
-      title={`${main.model ?? main.name} — заряд`}
-      onClick={() => setDeck("sound")}
+      className={`brow-headset is-${levelTone(level, charging)}${active ? " is-active" : ""}`}
+      aria-label={`${name}${level != null ? `, заряд ${level}%` : ""}`}
+      aria-pressed={active}
+      title={`${name} — заряд и громкость`}
+      onClick={toggle}
     >
       <Icon name={kindIcon(main.kind)} size={13} />
       {level != null && <span>{level}%</span>}

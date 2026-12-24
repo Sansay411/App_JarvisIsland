@@ -84,3 +84,27 @@ describe("area pick invited voice", () => {
     ).toBe("voice");
   });
 });
+
+describe("sub-deck lastTopDeck tracking", () => {
+  it("remembers the prior top-level tab when opening sound or activity", () => {
+    useIsland.setState({ peekDeck: "nook", lastTopDeck: "nook" });
+    useIsland.getState().setDeck("focus");
+    expect(useIsland.getState().lastTopDeck).toBe("focus");
+
+    useIsland.getState().setDeck("sound");
+    expect(useIsland.getState().peekDeck).toBe("sound");
+    expect(useIsland.getState().lastTopDeck).toBe("focus");
+
+    useIsland.getState().setDeck("growth");
+    expect(useIsland.getState().lastTopDeck).toBe("growth");
+
+    useIsland.getState().setDeck("activity");
+    expect(useIsland.getState().peekDeck).toBe("activity");
+    expect(useIsland.getState().lastTopDeck).toBe("growth");
+
+    // Switching from one sub-deck directly to another preserves the last top-level tab.
+    useIsland.getState().setDeck("sound");
+    expect(useIsland.getState().peekDeck).toBe("sound");
+    expect(useIsland.getState().lastTopDeck).toBe("growth");
+  });
+});
