@@ -122,6 +122,10 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (`~/.tauri/jarvis-updater.password`).
   CI has both as repository secrets. Losing the key means installed copies can
   no longer be updated.
+* Before tagging, run `node scripts/verify-release-version.mjs` (or
+  `node scripts/verify-release-version.mjs --tag vX.Y.Z` to also check the tag
+  and `CHANGELOG.md` heading) — `.github/workflows/release.yml` runs the same
+  check in its `verify-version` pre-flight job.
 * `git tag vX.Y.Z && git push --tags` runs `.github/workflows/release.yml`:
   Windows + both macOS arches, then `latest.json` and the release notes from
   `CHANGELOG.md`.
