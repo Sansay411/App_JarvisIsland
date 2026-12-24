@@ -108,7 +108,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "settings" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = ipc_agent::settings_open(app).await;
+                    let _ = ipc_agent::settings_open(app, None, None).await;
                 });
             }
             "update" => {
@@ -208,7 +208,7 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
     if argv.iter().any(|a| a == "--settings") {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = ipc_agent::settings_open(app).await;
+            let _ = ipc_agent::settings_open(app, None, None).await;
         });
         return true;
     }
@@ -360,11 +360,17 @@ pub fn run() {
                 shortcuts::launch(app.handle(), argv);
             }
             for p in shortcuts::apply(app.handle(), &settings.shortcuts) {
-                tracing::warn!("{p}");
+                tracing::warn!("{}: {}", p.label, p.reason);
             }
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "settings" {
+                if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                    shortcuts::resume(window.app_handle());
+                }
+                return;
+            }
             if window.label() == ipc_agent::WELCOME_LABEL {
                 if matches!(event, WindowEvent::Destroyed) {
                     ipc_agent::on_welcome_destroyed(window.app_handle());
@@ -427,6 +433,9 @@ pub fn run() {
             ipc::app_launch,
             ipc::diagnostics_get,
             ipc::shortcut_problems,
+            ipc::shortcut_pause,
+            ipc::shortcut_resume,
+            ipc::shortcut_probe,
             ipc::jobs_list,
             ipc::voice_toggle,
             ipc::voice_stop,

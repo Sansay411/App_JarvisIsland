@@ -71,15 +71,15 @@ if (label === "areapick") {
   );
 } else {
   document.body.classList.add("island-window");
-  void Promise.all([import("./island/Island"), import("./store/system"), import("./store/agent"), import("./store/prefs"), import("./store/jobs"), import("./store/voice"), import("./store/files"), import("./store/reminders"), import("./store/stopwatch"), import("./store/emote"), import("./store/clips"), import("./store/mentor"), import("./store/agenda"), import("./store/mcpPrompt"), import("./store/area")]).then(
-    async ([{ Island }, system, agent, prefs, jobs, voice, files, reminders, stopwatch, emotes, clips, mentor, agenda, mcpPrompt, area]) => {
+  void Promise.all([import("./island/Island"), import("./store/system"), import("./store/agent"), import("./store/prefs"), import("./store/jobs"), import("./store/voice"), import("./store/files"), import("./store/reminders"), import("./store/stopwatch"), import("./store/emote"), import("./store/clips"), import("./store/mentor"), import("./store/agenda"), import("./store/mcpPrompt"), import("./store/area"), import("./store/shortcuts")]).then(
+    async ([{ Island }, system, agent, prefs, jobs, voice, files, reminders, stopwatch, emotes, clips, mentor, agenda, mcpPrompt, area, shortcuts]) => {
       root.render(
         <StrictMode>
           <Island />
         </StrictMode>,
       );
       mentor.watchMoments(() => emotes.emote("star"));
-      await Promise.allSettled([prefs.startPrefsFeed(),jobs.startJobsFeed(),voice.startVoiceFeed(),system.startSystemFeeds(),agent.startAgentFeed(),files.startFilesFeed(),reminders.startRemindersFeed(),stopwatch.startStopwatchFeed(),emotes.startEmoteFeed(),clips.startClipsFeed(),mentor.startMentorFeed(),agenda.startAgendaFeed(),mcpPrompt.startMcpPromptFeed(),area.startAreaFeed()]);
+      await Promise.allSettled([prefs.startPrefsFeed(),jobs.startJobsFeed(),voice.startVoiceFeed(),system.startSystemFeeds(),agent.startAgentFeed(),files.startFilesFeed(),reminders.startRemindersFeed(),stopwatch.startStopwatchFeed(),emotes.startEmoteFeed(),clips.startClipsFeed(),mentor.startMentorFeed(),agenda.startAgendaFeed(),mcpPrompt.startMcpPromptFeed(),area.startAreaFeed(),shortcuts.startShortcutsFeed()]);
     },
   );
 }

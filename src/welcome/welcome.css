@@ -542,7 +542,16 @@ body.welcome-window {
 .w-done {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
+}
+.w-done .w-title-block {
+  gap: 3px;
+}
+.w-done .w-title-block h1 {
+  font-size: 20px;
+}
+.w-done .w-sub {
+  font-size: 12.5px;
 }
 .w-tips {
   list-style: none;
@@ -550,16 +559,67 @@ body.welcome-window {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .w-tips li {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 13px 15px;
+  gap: 11px;
+  padding: 8px 12px;
   border-radius: var(--r-md);
   background: var(--graphite-1);
   border: 1px solid var(--line);
+}
+.w-done .w-tip-icon {
+  width: 30px;
+  height: 30px;
+}
+.w-done .w-tip-body strong {
+  font-size: 12.5px;
+}
+.w-done .w-tip-body span {
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w-shortcut-warn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 178, 63, 0.08);
+  border: 1px solid rgba(255, 178, 63, 0.3);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.w-shortcut-warn-icon {
+  color: var(--amber-hi);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.w-shortcut-warn-text {
+  flex: 1;
+  min-width: 0;
+}
+.w-shortcut-warn-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 178, 63, 0.16);
+  border: 1px solid rgba(255, 178, 63, 0.36);
+  color: var(--amber-hi);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.w-shortcut-warn-btn:hover {
+  background: rgba(255, 178, 63, 0.24);
 }
 .w-tip-icon {
   width: 34px;
