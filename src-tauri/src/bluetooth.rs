@@ -101,7 +101,7 @@ fn rank(v: &BtView) -> (u8, String) {
 fn drain_per_hour(samples: &[(i64, u8)], minutes_left: Option<u32>) -> Option<f32> {
     let m = minutes_left?;
     let level = samples.last()?.1 as f32;
-    (m > 0).then(|| level / (m as f32 / 60.0))
+    (m > 0).then_some(level / (m as f32 / 60.0))
 }
 
 impl Bluetooth {
