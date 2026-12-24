@@ -548,28 +548,24 @@ function Face({
   );
 }
 
-/** Plays a voice sample via native `tts_speak` (or `tts_preview`) and turns real loudness into a motion value. */
+/** Plays a voice sample via native `tts_speak` and turns real loudness into a motion value. */
 function useVoicePreview() {
   const level = useMotionValue(0);
   const [playing, setPlaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const ctx = useRef<AudioContext | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const ttsLevel = useWorkspaceTts((s) => s.level);
 
   useEffect(() => {
     if (ttsSpeaking) {
       level.set(Math.max(0.18, ttsLevel));
-    } else if (!audio.current) {
+    } else {
       level.set(0);
       setPlaying((prev) => (prev?.startsWith("tts:") ? null : prev));
     }
   }, [ttsSpeaking, ttsLevel, level]);
 
   const stop = useCallback(() => {
-    audio.current?.pause();
-    audio.current = null;
     level.set(0);
     setPlaying(null);
     void workspaceIpc.tts.stop();
@@ -591,38 +587,11 @@ function useVoicePreview() {
           interrupt: true,
         });
       } catch (e) {
-        // Fallback to legacy tts_preview if needed
-        try {
-          const url = await invoke<string>("tts_preview", { voice, rate, text: text ?? null });
-          const el = new Audio(url);
-          audio.current = el;
-          ctx.current ??= new AudioContext();
-          const src = ctx.current.createMediaElementSource(el);
-          const analyser = ctx.current.createAnalyser();
-          analyser.fftSize = 1024;
-          src.connect(analyser);
-          analyser.connect(ctx.current.destination);
-          const buf = new Float32Array(analyser.fftSize);
-          const tick = () => {
-            if (audio.current !== el) return;
-            analyser.getFloatTimeDomainData(buf);
-            let sum = 0;
-            for (const v of buf) sum += v * v;
-            const rms = Math.sqrt(sum / buf.length);
-            const db = 20 * Math.log10(Math.max(rms, 1e-5));
-            level.set(Math.max(0, Math.min(1, (db + 55) / 45)));
-            requestAnimationFrame(tick);
-          };
-          el.onended = () => audio.current === el && stop();
-          await el.play();
-          requestAnimationFrame(tick);
-        } catch (err) {
-          setError(errorMessage(err ?? e));
-          setPlaying(null);
-        }
+        setError(errorMessage(e));
+        setPlaying(null);
       }
     },
-    [level, stop],
+    [stop],
   );
 
   return { level, playing, error, play, stop };
