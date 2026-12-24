@@ -251,16 +251,3 @@ export function computeArrowGeometry(
   const angleDeg = (Math.atan2(end.y - control.y, end.x - control.x) * 180) / Math.PI;
   return { start, control, end, angleDeg };
 }
-
-/** Pure hit-test matching the backend's interactive rect rule. */
-export function isPointInHitRects(rects: readonly ScreenRect[], px: number, py: number, margin = 0): boolean {
-  return rects.some(
-    (r) =>
-      r.width > 0 &&
-      r.height > 0 &&
-      px >= r.x - margin &&
-      px < r.x + r.width + margin &&
-      py >= r.y - margin &&
-      py < r.y + r.height + margin,
-  );
-}
