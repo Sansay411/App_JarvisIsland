@@ -171,7 +171,6 @@ pub struct VoiceSettings {
     /// "auto": Gemini Live with a Gemini key, otherwise local voice.
     /// "local": GigaAM on this PC + the chat model + neural speech.
     /// "gemini-live": a live speech-to-speech call with Gemini (own key).
-    /// "realtime": Qwen Omni Realtime (DashScope key, legacy).
     pub engine: String,
     /// Gemini Live model and its voice (`voice::gemini_live`).
     pub live_model: String,
@@ -184,12 +183,6 @@ pub struct VoiceSettings {
     pub auto_speak_replies: bool,
     /// Keep the microphone open and start a conversation on «Джарвис…».
     pub wake_word: bool,
-    /// Realtime WebSocket endpoint (without the `?model=` query).
-    pub realtime_url: String,
-    pub model: String,
-    pub voice: String,
-    /// Use the LLM key for voice (same DashScope account).
-    pub reuse_llm_key: bool,
     pub input_device: String,
     pub output_device: String,
     /// Make playing apps quieter while JARVIS listens and talks.
@@ -219,10 +212,6 @@ impl Default for VoiceSettings {
             tts_rate: 1.1,
             auto_speak_replies: false,
             wake_word: false,
-            realtime_url: "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime".into(),
-            model: "qwen3.8-omni-flash-realtime".into(),
-            voice: "Katerina".into(),
-            reuse_llm_key: true,
             input_device: String::new(),
             output_device: String::new(),
             duck_media: true,

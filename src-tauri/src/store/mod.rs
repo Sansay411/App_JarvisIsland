@@ -227,6 +227,9 @@ impl Store {
             }
             settings.provider = Default::default();
         }
+        if settings.voice.engine == "realtime" {
+            settings.voice.engine = "local".into();
+        }
         settings.appearance.normalize();
         settings.persona.normalize();
         settings.apply_mode();
@@ -723,5 +726,26 @@ mod tests {
         let updated = s.open_reminders().unwrap().into_iter().find(|r| r.id == id).unwrap();
         assert_eq!(updated.due_at, "2026-11-26T04:00:00Z");
         assert_eq!(updated.runs, 1);
+    }
+
+    #[test]
+    fn legacy_realtime_settings_json_deserializes_and_normalizes_to_local() {
+        let store = Store::in_memory().unwrap();
+        let legacy_json = r#"{
+            "provider": { "mode": "" },
+            "voice": {
+                "enabled": true,
+                "engine": "realtime",
+                "realtimeUrl": "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime",
+                "model": "qwen3.8-omni-flash-realtime",
+                "voice": "Katerina",
+                "reuseLlmKey": true,
+                "wakeWord": true
+            }
+        }"#;
+        store.kv_set("settings", legacy_json).unwrap();
+        let settings = store.settings();
+        assert_eq!(settings.voice.engine, "local");
+        assert!(settings.voice.wake_word);
     }
 }

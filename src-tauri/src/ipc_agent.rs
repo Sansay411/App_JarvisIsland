@@ -80,7 +80,6 @@ pub struct SettingsView {
     pub has_llm_key: bool,
     pub llm_key_matches_origin: bool,
     pub llm_key_origin: String,
-    pub has_voice_key: bool,
     pub has_azure_key: bool,
     pub azure_region: String,
     pub has_elevenlabs_key: bool,
@@ -117,7 +116,6 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
         has_llm_key,
         llm_key_matches_origin,
         llm_key_origin: key_origin,
-        has_voice_key: secrets::exists(secrets::VOICE_API_KEY),
         has_azure_key: crate::voice::azure::configured(),
         azure_region,
         has_elevenlabs_key: crate::voice::elevenlabs::configured(),
@@ -200,7 +198,6 @@ fn save_settings(app: AppHandle, store: &crate::store::Store, mut settings: Sett
 #[serde(rename_all = "lowercase")]
 pub enum SecretKind {
     Llm,
-    Voice,
     /// Azure Speech key; `base_url` carries its region.
     Azure,
     Elevenlabs,
@@ -212,7 +209,6 @@ pub enum SecretKind {
 fn target(kind: &SecretKind) -> &'static str {
     match kind {
         SecretKind::Llm => secrets::LLM_API_KEY,
-        SecretKind::Voice => secrets::VOICE_API_KEY,
         SecretKind::Azure => secrets::AZURE_SPEECH_KEY,
         SecretKind::Elevenlabs => secrets::ELEVENLABS_KEY,
         SecretKind::Yandex => secrets::YANDEX_SPEECH_KEY,
