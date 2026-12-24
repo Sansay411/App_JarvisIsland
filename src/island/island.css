@@ -1209,7 +1209,12 @@
   align-items: center;
   gap: 14px;
   padding: 2px 18px 4px;
+  border-radius: 14px;
   cursor: pointer;
+}
+.focus-banner:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
 }
 .focus-banner-body {
   min-width: 0;
@@ -1391,11 +1396,50 @@
   box-shadow: inset 0 0 0 1px rgba(236, 235, 230, 0.4);
 }
 /* ---- Focus dial ---- */
+.focus-dial-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.focus-dial-steppers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.focus-dial-step {
+  width: 24px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 600;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.focus-dial-step:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--text-1);
+}
+.focus-dial-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .focus-dial {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
+  border-radius: 50%;
+}
+.focus-dial.is-turnable:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
 }
 .focus-dial-svg {
   position: absolute;
@@ -2192,7 +2236,8 @@
   transition: opacity 0.14s ease, transform 0.14s ease;
   z-index: 2;
 }
-.shelf-tile:hover .shelf-tile-actions {
+.shelf-tile:hover .shelf-tile-actions,
+.shelf-tile:focus-within .shelf-tile-actions {
   opacity: 1;
   transform: none;
 }

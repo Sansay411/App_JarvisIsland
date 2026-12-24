@@ -64,7 +64,7 @@ function StepsView({ block }: { block: StepsBlock }) {
 
 function TableView({ block }: { block: TableBlock }) {
   return (
-    <div className="jcard-table-wrap">
+    <div className="jcard-table-wrap" tabIndex={0} role="region" aria-label="Таблица">
       <table className="jcard-table">
         {block.headers.some(Boolean) && (
           <thead>
@@ -340,7 +340,12 @@ export const CardView = memo(function CardView({ spec: input, onClose, compact =
         )}
       </header>
 
-      <div className="jcard-body scroll">
+      <div
+        className="jcard-body scroll"
+        tabIndex={0}
+        role="region"
+        aria-label={`Содержимое карточки: ${spec.title}`}
+      >
         {spec.blocks.map((block, idx) => (
           <div key={`${block.kind}-${idx}`} className="jcard-block">
             <BlockView block={block} />

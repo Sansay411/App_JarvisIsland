@@ -3,8 +3,9 @@
 // while dragging and committed on release, then the verified value read back
 // from Windows replaces the optimistic one.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Icon, type IconName } from "./Icon";
+import { useRangeSlider } from "./useRangeSlider";
 import "./slider.css";
 
 interface SliderProps {
@@ -74,14 +75,17 @@ export function Slider({ icon, label, value, disabled, disabledReason, throttleM
     // Keep the optimistic value until the verified one arrives.
     window.setTimeout(() => setLocal(null), 250);
   };
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
-    const step = e.shiftKey ? 10 : 2;
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") emit(Math.min(100, shown + step), true);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") emit(Math.max(0, shown - step), true);
-    else return;
-    e.preventDefault();
-  };
+  const sliderProps = useRangeSlider<HTMLDivElement>({
+    value: shown,
+    min: 0,
+    max: 100,
+    step: 2,
+    shiftStep: 10,
+    largeStep: 10,
+    disabled,
+    label,
+    onChange: (v) => emit(v, true),
+  });
 
   return (
     <div className={`slider${disabled ? " is-disabled" : ""}`} title={disabled ? disabledReason : undefined}>
@@ -96,17 +100,10 @@ export function Slider({ icon, label, value, disabled, disabledReason, throttleM
       <div
         ref={track}
         className="slider-track"
-        role="slider"
-        tabIndex={disabled ? -1 : 0}
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={shown}
-        aria-disabled={disabled}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onKeyDown={onKey}
+        {...sliderProps}
       >
         <div className="slider-fill" style={{ transform: `scaleX(${shown / 100})` }} />
       </div>

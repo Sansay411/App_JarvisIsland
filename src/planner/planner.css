@@ -39,7 +39,8 @@ body.planner-window {
 .planner button:focus-visible,
 .planner input:focus-visible,
 .planner select:focus-visible,
-.planner textarea:focus-visible {
+.planner textarea:focus-visible,
+.planner [tabindex]:focus-visible {
   outline: 2px solid var(--pl-blue);
   outline-offset: 1px;
 }
@@ -665,6 +666,7 @@ body.planner-window {
   border-radius: 4px;
   font-size: 12px;
   font-weight: 560;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
@@ -757,6 +759,8 @@ body.planner-window {
   position: absolute;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
   padding: 3px 7px;
   border-radius: 6px;
   font-size: 12px;
@@ -1057,6 +1061,7 @@ body.planner-window {
   min-height: 0;
 }
 .pl-mchip {
+  width: 100%;
   height: 20px;
   display: flex;
   align-items: center;
@@ -1064,6 +1069,7 @@ body.planner-window {
   padding: 0 6px;
   border-radius: 4px;
   font-size: 12px;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
@@ -1104,6 +1110,7 @@ body.planner-window {
   border-radius: 4px;
   font-size: 12px;
   font-weight: 560;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -164,6 +164,12 @@
   gap: 12px;
 }
 
+.jcard-body:focus-visible,
+.jcard-table-wrap:focus-visible {
+  outline: 1.5px solid var(--amber);
+  outline-offset: -2px;
+}
+
 .jcard.is-compact .jcard-body {
   padding: 10px 12px 12px;
   gap: 10px;

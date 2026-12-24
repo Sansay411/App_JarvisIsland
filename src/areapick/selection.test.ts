@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  cycleWindowIndex,
   hitTestWindow,
   isClickGesture,
   normalizeLogicalRect,
+  nudgeRect,
   physicalSizeOf,
+  resizeRect,
   sizeLabelPosition,
   type PickerWindow,
 } from "./selection";
@@ -74,5 +77,23 @@ describe("area picker selection geometry", () => {
     // Near right edge -> clamped horizontally.
     const pos = sizeLabelPosition({ x: 1240, y: 200, width: 40, height: 40 }, 1280, 720, 104, 26);
     expect(pos.left).toBe(1168);
+  });
+
+  it("cycles detected window indices with wrap-around", () => {
+    expect(cycleWindowIndex(null, 0, 1)).toBeNull();
+    expect(cycleWindowIndex(null, 3, 1)).toBe(0);
+    expect(cycleWindowIndex(null, 3, -1)).toBe(2);
+    expect(cycleWindowIndex(0, 3, 1)).toBe(1);
+    expect(cycleWindowIndex(2, 3, 1)).toBe(0);
+    expect(cycleWindowIndex(0, 3, -1)).toBe(2);
+  });
+
+  it("nudges and resizes rectangles while clamping within viewport bounds", () => {
+    const start = { x: 100, y: 80, width: 200, height: 120 };
+    expect(nudgeRect(start, 20, -30, 1280, 720)).toEqual({ x: 120, y: 50, width: 200, height: 120 });
+    expect(nudgeRect(start, -200, 900, 1280, 720)).toEqual({ x: 0, y: 600, width: 200, height: 120 });
+
+    expect(resizeRect(start, 40, -20, 1280, 720)).toEqual({ x: 100, y: 80, width: 240, height: 100 });
+    expect(resizeRect(start, -300, 900, 1280, 720, 16)).toEqual({ x: 100, y: 80, width: 16, height: 640 });
   });
 });
