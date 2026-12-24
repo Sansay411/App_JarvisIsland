@@ -24,8 +24,14 @@ pub fn working_set_mb() -> f64 {
 
 #[cfg(target_os = "macos")]
 pub fn working_set_mb() -> f64 {
-    std::process::Command::new("/bin/ps").args(["-p", &std::process::id().to_string(), "-o", "rss="]).output().ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0) / 1024.0
+    std::process::Command::new("/bin/ps")
+        .args(["-p", &std::process::id().to_string(), "-o", "rss="])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .unwrap_or(0.0)
+        / 1024.0
 }
 
 /// «2 ч 30 мин», «45 мин», «9 ч»: a duration the way the island writes it

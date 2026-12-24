@@ -87,7 +87,11 @@ pub struct Floor {
 
 impl Default for Floor {
     fn default() -> Self {
-        Floor { db: -70.0, seeded: false, speech_db: SPEECH_REF_DB }
+        Floor {
+            db: -70.0,
+            seeded: false,
+            speech_db: SPEECH_REF_DB,
+        }
     }
 }
 
@@ -170,7 +174,8 @@ pub(super) fn silero_detector(model: &Path, silence: f32) -> AppResult<VoiceActi
         provider: Some("cpu".into()),
         debug: false,
     };
-    VoiceActivityDetector::create(&cfg, MAX_SPEECH_S + 10.0).ok_or_else(|| AppError::platform("Не удалось загрузить детектор речи"))
+    VoiceActivityDetector::create(&cfg, MAX_SPEECH_S + 10.0)
+        .ok_or_else(|| AppError::platform("Не удалось загрузить детектор речи"))
 }
 
 impl Vad {
@@ -216,7 +221,11 @@ impl Vad {
     /// Detection decisions and `Preview` use `vad_chunk`; `Ended`, `Progress`
     /// and `Quick` return audio sliced from the parallel `stt_chunk` history.
     pub fn push_pair(&mut self, vad_chunk: &[f32], stt_chunk: &[f32]) -> Vec<VadEvent> {
-        let stt_src = if stt_chunk.len() == vad_chunk.len() { stt_chunk } else { vad_chunk };
+        let stt_src = if stt_chunk.len() == vad_chunk.len() {
+            stt_chunk
+        } else {
+            vad_chunk
+        };
         let db = chunk_db(vad_chunk);
         self.det.accept_waveform(vad_chunk);
         self.quick.accept_waveform(vad_chunk);
@@ -240,15 +249,25 @@ impl Vad {
             if self.accepted {
                 let start = seg.start().max(0) as usize;
                 self.last_segment_start = start.saturating_sub(PAD_BEFORE).max(self.history_base);
-                events.push(VadEvent::Ended(self.padded_from(&self.stt_history, start, seg.samples())));
+                events.push(VadEvent::Ended(self.padded_from(
+                    &self.stt_history,
+                    start,
+                    seg.samples(),
+                )));
             }
             self.det.pop();
             self.accepted = false;
         }
         let detected = self.det.detected();
         let seen = self.history_base + self.history.len();
-        if quick_closed && !main_closed && self.accepted && self.quick_preview && !self.quick_sent && !self.echo_guard
-            && seen.saturating_sub(self.utterance_start) <= QUICK_MAX + (QUICK_SILENCE_S * 16_000.) as usize
+        if quick_closed
+            && !main_closed
+            && self.accepted
+            && self.quick_preview
+            && !self.quick_sent
+            && !self.echo_guard
+            && seen.saturating_sub(self.utterance_start)
+                <= QUICK_MAX + (QUICK_SILENCE_S * 16_000.) as usize
         {
             self.quick_sent = true;
             events.push(VadEvent::Quick(self.utterance_so_far(&self.stt_history)));
@@ -257,21 +276,40 @@ impl Vad {
             if !self.accepted && (!self.echo_guard || self.floor.passes_echo_guard(db)) {
                 self.accepted = true;
                 self.quick_sent = false;
-                self.utterance_start = (self.history_base+self.history.len()).saturating_sub((MIN_SPEECH_S*16_000.) as usize);
+                self.utterance_start = (self.history_base + self.history.len())
+                    .saturating_sub((MIN_SPEECH_S * 16_000.) as usize);
                 self.last_preview = self.utterance_start;
                 events.push(VadEvent::Started);
             }
             // Decode only a short prefix while waiting for the name. This
             // opens the listening UI before the user finishes the command;
             // actions still wait for the normal, pause-tolerant final VAD.
-            let seen=self.history_base+self.history.len();
-            let length=seen.saturating_sub(self.utterance_start);
-            if self.accepted && self.wake_preview && !self.echo_guard && (8_000..=40_000).contains(&length) && seen.saturating_sub(self.last_preview)>=5_120 {
-                let from=self.utterance_start.saturating_sub(PAD_BEFORE).max(self.history_base);
-                events.push(VadEvent::Preview(self.history.range(from-self.history_base..).copied().collect()));
-                self.last_preview=seen;
+            let seen = self.history_base + self.history.len();
+            let length = seen.saturating_sub(self.utterance_start);
+            if self.accepted
+                && self.wake_preview
+                && !self.echo_guard
+                && (8_000..=40_000).contains(&length)
+                && seen.saturating_sub(self.last_preview) >= 5_120
+            {
+                let from = self
+                    .utterance_start
+                    .saturating_sub(PAD_BEFORE)
+                    .max(self.history_base);
+                events.push(VadEvent::Preview(
+                    self.history
+                        .range(from - self.history_base..)
+                        .copied()
+                        .collect(),
+                ));
+                self.last_preview = seen;
             }
-            if self.accepted && self.endpoint_preview && !self.echo_guard && length >= PROGRESS_FROM && seen.saturating_sub(self.last_preview) >= PROGRESS_EVERY {
+            if self.accepted
+                && self.endpoint_preview
+                && !self.echo_guard
+                && length >= PROGRESS_FROM
+                && seen.saturating_sub(self.last_preview) >= PROGRESS_EVERY
+            {
                 events.push(VadEvent::Progress(self.utterance_so_far(&self.stt_history)));
                 self.last_preview = seen;
             }
@@ -294,11 +332,16 @@ impl Vad {
         if start < self.history_base || from >= to {
             return segment.to_vec();
         }
-        buf.range(from - self.history_base..to - self.history_base).copied().collect()
+        buf.range(from - self.history_base..to - self.history_base)
+            .copied()
+            .collect()
     }
 
     fn utterance_so_far(&self, buf: &VecDeque<f32>) -> Vec<f32> {
-        let from = self.utterance_start.saturating_sub(PAD_BEFORE).max(self.history_base);
+        let from = self
+            .utterance_start
+            .saturating_sub(PAD_BEFORE)
+            .max(self.history_base);
         buf.range(from - self.history_base..).copied().collect()
     }
 
@@ -345,12 +388,19 @@ mod tests {
         for _ in 0..40 {
             f.learn(-78.0);
         }
-        assert!(!f.passes_echo_guard(-55.0), "before any speech the guard is the normal one");
+        assert!(
+            !f.passes_echo_guard(-55.0),
+            "before any speech the guard is the normal one"
+        );
         for i in 0..200 {
             // Syllables: louder vowels, weaker consonants.
             f.learn_speech(if i % 3 == 0 { -46.0 } else { -56.0 });
         }
-        assert!((f.speech_db + 47.0).abs() < 4.0, "speech level {}", f.speech_db);
+        assert!(
+            (f.speech_db + 47.0).abs() < 4.0,
+            "speech level {}",
+            f.speech_db
+        );
         assert!(f.passes_echo_guard(-55.0), "the quiet user can interrupt");
         assert!(!f.passes_echo_guard(-74.0), "faint pickup still does not");
         // Room noise never counts as the user's speech.

@@ -15,7 +15,11 @@ async fn apps_find(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let index = ctx.state().apps.clone();
     let found = platform::blocking(move || index.search(&query, 8)).await?;
     Ok(ToolOutput::ok(
-        if found.is_empty() { "Подходящих приложений не найдено".into() } else { format!("Найдено приложений: {}", found.len()) },
+        if found.is_empty() {
+            "Подходящих приложений не найдено".into()
+        } else {
+            format!("Найдено приложений: {}", found.len())
+        },
         json!({ "apps": found }),
     ))
 }
@@ -99,14 +103,21 @@ async fn app_launch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 async fn windows_list(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let query = str_arg(&args, "query").to_string();
     let list = platform::blocking(move || {
-        Ok(if query.is_empty() { winmgr::list_windows() } else { winmgr::find_windows(&query) })
+        Ok(if query.is_empty() {
+            winmgr::list_windows()
+        } else {
+            winmgr::find_windows(&query)
+        })
     })
     .await?;
     let compact: Vec<Value> = list
         .iter()
         .map(|w| json!({ "hwnd": w.hwnd, "title": w.title, "process": w.process, "state": w.state, "foreground": w.foreground, "monitor": w.monitor }))
         .collect();
-    Ok(ToolOutput::ok(format!("Окон: {}", list.len()), json!({ "windows": compact })))
+    Ok(ToolOutput::ok(
+        format!("Окон: {}", list.len()),
+        json!({ "windows": compact }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -123,14 +134,21 @@ async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let history = ctx.state().history.clone();
     platform::blocking(move || {
         let target = if a.action == "previous" {
-            let prev = history.previous().ok_or_else(|| AppError::not_found("Нет предыдущего окна в истории"))?;
+            let prev = history
+                .previous()
+                .ok_or_else(|| AppError::not_found("Нет предыдущего окна в истории"))?;
             prev.hwnd
         } else if let Some(h) = a.hwnd {
             h
         } else if let Some(q) = a.query.as_deref().filter(|q| !q.is_empty()) {
             let found = winmgr::find_windows(q);
             match found.len() {
-                0 => return Ok(ToolOutput::fail(format!("Окно «{q}» не найдено"), json!({}))),
+                0 => {
+                    return Ok(ToolOutput::fail(
+                        format!("Окно «{q}» не найдено"),
+                        json!({}),
+                    ))
+                }
                 _ => found[0].hwnd,
             }
         } else {
@@ -140,28 +158,45 @@ async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         let (summary, data) = match a.action.as_str() {
             "focus" | "previous" => {
                 let w = winmgr::focus(target)?;
-                (format!("Переключился на «{}»", w.title), json!({ "window": w, "verified": true }))
+                (
+                    format!("Переключился на «{}»", w.title),
+                    json!({ "window": w, "verified": true }),
+                )
             }
             "minimize" => {
                 let w = winmgr::minimize(target)?;
-                (format!("«{}» свёрнуто", w.title), json!({ "window": w, "verified": w.state == "minimized" }))
+                (
+                    format!("«{}» свёрнуто", w.title),
+                    json!({ "window": w, "verified": w.state == "minimized" }),
+                )
             }
             "maximize" => {
                 let w = winmgr::maximize(target)?;
-                (format!("«{}» развёрнуто", w.title), json!({ "window": w, "verified": w.state == "maximized" }))
+                (
+                    format!("«{}» развёрнуто", w.title),
+                    json!({ "window": w, "verified": w.state == "maximized" }),
+                )
             }
             "restore" => {
                 let w = winmgr::restore(target)?;
-                (format!("«{}» восстановлено", w.title), json!({ "window": w }))
+                (
+                    format!("«{}» восстановлено", w.title),
+                    json!({ "window": w }),
+                )
             }
             "close" => {
-                let title = winmgr::describe(winmgr::to_hwnd(target)).map(|w| w.title).unwrap_or_default();
+                let title = winmgr::describe(winmgr::to_hwnd(target))
+                    .map(|w| w.title)
+                    .unwrap_or_default();
                 let out = winmgr::close(target)?;
                 if out.closed {
                     (format!("«{title}» закрыто"), json!({ "closed": true }))
                 } else {
                     return Ok(ToolOutput::fail(
-                        format!("«{title}» не закрылось: {}", out.still_open_reason.unwrap_or_default()),
+                        format!(
+                            "«{title}» не закрылось: {}",
+                            out.still_open_reason.unwrap_or_default()
+                        ),
                         json!({ "closed": false }),
                     ));
                 }
@@ -169,14 +204,23 @@ async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             "snap" => {
                 let region = a.region.as_deref().unwrap_or("left");
                 let w = winmgr::snap(target, region)?;
-                (format!("«{}» размещено: {region}", w.title), json!({ "window": w }))
+                (
+                    format!("«{}» размещено: {region}", w.title),
+                    json!({ "window": w }),
+                )
             }
             "move" => {
-                let rect = a.rect.ok_or_else(|| AppError::invalid("Для move нужен rect"))?;
+                let rect = a
+                    .rect
+                    .ok_or_else(|| AppError::invalid("Для move нужен rect"))?;
                 let w = winmgr::move_resize(target, rect)?;
                 (format!("«{}» перемещено", w.title), json!({ "window": w }))
             }
-            other => return Err(AppError::invalid(format!("Неизвестное действие окна: {other}"))),
+            other => {
+                return Err(AppError::invalid(format!(
+                    "Неизвестное действие окна: {other}"
+                )))
+            }
         };
         Ok(ToolOutput::ok(summary, data))
     })
@@ -191,7 +235,10 @@ fn window_risk(a: &Value) -> Risk {
     }
 }
 
-const RUNNABLE: &[&str] = &["exe", "bat", "cmd", "ps1", "vbs", "js", "msi", "lnk", "scr", "com", "reg", "jar", "appx", "msix"];
+const RUNNABLE: &[&str] = &[
+    "exe", "bat", "cmd", "ps1", "vbs", "js", "msi", "lnk", "scr", "com", "reg", "jar", "appx",
+    "msix",
+];
 
 fn target_kind(target: &str) -> &'static str {
     let t = target.trim().to_lowercase();
@@ -203,7 +250,10 @@ fn target_kind(target: &str) -> &'static str {
         // Any other scheme (mailto:, steam:, custom protocol handlers).
         "uri"
     } else {
-        let ext = Path::new(&t).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+        let ext = Path::new(&t)
+            .extension()
+            .map(|e| e.to_string_lossy().to_string())
+            .unwrap_or_default();
         if RUNNABLE.contains(&ext.as_str()) {
             "program"
         } else if Path::new(target.trim()).is_dir() {
@@ -224,13 +274,19 @@ fn open_risk(a: &Value) -> Risk {
 
 async fn open_target(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let target = str_arg(&args, "target").trim().to_string();
-    let background = args.get("background").and_then(Value::as_bool).unwrap_or(false);
+    let background = args
+        .get("background")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if target.is_empty() {
         return Err(AppError::invalid("Пустая цель"));
     }
     let kind = target_kind(&target);
     if (kind == "file" || kind == "folder") && !Path::new(&target).exists() {
-        return Ok(ToolOutput::fail(format!("Путь не существует: {target}"), json!({ "exists": false })));
+        return Ok(ToolOutput::fail(
+            format!("Путь не существует: {target}"),
+            json!({ "exists": false }),
+        ));
     }
     platform::blocking(move || {
         let before = winmgr::foreground_window().map(|w| (w.hwnd, w.title));

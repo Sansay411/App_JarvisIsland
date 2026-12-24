@@ -3,11 +3,15 @@
 ## Verify a change
 
 ```bash
-cd src-tauri && cargo test --lib      # Rust unit tests (voice gate, media grammar, agent, store…)
-cd src-tauri && cargo check           # the app itself, no warnings expected
-npx tsc --noEmit                      # TypeScript
-npx vitest run                        # frontend unit tests
-npx vite build                        # production frontend bundle (dist/ is git-ignored)
+cd src-tauri && cargo fmt --check                         # Rust formatting (src-tauri)
+cargo fmt --manifest-path installer/Cargo.toml --check    # Rust formatting (installer)
+cd src-tauri && cargo clippy --all-targets -- -D warnings # Rust lints (src-tauri)
+cargo clippy --manifest-path installer/Cargo.toml --all-targets -- -D warnings # Rust lints (installer, Windows)
+cd src-tauri && cargo test --lib                          # Rust unit tests (voice gate, media grammar, agent, store…)
+cd src-tauri && cargo check                               # the app itself, no warnings expected
+npx tsc --noEmit                                          # TypeScript
+npx vitest run                                            # frontend unit tests
+npx vite build                                            # production frontend bundle (dist/ is git-ignored)
 ```
 
 Visual QA without the native app: `npx vite --port 1420`, then open

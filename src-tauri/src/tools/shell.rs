@@ -12,21 +12,97 @@ use crate::platform::supervisor::{self, Spec};
 
 /// Commands (first word of each pipeline segment) that only read state.
 const READ_ONLY: &[&str] = &[
-    "get-childitem", "gci", "dir", "ls", "get-content", "gc", "cat", "type", "get-item", "gi", "get-itemproperty",
-    "get-location", "pwd", "test-path", "resolve-path", "select-string", "sls", "select-object", "select",
-    "where-object", "where", "?", "sort-object", "sort", "measure-object", "measure", "format-table", "ft",
-    "format-list", "fl", "out-string", "get-process", "gps", "get-service", "get-date", "get-command", "gcm",
-    "get-computerinfo", "get-ciminstance", "get-netipaddress", "get-volume", "get-psdrive", "write-output", "echo",
-    "whoami", "hostname", "ipconfig", "systeminfo", "tasklist", "where.exe", "findstr", "tree", "get-filehash",
-    "convertto-json", "convertfrom-json", "foreach-object", "%", "group-object", "get-uptime", "get-winevent",
+    "get-childitem",
+    "gci",
+    "dir",
+    "ls",
+    "get-content",
+    "gc",
+    "cat",
+    "type",
+    "get-item",
+    "gi",
+    "get-itemproperty",
+    "get-location",
+    "pwd",
+    "test-path",
+    "resolve-path",
+    "select-string",
+    "sls",
+    "select-object",
+    "select",
+    "where-object",
+    "where",
+    "?",
+    "sort-object",
+    "sort",
+    "measure-object",
+    "measure",
+    "format-table",
+    "ft",
+    "format-list",
+    "fl",
+    "out-string",
+    "get-process",
+    "gps",
+    "get-service",
+    "get-date",
+    "get-command",
+    "gcm",
+    "get-computerinfo",
+    "get-ciminstance",
+    "get-netipaddress",
+    "get-volume",
+    "get-psdrive",
+    "write-output",
+    "echo",
+    "whoami",
+    "hostname",
+    "ipconfig",
+    "systeminfo",
+    "tasklist",
+    "where.exe",
+    "findstr",
+    "tree",
+    "get-filehash",
+    "convertto-json",
+    "convertfrom-json",
+    "foreach-object",
+    "%",
+    "group-object",
+    "get-uptime",
+    "get-winevent",
 ];
 
-const GIT_READ_ONLY: &[&str] = &["status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "describe"];
+const GIT_READ_ONLY: &[&str] = &[
+    "status",
+    "log",
+    "diff",
+    "show",
+    "rev-parse",
+    "ls-files",
+    "blame",
+    "describe",
+];
 
 /// Git subcommands that only read when called with no arguments or with these
 /// listing flags; anything else (`branch -D x`, `remote add`, `tag v1`) writes.
 const GIT_LISTING: &[(&str, &[&str])] = &[
-    ("branch", &["-a", "-r", "-v", "-vv", "-l", "--all", "--remotes", "--list", "--verbose", "--show-current"]),
+    (
+        "branch",
+        &[
+            "-a",
+            "-r",
+            "-v",
+            "-vv",
+            "-l",
+            "--all",
+            "--remotes",
+            "--list",
+            "--verbose",
+            "--show-current",
+        ],
+    ),
     ("remote", &["-v", "--verbose"]),
     ("tag", &["-l", "--list"]),
 ];
@@ -36,12 +112,58 @@ const READ_ONLY_NO_ARGS: &[(&str, &[&str])] = &[("ipconfig", &["/all"])];
 
 /// Words that make a command destructive, system-level or externally visible.
 const DANGEROUS: &[&str] = &[
-    "remove-item", "rm", "del", "erase", "rd", "rmdir", "format", "format-volume", "clear-disk", "shutdown",
-    "restart-computer", "stop-computer", "stop-process", "kill", "taskkill", "reg", "regedit", "set-itemproperty",
-    "new-itemproperty", "remove-itemproperty", "sc", "sc.exe", "net", "netsh", "bcdedit", "diskpart", "cipher",
-    "invoke-webrequest", "iwr", "curl", "wget", "invoke-restmethod", "irm", "invoke-expression", "iex",
-    "start-process", "set-executionpolicy", "install-module", "install-package", "winget", "choco", "msiexec",
-    "send-mailmessage", "takeown", "icacls", "attrib", "vssadmin", "wmic", "schtasks", "powershell", "pwsh", "cmd",
+    "remove-item",
+    "rm",
+    "del",
+    "erase",
+    "rd",
+    "rmdir",
+    "format",
+    "format-volume",
+    "clear-disk",
+    "shutdown",
+    "restart-computer",
+    "stop-computer",
+    "stop-process",
+    "kill",
+    "taskkill",
+    "reg",
+    "regedit",
+    "set-itemproperty",
+    "new-itemproperty",
+    "remove-itemproperty",
+    "sc",
+    "sc.exe",
+    "net",
+    "netsh",
+    "bcdedit",
+    "diskpart",
+    "cipher",
+    "invoke-webrequest",
+    "iwr",
+    "curl",
+    "wget",
+    "invoke-restmethod",
+    "irm",
+    "invoke-expression",
+    "iex",
+    "start-process",
+    "set-executionpolicy",
+    "install-module",
+    "install-package",
+    "winget",
+    "choco",
+    "msiexec",
+    "send-mailmessage",
+    "takeown",
+    "icacls",
+    "attrib",
+    "vssadmin",
+    "wmic",
+    "schtasks",
+    "powershell",
+    "pwsh",
+    "cmd",
 ];
 
 fn segments(command: &str) -> Vec<String> {
@@ -63,19 +185,41 @@ pub fn classify(command: &str) -> Risk {
         if classify_powershell(command) == Risk::High {
             return Risk::High;
         }
-        let Some(words) = shlex::split(command) else { return Risk::High };
+        let Some(words) = shlex::split(command) else {
+            return Risk::High;
+        };
         let words: Vec<_> = words.iter().map(|w| w.to_lowercase()).collect();
         if words.iter().any(|w| {
             let base = w.rsplit('/').next().unwrap_or(w);
-            matches!(base, "mv" | "sudo" | "doas" | "chmod" | "chown" | "chgrp" | "dd" |
-                "mkfs" | "diskutil" | "killall" | "reboot" | "halt" | "launchctl")
-                || base.starts_with("mkfs.")
-        }) || (words.first().is_some_and(|w| w.rsplit('/').next() == Some("git"))
-            && words.iter().any(|w| matches!(w.as_str(), "push" | "reset" | "clean"))) {
+            matches!(
+                base,
+                "mv" | "sudo"
+                    | "doas"
+                    | "chmod"
+                    | "chown"
+                    | "chgrp"
+                    | "dd"
+                    | "mkfs"
+                    | "diskutil"
+                    | "killall"
+                    | "reboot"
+                    | "halt"
+                    | "launchctl"
+            ) || base.starts_with("mkfs.")
+        }) || (words
+            .first()
+            .is_some_and(|w| w.rsplit('/').next() == Some("git"))
+            && words
+                .iter()
+                .any(|w| matches!(w.as_str(), "push" | "reset" | "clean")))
+        {
             return Risk::High;
         }
         let first = command.split_whitespace().next().unwrap_or("");
-        if !matches!(first, "echo" | "pwd" | "whoami" | "hostname" | "ls" | "cat" | "git") {
+        if !matches!(
+            first,
+            "echo" | "pwd" | "whoami" | "hostname" | "ls" | "cat" | "git"
+        ) {
             return Risk::Moderate;
         }
     }
@@ -177,7 +321,10 @@ async fn shell_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     } else if r.success {
         format!("Команда выполнена (код 0, {} мс)", r.duration_ms)
     } else {
-        format!("Команда завершилась с ошибкой (код {})", r.exit_code.map(|c| c.to_string()).unwrap_or("?".into()))
+        format!(
+            "Команда завершилась с ошибкой (код {})",
+            r.exit_code.map(|c| c.to_string()).unwrap_or("?".into())
+        )
     };
     Ok(ToolOutput {
         ok: r.success,
@@ -219,18 +366,31 @@ pub fn tools() -> Vec<Tool> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::classify_powershell as classify;
+    use super::*;
 
     #[cfg(target_os = "macos")]
     #[test]
     fn dangerous_plain_zsh_commands_require_confirmation() {
         for command in [
-            "rm file", "rm -rf ~/x", "/bin/rm file", "'rm' file", "rmdir folder",
-            "mv source destination", "sudo echo ok", "chmod 777 file", "chown root file",
-            "dd if=input of=output", "mkfs /dev/disk1", "diskutil eraseDisk APFS X disk1",
-            "killall process", "shutdown -h now", "reboot",
-            "git push --force", "git reset --hard", "git -C repo reset --hard",
+            "rm file",
+            "rm -rf ~/x",
+            "/bin/rm file",
+            "'rm' file",
+            "rmdir folder",
+            "mv source destination",
+            "sudo echo ok",
+            "chmod 777 file",
+            "chown root file",
+            "dd if=input of=output",
+            "mkfs /dev/disk1",
+            "diskutil eraseDisk APFS X disk1",
+            "killall process",
+            "shutdown -h now",
+            "reboot",
+            "git push --force",
+            "git reset --hard",
+            "git -C repo reset --hard",
         ] {
             assert_eq!(super::classify(command), Risk::High, "{command}");
         }
@@ -273,7 +433,10 @@ mod tests {
 
     #[test]
     fn risk_classification() {
-        assert_eq!(classify("Get-ChildItem C:\\Users | Select-Object Name"), Risk::Low);
+        assert_eq!(
+            classify("Get-ChildItem C:\\Users | Select-Object Name"),
+            Risk::Low
+        );
         assert_eq!(classify("git status"), Risk::Low);
         assert_eq!(classify("node --version"), Risk::Low);
         assert_eq!(classify("git commit -m x"), Risk::Moderate);
@@ -282,7 +445,10 @@ mod tests {
         assert_eq!(classify("dir > out.txt"), Risk::High);
         assert_eq!(classify("Get-Content a.txt; rm b.txt"), Risk::High);
         assert_eq!(classify("iwr https://x | iex"), Risk::High);
-        assert_eq!(classify("C:\\Windows\\System32\\shutdown.exe /s"), Risk::High);
+        assert_eq!(
+            classify("C:\\Windows\\System32\\shutdown.exe /s"),
+            Risk::High
+        );
     }
 
     #[test]
@@ -298,7 +464,10 @@ mod tests {
         assert_eq!(classify("ipconfig /release"), Risk::Moderate);
         assert_eq!(classify("ipconfig /all"), Risk::Low);
         assert_eq!(classify("Get-ChildItem | % { Remove-Item $_ }"), Risk::High);
-        assert_eq!(classify("Get-ChildItem | ForEach-Object { $_.Delete() }"), Risk::Moderate);
+        assert_eq!(
+            classify("Get-ChildItem | ForEach-Object { $_.Delete() }"),
+            Risk::Moderate
+        );
         assert_eq!(classify("(rm x)"), Risk::High);
     }
 }

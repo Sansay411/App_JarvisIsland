@@ -28,7 +28,11 @@ pub struct Place {
 
 impl Place {
     pub fn label(&self) -> String {
-        if self.city.is_empty() { self.country.clone() } else { self.city.clone() }
+        if self.city.is_empty() {
+            self.country.clone()
+        } else {
+            self.city.clone()
+        }
     }
 }
 
@@ -86,7 +90,8 @@ fn http() -> AppResult<reqwest::blocking::Client> {
 }
 
 fn get_json(url: &str, query: &[(&str, String)]) -> AppResult<Value> {
-    let url = reqwest::Url::parse_with_params(url, query).map_err(|e| AppError::internal(e.to_string()))?;
+    let url = reqwest::Url::parse_with_params(url, query)
+        .map_err(|e| AppError::internal(e.to_string()))?;
     http()?
         .get(url)
         .send()
@@ -131,9 +136,15 @@ pub fn here_cached() -> Option<Place> {
 pub fn find(name: &str) -> AppResult<Place> {
     let v = get_json(
         "https://geocoding-api.open-meteo.com/v1/search",
-        &[("name", name.trim().to_string()), ("count", "1".into()), ("language", "ru".into())],
+        &[
+            ("name", name.trim().to_string()),
+            ("count", "1".into()),
+            ("language", "ru".into()),
+        ],
     )?;
-    let r = v["results"].get(0).ok_or_else(|| AppError::not_found(format!("Не нашёл место «{}»", name.trim())))?;
+    let r = v["results"]
+        .get(0)
+        .ok_or_else(|| AppError::not_found(format!("Не нашёл место «{}»", name.trim())))?;
     let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
     Ok(Place {
         city: s("name"),
@@ -175,7 +186,10 @@ pub fn weather(place: Option<&str>) -> AppResult<Weather> {
         None => here()?,
     };
     if let Some((at, w)) = CACHE.lock().as_ref() {
-        if at.elapsed() < Duration::from_secs(600) && (w.place.lat - place.lat).abs() < 0.05 && (w.place.lon - place.lon).abs() < 0.05 {
+        if at.elapsed() < Duration::from_secs(600)
+            && (w.place.lat - place.lat).abs() < 0.05
+            && (w.place.lon - place.lon).abs() < 0.05
+        {
             return Ok(w.clone());
         }
     }
@@ -205,16 +219,31 @@ fn parse(place: Place, v: &Value) -> AppResult<Weather> {
     let h = &v["hourly"];
     let times = h["time"].as_array().cloned().unwrap_or_default();
     // The next six points, every two hours, from the current hour on.
-    let start = times.iter().position(|t| t.as_str().unwrap_or_default() >= &now[..now.len().min(13)]).unwrap_or(0);
+    let start = times
+        .iter()
+        .position(|t| t.as_str().unwrap_or_default() >= &now[..now.len().min(13)])
+        .unwrap_or(0);
     let point = |i: usize| HourPoint {
-        time: times[i].as_str().unwrap_or_default().get(11..16).unwrap_or_default().to_string(),
+        time: times[i]
+            .as_str()
+            .unwrap_or_default()
+            .get(11..16)
+            .unwrap_or_default()
+            .to_string(),
         temp: num(&h["temperature_2m"][i]),
         kind: describe(h["weather_code"][i].as_i64().unwrap_or(3)).0,
         precip: h["precipitation_probability"][i].as_u64().unwrap_or(0) as u32,
     };
-    let hours = (0..6).map(|i| start + 1 + i * 2).filter(|&i| i < times.len()).map(point).collect();
+    let hours = (0..6)
+        .map(|i| start + 1 + i * 2)
+        .filter(|&i| i < times.len())
+        .map(point)
+        .collect();
     // Tomorrow's date is the second daily entry; its hours 06…21 every three.
-    let tomorrow_date = v["daily"]["time"][1].as_str().unwrap_or_default().to_string();
+    let tomorrow_date = v["daily"]["time"][1]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     let tomorrow_hours = if tomorrow_date.is_empty() {
         Vec::new()
     } else {
@@ -223,7 +252,8 @@ fn parse(place: Place, v: &Value) -> AppResult<Weather> {
             .enumerate()
             .filter(|(_, t)| {
                 let t = t.as_str().unwrap_or_default();
-                t.starts_with(&tomorrow_date) && matches!(t.get(11..13), Some("06" | "09" | "12" | "15" | "18" | "21"))
+                t.starts_with(&tomorrow_date)
+                    && matches!(t.get(11..13), Some("06" | "09" | "12" | "15" | "18" | "21"))
             })
             .map(|(i, _)| point(i))
             .collect()
@@ -239,8 +269,16 @@ fn parse(place: Place, v: &Value) -> AppResult<Weather> {
                 text,
                 precip: d["precipitation_probability_max"][i].as_u64().unwrap_or(0) as u32,
                 wind: num(&d["wind_speed_10m_max"][i]),
-                sunrise: d["sunrise"][i].as_str().and_then(|t| t.get(11..16)).unwrap_or_default().to_string(),
-                sunset: d["sunset"][i].as_str().and_then(|t| t.get(11..16)).unwrap_or_default().to_string(),
+                sunrise: d["sunrise"][i]
+                    .as_str()
+                    .and_then(|t| t.get(11..16))
+                    .unwrap_or_default()
+                    .to_string(),
+                sunset: d["sunset"][i]
+                    .as_str()
+                    .and_then(|t| t.get(11..16))
+                    .unwrap_or_default()
+                    .to_string(),
             }
         })
     };
@@ -263,7 +301,11 @@ fn parse(place: Place, v: &Value) -> AppResult<Weather> {
 /// «−7°»
 pub fn deg(t: f64) -> String {
     let r = t.round() as i64;
-    if r < 0 { format!("−{}°", -r) } else { format!("{r}°") }
+    if r < 0 {
+        format!("−{}°", -r)
+    } else {
+        format!("{r}°")
+    }
 }
 
 /// One line for the model and the user.
@@ -271,7 +313,11 @@ pub fn summary(w: &Weather) -> String {
     let mut s = format!(
         "{}{}: {}, {}, ощущается как {}. Ветер {:.0} м/с, влажность {}%. Сегодня от {} до {}",
         w.place.label(),
-        if w.place.approximate { " (определено по сети)" } else { "" },
+        if w.place.approximate {
+            " (определено по сети)"
+        } else {
+            ""
+        },
         deg(w.temp),
         w.text.to_lowercase(),
         deg(w.feels),
@@ -284,7 +330,12 @@ pub fn summary(w: &Weather) -> String {
         s.push_str(&format!(", осадки {}%", w.today.precip));
     }
     if let Some(t) = &w.tomorrow {
-        s.push_str(&format!(". Завтра {}, от {} до {}", t.text.to_lowercase(), deg(t.min), deg(t.max)));
+        s.push_str(&format!(
+            ". Завтра {}, от {} до {}",
+            t.text.to_lowercase(),
+            deg(t.min),
+            deg(t.max)
+        ));
         if t.precip >= 30 {
             s.push_str(&format!(", осадки {}%", t.precip));
         }
@@ -304,15 +355,28 @@ mod tests {
             "hourly":{"time":["2026-11-18T17:00","2026-11-18T18:00","2026-11-18T19:00","2026-11-18T20:00","2026-11-18T21:00"],
                       "temperature_2m":[-1,-1.3,-2,-2.6,-3],"weather_code":[3,71,71,3,0],"precipitation_probability":[10,60,70,20,0]},
             "daily":{"time":["2026-11-18","2026-11-19"],"weather_code":[71,3],"temperature_2m_max":[0.4,-2],"temperature_2m_min":[-6,-9.6],"precipitation_probability_max":[70,10]}}"#).unwrap();
-        let place = Place { city: "Караганда".into(), region: String::new(), country: "Казахстан".into(), lat: 49.8, lon: 73.1, approximate: true };
+        let place = Place {
+            city: "Караганда".into(),
+            region: String::new(),
+            country: "Казахстан".into(),
+            lat: 49.8,
+            lon: 73.1,
+            approximate: true,
+        };
         let w = parse(place, &v).unwrap();
         assert_eq!((w.kind, w.text), ("snow", "Снег"));
         assert_eq!(w.hours[0].time, "19:00");
         assert_eq!(w.hours.len(), 2);
-        assert!(w.tomorrow_hours.is_empty(), "no hourly points for tomorrow in this sample");
+        assert!(
+            w.tomorrow_hours.is_empty(),
+            "no hourly points for tomorrow in this sample"
+        );
         assert_eq!(deg(w.temp), "−1°");
         let s = summary(&w);
-        assert!(s.starts_with("Караганда (определено по сети): −1°, снег, ощущается как −5°."), "{s}");
+        assert!(
+            s.starts_with("Караганда (определено по сети): −1°, снег, ощущается как −5°."),
+            "{s}"
+        );
         assert!(s.contains("Завтра пасмурно, от −10° до −2°."), "{s}");
     }
 
@@ -324,12 +388,34 @@ mod tests {
                       "temperature_2m":[-3,-4,-5,-5,-2,3,0],"weather_code":[0,0,3,3,3,61,0],"precipitation_probability":[0,0,10,10,20,60,0]},
             "daily":{"time":["2026-11-18","2026-11-19"],"weather_code":[0,3],"temperature_2m_max":[3,4],"temperature_2m_min":[-6,-5],"precipitation_probability_max":[0,60],
                      "wind_speed_10m_max":[4.1,7.5],"sunrise":["2026-11-18T08:01","2026-11-19T08:03"],"sunset":["2026-11-18T16:40","2026-11-19T16:39"]}}"#).unwrap();
-        let place = Place { city: "Караганда".into(), region: String::new(), country: "Казахстан".into(), lat: 49.8, lon: 73.1, approximate: true };
+        let place = Place {
+            city: "Караганда".into(),
+            region: String::new(),
+            country: "Казахстан".into(),
+            lat: 49.8,
+            lon: 73.1,
+            approximate: true,
+        };
         let w = parse(place, &v).unwrap();
-        let t: Vec<_> = w.tomorrow_hours.iter().map(|h| (h.time.as_str(), h.kind)).collect();
-        assert_eq!(t, [("06:00", "cloud"), ("09:00", "cloud"), ("12:00", "rain"), ("21:00", "clear")]);
+        let t: Vec<_> = w
+            .tomorrow_hours
+            .iter()
+            .map(|h| (h.time.as_str(), h.kind))
+            .collect();
+        assert_eq!(
+            t,
+            [
+                ("06:00", "cloud"),
+                ("09:00", "cloud"),
+                ("12:00", "rain"),
+                ("21:00", "clear")
+            ]
+        );
         let d = w.tomorrow.unwrap();
-        assert_eq!((d.wind, d.sunrise.as_str(), d.sunset.as_str()), (7.5, "08:03", "16:39"));
+        assert_eq!(
+            (d.wind, d.sunrise.as_str(), d.sunset.as_str()),
+            (7.5, "08:03", "16:39")
+        );
     }
 
     /// Real network: `cargo test --lib live_weather -- --ignored --nocapture`.
@@ -338,7 +424,13 @@ mod tests {
     fn live_weather() {
         let w = weather(None).expect("weather here");
         println!("{}", summary(&w));
-        println!("hours: {:?}", w.hours.iter().map(|h| format!("{} {} {}", h.time, deg(h.temp), h.kind)).collect::<Vec<_>>());
+        println!(
+            "hours: {:?}",
+            w.hours
+                .iter()
+                .map(|h| format!("{} {} {}", h.time, deg(h.temp), h.kind))
+                .collect::<Vec<_>>()
+        );
         let a = weather(Some("Астана")).expect("weather Astana");
         println!("{}", summary(&a));
     }

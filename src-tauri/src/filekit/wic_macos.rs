@@ -101,8 +101,9 @@ pub fn decode(path: &Path, max_side: Option<u32>) -> AppResult<Rgba> {
         .map_err(|e| AppError::invalid(format!("Не удалось открыть изображение: {e}")))?
         .into_decoder()
         .map_err(|e| AppError::invalid(format!("Не удалось прочитать изображение: {e}")))?;
-    let orientation = decoder.orientation()
-        .map_err(|e| AppError::invalid(format!("Не удалось прочитать ориентацию изображения: {e}")))?;
+    let orientation = decoder.orientation().map_err(|e| {
+        AppError::invalid(format!("Не удалось прочитать ориентацию изображения: {e}"))
+    })?;
     let mut image = image::DynamicImage::from_decoder(decoder)
         .map_err(|e| AppError::invalid(format!("Не удалось декодировать изображение: {e}")))?;
     image.apply_orientation(orientation);
@@ -143,6 +144,20 @@ pub fn ocr_pdf(_path: &Path, _progress: impl FnMut(u32, u32) -> bool) -> AppResu
     Err(AppError::unsupported("OCR пока не поддерживается на macOS"))
 }
 
+pub type OcrLineBoxes = Vec<(String, [f64; 4])>;
+
+/// Screen text recognition is Windows OCR only.
+pub fn ocr_words(
+    _width: u32,
+    _height: u32,
+    _rgba: &[u8],
+    _upscale: u32,
+) -> AppResult<Vec<OcrLineBoxes>> {
+    Err(AppError::unsupported(
+        "Распознавание текста на экране доступно в Windows",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,7 +166,10 @@ mod tests {
     fn decodes_advertised_gif_and_tiff_formats() {
         let image = image::RgbaImage::from_pixel(3, 2, image::Rgba([20, 40, 60, 255]));
         for extension in ["gif", "tiff"] {
-            let path = std::env::temp_dir().join(format!("jarvis-format-{}.{extension}", uuid::Uuid::new_v4()));
+            let path = std::env::temp_dir().join(format!(
+                "jarvis-format-{}.{extension}",
+                uuid::Uuid::new_v4()
+            ));
             image.save(&path).unwrap();
             assert_eq!(dimensions(&path).unwrap(), (3, 2));
             let decoded = decode(&path, None).unwrap();
@@ -163,21 +181,29 @@ mod tests {
 
     #[test]
     fn applies_exif_rotation_before_thumbnailing() {
-        let path = std::env::temp_dir().join(format!("jarvis-oriented-{}.jpg", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("jarvis-oriented-{}.jpg", uuid::Uuid::new_v4()));
         let image = image::RgbImage::from_fn(16, 8, |x, _| {
-            if x < 8 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) }
+            if x < 8 {
+                image::Rgb([255, 0, 0])
+            } else {
+                image::Rgb([0, 0, 255])
+            }
         });
         let mut bytes = Vec::new();
         let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
-        encoder.set_exif_metadata(vec![
-            b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0,
-            0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0,
-        ]).unwrap();
+        encoder
+            .set_exif_metadata(vec![
+                b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0,
+                0, 0, 0,
+            ])
+            .unwrap();
         encoder.encode_image(&image).unwrap();
         std::fs::write(&path, bytes).unwrap();
         let decoded = decode(&path, None).unwrap();
         assert_eq!((decoded.width, decoded.height), (8, 16));
-        let pixels = image::RgbaImage::from_raw(decoded.width, decoded.height, decoded.pixels).unwrap();
+        let pixels =
+            image::RgbaImage::from_raw(decoded.width, decoded.height, decoded.pixels).unwrap();
         assert!(pixels.get_pixel(4, 2)[0] > 240);
         assert!(pixels.get_pixel(4, 14)[2] > 240);
         let thumbnail = decode(&path, Some(4)).unwrap();
@@ -202,11 +228,4 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(decode(&path, None).is_err());
     }
-}
-
-pub type OcrLineBoxes = Vec<(String, [f64; 4])>;
-
-/// Screen text recognition is Windows OCR only.
-pub fn ocr_words(_width: u32, _height: u32, _rgba: &[u8], _upscale: u32) -> AppResult<Vec<OcrLineBoxes>> {
-    Err(AppError::unsupported("Распознавание текста на экране доступно в Windows"))
 }

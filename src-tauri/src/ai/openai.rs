@@ -9,8 +9,8 @@
 //!    keeps tool-calling latency low;
 //!  * usage arrives in a final chunk with empty `choices`.
 
-use std::time::{Duration, Instant};
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
@@ -39,19 +39,24 @@ pub struct OpenAiCompatible {
 impl std::fmt::Debug for OpenAiCompatible {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never print the key.
-        f.debug_struct("OpenAiCompatible").field("base_url", &self.base_url).field("model", &self.model).finish()
+        f.debug_struct("OpenAiCompatible")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .finish()
     }
 }
 
 pub fn http_client() -> reqwest::Client {
     // Reuse TLS connections across turns and Search/Fetch, not just steps.
-    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_nodelay(true)
-        .user_agent(concat!("JARVIS/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .expect("http client"));
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .user_agent(concat!("JARVIS/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("http client")
+    });
     CLIENT.clone()
 }
 
@@ -66,7 +71,9 @@ fn wire_message(m: &ChatMessage) -> Value {
                     .iter()
                     .map(|p| match p {
                         Part::Text { text } => json!({ "type": "text", "text": text }),
-                        Part::Image { data_url } => json!({ "type": "image_url", "image_url": { "url": data_url } }),
+                        Part::Image { data_url } => {
+                            json!({ "type": "image_url", "image_url": { "url": data_url } })
+                        }
                     })
                     .collect();
                 json!({ "role": "user", "content": content })
@@ -91,7 +98,9 @@ fn wire_message(m: &ChatMessage) -> Value {
             }
             v
         }
-        Role::Tool => json!({ "role": "tool", "tool_call_id": m.tool_call_id.clone().unwrap_or_default(), "content": text }),
+        Role::Tool => {
+            json!({ "role": "tool", "tool_call_id": m.tool_call_id.clone().unwrap_or_default(), "content": text })
+        }
     }
 }
 
@@ -143,7 +152,9 @@ impl ThinkFilter {
                             .find(|n| {
                                 self.pending.len() >= *n
                                     && self.pending.is_char_boundary(self.pending.len() - n)
-                                    && ["<think>", "</think>"].iter().any(|tag| tag.starts_with(&self.pending[self.pending.len() - n..]))
+                                    && ["<think>", "</think>"].iter().any(|tag| {
+                                        tag.starts_with(&self.pending[self.pending.len() - n..])
+                                    })
                             })
                             .unwrap_or(0);
                         let cut = self.pending.len() - keep;
@@ -163,7 +174,11 @@ impl ThinkFilter {
 
     /// Text held back at the end of the stream (never an open think block).
     fn finish(&mut self) -> String {
-        if self.inside { String::new() } else { std::mem::take(&mut self.pending) }
+        if self.inside {
+            String::new()
+        } else {
+            std::mem::take(&mut self.pending)
+        }
     }
 }
 
@@ -178,7 +193,10 @@ struct PartialCall {
 
 fn looks_like_vision_unsupported(detail: &str) -> bool {
     let d = detail.to_lowercase();
-    let mentions_image = d.contains("image_url") || d.contains("image") || d.contains("vision") || d.contains("multimodal");
+    let mentions_image = d.contains("image_url")
+        || d.contains("image")
+        || d.contains("vision")
+        || d.contains("multimodal");
     let mentions_reject = d.contains("not support")
         || d.contains("unsupported")
         || d.contains("does not accept")
@@ -200,7 +218,9 @@ fn error_from_response(status: reqwest::StatusCode, body: &str, model: &str) -> 
         .and_then(|v| v.pointer("/error/message").or_else(|| v.get("message")))
         .and_then(Value::as_str)
         .map(|s| s.chars().take(300).collect::<String>());
-    if matches!(status.as_u16(), 400 | 422) && detail.as_deref().is_some_and(looks_like_vision_unsupported) {
+    if matches!(status.as_u16(), 400 | 422)
+        && detail.as_deref().is_some_and(looks_like_vision_unsupported)
+    {
         return AppError::Unsupported(format!(
             "Модель «{model}» не поддерживает изображения. Укажите модель с поддержкой изображений в Настройках → Модель → «Модель для изображений»."
         ));
@@ -246,12 +266,16 @@ fn cloud_chat_auth_error(status: reqwest::StatusCode, body: &str) -> Option<(App
         return None;
     }
     let device_token_rejected = status.as_u16() == 401
-        && serde_json::from_str::<Value>(body)
-            .is_ok_and(|error| error.pointer("/error/code").and_then(Value::as_str) == Some("jarvis_token"));
+        && serde_json::from_str::<Value>(body).is_ok_and(|error| {
+            error.pointer("/error/code").and_then(Value::as_str) == Some("jarvis_token")
+        });
     let message = if device_token_rejected {
         "Jarvis Cloud временно не принял токен устройства".into()
     } else {
-        format!("Модель Jarvis Cloud недоступна: запрос не прошёл авторизацию (HTTP {}).", status.as_u16())
+        format!(
+            "Модель Jarvis Cloud недоступна: запрос не прошёл авторизацию (HTTP {}).",
+            status.as_u16()
+        )
     };
     Some((AppError::Provider(message), device_token_rejected))
 }
@@ -275,7 +299,13 @@ fn compact_schema(v: &Value, is_explain_card: bool) -> Value {
             for (k, val) in map {
                 if matches!(
                     k.as_str(),
-                    "additionalProperties" | "$schema" | "title" | "minimum" | "maximum" | "maxLength" | "default"
+                    "additionalProperties"
+                        | "$schema"
+                        | "title"
+                        | "minimum"
+                        | "maximum"
+                        | "maxLength"
+                        | "default"
                 ) {
                     continue;
                 }
@@ -283,9 +313,17 @@ fn compact_schema(v: &Value, is_explain_card: bool) -> Value {
                     continue;
                 }
                 if let Some(properties) = val.as_object().filter(|_| k == "properties") {
-                    out.insert(k.clone(), Value::Object(properties.iter().map(|(name, schema)| {
-                        (name.clone(), compact_schema(schema, is_explain_card))
-                    }).collect()));
+                    out.insert(
+                        k.clone(),
+                        Value::Object(
+                            properties
+                                .iter()
+                                .map(|(name, schema)| {
+                                    (name.clone(), compact_schema(schema, is_explain_card))
+                                })
+                                .collect(),
+                        ),
+                    );
                     continue;
                 }
                 if k == "description" {
@@ -293,7 +331,11 @@ fn compact_schema(v: &Value, is_explain_card: bool) -> Value {
                         continue;
                     }
                     if let Some(s) = val.as_str() {
-                        let cap = if is_explain_card && s.len() > 120 { 560 } else { 60 };
+                        let cap = if is_explain_card && s.len() > 120 {
+                            560
+                        } else {
+                            60
+                        };
                         let trimmed = compact_text(s, cap);
                         if !trimmed.is_empty() {
                             out.insert(k.clone(), Value::String(trimmed));
@@ -305,7 +347,11 @@ fn compact_schema(v: &Value, is_explain_card: bool) -> Value {
             }
             Value::Object(out)
         }
-        Value::Array(arr) => Value::Array(arr.iter().map(|x| compact_schema(x, is_explain_card)).collect()),
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|x| compact_schema(x, is_explain_card))
+                .collect(),
+        ),
         _ => v.clone(),
     }
 }
@@ -348,11 +394,21 @@ impl OpenAiCompatible {
         }
     }
 
-    pub async fn deepseek_tool(&self, name: &str, args: Value, cancel: &CancellationToken) -> AppResult<Value> {
+    pub async fn deepseek_tool(
+        &self,
+        name: &str,
+        args: Value,
+        cancel: &CancellationToken,
+    ) -> AppResult<Value> {
         if !self.supports_web() || !matches!(name, "search" | "fetch") {
-            return Err(AppError::Unsupported("Поиск и чтение сайтов доступны с официальным API DeepSeek.".into()));
+            return Err(AppError::Unsupported(
+                "Поиск и чтение сайтов доступны с официальным API DeepSeek.".into(),
+            ));
         }
-        let key = self.cancellable_bearer(cancel).await?.ok_or_else(|| AppError::invalid("Добавьте API-ключ DeepSeek"))?;
+        let key = self
+            .cancellable_bearer(cancel)
+            .await?
+            .ok_or_else(|| AppError::invalid("Добавьте API-ключ DeepSeek"))?;
         let url = if self.is_cloud() {
             format!("{}/tools/{name}", crate::cloud::API)
         } else {
@@ -368,7 +424,9 @@ impl OpenAiCompatible {
             if self.is_cloud() && matches!(status.as_u16(), 401 | 429) {
                 if status.as_u16() == 401 {
                     crate::cloud::forget_token();
-                    return Err(AppError::Provider("Jarvis Cloud не принял токен устройства, повторите запрос.".into()));
+                    return Err(AppError::Provider(
+                        "Jarvis Cloud не принял токен устройства, повторите запрос.".into(),
+                    ));
                 }
                 if let Some(error) = cloud_limit_body(response.text(), cancel).await? {
                     return Err(error);
@@ -383,9 +441,13 @@ impl OpenAiCompatible {
                 return Err(AppError::RateLimited(5));
             }
             if matches!(status.as_u16(), 408 | 429 | 500..=599) && attempt < 2 {
-                let delay = response.headers().get(reqwest::header::RETRY_AFTER)
-                    .and_then(|s| s.to_str().ok()).and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(1 + attempt).clamp(1, 5);
+                let delay = response
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|s| s.to_str().ok())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(1 + attempt)
+                    .clamp(1, 5);
                 tokio::select! {
                     _ = cancel.cancelled() => return Err(AppError::Cancelled),
                     _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
@@ -395,9 +457,14 @@ impl OpenAiCompatible {
             if !status.is_success() {
                 // Never echo provider bodies (they can contain private input).
                 return Err(match status.as_u16() {
-                    402 => AppError::Provider("Недостаточно средств на балансе DeepSeek API.".into()),
+                    402 => {
+                        AppError::Provider("Недостаточно средств на балансе DeepSeek API.".into())
+                    }
                     401 => AppError::Provider("DeepSeek отклонил API-ключ.".into()),
-                    403 | 404 if name == "fetch" => AppError::Provider("Не удалось прочитать сайт: доступ ограничен или страница недоступна.".into()),
+                    403 | 404 if name == "fetch" => AppError::Provider(
+                        "Не удалось прочитать сайт: доступ ограничен или страница недоступна."
+                            .into(),
+                    ),
                     429 => AppError::RateLimited(5),
                     code => AppError::Provider(format!("DeepSeek {name}: HTTP {code}")),
                 });
@@ -412,17 +479,34 @@ impl OpenAiCompatible {
                 let Some(chunk) = chunk else { break };
                 let chunk = chunk?;
                 if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
-                    return Err(AppError::Provider("Ответ сайта слишком большой. Уточните запрос.".into()));
+                    return Err(AppError::Provider(
+                        "Ответ сайта слишком большой. Уточните запрос.".into(),
+                    ));
                 }
                 bytes.extend_from_slice(&chunk);
             }
-            return serde_json::from_slice(&bytes).map_err(|_| AppError::Provider("DeepSeek вернул некорректный ответ поиска.".into()));
+            return serde_json::from_slice(&bytes).map_err(|_| {
+                AppError::Provider("DeepSeek вернул некорректный ответ поиска.".into())
+            });
         }
         unreachable!()
     }
 
-    pub fn new(base_url: String, api_key: Option<String>, model: String, dashscope: bool, temperature: f32) -> Self {
-        OpenAiCompatible { client: http_client(), base_url, api_key, model, dashscope, temperature }
+    pub fn new(
+        base_url: String,
+        api_key: Option<String>,
+        model: String,
+        dashscope: bool,
+        temperature: f32,
+    ) -> Self {
+        OpenAiCompatible {
+            client: http_client(),
+            base_url,
+            api_key,
+            model,
+            dashscope,
+            temperature,
+        }
     }
 
     pub fn with_model(&self, model: &str) -> Self {
@@ -455,13 +539,17 @@ impl OpenAiCompatible {
             body["enable_thinking"] = Value::Bool(false);
         }
         let lower_model = self.model.to_lowercase();
-        if super::is_local_url(&self.base_url) && (lower_model.contains("qwen3") || lower_model.contains("gpt-oss")) {
+        if super::is_local_url(&self.base_url)
+            && (lower_model.contains("qwen3") || lower_model.contains("gpt-oss"))
+        {
             // Ollama auto-enables reasoning for these models. For desktop
             // commands the hidden reasoning pass often consumes the whole
             // token budget and makes tool calling feel several times slower.
             body["reasoning_effort"] = json!("none");
         }
-        if super::is_ollama_url(&self.base_url) && crate::store::settings::is_compact_offline_model(&self.model) {
+        if super::is_ollama_url(&self.base_url)
+            && crate::store::settings::is_compact_offline_model(&self.model)
+        {
             body["keep_alive"] = json!(super::OLLAMA_OFFLINE_KEEP_ALIVE);
         }
         if super::gemini::is_gemini_url(&self.base_url) {
@@ -512,13 +600,16 @@ impl OpenAiCompatible {
             }
             rate::record(&self.base_url);
             let mut produced = false;
-            let res = self.stream_once(&body, cancel, &mut |d| {
-                produced = true;
-                on_delta(d)
-            })
-            .await;
+            let res = self
+                .stream_once(&body, cancel, &mut |d| {
+                    produced = true;
+                    on_delta(d)
+                })
+                .await;
             match res {
-                Err(AppError::RateLimited(secs)) if !produced && limited < 3 && !cancel.is_cancelled() => {
+                Err(AppError::RateLimited(secs))
+                    if !produced && limited < 3 && !cancel.is_cancelled() =>
+                {
                     limited += 1;
                     rate::learn(&self.base_url);
                     tracing::warn!(secs, limited, "provider rate limit, waiting");
@@ -549,7 +640,10 @@ impl OpenAiCompatible {
         on_delta: &mut (dyn FnMut(StreamDelta) + Send),
     ) -> AppResult<Completion> {
         let started = Instant::now();
-        let mut req = self.client.post(format!("{}/chat/completions", self.base_url)).json(body);
+        let mut req = self
+            .client
+            .post(format!("{}/chat/completions", self.base_url))
+            .json(body);
         if let Some(key) = self.cancellable_bearer(cancel).await? {
             req = req.bearer_auth(key);
         }
@@ -620,22 +714,35 @@ impl OpenAiCompatible {
             let ev = match next {
                 Err(_) => return Err(AppError::Timeout("Поток ответа модели прервался".into())),
                 Ok(None) => break,
-                Ok(Some(Err(e))) => return Err(AppError::Network(format!("Ошибка потока ответа: {e}"))),
+                Ok(Some(Err(e))) => {
+                    return Err(AppError::Network(format!("Ошибка потока ответа: {e}")))
+                }
                 Ok(Some(Ok(ev))) => ev,
             };
             if ev.data.trim() == "[DONE]" {
                 done = true;
                 break;
             }
-            let Ok(chunk) = serde_json::from_str::<Value>(&ev.data) else { continue };
+            let Ok(chunk) = serde_json::from_str::<Value>(&ev.data) else {
+                continue;
+            };
             if let Some(err) = chunk.get("error") {
-                let msg = err.get("message").and_then(Value::as_str).unwrap_or("неизвестная ошибка");
-                return Err(AppError::Provider(format!("Ошибка модели: {}", msg.chars().take(300).collect::<String>())));
+                let msg = err
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("неизвестная ошибка");
+                return Err(AppError::Provider(format!(
+                    "Ошибка модели: {}",
+                    msg.chars().take(300).collect::<String>()
+                )));
             }
             if let Some(u) = chunk.get("usage").filter(|u| !u.is_null()) {
                 usage = Some(Usage {
                     prompt_tokens: u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0),
-                    completion_tokens: u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0),
+                    completion_tokens: u
+                        .get("completion_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
                     cached_tokens: u
                         .get("prompt_cache_hit_tokens")
                         .or_else(|| u.pointer("/prompt_tokens_details/cached_tokens"))
@@ -643,11 +750,15 @@ impl OpenAiCompatible {
                         .unwrap_or(0),
                 });
             }
-            let Some(choice) = chunk.pointer("/choices/0") else { continue };
+            let Some(choice) = chunk.pointer("/choices/0") else {
+                continue;
+            };
             if let Some(fr) = choice.get("finish_reason").and_then(Value::as_str) {
                 finish_reason = Some(fr.to_string());
             }
-            let Some(delta) = choice.get("delta") else { continue };
+            let Some(delta) = choice.get("delta") else {
+                continue;
+            };
 
             if let Some(t) = delta.get("content").and_then(Value::as_str) {
                 let visible = think.feed(t, text.is_empty());
@@ -657,13 +768,21 @@ impl OpenAiCompatible {
                     on_delta(StreamDelta::Text(visible));
                 }
             }
-            if delta.get("reasoning_content").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+            if delta
+                .get("reasoning_content")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+            {
                 first_token_ms.get_or_insert(started.elapsed().as_millis() as u64);
             }
             if let Some(tcs) = delta.get("tool_calls").and_then(Value::as_array) {
                 first_token_ms.get_or_insert(started.elapsed().as_millis() as u64);
                 for tc in tcs {
-                    let index = tc.get("index").and_then(Value::as_u64).map(|i| i as usize).unwrap_or(calls.len());
+                    let index = tc
+                        .get("index")
+                        .and_then(Value::as_u64)
+                        .map(|i| i as usize)
+                        .unwrap_or(calls.len());
                     // The index comes from the server: never let it size memory.
                     if index >= MAX_TOOL_CALLS {
                         return Err(AppError::Provider(format!("Модель прислала вызов инструмента с номером {index}, это больше допустимого")));
@@ -672,27 +791,42 @@ impl OpenAiCompatible {
                         calls.resize_with(index + 1, PartialCall::default);
                     }
                     let slot = &mut calls[index];
-                    if let Some(id) = tc.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    if let Some(id) = tc
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
                         if slot.id.is_empty() {
                             slot.id = id.to_string();
                         }
                     }
                     if let Some(extra) = tc.get("extra_content").filter(|v| v.is_object()) {
                         if extra.to_string().len() > MAX_TOOL_ARGS {
-                            return Err(AppError::Provider("Служебные данные вызова инструмента слишком длинные".into()));
+                            return Err(AppError::Provider(
+                                "Служебные данные вызова инструмента слишком длинные".into(),
+                            ));
                         }
                         slot.extra = Some(extra.clone());
                     }
                     if let Some(f) = tc.get("function") {
-                        if let Some(name) = f.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        if let Some(name) = f
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
                             if slot.name.is_empty() {
                                 slot.name = name.to_string();
-                                on_delta(StreamDelta::ToolCallStarted { index, name: slot.name.clone() });
+                                on_delta(StreamDelta::ToolCallStarted {
+                                    index,
+                                    name: slot.name.clone(),
+                                });
                             }
                         }
                         match f.get("arguments") {
                             Some(Value::String(a)) if slot.args.len() + a.len() > MAX_TOOL_ARGS => {
-                                return Err(AppError::Provider("Аргументы вызова инструмента слишком длинные".into()));
+                                return Err(AppError::Provider(
+                                    "Аргументы вызова инструмента слишком длинные".into(),
+                                ));
                             }
                             Some(Value::String(a)) => slot.args.push_str(a),
                             // Some servers send already-parsed arguments.
@@ -709,7 +843,9 @@ impl OpenAiCompatible {
         // token limit are incomplete too.
         let cut = !done && finish_reason.is_none();
         if !calls.is_empty() && (cut || finish_reason.as_deref() == Some("length")) {
-            return Err(AppError::Network("Ответ модели оборвался посреди вызова инструмента".into()));
+            return Err(AppError::Network(
+                "Ответ модели оборвался посреди вызова инструмента".into(),
+            ));
         }
 
         let tail = think.finish();
@@ -723,16 +859,26 @@ impl OpenAiCompatible {
             .enumerate()
             .filter(|(_, c)| !c.name.is_empty())
             .map(|(i, c)| ToolCall {
-                id: if c.id.is_empty() { format!("call_{i}_{}", uuid::Uuid::new_v4().simple()) } else { c.id },
+                id: if c.id.is_empty() {
+                    format!("call_{i}_{}", uuid::Uuid::new_v4().simple())
+                } else {
+                    c.id
+                },
                 name: c.name,
-                arguments: if c.args.trim().is_empty() { "{}".into() } else { c.args },
+                arguments: if c.args.trim().is_empty() {
+                    "{}".into()
+                } else {
+                    c.args
+                },
                 extra: c.extra,
             })
             .collect();
 
         if let Some(u) = &usage {
-            let hit_pct = (u.prompt_tokens > 0).then(|| u.cached_tokens * 100)
-                .and_then(|cached| cached.checked_div(u.prompt_tokens)).unwrap_or(0);
+            let hit_pct = (u.prompt_tokens > 0)
+                .then(|| u.cached_tokens * 100)
+                .and_then(|cached| cached.checked_div(u.prompt_tokens))
+                .unwrap_or(0);
             tracing::info!(
                 model = %self.model,
                 prompt = u.prompt_tokens,
@@ -757,7 +903,11 @@ impl OpenAiCompatible {
         Ok(Completion {
             message: ChatMessage {
                 role: Role::Assistant,
-                parts: if text.is_empty() { Vec::new() } else { vec![Part::Text { text }] },
+                parts: if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Part::Text { text }]
+                },
                 tool_calls,
                 tool_call_id: None,
             },
@@ -785,7 +935,9 @@ mod tests {
                 reading.await.unwrap();
                 cancel.cancel();
             })
-        }).await.expect("cancel must not wait for the error body");
+        })
+        .await
+        .expect("cancel must not wait for the error body");
         assert!(matches!(result, Err(AppError::Cancelled)));
     }
 
@@ -793,45 +945,116 @@ mod tests {
     async fn cloud_daily_limit_is_not_a_retryable_provider_failure() {
         let cancel = CancellationToken::new();
         let body = r#"{"error":{"code":"jarvis_limit","message":"Лимит временно исчерпан"}}"#;
-        let result = cloud_limit_body(std::future::ready(Ok(body.into())), &cancel).await.unwrap();
-        assert!(matches!(&result, Some(AppError::CloudLimit(message)) if message == "Лимит временно исчерпан"));
+        let result = cloud_limit_body(std::future::ready(Ok(body.into())), &cancel)
+            .await
+            .unwrap();
+        assert!(
+            matches!(&result, Some(AppError::CloudLimit(message)) if message == "Лимит временно исчерпан")
+        );
         assert!(!retryable(&result.unwrap()));
-        assert!(cloud_limit_body(std::future::ready(Ok(String::new())), &cancel).await.unwrap().is_none());
+        assert!(
+            cloud_limit_body(std::future::ready(Ok(String::new())), &cancel)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
     fn deepseek_disables_default_high_thinking_without_affecting_other_providers() {
-        let client = OpenAiCompatible::new("https://api.deepseek.com/v1".into(), None, "deepseek-flash".into(), false, 0.3);
+        let client = OpenAiCompatible::new(
+            "https://api.deepseek.com/v1".into(),
+            None,
+            "deepseek-flash".into(),
+            false,
+            0.3,
+        );
         let messages = [ChatMessage::text(Role::User, "Привет")];
-        assert_eq!(client.body(&messages, &[], None)["thinking"]["type"], "disabled");
-        let other = OpenAiCompatible::new("https://example.com/v1".into(), None, "deepseek-flash".into(), false, 0.3);
+        assert_eq!(
+            client.body(&messages, &[], None)["thinking"]["type"],
+            "disabled"
+        );
+        let other = OpenAiCompatible::new(
+            "https://example.com/v1".into(),
+            None,
+            "deepseek-flash".into(),
+            false,
+            0.3,
+        );
         assert!(other.body(&messages, &[], None).get("thinking").is_none());
     }
 
     #[test]
     fn local_qwen_disables_reasoning_without_affecting_remote_qwen() {
         let messages = [ChatMessage::text(Role::User, "Привет")];
-        let local = OpenAiCompatible::new("http://localhost:11434/v1".into(), None, "qwen3.5:2b".into(), false, 0.3);
+        let local = OpenAiCompatible::new(
+            "http://localhost:11434/v1".into(),
+            None,
+            "qwen3.5:2b".into(),
+            false,
+            0.3,
+        );
         assert_eq!(local.body(&messages, &[], None)["reasoning_effort"], "none");
-        let remote = OpenAiCompatible::new("https://example.com/v1".into(), None, "qwen3.5:2b".into(), false, 0.3);
-        assert!(remote.body(&messages, &[], None).get("reasoning_effort").is_none());
+        let remote = OpenAiCompatible::new(
+            "https://example.com/v1".into(),
+            None,
+            "qwen3.5:2b".into(),
+            false,
+            0.3,
+        );
+        assert!(remote
+            .body(&messages, &[], None)
+            .get("reasoning_effort")
+            .is_none());
     }
 
     #[test]
     fn jarvis_offline_models_stay_warm_only_on_ollama() {
         let messages = [ChatMessage::text(Role::User, "Привет")];
-        let managed = OpenAiCompatible::new("http://localhost:11434/v1".into(), None, "jarvis-qwen3.5:2b".into(), false, 0.3);
+        let managed = OpenAiCompatible::new(
+            "http://localhost:11434/v1".into(),
+            None,
+            "jarvis-qwen3.5:2b".into(),
+            false,
+            0.3,
+        );
         assert_eq!(managed.body(&messages, &[], None)["keep_alive"], "15m");
-        let manual = OpenAiCompatible::new("http://localhost:11434/v1".into(), None, "qwen3.5:2b".into(), false, 0.3);
-        assert!(manual.body(&messages, &[], None).get("keep_alive").is_none());
-        let lmstudio = OpenAiCompatible::new("http://localhost:1234/v1".into(), None, "jarvis-qwen3.5:2b".into(), false, 0.3);
-        assert!(lmstudio.body(&messages, &[], None).get("keep_alive").is_none());
+        let manual = OpenAiCompatible::new(
+            "http://localhost:11434/v1".into(),
+            None,
+            "qwen3.5:2b".into(),
+            false,
+            0.3,
+        );
+        assert!(manual
+            .body(&messages, &[], None)
+            .get("keep_alive")
+            .is_none());
+        let lmstudio = OpenAiCompatible::new(
+            "http://localhost:1234/v1".into(),
+            None,
+            "jarvis-qwen3.5:2b".into(),
+            false,
+            0.3,
+        );
+        assert!(lmstudio
+            .body(&messages, &[], None)
+            .get("keep_alive")
+            .is_none());
     }
 
     #[tokio::test]
     async fn web_api_never_sends_credentials_to_other_origins() {
-        let client = OpenAiCompatible::new("https://example.com/v1".into(), Some("must-not-send".into()), "m".into(), false, 0.3);
-        let result = client.deepseek_tool("search", json!({"query":"test"}), &CancellationToken::new()).await;
+        let client = OpenAiCompatible::new(
+            "https://example.com/v1".into(),
+            Some("must-not-send".into()),
+            "m".into(),
+            false,
+            0.3,
+        );
+        let result = client
+            .deepseek_tool("search", json!({"query":"test"}), &CancellationToken::new())
+            .await;
         assert!(matches!(result, Err(AppError::Unsupported(_))));
     }
 
@@ -840,7 +1063,12 @@ mod tests {
         let m = ChatMessage {
             role: Role::Assistant,
             parts: vec![],
-            tool_calls: vec![ToolCall { id: "c1".into(), name: "system_volume".into(), arguments: "{\"percent\":30}".into(), extra: None }],
+            tool_calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "system_volume".into(),
+                arguments: "{\"percent\":30}".into(),
+                extra: None,
+            }],
             tool_call_id: None,
         };
         let w = wire_message(&m);
@@ -853,7 +1081,14 @@ mod tests {
     fn user_with_image_uses_content_array() {
         let m = ChatMessage {
             role: Role::User,
-            parts: vec![Part::Text { text: "что тут?".into() }, Part::Image { data_url: "data:image/jpeg;base64,AA".into() }],
+            parts: vec![
+                Part::Text {
+                    text: "что тут?".into(),
+                },
+                Part::Image {
+                    data_url: "data:image/jpeg;base64,AA".into(),
+                },
+            ],
             tool_calls: vec![],
             tool_call_id: None,
         };
@@ -879,14 +1114,20 @@ mod tests {
                 if let Some(pos) = text.find("\r\n\r\n") {
                     let len = text[..pos]
                         .lines()
-                        .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                        .find_map(|l| {
+                            l.to_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
                         .unwrap_or(0);
                     if buf.len() >= pos + 4 + len {
                         break;
                     }
                 }
             }
-            let mut resp = String::from("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n");
+            let mut resp = String::from(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n",
+            );
             for c in chunks {
                 resp.push_str(&format!("data: {c}\n\n"));
             }
@@ -911,16 +1152,35 @@ mod tests {
             r#"{"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":40}}"#.to_string(),
         ];
         let (base, server) = mock_sse(chunks).await;
-        let client = OpenAiCompatible::new(base, Some("test-key".into()), "qwen3.8-flash".into(), true, 0.3);
+        let client = OpenAiCompatible::new(
+            base,
+            Some("test-key".into()),
+            "qwen3.8-flash".into(),
+            true,
+            0.3,
+        );
         let cancel = CancellationToken::new();
         let mut deltas = String::new();
-        let tools = vec![ToolSpec { name: "system_volume".into(), description: "d".into(), parameters: json!({"type":"object"}) }];
+        let tools = vec![ToolSpec {
+            name: "system_volume".into(),
+            description: "d".into(),
+            parameters: json!({"type":"object"}),
+        }];
         let c = client
-            .complete(&[ChatMessage::text(Role::User, "громкость 30 и открой vs code")], &tools, &cancel, None, |d| {
-                if let StreamDelta::Text(t) = d {
-                    deltas.push_str(&t)
-                }
-            })
+            .complete(
+                &[ChatMessage::text(
+                    Role::User,
+                    "громкость 30 и открой vs code",
+                )],
+                &tools,
+                &cancel,
+                None,
+                |d| {
+                    if let StreamDelta::Text(t) = d {
+                        deltas.push_str(&t)
+                    }
+                },
+            )
             .await
             .unwrap();
         assert_eq!(deltas, "Сейчас сделаю.");
@@ -934,7 +1194,10 @@ mod tests {
         assert_eq!(c.finish_reason.as_deref(), Some("tool_calls"));
 
         let request = server.await.unwrap();
-        assert!(request.contains("authorization: Bearer test-key") || request.contains("Authorization: Bearer test-key"));
+        assert!(
+            request.contains("authorization: Bearer test-key")
+                || request.contains("Authorization: Bearer test-key")
+        );
         assert!(request.contains("\"enable_thinking\":false"));
         assert!(request.contains("\"parallel_tool_calls\":true"));
     }
@@ -956,7 +1219,15 @@ mod tests {
             c2.cancel();
         });
         let started = Instant::now();
-        let r = client.complete(&[ChatMessage::text(Role::User, "x")], &[], &cancel, None, |_| {}).await;
+        let r = client
+            .complete(
+                &[ChatMessage::text(Role::User, "x")],
+                &[],
+                &cancel,
+                None,
+                |_| {},
+            )
+            .await;
         assert!(matches!(r, Err(AppError::Cancelled)));
         assert!(started.elapsed() < Duration::from_secs(2));
     }
@@ -965,10 +1236,20 @@ mod tests {
     fn think_filter_strips_blocks_and_leading_blank_lines() {
         let mut f = ThinkFilter::default();
         let mut out = String::new();
-        for (i, c) in ["
+        for (i, c) in [
+            "
 
-", "<thi", "nk>plan the", " call</thi", "nk>
-Готов", "о"].iter().enumerate() {
+",
+            "<thi",
+            "nk>plan the",
+            " call</thi",
+            "nk>
+Готов",
+            "о",
+        ]
+        .iter()
+        .enumerate()
+        {
             out += &f.feed(c, out.is_empty() && i < 10);
         }
         out += &f.finish();
@@ -980,7 +1261,10 @@ mod tests {
         let mut f = ThinkFilter::default();
         assert_eq!(f.feed("<think>hidden plan</think>Готово", true), "Готово");
         let mut f = ThinkFilter::default();
-        assert_eq!(f.feed("Сначала<think>hidden</think> потом", false), "Сначала потом");
+        assert_eq!(
+            f.feed("Сначала<think>hidden</think> потом", false),
+            "Сначала потом"
+        );
         let mut f = ThinkFilter::default();
         assert_eq!(f.feed("Го</thi", false), "Го");
         assert_eq!(f.feed("nk>тово", false), "тово");
@@ -997,7 +1281,10 @@ mod tests {
         // The 5th request was rejected with 429: the limit becomes 4/min.
         rate::learn(key);
         let wait = rate::wait_before(key);
-        assert!(wait > Duration::from_secs(55) && wait <= Duration::from_secs(60), "{wait:?}");
+        assert!(
+            wait > Duration::from_secs(55) && wait <= Duration::from_secs(60),
+            "{wait:?}"
+        );
         rate::reset(key);
     }
 
@@ -1006,7 +1293,8 @@ mod tests {
         let (error, refresh) = cloud_chat_auth_error(
             reqwest::StatusCode::UNAUTHORIZED,
             r#"{"error":{"code":"jarvis_token"}}"#,
-        ).unwrap();
+        )
+        .unwrap();
         assert!(refresh);
         assert!(retryable(&error));
 
@@ -1023,8 +1311,14 @@ mod tests {
         assert_eq!(backups[0].1.model, "local-backup");
 
         for (status, body) in [
-            (reqwest::StatusCode::UNAUTHORIZED, r#"{"error":{"code":"jarvis_error","message":"Модель ответила ошибкой 401."}}"#),
-            (reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"jarvis_error"}}"#),
+            (
+                reqwest::StatusCode::UNAUTHORIZED,
+                r#"{"error":{"code":"jarvis_error","message":"Модель ответила ошибкой 401."}}"#,
+            ),
+            (
+                reqwest::StatusCode::FORBIDDEN,
+                r#"{"error":{"code":"jarvis_error"}}"#,
+            ),
             (reqwest::StatusCode::UNAUTHORIZED, ""),
         ] {
             let (error, refresh) = cloud_chat_auth_error(status, body).unwrap();
@@ -1038,9 +1332,17 @@ mod tests {
 
     #[test]
     fn errors_are_user_readable_and_keyless() {
-        let e = error_from_response(reqwest::StatusCode::UNAUTHORIZED, "{\"error\":{\"message\":\"Incorrect API key sk-123\"}}", "m");
+        let e = error_from_response(
+            reqwest::StatusCode::UNAUTHORIZED,
+            "{\"error\":{\"message\":\"Incorrect API key sk-123\"}}",
+            "m",
+        );
         assert!(!e.to_string().contains("sk-123"));
-        let e = error_from_response(reqwest::StatusCode::NOT_FOUND, "{\"error\":{\"message\":\"model not found\"}}", "qwen-x");
+        let e = error_from_response(
+            reqwest::StatusCode::NOT_FOUND,
+            "{\"error\":{\"message\":\"model not found\"}}",
+            "qwen-x",
+        );
         assert!(e.to_string().contains("qwen-x"));
         let e = error_from_response(
             reqwest::StatusCode::BAD_REQUEST,
@@ -1057,7 +1359,10 @@ mod tests {
             let mut paths = Vec::new();
             if let Some(required) = schema["required"].as_array() {
                 for name in required.iter().map(|name| name.as_str().unwrap()) {
-                    assert!(schema["properties"].get(name).is_some(), "{path}: missing {name}");
+                    assert!(
+                        schema["properties"].get(name).is_some(),
+                        "{path}: missing {name}"
+                    );
                     paths.push(format!("{path}.{name}"));
                 }
             }
@@ -1072,13 +1377,23 @@ mod tests {
             paths
         }
         let specs = crate::tools::builtin_specs();
-        let client = OpenAiCompatible::new(super::super::gemini::OPENAI_BASE.into(), None, "gemini-3.1-flash-lite".into(), false, 0.3);
+        let client = OpenAiCompatible::new(
+            super::super::gemini::OPENAI_BASE.into(),
+            None,
+            "gemini-3.1-flash-lite".into(),
+            false,
+            0.3,
+        );
         let body = client.body(&[], &specs, None);
         for (spec, wired) in specs.iter().zip(body["tools"].as_array().unwrap()) {
-            assert_eq!(required_paths(&spec.parameters, &spec.name), required_paths(&wired["function"]["parameters"], &spec.name));
+            assert_eq!(
+                required_paths(&spec.parameters, &spec.name),
+                required_paths(&wired["function"]["parameters"], &spec.name)
+            );
         }
         assert!(body["tools"].as_array().unwrap().iter().any(|wire| {
-            wire["function"]["name"] == "explain_card" && wire["function"]["parameters"]["properties"]["title"]["type"] == "string"
+            wire["function"]["name"] == "explain_card"
+                && wire["function"]["parameters"]["properties"]["title"]["type"] == "string"
         }));
     }
 
@@ -1125,7 +1440,10 @@ mod tests {
             parameters: json!({ "type": "object", "properties": { "blocks": { "type": "array", "description": blocks_desc } } }),
         }];
         let wired_explain = tool_wire_json(&explain);
-        let got_blocks = wired_explain[0]["function"]["parameters"]["properties"]["blocks"]["description"].as_str().unwrap();
+        let got_blocks = wired_explain[0]["function"]["parameters"]["properties"]["blocks"]
+            ["description"]
+            .as_str()
+            .unwrap();
         assert!(got_blocks.len() > 200);
         assert!(!got_blocks.ends_with('…'));
     }
@@ -1152,7 +1470,11 @@ mod rate {
     static GATES: LazyLock<Mutex<HashMap<String, Gate>>> = LazyLock::new(Default::default);
 
     fn purge(g: &mut Gate, now: Instant) {
-        while g.recent.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
+        while g
+            .recent
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= WINDOW)
+        {
             g.recent.pop_front();
         }
     }
@@ -1163,13 +1485,20 @@ mod rate {
         let g = gates.entry(key.to_string()).or_default();
         purge(g, now);
         match (g.limit, g.recent.front()) {
-            (Some(limit), Some(oldest)) if g.recent.len() >= limit => (*oldest + WINDOW).saturating_duration_since(now),
+            (Some(limit), Some(oldest)) if g.recent.len() >= limit => {
+                (*oldest + WINDOW).saturating_duration_since(now)
+            }
             _ => Duration::ZERO,
         }
     }
 
     pub fn record(key: &str) {
-        GATES.lock().entry(key.to_string()).or_default().recent.push_back(Instant::now());
+        GATES
+            .lock()
+            .entry(key.to_string())
+            .or_default()
+            .recent
+            .push_back(Instant::now());
     }
 
     pub fn learn(key: &str) {

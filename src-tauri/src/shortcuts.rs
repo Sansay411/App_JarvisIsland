@@ -20,7 +20,12 @@ struct Bound {
     area: Option<Shortcut>,
 }
 
-static BOUND: Mutex<Bound> = Mutex::new(Bound { workspace: None, voice: None, clipboard: None, area: None });
+static BOUND: Mutex<Bound> = Mutex::new(Bound {
+    workspace: None,
+    voice: None,
+    clipboard: None,
+    area: None,
+});
 static PROBLEMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 enum LaunchAction {
@@ -36,7 +41,12 @@ struct StartupQueue {
 
 impl StartupQueue {
     fn submit(&mut self, action: LaunchAction) -> Option<LaunchAction> {
-        if self.ready { Some(action) } else { self.pending.push(action); None }
+        if self.ready {
+            Some(action)
+        } else {
+            self.pending.push(action);
+            None
+        }
     }
     fn ready(&mut self) -> Vec<LaunchAction> {
         self.ready = true;
@@ -44,11 +54,16 @@ impl StartupQueue {
     }
 }
 
-static STARTUP: Mutex<StartupQueue> = Mutex::new(StartupQueue { ready: false, pending: Vec::new() });
+static STARTUP: Mutex<StartupQueue> = Mutex::new(StartupQueue {
+    ready: false,
+    pending: Vec::new(),
+});
 
 fn dispatch(app: &AppHandle, action: LaunchAction) {
     match action {
-        LaunchAction::Command(action) => { let _ = app.emit_to(island::LABEL, EVT_COMMAND, action); }
+        LaunchAction::Command(action) => {
+            let _ = app.emit_to(island::LABEL, EVT_COMMAND, action);
+        }
         LaunchAction::Cli(argv) => {
             if !crate::handle_cli(app, &argv) {
                 app.state::<AppState>().island.set_user_hidden(false);
@@ -60,7 +75,9 @@ fn dispatch(app: &AppHandle, action: LaunchAction) {
 
 pub fn launch(app: &AppHandle, argv: Vec<String>) {
     let action = STARTUP.lock().submit(LaunchAction::Cli(argv));
-    if let Some(action) = action { dispatch(app, action); }
+    if let Some(action) = action {
+        dispatch(app, action);
+    }
 }
 
 /// The frontend acknowledges that event listeners exist. Timers cannot
@@ -69,7 +86,9 @@ pub fn launch(app: &AppHandle, argv: Vec<String>) {
 pub fn island_frontend_ready(app: AppHandle) {
     let pending = STARTUP.lock().ready();
     let has_cli = pending.iter().any(|a| matches!(a, LaunchAction::Cli(_)));
-    for action in pending { dispatch(&app, action); }
+    for action in pending {
+        dispatch(&app, action);
+    }
     if !has_cli {
         crate::ipc_agent::maybe_open_welcome(&app);
     }
@@ -77,7 +96,9 @@ pub fn island_frontend_ready(app: AppHandle) {
 
 pub fn emit_command(app: &AppHandle, action: &str) {
     let action = STARTUP.lock().submit(LaunchAction::Command(action.into()));
-    if let Some(action) = action { dispatch(app, action); }
+    if let Some(action) = action {
+        dispatch(app, action);
+    }
 }
 
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -94,7 +115,10 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 let voice = app.state::<std::sync::Arc<crate::voice::VoiceManager>>();
                 if let Err(e) = voice.toggle() {
                     tracing::warn!("voice start failed: {e}");
-                    let _ = app.emit(crate::voice::EVT_STATE, serde_json::json!({ "state": "error", "error": e.to_string() }));
+                    let _ = app.emit(
+                        crate::voice::EVT_STATE,
+                        serde_json::json!({ "state": "error", "error": e.to_string() }),
+                    );
                 }
             } else if b.clipboard.as_ref() == Some(shortcut) {
                 emit_command(app, "toggle-clips");
@@ -103,7 +127,9 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = crate::area::open_picker(&handle) {
                         tracing::warn!("area picker failed: {e}");
-                        handle.state::<std::sync::Arc<crate::agent::Agent>>().post_report(e.to_string(), false);
+                        handle
+                            .state::<std::sync::Arc<crate::agent::Agent>>()
+                            .post_report(e.to_string(), false);
                         emit_command(&handle, "open-workspace");
                     }
                 });
@@ -117,14 +143,19 @@ fn parse(s: &str) -> Option<Shortcut> {
     if s.is_empty() {
         return None;
     }
-    s.parse::<Shortcut>().map_err(|e| tracing::warn!("bad shortcut {s:?}: {e}")).ok()
+    s.parse::<Shortcut>()
+        .map_err(|e| tracing::warn!("bad shortcut {s:?}: {e}"))
+        .ok()
 }
 
 /// (Re)register shortcuts; returns human-readable problems.
 pub fn apply(app: &AppHandle, cfg: &ShortcutSettings) -> Vec<String> {
     let gs = app.global_shortcut();
     let old = std::mem::take(&mut *BOUND.lock());
-    for sc in [old.workspace, old.voice, old.clipboard, old.area].into_iter().flatten() {
+    for sc in [old.workspace, old.voice, old.clipboard, old.area]
+        .into_iter()
+        .flatten()
+    {
         let _ = gs.unregister(sc);
     }
     let mut problems = Vec::new();
@@ -141,7 +172,9 @@ pub fn apply(app: &AppHandle, cfg: &ShortcutSettings) -> Vec<String> {
         };
         let norm = trimmed.to_lowercase().replace(' ', "");
         if !seen.insert(norm) {
-            problems.push(format!("{label}: «{trimmed}» уже назначено другому действию Джарвиса"));
+            problems.push(format!(
+                "{label}: «{trimmed}» уже назначено другому действию Джарвиса"
+            ));
             return None;
         }
         match gs.register(sc) {
@@ -174,12 +207,18 @@ mod tests {
     #[test]
     fn cold_launch_commands_are_delivered_once_when_listeners_exist() {
         let mut queue = StartupQueue::default();
-        assert!(queue.submit(LaunchAction::Command("open-workspace".into())).is_none());
-        assert!(queue.submit(LaunchAction::Cli(vec!["--settings".into()])).is_none());
+        assert!(queue
+            .submit(LaunchAction::Command("open-workspace".into()))
+            .is_none());
+        assert!(queue
+            .submit(LaunchAction::Cli(vec!["--settings".into()]))
+            .is_none());
         let pending = queue.ready();
         assert!(matches!(&pending[0], LaunchAction::Command(s) if s == "open-workspace"));
         assert!(matches!(&pending[1], LaunchAction::Cli(args) if args == &["--settings"]));
         assert!(queue.ready().is_empty());
-        assert!(queue.submit(LaunchAction::Command("toggle-workspace".into())).is_some());
+        assert!(queue
+            .submit(LaunchAction::Command("toggle-workspace".into()))
+            .is_some());
     }
 }

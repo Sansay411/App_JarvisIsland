@@ -30,7 +30,10 @@ pub fn chat_title(window_title: &str) -> String {
     }
     if t.ends_with(')') {
         if let Some(start) = t.rfind(" (") {
-            if t[start + 2..t.len() - 1].chars().all(|c| c.is_ascii_digit()) {
+            if t[start + 2..t.len() - 1]
+                .chars()
+                .all(|c| c.is_ascii_digit())
+            {
                 t.truncate(start);
             }
         }
@@ -43,11 +46,15 @@ pub fn is_saved_messages(window_title: &str) -> bool {
 }
 
 fn telegram_window() -> Option<winmgr::WindowInfo> {
-    winmgr::list_windows().into_iter().find(|w| w.process.eq_ignore_ascii_case("telegram.exe"))
+    winmgr::list_windows()
+        .into_iter()
+        .find(|w| w.process.eq_ignore_ascii_case("telegram.exe"))
 }
 
 fn telegram_exe() -> Option<std::path::PathBuf> {
-    let p = dirs::data_dir()?.join("Telegram Desktop").join("Telegram.exe");
+    let p = dirs::data_dir()?
+        .join("Telegram Desktop")
+        .join("Telegram.exe");
     p.is_file().then_some(p)
 }
 
@@ -56,7 +63,9 @@ fn ensure_window() -> AppResult<winmgr::WindowInfo> {
     if let Some(w) = telegram_window() {
         return Ok(w);
     }
-    let exe = telegram_exe().ok_or_else(|| AppError::not_found("Telegram Desktop не найден. Установите его и войдите в аккаунт."))?;
+    let exe = telegram_exe().ok_or_else(|| {
+        AppError::not_found("Telegram Desktop не найден. Установите его и войдите в аккаунт.")
+    })?;
     // A second start of Telegram.exe shows the running instance's window.
     apps::shell_open(&exe.to_string_lossy(), None, None)?;
     let start = Instant::now();
@@ -66,11 +75,15 @@ fn ensure_window() -> AppResult<winmgr::WindowInfo> {
             return Ok(w);
         }
     }
-    Err(AppError::Timeout("Окно Telegram не появилось за 10 секунд".into()))
+    Err(AppError::Timeout(
+        "Окно Telegram не появилось за 10 секунд".into(),
+    ))
 }
 
 fn current_title(hwnd: i64) -> String {
-    winmgr::describe(winmgr::to_hwnd(hwnd)).map(|w| w.title).unwrap_or_default()
+    winmgr::describe(winmgr::to_hwnd(hwnd))
+        .map(|w| w.title)
+        .unwrap_or_default()
 }
 
 fn wait_for(timeout: Duration, mut ok: impl FnMut() -> bool) -> bool {
@@ -95,9 +108,12 @@ pub struct Sent {
 /// clipboard and the previously active window.
 pub fn send_to_saved(paths: &[String]) -> AppResult<Sent> {
     for p in paths {
-        let m = std::fs::metadata(p).map_err(|_| AppError::not_found(format!("Файл не найден: {p}")))?;
+        let m = std::fs::metadata(p)
+            .map_err(|_| AppError::not_found(format!("Файл не найден: {p}")))?;
         if m.is_dir() {
-            return Err(AppError::invalid("Папку Telegram не отправит — сначала сожмите её в ZIP"));
+            return Err(AppError::invalid(
+                "Папку Telegram не отправит — сначала сожмите её в ZIP",
+            ));
         }
     }
     let previous = winmgr::foreground_window();
@@ -106,11 +122,17 @@ pub fn send_to_saved(paths: &[String]) -> AppResult<Sent> {
     let result = (|| -> AppResult<Sent> {
         clipboard::write_files(paths)?;
         winmgr::focus(win.hwnd)?;
-        if !wait_for(Duration::from_millis(1500), || winmgr::foreground_window().is_some_and(|f| f.hwnd == win.hwnd)) {
-            return Err(AppError::platform("Не удалось вывести окно Telegram на передний план"));
+        if !wait_for(Duration::from_millis(1500), || {
+            winmgr::foreground_window().is_some_and(|f| f.hwnd == win.hwnd)
+        }) {
+            return Err(AppError::platform(
+                "Не удалось вывести окно Telegram на передний план",
+            ));
         }
         input::key_chord("ctrl+0")?;
-        if !wait_for(Duration::from_millis(2500), || is_saved_messages(&current_title(win.hwnd))) {
+        if !wait_for(Duration::from_millis(2500), || {
+            is_saved_messages(&current_title(win.hwnd))
+        }) {
             let title = chat_title(&current_title(win.hwnd));
             return Err(AppError::platform(format!(
                 "Telegram не открыл «Избранное» (открыт чат «{title}»). Файлы не отправлены. Проверьте, что Telegram разблокирован и сочетание Ctrl+0 не переназначено."
@@ -118,15 +140,24 @@ pub fn send_to_saved(paths: &[String]) -> AppResult<Sent> {
         }
         input::key_chord("ctrl+v")?;
         // The send box appears after Telegram reads the files.
-        std::thread::sleep(Duration::from_millis(900 + 150 * paths.len().min(10) as u64));
+        std::thread::sleep(Duration::from_millis(
+            900 + 150 * paths.len().min(10) as u64,
+        ));
         // Still the same window and chat — otherwise Enter must not be pressed.
         let fg = winmgr::foreground_window();
-        if !fg.as_ref().is_some_and(|f| f.hwnd == win.hwnd) || !is_saved_messages(&current_title(win.hwnd)) {
-            return Err(AppError::platform("Окно Telegram потеряло фокус до отправки — файлы не отправлены"));
+        if !fg.as_ref().is_some_and(|f| f.hwnd == win.hwnd)
+            || !is_saved_messages(&current_title(win.hwnd))
+        {
+            return Err(AppError::platform(
+                "Окно Telegram потеряло фокус до отправки — файлы не отправлены",
+            ));
         }
         input::key_chord("enter")?;
         std::thread::sleep(Duration::from_millis(400));
-        Ok(Sent { count: paths.len(), chat: chat_title(&current_title(win.hwnd)) })
+        Ok(Sent {
+            count: paths.len(),
+            chat: chat_title(&current_title(win.hwnd)),
+        })
     })();
     // Telegram has read the clipboard by now: put the user's content back.
     std::thread::sleep(Duration::from_millis(250));

@@ -84,7 +84,11 @@ impl Serialize for AppError {
 #[cfg(windows)]
 impl From<windows::core::Error> for AppError {
     fn from(e: windows::core::Error) -> Self {
-        AppError::Platform(format!("Ошибка Windows API (0x{:08X}): {}", e.code().0, e.message()))
+        AppError::Platform(format!(
+            "Ошибка Windows API (0x{:08X}): {}",
+            e.code().0,
+            e.message()
+        ))
     }
 }
 

@@ -48,11 +48,19 @@ pub fn block(now: NaiveDateTime, events: &[CalEvent], reminders: &[Reminder]) ->
         if e.all_day {
             items.push(("00:00".into(), format!("весь день — {}", e.title.trim())));
         } else if e.end.as_str() > now_s.as_str() {
-            items.push((hm(&e.start).to_string(), format!("{}–{} {}", hm(&e.start), hm(&e.end), e.title.trim())));
+            items.push((
+                hm(&e.start).to_string(),
+                format!("{}–{} {}", hm(&e.start), hm(&e.end), e.title.trim()),
+            ));
         }
     }
-    for r in reminders.iter().filter(|r| !r.done && r.fired_at.is_none() && r.kind != "timer") {
-        let Ok(due) = DateTime::parse_from_rfc3339(&r.due_at) else { continue };
+    for r in reminders
+        .iter()
+        .filter(|r| !r.done && r.fired_at.is_none() && r.kind != "timer")
+    {
+        let Ok(due) = DateTime::parse_from_rfc3339(&r.due_at) else {
+            continue;
+        };
         let local = due.with_timezone(&Local).naive_local();
         if local.date() == today && local >= now {
             let t = local.format("%H:%M").to_string();
@@ -65,7 +73,11 @@ pub fn block(now: NaiveDateTime, events: &[CalEvent], reminders: &[Reminder]) ->
     let list = if items.is_empty() {
         "в планах и напоминаниях на сегодня пусто".to_string()
     } else {
-        let mut l = items.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join("; ");
+        let mut l = items
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect::<Vec<_>>()
+            .join("; ");
         if more > 0 {
             l.push_str(&format!("; и ещё {more}"));
         }
@@ -98,7 +110,10 @@ mod tests {
         assert!(due(at("2026-11-30 08:10"), None));
         assert!(due(at("2026-11-30 08:10"), Some("2026-11-29")));
         assert!(!due(at("2026-11-30 08:10"), Some("2026-11-30")));
-        assert!(!due(at("2026-11-30 02:00"), None), "night still belongs to yesterday");
+        assert!(
+            !due(at("2026-11-30 02:00"), None),
+            "night still belongs to yesterday"
+        );
         assert!(!due(at("2026-11-30 19:30"), None));
         assert_eq!(brief_day(at("2026-11-30 03:59")).to_string(), "2026-11-29");
     }
@@ -110,7 +125,12 @@ mod tests {
             ev("Созвон", "2026-11-30T09:00", "2026-11-30T09:30", false),
             ev("Спортзал", "2026-11-30T18:00", "2026-11-30T19:00", false),
             ev("День рождения мамы", "2026-11-30", "2026-12-01", true),
-            ev("Дизайн лендинга", "2026-11-30T12:00", "2026-11-30T14:00", false),
+            ev(
+                "Дизайн лендинга",
+                "2026-11-30T12:00",
+                "2026-11-30T14:00",
+                false,
+            ),
         ];
         let b = block(now, &events, &[]);
         assert!(!b.contains("Созвон"), "finished events are left out");

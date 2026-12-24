@@ -58,11 +58,15 @@ fn probe_shelf<T: Send + 'static>(
         Slot(slots)
     };
     let (tx, rx) = std::sync::mpsc::channel();
-    if std::thread::Builder::new().name("shelf-probe".into()).spawn(move || {
-        let result = probe();
-        drop(slot);
-        let _ = tx.send(result);
-    }).is_err() {
+    if std::thread::Builder::new()
+        .name("shelf-probe".into())
+        .spawn(move || {
+            let result = probe();
+            drop(slot);
+            let _ = tx.send(result);
+        })
+        .is_err()
+    {
         return ShelfProbe::Unchecked;
     }
     ShelfProbe::Probed(rx.recv_timeout(timeout).ok().and_then(Result::ok))
@@ -211,7 +215,13 @@ pub struct TtsRequestPayload {
 /// Focus session completion. Speaks directly via `VoiceManager::speak` when
 /// managed in Tauri state (emitting `"tts:state"` and `"voice:level"` without
 /// opening the microphone or double-firing `"tts:request"`).
-pub fn request_tts(app: &AppHandle, text: &str, voice: Option<String>, rate: Option<f32>, interrupt: bool) {
+pub fn request_tts(
+    app: &AppHandle,
+    text: &str,
+    voice: Option<String>,
+    rate: Option<f32>,
+    interrupt: bool,
+) {
     let clean = text.trim();
     if clean.is_empty() {
         return;
@@ -294,8 +304,9 @@ fn normalize_date(date: Option<String>) -> AppResult<Option<String>> {
         let d = Local::now().date_naive() + chrono::Duration::days(1);
         return Ok(Some(d.format("%Y-%m-%d").to_string()));
     }
-    let parsed = NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .map_err(|_| AppError::invalid(format!("Некорректная дата «{s}» (ожидается YYYY-MM-DD)")))?;
+    let parsed = NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| {
+        AppError::invalid(format!("Некорректная дата «{s}» (ожидается YYYY-MM-DD)"))
+    })?;
     Ok(Some(parsed.format("%Y-%m-%d").to_string()))
 }
 
@@ -369,7 +380,11 @@ impl Hub {
     /// Focus minutes and done tasks are XP: the island and the planner show
     /// the new level, streak and day at once.
     fn growth_changed(&self) {
-        if let Some(mentor) = self.app.as_ref().and_then(|app| app.try_state::<Arc<crate::mentor::Mentor>>()) {
+        if let Some(mentor) = self
+            .app
+            .as_ref()
+            .and_then(|app| app.try_state::<Arc<crate::mentor::Mentor>>())
+        {
             mentor.emit_state();
         }
     }
@@ -583,7 +598,9 @@ impl Hub {
         let resolved_title = if !title.trim().is_empty() {
             title.trim().to_string()
         } else if let Some(ref tid) = clean_task_id {
-            self.task_get(tid).map(|t| t.title).unwrap_or_else(|_| "Фокус-сессия".into())
+            self.task_get(tid)
+                .map(|t| t.title)
+                .unwrap_or_else(|_| "Фокус-сессия".into())
         } else {
             "Фокус-сессия".to_string()
         };
@@ -624,7 +641,8 @@ impl Hub {
                 cur.ends_at = None;
                 (cur.clone(), None)
             } else {
-                cur.ends_at = Some(Utc::now() + chrono::Duration::seconds(cur.remaining_sec as i64));
+                cur.ends_at =
+                    Some(Utc::now() + chrono::Duration::seconds(cur.remaining_sec as i64));
                 (cur.clone(), Some(gen))
             }
         };
@@ -650,7 +668,10 @@ impl Hub {
             1
         };
         let completed_at = Utc::now();
-        let local_date = completed_at.with_timezone(&Local).format("%Y-%m-%d").to_string();
+        let local_date = completed_at
+            .with_timezone(&Local)
+            .format("%Y-%m-%d")
+            .to_string();
         let id = uuid::Uuid::new_v4().to_string();
         self.store.with_conn(|conn| {
             conn.execute(
@@ -750,7 +771,13 @@ impl Hub {
                 let state = self.build_focus_state(None)?;
                 self.emit(EVT_FOCUS, &state);
                 if let Some(app) = &self.app {
-                    request_tts(app, "Сессия фокуса завершена. Отличная работа.", None, None, false);
+                    request_tts(
+                        app,
+                        "Сессия фокуса завершена. Отличная работа.",
+                        None,
+                        None,
+                        false,
+                    );
                 }
                 Ok(Some(true))
             }
@@ -804,7 +831,9 @@ impl Hub {
         for item in items.iter_mut().filter(|item| item.kind == "file") {
             if let ShelfProbe::Probed(meta) = shelf_metadata(Path::new(&item.value)) {
                 item.exists = meta.is_some();
-                item.size_bytes = item.size_bytes.or_else(|| meta.filter(|m| m.is_file()).map(|m| m.len()));
+                item.size_bytes = item
+                    .size_bytes
+                    .or_else(|| meta.filter(|m| m.is_file()).map(|m| m.len()));
             }
         }
         Ok(items)
@@ -834,13 +863,21 @@ impl Hub {
                 .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
                 .unwrap_or_default();
             let subtitle = if is_dir {
-                if parent.is_empty() { "Папка".to_string() } else { format!("Папка · {parent}") }
+                if parent.is_empty() {
+                    "Папка".to_string()
+                } else {
+                    format!("Папка · {parent}")
+                }
             } else {
                 let ext = path
                     .extension()
                     .map(|e| e.to_string_lossy().to_uppercase())
                     .unwrap_or_else(|| "ФАЙЛ".into());
-                if parent.is_empty() { ext } else { format!("{ext} · {parent}") }
+                if parent.is_empty() {
+                    ext
+                } else {
+                    format!("{ext} · {parent}")
+                }
             };
             let now = now_rfc3339();
             let item = self.store.with_conn(|conn| {
@@ -915,7 +952,11 @@ impl Hub {
             };
             ("url", lbl, "Ссылка".to_string())
         } else {
-            let first_line = clean.lines().find(|l| !l.trim().is_empty()).unwrap_or(&clean).trim();
+            let first_line = clean
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or(&clean)
+                .trim();
             let lbl = if first_line.chars().count() > 56 {
                 format!("{}…", first_line.chars().take(56).collect::<String>())
             } else {
@@ -1236,11 +1277,19 @@ impl Hub {
             return Err(AppError::invalid("Название сценария не может быть пустым"));
         }
         if clean_prompt.is_empty() {
-            return Err(AppError::invalid("Текст команды сценария не может быть пустым"));
+            return Err(AppError::invalid(
+                "Текст команды сценария не может быть пустым",
+            ));
         }
-        let clean_icon = if icon.trim().is_empty() { "zap".to_string() } else { icon.trim().to_string() };
+        let clean_icon = if icon.trim().is_empty() {
+            "zap".to_string()
+        } else {
+            icon.trim().to_string()
+        };
         let clean_sub = subtitle.trim().to_string();
-        let routine_id = id.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let routine_id = id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let now = now_rfc3339();
 
         self.store.with_conn(|conn| {
@@ -1291,7 +1340,9 @@ fn scan_git_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, max: usize) {
     if out.len() >= max {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in rd.flatten() {
         if out.len() >= max {
             break;
@@ -1301,7 +1352,8 @@ fn scan_git_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, max: usize) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.starts_with('.') || name == "node_modules" || name == "target" || name == "appdata" {
+        if name.starts_with('.') || name == "node_modules" || name == "target" || name == "appdata"
+        {
             continue;
         }
         if p.join(".git").exists() {
@@ -1327,12 +1379,18 @@ fn resolve_git_repo_key(path: &Path) -> Option<(PathBuf, String)> {
             if let Ok(raw) = std::fs::read_to_string(&dot_git) {
                 if let Some(gd) = raw.lines().find_map(|l| l.strip_prefix("gitdir:")) {
                     let gd_path = PathBuf::from(gd.trim());
-                    let resolved = if gd_path.is_absolute() { gd_path } else { dir.join(gd_path) };
+                    let resolved = if gd_path.is_absolute() {
+                        gd_path
+                    } else {
+                        dir.join(gd_path)
+                    };
                     // `.../.git/worktrees/<name>` -> common dir is parent.parent (`.../.git`)
                     let common = resolved
                         .parent()
                         .and_then(|p| {
-                            if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("worktrees")) {
+                            if p.file_name()
+                                .is_some_and(|n| n.eq_ignore_ascii_case("worktrees"))
+                            {
                                 p.parent().map(Path::to_path_buf)
                             } else {
                                 None
@@ -1420,7 +1478,8 @@ pub fn build_heatmap_from_daily(
         let (q1, q2, q3) = if max_val <= 4 {
             (1, 2, 3)
         } else {
-            let pick = |num: usize, den: usize| nonzero[(nonzero.len().saturating_sub(1) * num) / den];
+            let pick =
+                |num: usize, den: usize| nonzero[(nonzero.len().saturating_sub(1) * num) / den];
             let q1 = pick(1, 4).max(1);
             let q2 = pick(2, 4).max(q1 + 1);
             let q3 = pick(3, 4).max(q2 + 1);
@@ -1488,7 +1547,12 @@ mod tests {
     #[test]
     fn malformed_multibyte_timestamp_is_not_a_date() {
         assert!(super::parse_local_date("123456789я").is_none());
-        assert_eq!(super::parse_local_date("2026-12-11 15:30").unwrap().to_string(), "2026-12-11");
+        assert_eq!(
+            super::parse_local_date("2026-12-11 15:30")
+                .unwrap()
+                .to_string(),
+            "2026-12-11"
+        );
     }
     use super::*;
     use crate::ai::types::{ChatMessage, Role};
@@ -1504,12 +1568,24 @@ mod tests {
         assert!(hub.tasks_list().unwrap().is_empty());
 
         let t1 = hub
-            .task_add("Созвон с командой".into(), Some("2026-11-20".into()), Some("14:30".into()), Some("coral".into()))
+            .task_add(
+                "Созвон с командой".into(),
+                Some("2026-11-20".into()),
+                Some("14:30".into()),
+                Some("coral".into()),
+            )
             .unwrap();
         let t2 = hub
-            .task_add("Код-ревью".into(), Some("today".into()), Some("09:00".into()), Some("emerald".into()))
+            .task_add(
+                "Код-ревью".into(),
+                Some("today".into()),
+                Some("09:00".into()),
+                Some("emerald".into()),
+            )
             .unwrap();
-        let t3 = hub.task_add("Без даты".into(), None, None, Some("unknown-color".into())).unwrap();
+        let t3 = hub
+            .task_add("Без даты".into(), None, None, Some("unknown-color".into()))
+            .unwrap();
         assert_eq!(t3.color, "blue");
 
         let list = hub.tasks_list().unwrap();
@@ -1539,13 +1615,22 @@ mod tests {
     #[test]
     fn focus_countdown_pause_completion_and_linked_task() {
         let hub = test_hub();
-        let task = hub.task_add("Написать ядро хаба".into(), None, None, Some("amber".into())).unwrap();
+        let task = hub
+            .task_add(
+                "Написать ядро хаба".into(),
+                None,
+                None,
+                Some("amber".into()),
+            )
+            .unwrap();
 
         let idle = hub.focus_get().unwrap();
         assert!(!idle.active);
         assert_eq!(idle.completed_today, 0);
 
-        let started = hub.focus_start("".into(), 25, Some(task.id.clone())).unwrap();
+        let started = hub
+            .focus_start("".into(), 25, Some(task.id.clone()))
+            .unwrap();
         assert!(started.active);
         assert!(!started.paused);
         assert_eq!(started.title, "Написать ядро хаба");
@@ -1586,7 +1671,10 @@ mod tests {
     #[test]
     fn shelf_probe_returns_while_the_filesystem_is_still_waiting() {
         let (release, blocked) = std::sync::mpsc::channel();
-        let result = probe_shelf(&SHELF_PROBES, Duration::from_millis(10), move || Ok(blocked.recv().unwrap()));
+        let result = probe_shelf(&SHELF_PROBES, Duration::from_millis(10), move || {
+            blocked.recv().unwrap();
+            Ok(())
+        });
         assert!(matches!(result, ShelfProbe::Probed(None)));
         release.send(()).unwrap();
     }
@@ -1594,7 +1682,9 @@ mod tests {
     #[test]
     fn saturated_shelf_probes_leave_the_path_unchecked() {
         static FULL: Mutex<usize> = parking_lot::const_mutex(4);
-        let result = probe_shelf::<()>(&FULL, Duration::ZERO, || panic!("all probe slots are occupied"));
+        let result = probe_shelf::<()>(&FULL, Duration::ZERO, || {
+            panic!("all probe slots are occupied")
+        });
         assert!(matches!(result, ShelfProbe::Unchecked));
     }
 
@@ -1605,18 +1695,25 @@ mod tests {
         let missing = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("nonexistent_12345.bin");
 
         let added = hub
-            .shelf_add_files(vec![cargo_toml.display().to_string(), missing.display().to_string()])
+            .shelf_add_files(vec![
+                cargo_toml.display().to_string(),
+                missing.display().to_string(),
+            ])
             .unwrap();
         assert_eq!(added.len(), 2);
         assert!(added[0].exists);
         assert!(added[0].size_bytes.unwrap_or(0) > 50);
         assert!(!added[1].exists);
 
-        let url_item = hub.shelf_add_text("https://github.com/tauri-apps/tauri".into()).unwrap();
+        let url_item = hub
+            .shelf_add_text("https://github.com/tauri-apps/tauri".into())
+            .unwrap();
         assert_eq!(url_item.kind, "url");
         assert!(url_item.label.contains("github.com"));
 
-        let note = hub.shelf_add_text("Важная заметка для релиза".into()).unwrap();
+        let note = hub
+            .shelf_add_text("Важная заметка для релиза".into())
+            .unwrap();
         assert_eq!(note.kind, "text");
 
         assert_eq!(hub.shelf_list().unwrap().len(), 4);
@@ -1634,14 +1731,22 @@ mod tests {
         for d in 1..=5 {
             raw.insert(
                 NaiveDate::from_ymd_opt(2026, 10, d).unwrap(),
-                RawDayCounts { git_commits: d * 3, ..Default::default() },
+                RawDayCounts {
+                    git_commits: d * 3,
+                    ..Default::default()
+                },
             );
         }
         // 3-day streak ending yesterday (today has 0 so far -> streak should still be 3!)
         for back in 1..=3 {
             raw.insert(
                 today - chrono::Duration::days(back),
-                RawDayCounts { tasks_done: 1, focus_sessions: 1, focus_minutes: 25, ..Default::default() },
+                RawDayCounts {
+                    tasks_done: 1,
+                    focus_sessions: 1,
+                    focus_minutes: 25,
+                    ..Default::default()
+                },
             );
         }
         let hm = build_heatmap_from_daily("Павел".into(), today, &raw);
@@ -1658,11 +1763,27 @@ mod tests {
         settings.persona.user_name = "Алексей".into();
         store.save_settings(&settings).unwrap();
         store.create_conversation("c1").unwrap();
-        store.append_message("c1", &ChatMessage::text(Role::User, "запусти диагностику"), None, None).unwrap();
-        store.audit(Some("t1"), "window_layout", "moderate", "{}", "executed", Some("ok"));
+        store
+            .append_message(
+                "c1",
+                &ChatMessage::text(Role::User, "запусти диагностику"),
+                None,
+                None,
+            )
+            .unwrap();
+        store.audit(
+            Some("t1"),
+            "window_layout",
+            "moderate",
+            "{}",
+            "executed",
+            Some("ok"),
+        );
 
         let hub = Hub::new_headless(store).unwrap();
-        let task = hub.task_add("Проверить сборку".into(), None, None, None).unwrap();
+        let task = hub
+            .task_add("Проверить сборку".into(), None, None, None)
+            .unwrap();
         hub.task_toggle(&task.id).unwrap();
         hub.focus_start("Спринт".into(), 30, None).unwrap();
         hub.focus_complete().unwrap();
@@ -1684,15 +1805,37 @@ mod tests {
         let seeded = hub.routines_list().unwrap();
         assert_eq!(seeded.len(), 4);
         let titles: Vec<&str> = seeded.iter().map(|r| r.title.as_str()).collect();
-        assert_eq!(titles, ["Глубокая работа", "Утренний брифинг", "Порядок в окнах", "Диагностика ПК"]);
+        assert_eq!(
+            titles,
+            [
+                "Глубокая работа",
+                "Утренний брифинг",
+                "Порядок в окнах",
+                "Диагностика ПК"
+            ]
+        );
 
         let custom = hub
-            .routine_save(None, "Чистый стол".into(), "Свернуть всё".into(), "sparkles".into(), "Сверни лишние окна".into(), true)
+            .routine_save(
+                None,
+                "Чистый стол".into(),
+                "Свернуть всё".into(),
+                "sparkles".into(),
+                "Сверни лишние окна".into(),
+                true,
+            )
             .unwrap();
         assert_eq!(hub.routines_list().unwrap().len(), 5);
 
         let edited = hub
-            .routine_save(Some(custom.id.clone()), "Чистый экран".into(), "Обновлено".into(), "sparkles".into(), "Сверни всё".into(), false)
+            .routine_save(
+                Some(custom.id.clone()),
+                "Чистый экран".into(),
+                "Обновлено".into(),
+                "sparkles".into(),
+                "Сверни всё".into(),
+                false,
+            )
             .unwrap();
         assert_eq!(edited.title, "Чистый экран");
         assert!(!edited.autonomy);
@@ -1714,6 +1857,9 @@ mod tests {
         let single = collect_git_commits_from_roots(std::slice::from_ref(&manifest));
         let dup = collect_git_commits_from_roots(&[manifest, parent]);
         assert_eq!(single, dup);
-        assert!(single.values().sum::<u32>() > 0, "Expected real git commits in this repo");
+        assert!(
+            single.values().sum::<u32>() > 0,
+            "Expected real git commits in this repo"
+        );
     }
 }

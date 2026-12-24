@@ -71,11 +71,16 @@ pub struct GithubState {
 }
 
 pub fn saved_login(store: &Store) -> Option<String> {
-    store.kv_get(KV_LOGIN).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    store
+        .kv_get(KV_LOGIN)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn cached(store: &Store) -> Option<GithubActivity> {
-    store.kv_get(KV_CACHE).and_then(|s| serde_json::from_str(&s).ok())
+    store
+        .kv_get(KV_CACHE)
+        .and_then(|s| serde_json::from_str(&s).ok())
 }
 
 fn is_fresh(a: &GithubActivity) -> bool {
@@ -85,14 +90,24 @@ fn is_fresh(a: &GithubActivity) -> bool {
 
 /// Save (or clear, with an empty string) the login and fetch its calendar.
 pub fn set_login(store: &Store, login: &str) -> AppResult<GithubState> {
-    let login = login.trim().trim_start_matches('@').trim_start_matches("https://github.com/").trim_end_matches('/');
+    let login = login
+        .trim()
+        .trim_start_matches('@')
+        .trim_start_matches("https://github.com/")
+        .trim_end_matches('/');
     if login.is_empty() {
         store.kv_set(KV_LOGIN, "")?;
         store.kv_set(KV_CACHE, "")?;
-        return Ok(GithubState { login: None, activity: None, error: None });
+        return Ok(GithubState {
+            login: None,
+            activity: None,
+            error: None,
+        });
     }
     if !login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || login.len() > 39 {
-        return Err(AppError::invalid("Логин GitHub — латинские буквы, цифры и дефис"));
+        return Err(AppError::invalid(
+            "Логин GitHub — латинские буквы, цифры и дефис",
+        ));
     }
     store.kv_set(KV_LOGIN, login)?;
     store.kv_set(KV_CACHE, "")?;
@@ -105,8 +120,17 @@ pub fn state(store: &Store, force: bool) -> AppResult<GithubState> {
     let cache = cached(store);
     let mut login = saved_login(store);
     if !force {
-        if let Some(a) = cache.as_ref().filter(|a| is_fresh(a) && login.as_deref().is_none_or(|l| l.eq_ignore_ascii_case(&a.login))) {
-            return Ok(GithubState { login: Some(a.login.clone()), activity: Some(a.clone()), error: None });
+        if let Some(a) = cache.as_ref().filter(|a| {
+            is_fresh(a)
+                && login
+                    .as_deref()
+                    .is_none_or(|l| l.eq_ignore_ascii_case(&a.login))
+        }) {
+            return Ok(GithubState {
+                login: Some(a.login.clone()),
+                activity: Some(a.clone()),
+                error: None,
+            });
         }
     }
     let token = cli_token();
@@ -118,17 +142,29 @@ pub fn state(store: &Store, force: bool) -> AppResult<GithubState> {
         }
     }
     let Some(login) = login else {
-        return Ok(GithubState { login: None, activity: None, error: None });
+        return Ok(GithubState {
+            login: None,
+            activity: None,
+            error: None,
+        });
     };
     match fetch(&login, token.as_deref()) {
         Ok(a) => {
             store.kv_set(KV_CACHE, &serde_json::to_string(&a).unwrap_or_default())?;
-            Ok(GithubState { login: Some(login), activity: Some(a), error: None })
+            Ok(GithubState {
+                login: Some(login),
+                activity: Some(a),
+                error: None,
+            })
         }
         Err(e) => {
             tracing::warn!(%login, "github activity: {e}");
             let keep = cache.filter(|a| a.login.eq_ignore_ascii_case(&login));
-            Ok(GithubState { login: Some(login), activity: keep, error: Some(e.to_string()) })
+            Ok(GithubState {
+                login: Some(login),
+                activity: keep,
+                error: Some(e.to_string()),
+            })
         }
     }
 }
@@ -165,19 +201,27 @@ fn graphql(token: &str, query: &str, variables: Value) -> AppResult<Value> {
         .send()
         .map_err(|e| AppError::platform(format!("GitHub недоступен: {e}")))?;
     let status = res.status();
-    let v: Value = res.json().map_err(|e| AppError::platform(format!("GitHub: {e}")))?;
+    let v: Value = res
+        .json()
+        .map_err(|e| AppError::platform(format!("GitHub: {e}")))?;
     if !status.is_success() {
         return Err(AppError::platform(format!("GitHub ответил {status}")));
     }
     if let Some(err) = v["errors"].as_array().and_then(|a| a.first()) {
-        return Err(AppError::platform(format!("GitHub: {}", err["message"].as_str().unwrap_or("ошибка запроса"))));
+        return Err(AppError::platform(format!(
+            "GitHub: {}",
+            err["message"].as_str().unwrap_or("ошибка запроса")
+        )));
     }
     Ok(v["data"].clone())
 }
 
 fn viewer_login(token: &str) -> AppResult<String> {
     let d = graphql(token, "query { viewer { login } }", json!({}))?;
-    d["viewer"]["login"].as_str().map(str::to_string).ok_or_else(|| AppError::platform("GitHub не вернул логин"))
+    d["viewer"]["login"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| AppError::platform("GitHub не вернул логин"))
 }
 
 const CALENDAR: &str = "login name url avatarUrl(size: 96) contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount contributionLevel } } } }";
@@ -194,13 +238,26 @@ fn fetch(login: &str, token: Option<&str>) -> AppResult<GithubActivity> {
 
 fn fetch_graphql(login: &str, token: &str) -> AppResult<GithubActivity> {
     // The signed-in account itself: `viewer` counts private contributions.
-    let me = graphql(token, &format!("query {{ viewer {{ {CALENDAR} }} }}"), json!({}))?;
-    let user = if me["viewer"]["login"].as_str().is_some_and(|l| l.eq_ignore_ascii_case(login)) {
+    let me = graphql(
+        token,
+        &format!("query {{ viewer {{ {CALENDAR} }} }}"),
+        json!({}),
+    )?;
+    let user = if me["viewer"]["login"]
+        .as_str()
+        .is_some_and(|l| l.eq_ignore_ascii_case(login))
+    {
         me["viewer"].clone()
     } else {
-        let d = graphql(token, &format!("query($login: String!) {{ user(login: $login) {{ {CALENDAR} }} }}"), json!({ "login": login }))?;
+        let d = graphql(
+            token,
+            &format!("query($login: String!) {{ user(login: $login) {{ {CALENDAR} }} }}"),
+            json!({ "login": login }),
+        )?;
         if d["user"].is_null() {
-            return Err(AppError::not_found(format!("На GitHub нет пользователя «{login}»")));
+            return Err(AppError::not_found(format!(
+                "На GitHub нет пользователя «{login}»"
+            )));
         }
         d["user"].clone()
     };
@@ -224,9 +281,16 @@ fn fetch_graphql(login: &str, token: &str) -> AppResult<GithubActivity> {
     }
     let login = user["login"].as_str().unwrap_or(login).to_string();
     Ok(finish(GithubActivity {
-        name: user["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(&login).to_string(),
+        name: user["name"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&login)
+            .to_string(),
         avatar: user["avatarUrl"].as_str().and_then(avatar_data_url),
-        profile_url: user["url"].as_str().map(str::to_string).unwrap_or_else(|| format!("https://github.com/{login}")),
+        profile_url: user["url"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("https://github.com/{login}")),
         total: cal["totalContributions"].as_u64().unwrap_or(0) as u32,
         login,
         current_streak: 0,
@@ -245,12 +309,19 @@ fn fetch_public(login: &str) -> AppResult<GithubActivity> {
         .send()
         .map_err(|e| AppError::platform(format!("GitHub недоступен: {e}")))?;
     if res.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(AppError::not_found(format!("На GitHub нет пользователя «{login}»")));
+        return Err(AppError::not_found(format!(
+            "На GitHub нет пользователя «{login}»"
+        )));
     }
     if !res.status().is_success() {
-        return Err(AppError::platform(format!("GitHub ответил {}", res.status())));
+        return Err(AppError::platform(format!(
+            "GitHub ответил {}",
+            res.status()
+        )));
     }
-    let user: Value = res.json().map_err(|e| AppError::platform(format!("GitHub: {e}")))?;
+    let user: Value = res
+        .json()
+        .map_err(|e| AppError::platform(format!("GitHub: {e}")))?;
     let html = c
         .get(format!("https://github.com/users/{login}/contributions"))
         .send()
@@ -259,13 +330,24 @@ fn fetch_public(login: &str) -> AppResult<GithubActivity> {
         .map_err(|e| AppError::platform(format!("Календарь GitHub не загрузился: {e}")))?;
     let days = parse_calendar_html(&html);
     if days.is_empty() {
-        return Err(AppError::platform("GitHub изменил страницу календаря — не удалось прочитать вклад"));
+        return Err(AppError::platform(
+            "GitHub изменил страницу календаря — не удалось прочитать вклад",
+        ));
     }
     let login = user["login"].as_str().unwrap_or(login).to_string();
     Ok(finish(GithubActivity {
-        name: user["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(&login).to_string(),
-        avatar: user["avatar_url"].as_str().and_then(|u| avatar_data_url(&format!("{u}&s=96"))),
-        profile_url: user["html_url"].as_str().map(str::to_string).unwrap_or_else(|| format!("https://github.com/{login}")),
+        name: user["name"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&login)
+            .to_string(),
+        avatar: user["avatar_url"]
+            .as_str()
+            .and_then(|u| avatar_data_url(&format!("{u}&s=96"))),
+        profile_url: user["html_url"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("https://github.com/{login}")),
         total: days.iter().map(|d| d.count).sum(),
         login,
         current_streak: 0,
@@ -287,19 +369,33 @@ pub fn parse_calendar_html(html: &str) -> Vec<GithubDay> {
     let mut counts: HashMap<&str, u32> = HashMap::new();
     for part in html.split("<tool-tip").skip(1) {
         let Some(end) = part.find('>') else { continue };
-        let Some(id) = attr(&part[..end], "for") else { continue };
+        let Some(id) = attr(&part[..end], "for") else {
+            continue;
+        };
         let text = &part[end + 1..part.find("</tool-tip>").unwrap_or(part.len())];
-        let n = text.split_whitespace().next().and_then(|w| w.replace(',', "").parse().ok()).unwrap_or(0);
+        let n = text
+            .split_whitespace()
+            .next()
+            .and_then(|w| w.replace(',', "").parse().ok())
+            .unwrap_or(0);
         counts.insert(id, n);
     }
     let mut days = Vec::new();
     for part in html.split("<td").skip(1) {
         let Some(end) = part.find('>') else { continue };
         let tag = &part[..end];
-        let (Some(date), Some(level)) = (attr(tag, "data-date"), attr(tag, "data-level")) else { continue };
+        let (Some(date), Some(level)) = (attr(tag, "data-date"), attr(tag, "data-level")) else {
+            continue;
+        };
         let level: u8 = level.parse().unwrap_or(0);
-        let count = attr(tag, "id").and_then(|id| counts.get(id).copied()).unwrap_or(u32::from(level > 0));
-        days.push(GithubDay { date: date.to_string(), count, level: level.min(4) });
+        let count = attr(tag, "id")
+            .and_then(|id| counts.get(id).copied())
+            .unwrap_or(u32::from(level > 0));
+        days.push(GithubDay {
+            date: date.to_string(),
+            count,
+            level: level.min(4),
+        });
     }
     // The page lays cells out row by row (weekday by weekday).
     days.sort_by(|a, b| a.date.cmp(&b.date));
@@ -316,13 +412,19 @@ fn avatar_data_url(url: &str) -> Option<String> {
         .unwrap_or("image/png")
         .to_string();
     let bytes = res.bytes().ok()?;
-    (bytes.len() < 512 * 1024).then(|| format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    (bytes.len() < 512 * 1024).then(|| {
+        format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&bytes)
+        )
+    })
 }
 
 /// Streaks over the calendar; today with no contribution yet does not break one.
 fn finish(mut a: GithubActivity) -> GithubActivity {
     let today = Local::now().date_naive();
-    a.days.retain(|d| NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").is_ok_and(|x| x <= today));
+    a.days
+        .retain(|d| NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").is_ok_and(|x| x <= today));
     let (cur, best) = streaks(&a.days);
     a.current_streak = cur;
     a.longest_streak = best;
@@ -349,14 +451,28 @@ mod tests {
     use super::*;
 
     fn day(date: &str, count: u32) -> GithubDay {
-        GithubDay { date: date.into(), count, level: u8::from(count > 0) }
+        GithubDay {
+            date: date.into(),
+            count,
+            level: u8::from(count > 0),
+        }
     }
 
     #[test]
     fn streaks_forgive_an_empty_today() {
-        let d = [day("2026-11-14", 1), day("2026-11-15", 0), day("2026-11-16", 2), day("2026-11-17", 1), day("2026-11-18", 0)];
+        let d = [
+            day("2026-11-14", 1),
+            day("2026-11-15", 0),
+            day("2026-11-16", 2),
+            day("2026-11-17", 1),
+            day("2026-11-18", 0),
+        ];
         assert_eq!(streaks(&d), (2, 2));
-        let d = [day("2026-11-16", 2), day("2026-11-17", 0), day("2026-11-18", 0)];
+        let d = [
+            day("2026-11-16", 2),
+            day("2026-11-17", 0),
+            day("2026-11-18", 0),
+        ];
         assert_eq!(streaks(&d), (0, 1));
     }
 
@@ -366,10 +482,28 @@ mod tests {
     fn live_github_both_sources() {
         let login = std::env::var("JARVIS_GITHUB_LOGIN").expect("JARVIS_GITHUB_LOGIN");
         let public = fetch_public(&login).expect("public");
-        println!("public: {} {} total={} days={} streak={}/{} avatar={}", public.login, public.name, public.total, public.days.len(), public.current_streak, public.longest_streak, public.avatar.as_ref().map_or(0, String::len));
+        println!(
+            "public: {} {} total={} days={} streak={}/{} avatar={}",
+            public.login,
+            public.name,
+            public.total,
+            public.days.len(),
+            public.current_streak,
+            public.longest_streak,
+            public.avatar.as_ref().map_or(0, String::len)
+        );
         if let Some(t) = cli_token() {
             let gh = fetch_graphql(&login, &t).expect("graphql");
-            println!("gh: {} {} total={} days={} streak={}/{} last={:?}", gh.login, gh.name, gh.total, gh.days.len(), gh.current_streak, gh.longest_streak, gh.days.last());
+            println!(
+                "gh: {} {} total={} days={} streak={}/{} last={:?}",
+                gh.login,
+                gh.name,
+                gh.total,
+                gh.days.len(),
+                gh.current_streak,
+                gh.longest_streak,
+                gh.days.last()
+            );
             assert!(gh.total >= public.total);
         }
         assert!(public.days.len() > 360);
@@ -385,6 +519,20 @@ mod tests {
 <tool-tip id="t1" for="contribution-day-component-0-0" popover="manual" class="sr-only">No contributions on November 16th.</tool-tip>
 <tool-tip id="t2" for="contribution-day-component-0-1" popover="manual" class="sr-only">1,204 contributions on November 23rd.</tool-tip>"#;
         let days = parse_calendar_html(html);
-        assert_eq!(days, vec![GithubDay { date: "2025-11-16".into(), count: 0, level: 0 }, GithubDay { date: "2025-11-23".into(), count: 1204, level: 2 }]);
+        assert_eq!(
+            days,
+            vec![
+                GithubDay {
+                    date: "2025-11-16".into(),
+                    count: 0,
+                    level: 0
+                },
+                GithubDay {
+                    date: "2025-11-23".into(),
+                    count: 1204,
+                    level: 2
+                }
+            ]
+        );
     }
 }

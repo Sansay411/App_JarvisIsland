@@ -17,7 +17,10 @@ async fn learn_tool(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let store = ctx.state().store.clone();
     match str_arg(&args, "action") {
         "forget" => {
-            let id = args.get("id").and_then(Value::as_i64).ok_or_else(|| AppError::invalid("Нужен id урока"))?;
+            let id = args
+                .get("id")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| AppError::invalid("Нужен id урока"))?;
             if !learn::forget(&store, id)? {
                 return Ok(ToolOutput::fail("Такого урока нет", json!({ "id": id })));
             }
@@ -25,8 +28,13 @@ async fn learn_tool(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             Ok(ToolOutput::ok("Забыл этот урок", json!({ "id": id })))
         }
         "save" | "" => {
-            let kind = Kind::parse(str_arg(&args, "kind")).ok_or_else(|| AppError::invalid("kind: preference, hearing, alias или humor"))?;
-            let (heard, meant, text) = (str_arg(&args, "heard").trim(), str_arg(&args, "meant").trim(), str_arg(&args, "text").trim());
+            let kind = Kind::parse(str_arg(&args, "kind"))
+                .ok_or_else(|| AppError::invalid("kind: preference, hearing, alias или humor"))?;
+            let (heard, meant, text) = (
+                str_arg(&args, "heard").trim(),
+                str_arg(&args, "meant").trim(),
+                str_arg(&args, "text").trim(),
+            );
             let (key, value, note) = match kind {
                 Kind::Hearing => (heard, meant, ""),
                 Kind::Alias => (heard, meant, text),
@@ -35,7 +43,10 @@ async fn learn_tool(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             // An alias for a device or room of the smart home works in the
             // tool calls themselves, not only in the prompt.
             let scope = if kind == Kind::Alias {
-                ctx.app.try_state::<Arc<crate::mcp::Hub>>().and_then(|h| h.home_alias_scope(value)).unwrap_or_default()
+                ctx.app
+                    .try_state::<Arc<crate::mcp::Hub>>()
+                    .and_then(|h| h.home_alias_scope(value))
+                    .unwrap_or_default()
             } else {
                 String::new()
             };
@@ -46,9 +57,14 @@ async fn learn_tool(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 Kind::Alias => format!("Запомнил: «{key}» — это «{value}»"),
                 _ => format!("Учту: {value}"),
             };
-            Ok(ToolOutput::ok(summary, json!({ "id": saved.id, "existing": saved.existing })))
+            Ok(ToolOutput::ok(
+                summary,
+                json!({ "id": saved.id, "existing": saved.existing }),
+            ))
         }
-        other => Err(AppError::invalid(format!("Неизвестное действие «{other}»: save или forget"))),
+        other => Err(AppError::invalid(format!(
+            "Неизвестное действие «{other}»: save или forget"
+        ))),
     }
 }
 
@@ -66,7 +82,12 @@ async fn persona_set(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let store = ctx.state().store.clone();
     let mut s = store.settings();
     let mut changed = Vec::new();
-    if let Some(style) = args.get("style").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()) {
+    if let Some(style) = args
+        .get("style")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
         if !STYLES.contains(&style) {
             return Err(AppError::invalid(format!("Манера: {}", STYLES.join(", "))));
         }
@@ -78,12 +99,21 @@ async fn persona_set(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         s.persona.humor = h;
         changed.push(format!("юмор {h}%"));
     }
-    if let Some(a) = args.get("address").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()) {
+    if let Some(a) = args
+        .get("address")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
         if a != "ty" && a != "vy" {
             return Err(AppError::invalid("address: ty или vy"));
         }
         s.persona.address = a.to_string();
-        changed.push(if a == "vy" { "на «вы»".to_string() } else { "на «ты»".to_string() });
+        changed.push(if a == "vy" {
+            "на «вы»".to_string()
+        } else {
+            "на «ты»".to_string()
+        });
     }
     if let Some(n) = args.get("user_name").and_then(Value::as_str) {
         let n = n.trim();
@@ -91,12 +121,20 @@ async fn persona_set(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             return Err(AppError::invalid("Слишком длинное имя"));
         }
         s.persona.user_name = n.to_string();
-        changed.push(if n.is_empty() { "без имени".to_string() } else { format!("имя «{n}»") });
+        changed.push(if n.is_empty() {
+            "без имени".to_string()
+        } else {
+            format!("имя «{n}»")
+        });
     }
     if changed.is_empty() {
         let p = &s.persona;
         return Ok(ToolOutput::ok(
-            format!("Сейчас: манера «{}», юмор {}%", style_word(&p.style), p.humor),
+            format!(
+                "Сейчас: манера «{}», юмор {}%",
+                style_word(&p.style),
+                p.humor
+            ),
             json!({ "style": p.style, "humor": p.humor, "address": p.address, "userName": p.user_name }),
         ));
     }

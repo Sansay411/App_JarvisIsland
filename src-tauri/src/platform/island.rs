@@ -54,7 +54,10 @@ struct ScreenRect {
 
 impl ScreenRect {
     fn contains(&self, p: POINT, margin: i32) -> bool {
-        p.x >= self.l - margin && p.x < self.r + margin && p.y >= self.t - margin && p.y < self.b + margin
+        p.x >= self.l - margin
+            && p.x < self.r + margin
+            && p.y >= self.t - margin
+            && p.y < self.b + margin
     }
 
     /// Chebyshev distance from the rect edge (0 when inside).
@@ -69,7 +72,12 @@ impl ScreenRect {
     fn approach_zone(&self, scale: f64) -> ScreenRect {
         let side = (140.0 * scale) as i32;
         let below = (220.0 * scale) as i32;
-        ScreenRect { l: self.l - side, t: self.t, r: self.r + side, b: self.b + below }
+        ScreenRect {
+            l: self.l - side,
+            t: self.t,
+            r: self.r + side,
+            b: self.b + below,
+        }
     }
 }
 
@@ -114,7 +122,12 @@ impl Island {
             window,
             app,
             hwnd,
-            shape: Mutex::new(ShapeRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }),
+            shape: Mutex::new(ShapeRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            }),
             placement: Mutex::new(Placement::default()),
             screen_rect: Mutex::new(ScreenRect::default()),
             hidden_for_fullscreen: AtomicBool::new(false),
@@ -178,7 +191,12 @@ impl Island {
         self.window.set_position(PhysicalPosition::new(x, y))?;
         self.window.set_size(LogicalSize::new(CANVAS_W, CANVAS_H))?;
         self.window.set_position(PhysicalPosition::new(x, y))?;
-        *self.placement.lock() = Placement { x, y, scale, monitor: mon.id };
+        *self.placement.lock() = Placement {
+            x,
+            y,
+            scale,
+            monitor: mon.id,
+        };
         self.recompute_screen_rect();
         tracing::info!(x, y, scale, "island placed on {}", mon.name);
         Ok(())
@@ -205,29 +223,44 @@ impl Island {
     }
 
     pub fn is_visible(&self) -> bool {
-        !self.hidden_for_fullscreen.load(Ordering::Relaxed) && !self.hidden_by_user.load(Ordering::Relaxed)
+        !self.hidden_for_fullscreen.load(Ordering::Relaxed)
+            && !self.hidden_by_user.load(Ordering::Relaxed)
     }
 
     fn apply_visibility(&self, reason: &'static str) {
         let visible = self.is_visible();
-        let res = if visible { self.window.show() } else { self.window.hide() };
+        let res = if visible {
+            self.window.show()
+        } else {
+            self.window.hide()
+        };
         if let Err(e) = res {
             tracing::warn!("island visibility change failed: {e}");
         }
-        let _ = self.app.emit_to(LABEL, EVT_PRESENCE, PresenceEvent { visible, reason });
+        let _ = self
+            .app
+            .emit_to(LABEL, EVT_PRESENCE, PresenceEvent { visible, reason });
     }
 
     /// (monitor, centre x, bottom y of the resting island) in physical px.
     pub fn monitor_and_center(&self) -> (isize, i32, i32) {
         let p = *self.placement.lock();
-        (p.monitor, p.x + (CANVAS_W * p.scale / 2.0) as i32, p.y + (34.0 * p.scale).round() as i32)
+        (
+            p.monitor,
+            p.x + (CANVAS_W * p.scale / 2.0) as i32,
+            p.y + (34.0 * p.scale).round() as i32,
+        )
     }
 
     /// A maximised window's title bar sits under the island: the frontend
     /// shrinks the resting island to a thin lip so it doesn't cover controls.
     pub fn set_top_covered(&self, covered: bool) {
         if self.top_covered.swap(covered, Ordering::Relaxed) != covered {
-            let _ = self.app.emit_to(LABEL, EVT_CONTEXT, serde_json::json!({ "topCovered": covered }));
+            let _ = self.app.emit_to(
+                LABEL,
+                EVT_CONTEXT,
+                serde_json::json!({ "topCovered": covered }),
+            );
         }
     }
 
@@ -323,7 +356,10 @@ impl Island {
 
     fn track_loop(&self) {
         let mut interactive = false;
-        let mut last = PointerEvent { inside: false, drag_approach: false };
+        let mut last = PointerEvent {
+            inside: false,
+            drag_approach: false,
+        };
         let mut was_down = false;
         let mut press_inside = false;
         let mut catcher_shown = false;
@@ -334,7 +370,11 @@ impl Island {
                     let _ = self.window.set_ignore_cursor_events(true);
                     interactive = false;
                 }
-                std::thread::sleep(Duration::from_millis(if self.is_visible() { 30 } else { 250 }));
+                std::thread::sleep(Duration::from_millis(if self.is_visible() {
+                    30
+                } else {
+                    250
+                }));
                 continue;
             }
 
@@ -371,10 +411,9 @@ impl Island {
             // Keep capturing while a press that began on the island is held
             // (slider drags may leave the shape).
             let want = inside || drag_approach || (down && press_inside);
-            if want != interactive
-                && self.window.set_ignore_cursor_events(!want).is_ok() {
-                    interactive = want;
-                }
+            if want != interactive && self.window.set_ignore_cursor_events(!want).is_ok() {
+                interactive = want;
+            }
 
             // A file drag is near: cover the island with the drop catcher
             // until the button is released.
@@ -390,13 +429,25 @@ impl Island {
                 if let Ok(hwnd) = self.window.hwnd() {
                     let app = self.app.clone();
                     let hwnd = hwnd.0 as isize;
-                    let _ = self.app.run_on_main_thread(move || super::drop_target::cover(&app, LABEL, HWND(hwnd as _), show));
+                    let _ = self.app.run_on_main_thread(move || {
+                        super::drop_target::cover(&app, LABEL, HWND(hwnd as _), show)
+                    });
                 }
             }
 
-            let ev = PointerEvent { inside, drag_approach };
+            let ev = PointerEvent {
+                inside,
+                drag_approach,
+            };
             if ev != last {
-                tracing::debug!(inside, drag_approach, x = pt.x, y = pt.y, ?rect, "island pointer");
+                tracing::debug!(
+                    inside,
+                    drag_approach,
+                    x = pt.x,
+                    y = pt.y,
+                    ?rect,
+                    "island pointer"
+                );
                 let _ = self.app.emit_to(LABEL, EVT_POINTER, ev);
                 last = ev;
             }
@@ -424,7 +475,10 @@ impl Island {
 /// True while the foreground thread is in a window move/size modal loop.
 fn foreground_in_move_size() -> bool {
     unsafe {
-        let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
         GetGUIThreadInfo(0, &mut info).is_ok() && (info.flags & GUI_INMOVESIZE).0 != 0
     }
 }

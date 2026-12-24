@@ -12,11 +12,18 @@ impl Rect {
     pub fn intersection(self, other: Self) -> Option<Self> {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
-        let right = (i64::from(self.x) + i64::from(self.width)).min(i64::from(other.x) + i64::from(other.width));
-        let bottom = (i64::from(self.y) + i64::from(self.height)).min(i64::from(other.y) + i64::from(other.height));
+        let right = (i64::from(self.x) + i64::from(self.width))
+            .min(i64::from(other.x) + i64::from(other.width));
+        let bottom = (i64::from(self.y) + i64::from(self.height))
+            .min(i64::from(other.y) + i64::from(other.height));
         let width = right - i64::from(x);
         let height = bottom - i64::from(y);
-        (width > 0 && height > 0).then_some(Self { x, y, width: width as i32, height: height as i32 })
+        (width > 0 && height > 0).then_some(Self {
+            x,
+            y,
+            width: width as i32,
+            height: height as i32,
+        })
     }
 }
 

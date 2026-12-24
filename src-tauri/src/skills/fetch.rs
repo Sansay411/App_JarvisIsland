@@ -33,7 +33,9 @@ fn is_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
 pub fn validate_public_url(raw: &str) -> AppResult<Url> {
     let text = raw.trim();
     if text.is_empty() || text.len() > MAX_URL_LEN {
-        return Err(AppError::invalid("Укажите корректную HTTP(S)-ссылку на SKILL.md"));
+        return Err(AppError::invalid(
+            "Укажите корректную HTTP(S)-ссылку на SKILL.md",
+        ));
     }
     let url = Url::parse(text).map_err(|_| AppError::invalid("Некорректная ссылка на навык"))?;
     let public = match url.host() {
@@ -96,7 +98,9 @@ pub fn resolve_skill_urls(raw: &str) -> AppResult<Vec<String>> {
             }
             "tree" => {
                 if segs.len() < 4 {
-                    return Err(AppError::invalid("Ссылка GitHub должна указывать на ветку или папку"));
+                    return Err(AppError::invalid(
+                        "Ссылка GitHub должна указывать на ветку или папку",
+                    ));
                 }
                 let branch = segs[3];
                 let rest = if segs.len() > 4 {
@@ -129,7 +133,10 @@ pub fn resolve_skill_urls(raw: &str) -> AppResult<Vec<String>> {
     }
 
     if host == "gist.github.com" && segs.len() >= 2 {
-        return Ok(vec![format!("https://gist.githubusercontent.com/{}/{}/raw", segs[0], segs[1])]);
+        return Ok(vec![format!(
+            "https://gist.githubusercontent.com/{}/{}/raw",
+            segs[0], segs[1]
+        )]);
     }
 
     Ok(vec![url.to_string()])
@@ -147,7 +154,12 @@ pub fn validate_text_payload(content_type: Option<&str>, bytes: &[u8]) -> AppRes
         )));
     }
     if let Some(ct) = content_type {
-        let mime = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let mime = ct
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         let allowed = mime.is_empty()
             || mime == "text/plain"
             || mime == "text/markdown"
@@ -160,12 +172,18 @@ pub fn validate_text_payload(content_type: Option<&str>, bytes: &[u8]) -> AppRes
         }
     }
     if bytes.contains(&0) {
-        return Err(AppError::invalid("Файл не похож на текст (обнаружены бинарные данные)"));
+        return Err(AppError::invalid(
+            "Файл не похож на текст (обнаружены бинарные данные)",
+        ));
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| AppError::invalid("Файл должен быть в кодировке UTF-8"))?;
     let head = text.trim_start_matches('\u{feff}').trim_start();
-    let lower_head: String = head.chars().take(32).collect::<String>().to_ascii_lowercase();
+    let lower_head: String = head
+        .chars()
+        .take(32)
+        .collect::<String>()
+        .to_ascii_lowercase();
     if lower_head.starts_with("<!doctype html") || lower_head.starts_with("<html") {
         return Err(AppError::invalid(
             "По ссылке открылась HTML-страница вместо текста SKILL.md",
@@ -175,7 +193,10 @@ pub fn validate_text_payload(content_type: Option<&str>, bytes: &[u8]) -> AppRes
 }
 
 /// Download a `SKILL.md` text file from a public URL. Returns `(resolved_url, text)`.
-pub async fn fetch_skill_text(input_url: &str, cancel: &CancellationToken) -> AppResult<(String, String)> {
+pub async fn fetch_skill_text(
+    input_url: &str,
+    cancel: &CancellationToken,
+) -> AppResult<(String, String)> {
     let candidates = resolve_skill_urls(input_url)?;
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 5 {
@@ -196,7 +217,10 @@ pub async fn fetch_skill_text(input_url: &str, cancel: &CancellationToken) -> Ap
     for (idx, candidate) in candidates.iter().enumerate() {
         let req = client
             .get(candidate)
-            .header(reqwest::header::ACCEPT, "text/plain, text/markdown;q=0.9, */*;q=0.1")
+            .header(
+                reqwest::header::ACCEPT,
+                "text/plain, text/markdown;q=0.9, */*;q=0.1",
+            )
             .send();
         let mut resp = tokio::select! {
             _ = cancel.cancelled() => return Err(AppError::Cancelled),
@@ -211,7 +235,9 @@ pub async fn fetch_skill_text(input_url: &str, cancel: &CancellationToken) -> Ap
 
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_FOUND && idx + 1 < candidates.len() {
-            last_err = Some(AppError::not_found("Файл SKILL.md по этой ссылке не найден (404)"));
+            last_err = Some(AppError::not_found(
+                "Файл SKILL.md по этой ссылке не найден (404)",
+            ));
             continue;
         }
         if !status.is_success() {
@@ -266,7 +292,8 @@ mod tests {
     #[test]
     fn converts_github_blob_raw_tree_and_repo_urls() {
         assert_eq!(
-            resolve_skill_urls("https://github.com/acme/tools/blob/main/skills/report/SKILL.md").unwrap(),
+            resolve_skill_urls("https://github.com/acme/tools/blob/main/skills/report/SKILL.md")
+                .unwrap(),
             vec!["https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"]
         );
         assert_eq!(
@@ -289,11 +316,15 @@ mod tests {
             ]
         );
         assert_eq!(
-            resolve_skill_urls("https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md").unwrap(),
+            resolve_skill_urls(
+                "https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"
+            )
+            .unwrap(),
             vec!["https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"]
         );
         assert_eq!(
-            resolve_skill_urls("https://raw.githubusercontent.com/acme/tools/main/skills/report").unwrap(),
+            resolve_skill_urls("https://raw.githubusercontent.com/acme/tools/main/skills/report")
+                .unwrap(),
             vec!["https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"]
         );
     }
@@ -319,12 +350,20 @@ mod tests {
 
     #[test]
     fn validates_text_payload_and_size_cap() {
-        assert!(validate_text_payload(Some("text/plain; charset=utf-8"), b"# Skill\nSteps").is_ok());
-        assert!(validate_text_payload(Some("text/markdown"), b"---\nname: Test\n---\nBody").is_ok());
+        assert!(
+            validate_text_payload(Some("text/plain; charset=utf-8"), b"# Skill\nSteps").is_ok()
+        );
+        assert!(
+            validate_text_payload(Some("text/markdown"), b"---\nname: Test\n---\nBody").is_ok()
+        );
         assert!(validate_text_payload(Some("text/html"), b"<html>nope</html>").is_err());
-        assert!(validate_text_payload(Some("text/plain"), b"<!DOCTYPE html><html></html>").is_err());
+        assert!(
+            validate_text_payload(Some("text/plain"), b"<!DOCTYPE html><html></html>").is_err()
+        );
         assert!(validate_text_payload(Some("image/png"), b"\x89PNG").is_err());
         assert!(validate_text_payload(None, b"abc\0def").is_err());
-        assert!(validate_text_payload(Some("text/plain"), &vec![b'a'; MAX_FETCH_BYTES + 1]).is_err());
+        assert!(
+            validate_text_payload(Some("text/plain"), &vec![b'a'; MAX_FETCH_BYTES + 1]).is_err()
+        );
     }
 }
