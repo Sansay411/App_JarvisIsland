@@ -6,6 +6,7 @@
 //! after writing (exists, non-empty, readable) before «готово» is reported.
 
 pub mod archive;
+mod image_ops;
 pub mod media;
 pub mod telegram;
 #[cfg(windows)]
