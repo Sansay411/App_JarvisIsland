@@ -19,11 +19,11 @@
   --card: #ffffff;
   --ink: #16161a;
   --ink-2: #4a4b52;
-  --ink-3: #85868e;
+  --ink-3: #666870;
   --line: rgba(22, 22, 26, 0.09);
   --amber: #ffb23f;
   --amber-hi: #ffc566;
-  --amber-ink: #b86a07;
+  --amber-ink: #995400;
   --on-amber: #1d1405;
   --ok: #1f1f23;
   --night: #0d0e12;
@@ -56,7 +56,7 @@ h1 { font-size: clamp(40px, 6.6vw, 80px); letter-spacing: -0.045em; }
 h2 { font-size: clamp(30px, 4.2vw, 50px); max-width: 18ch; }
 h3 { font-size: 21px; letter-spacing: -0.015em; line-height: 1.25; font-weight: 600; }
 p { margin: 0; }
-.amber { color: var(--amber-ink); background: linear-gradient(180deg, #f5a22a, #d97a0c); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.amber { color: var(--amber-ink); background: linear-gradient(180deg, #b86604, #8f4d00); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .center { text-align: center; }
 .fine { color: var(--ink-3); font-size: 14px; }
 .fine a { color: var(--amber-ink); font-weight: 600; }
@@ -117,7 +117,7 @@ p { margin: 0; }
 
 /* ---------- the island: black, like the real notch ---------- */
 .island {
-  --ink: #f2f2f0; --ink-2: #a4a4aa; --ink-3: #6c6c74; --g1: #17171b; --g4: #2a2a31; --ok: #7cd992;
+  --ink: #f2f2f0; --ink-2: #a4a4aa; --ink-3: #9696a2; --g1: #17171b; --g4: #2a2a31; --ok: #7cd992;
   --amber-hi: #ffd88f; --amber-lo: #e2861c;
   position: fixed; top: 0; left: 50%; z-index: 60;
   width: 174px; height: 36px;
@@ -458,7 +458,7 @@ p { margin: 0; }
   height: 52px; padding: 0 18px; border-radius: 12px; border: 0; outline: 0;
   background: var(--bg); color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--line);
 }
-.modal-form input[type="email"]:focus { box-shadow: inset 0 0 0 2px var(--amber); background: #fff; }
+.modal-form input[type="email"]:focus { box-shadow: inset 0 0 0 2px var(--amber-ink); background: #fff; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .wait-msg { min-height: 22px; font-size: 14.5px; }
 .wait-msg.ok { color: #1e7a3b; }
