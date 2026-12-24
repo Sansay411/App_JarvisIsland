@@ -319,7 +319,7 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
     // An MCP tool is high only when its server calls it destructive. Sending
     // a file to Telegram leaves the computer, so it is always asked about.
     // Installing a remote skill requires reviewing its preview every time.
-    matches!(tool, "input_key" | "input_click" | "ui_act" | "shell_run" | "connect_service" | "skill_install" | "open_target")
+    matches!(tool, "input_key" | "input_click" | "ui_act" | "shell_run" | "terminal_open" | "connect_service" | "skill_install" | "open_target")
         || tool.starts_with(crate::mcp::PREFIX)
         || (tool == "file_action" && args.get("action").and_then(Value::as_str) == Some("telegram"))
 }
@@ -2082,6 +2082,11 @@ mod tests {
     #[test]
     fn high_risk_open_target_stays_confirmed_in_full_control() {
         assert!(still_confirmed("open_target", &serde_json::json!({"target": "C:\\tools\\setup.exe"})));
+    }
+
+    #[test]
+    fn high_risk_terminal_open_stays_confirmed_in_full_control() {
+        assert!(still_confirmed("terminal_open", &serde_json::json!({"command": "Remove-Item -Recurse C:\\tmp"})));
     }
 
     #[test]
