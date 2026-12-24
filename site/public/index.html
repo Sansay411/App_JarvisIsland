@@ -366,7 +366,8 @@
     <img src="/img/medal.webp" width="640" height="640" alt="">
     <h3 data-i18n="wait.title">Pro скоро откроется</h3>
     <p data-i18n="wait.lead">Оставьте почту, и мы напишем один раз, когда Pro можно будет купить.</p>
-    <input type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+    <label for="waitEmail" class="sr-only" data-i18n="wait.emailLabel">Электронная почта</label>
+    <input id="waitEmail" type="email" name="email" required autocomplete="email" placeholder="you@example.com">
     <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
     <button class="btn btn-amber btn-block" type="submit" data-i18n="wait.cta">Сообщить мне</button>
     <p class="wait-msg" id="waitMsg" role="status"></p>

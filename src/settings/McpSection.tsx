@@ -3,7 +3,7 @@
 // Credential Manager; this page only ever sees their names.
 
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
@@ -188,7 +188,7 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
     <div className="mcp-form">
       {d.note && <p className="note">{d.note}</p>}
       <Row label="Название">
-        <input value={d.name} placeholder="Например, GitHub" onChange={(e) => patch({ name: e.target.value })} />
+        {({ id }) => <input id={id} value={d.name} placeholder="Например, GitHub" onChange={(e) => patch({ name: e.target.value })} />}
       </Row>
       <Row label="Где работает" hint="Локальный сервер — программа на этом компьютере. Удалённый — адрес Streamable HTTP.">
         <Segmented
@@ -204,54 +204,68 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
       {d.kind === "stdio" ? (
         <>
           <Row label="Команда" hint="npx, uvx, docker или полный путь к программе.">
-            <input className="mono" value={d.command} spellCheck={false} onChange={(e) => patch({ command: e.target.value })} />
+            {({ id, hintId }) => (
+              <input id={id} aria-describedby={hintId} className="mono" value={d.command} spellCheck={false} onChange={(e) => patch({ command: e.target.value })} />
+            )}
           </Row>
           <Row label="Аргументы" hint="По одному на строку — пути с пробелами так не ломаются. Переменные вида %USERPROFILE% раскрываются.">
-            <textarea className="mono" rows={3} value={d.args} spellCheck={false} onChange={(e) => patch({ args: e.target.value })} />
+            {({ id, hintId }) => (
+              <textarea id={id} aria-describedby={hintId} className="mono" rows={3} value={d.args} spellCheck={false} onChange={(e) => patch({ args: e.target.value })} />
+            )}
           </Row>
           <Row label="Рабочая папка" hint="Необязательно. По умолчанию — папка пользователя.">
-            <input className="mono" value={d.cwd} spellCheck={false} onChange={(e) => patch({ cwd: e.target.value })} />
+            {({ id, hintId }) => (
+              <input id={id} aria-describedby={hintId} className="mono" value={d.cwd} spellCheck={false} onChange={(e) => patch({ cwd: e.target.value })} />
+            )}
           </Row>
         </>
       ) : (
         <Row label="Адрес">
-          <input
-            className="mono"
-            value={d.url}
-            spellCheck={false}
-            placeholder="https://…/mcp"
-            // Saved headers stay with the address they were entered for.
-            onChange={(e) => patch({ url: e.target.value, ...(d.secrets === null && !sameOrigin(initial.url, e.target.value) ? { secrets: "" } : {}) })}
-          />
+          {({ id }) => (
+            <input
+              id={id}
+              className="mono"
+              value={d.url}
+              spellCheck={false}
+              placeholder="https://…/mcp"
+              // Saved headers stay with the address they were entered for.
+              onChange={(e) => patch({ url: e.target.value, ...(d.secrets === null && !sameOrigin(initial.url, e.target.value) ? { secrets: "" } : {}) })}
+            />
+          )}
         </Row>
       )}
       <Row
         label={d.kind === "stdio" ? "Переменные окружения" : "Заголовки"}
         hint={`${d.kind === "stdio" ? "ИМЯ=значение" : "Имя: значение"}, по одной на строку. Хранятся в ${platformCopy.keyStoreLocation}.`}
+        group={d.secrets === null}
       >
-        {d.secrets === null ? (
-          <div className="inline">
-            <span className="ok-text">Сохранены: {d.storedKeys.join(", ")}</span>
-            <button className="btn" onClick={() => patch({ secrets: "" })}>
-              Заменить
-            </button>
-          </div>
-        ) : (
-          <div className="row-control-stack">
-            <textarea
-              className="mono"
-              rows={2}
-              value={d.secrets}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={d.kind === "stdio" ? "GITHUB_TOKEN=…" : "Authorization: Bearer …"}
-              onChange={(e) => patch({ secrets: e.target.value })}
-            />
-            {d.kind === "http" && d.storedKeys.length > 0 && !sameOrigin(initial.url, d.url) && (
-              <span className="note">Адрес изменился, поэтому сохранённые заголовки не переносятся. Введите их заново.</span>
-            )}
-          </div>
-        )}
+        {({ id, hintId }) =>
+          d.secrets === null ? (
+            <div className="inline">
+              <span className="ok-text">Сохранены: {d.storedKeys.join(", ")}</span>
+              <button className="btn" onClick={() => patch({ secrets: "" })}>
+                Заменить
+              </button>
+            </div>
+          ) : (
+            <div className="row-control-stack">
+              <textarea
+                id={id}
+                aria-describedby={hintId}
+                className="mono"
+                rows={2}
+                value={d.secrets}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={d.kind === "stdio" ? "GITHUB_TOKEN=…" : "Authorization: Bearer …"}
+                onChange={(e) => patch({ secrets: e.target.value })}
+              />
+              {d.kind === "http" && d.storedKeys.length > 0 && !sameOrigin(initial.url, d.url) && (
+                <span className="note">Адрес изменился, поэтому сохранённые заголовки не переносятся. Введите их заново.</span>
+              )}
+            </div>
+          )
+        }
       </Row>
       <div className="actions mcp-form-actions">
         <button className="btn" disabled={saving} onClick={onDone}>
@@ -268,6 +282,7 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
 function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Tone, text: string) => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const noteId = useId();
   const run = async () => {
     setBusy(true);
     notify("info", "Добавляю серверы и читаю их инструменты…");
@@ -283,7 +298,7 @@ function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Ton
   };
   return (
     <div className="mcp-form">
-      <p className="note">
+      <p className="note" id={noteId}>
         Вставьте конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers» целиком. Переменные окружения и заголовки уйдут в диспетчер учётных данных.
       </p>
       <textarea
@@ -291,6 +306,8 @@ function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Ton
         rows={8}
         value={text}
         spellCheck={false}
+        aria-label="Конфигурация MCP-серверов в формате JSON"
+        aria-describedby={noteId}
         placeholder={'{\n  "mcpServers": {\n    "time": { "command": "uvx", "args": ["mcp-server-time"] }\n  }\n}'}
         onChange={(e) => setText(e.target.value)}
       />
@@ -366,33 +383,37 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
           {entry.note && <p className="note">{entry.note}</p>}
           {entry.fields.map((f) => (
             <Row key={f.key} label={f.label} hint={f.hint}>
-              <div className="mcp-cat-field">
-                <input
-                  className="mono"
-                  type={f.target === "env" || f.target === "header" ? "password" : "text"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={values[f.key] ?? ""}
-                  placeholder={f.placeholder}
-                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                />
-                {f.link && (
-                  <a
-                    className="mcp-cat-link"
-                    href={f.link}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => {
-                      if (hasTauri() && f.link) {
-                        e.preventDefault();
-                        void invoke("open_url", { url: f.link }).catch((err) => notify("error", errorMessage(err)));
-                      }
-                    }}
-                  >
-                    Где взять
-                  </a>
-                )}
-              </div>
+              {({ id, hintId }) => (
+                <div className="mcp-cat-field">
+                  <input
+                    id={id}
+                    aria-describedby={hintId}
+                    className="mono"
+                    type={f.target === "env" || f.target === "header" ? "password" : "text"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={values[f.key] ?? ""}
+                    placeholder={f.placeholder}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                  {f.link && (
+                    <a
+                      className="mcp-cat-link"
+                      href={f.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => {
+                        if (hasTauri() && f.link) {
+                          e.preventDefault();
+                          void invoke("open_url", { url: f.link }).catch((err) => notify("error", errorMessage(err)));
+                        }
+                      }}
+                    >
+                      Где взять
+                    </a>
+                  )}
+                </div>
+              )}
             </Row>
           ))}
           <div className="actions mcp-form-actions">
@@ -423,7 +444,13 @@ function Catalog({ servers, notify, onDone }: { servers: ServerView[]; notify: (
   return (
     <div className="mcp-catalog">
       <div className="mcp-cat-bar">
-        <input className="mcp-cat-search" value={query} placeholder="Найти: почта, поиск, GitHub, умный дом…" onChange={(e) => setQuery(e.target.value)} />
+        <input
+          className="mcp-cat-search"
+          aria-label="Поиск серверов в каталоге MCP"
+          value={query}
+          placeholder="Найти: почта, поиск, GitHub, умный дом…"
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <div className="mcp-cat-chips" role="tablist">
           {CATEGORIES.map((c) => (
             <button

@@ -197,19 +197,23 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             style={{ overflow: "hidden" }}
           >
             <Row label="Усиление" hint="От −6 до +30 дБ. Тихому микрофону нужно больше, громкому — меньше.">
-              <div className="inline">
-                <input
-                  className="slider"
-                  type="range"
-                  min={-6}
-                  max={30}
-                  step={1}
-                  value={clampGain(value.micGainDb)}
-                  aria-label="Усиление микрофона"
-                  onChange={(e) => onChange({ micGainDb: Number(e.target.value) })}
-                />
-                <span className="slider-readout mono">{formatGain(value.micGainDb)}</span>
-              </div>
+              {({ id, hintId }) => (
+                <div className="inline">
+                  <input
+                    id={id}
+                    aria-describedby={hintId}
+                    className="slider"
+                    type="range"
+                    min={-6}
+                    max={30}
+                    step={1}
+                    value={clampGain(value.micGainDb)}
+                    aria-label="Усиление микрофона"
+                    onChange={(e) => onChange({ micGainDb: Number(e.target.value) })}
+                  />
+                  <span className="slider-readout mono">{formatGain(value.micGainDb)}</span>
+                </div>
+              )}
             </Row>
           </motion.div>
         )}

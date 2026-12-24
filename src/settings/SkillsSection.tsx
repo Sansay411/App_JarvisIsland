@@ -314,20 +314,28 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
     <div className="skill-editor">
       {isNew && <div className="skill-editor-head">Новый навык</div>}
       <Row label="Название" hint="Короткое имя — по нему Джарвис узнаёт навык.">
-        <input
-          value={state.name}
-          maxLength={120}
-          placeholder="Например, Выгрузка отчёта за неделю"
-          onChange={(e) => setEditor({ ...state, name: e.target.value })}
-        />
+        {({ id, hintId }) => (
+          <input
+            id={id}
+            aria-describedby={hintId}
+            value={state.name}
+            maxLength={120}
+            placeholder="Например, Выгрузка отчёта за неделю"
+            onChange={(e) => setEditor({ ...state, name: e.target.value })}
+          />
+        )}
       </Row>
       <Row label="Когда применять" hint="Кратко опишите ситуацию, при которой нужен этот навык.">
-        <input
-          value={state.description}
-          maxLength={400}
-          placeholder="Когда прошу собрать еженедельный отчёт из папки Загрузки…"
-          onChange={(e) => setEditor({ ...state, description: e.target.value })}
-        />
+        {({ id, hintId }) => (
+          <input
+            id={id}
+            aria-describedby={hintId}
+            value={state.description}
+            maxLength={400}
+            placeholder="Когда прошу собрать еженедельный отчёт из папки Загрузки…"
+            onChange={(e) => setEditor({ ...state, description: e.target.value })}
+          />
+        )}
       </Row>
       <div className="skill-md-field">
         <div className="skill-md-label-row">
@@ -338,9 +346,12 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
             {formatBytesKb(bodyBytes)} / 16 КБ
           </span>
         </div>
-        <div className="row-hint">Цель, шаги по порядку, нужные инструменты и важные нюансы.</div>
+        <div className="row-hint" id={`skill-body-hint-${state.slug ?? "new"}`}>
+          Цель, шаги по порядку, нужные инструменты и важные нюансы.
+        </div>
         <textarea
           id={`skill-body-${state.slug ?? "new"}`}
+          aria-describedby={`skill-body-hint-${state.slug ?? "new"}`}
           className="mono skill-md-textarea"
           rows={10}
           spellCheck={false}

@@ -460,6 +460,10 @@ p { margin: 0; }
 }
 .modal-form input[type="email"]:focus { box-shadow: inset 0 0 0 2px var(--amber); background: #fff; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 .wait-msg { min-height: 22px; font-size: 14.5px; }
 .wait-msg.ok { color: #1e7a3b; }
 .wait-msg.err { color: #c2412d; }

@@ -725,7 +725,9 @@ function AzureVoice({
         Дополнительное подключение через личный ключ Azure Speech (тариф Free F0 — 500 000 символов в месяц). Не требуется для работы встроенных голосов Edge Neural HD.
       </p>
       <Row label="Регион" hint="Как в Azure, латиницей: westeurope, eastus, swedencentral…">
-        <input className="mono" value={region} spellCheck={false} onChange={(e) => setRegion(e.target.value.trim().toLowerCase())} />
+        {({ id, hintId }) => (
+          <input id={id} aria-describedby={hintId} className="mono" value={region} spellCheck={false} onChange={(e) => setRegion(e.target.value.trim().toLowerCase())} />
+        )}
       </Row>
       <KeyField
         kind="azure"
@@ -782,38 +784,43 @@ function KeyField({
     <Row
       label="API-ключ"
       hint={`Хранится в ${platformCopy.keyStoreLocation}, не в файлах приложения.${kind === "llm" ? " Отправляется только на адрес, для которого сохранён." : kind === "gemini" ? " Один ключ для модели и голосов Gemini, уходит только в Google (aistudio.google.com/apikey)." : ""}`}
+      group={!editing}
     >
-      {editing ? (
-        <div className="inline">
-          <input
-            type="password"
-            value={value}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Вставьте ключ"
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && value.trim() && void save()}
-          />
-          <button className="btn btn-primary" disabled={!value.trim()} onClick={() => void save()}>
-            Сохранить
-          </button>
-          {has && (
-            <button className="btn" onClick={() => setEditing(false)}>
-              Отмена
+      {({ id, hintId }) =>
+        editing ? (
+          <div className="inline">
+            <input
+              id={id}
+              aria-describedby={hintId}
+              type="password"
+              value={value}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Вставьте ключ"
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && value.trim() && void save()}
+            />
+            <button className="btn btn-primary" disabled={!value.trim()} onClick={() => void save()}>
+              Сохранить
             </button>
-          )}
-        </div>
-      ) : (
-        <div className="inline">
-          <span className="ok-text">Ключ сохранён</span>
-          <button className="btn" onClick={() => setEditing(true)}>
-            Заменить
-          </button>
-          <button className="btn btn-danger" onClick={() => void clear()}>
-            Удалить
-          </button>
-        </div>
-      )}
+            {has && (
+              <button className="btn" onClick={() => setEditing(false)}>
+                Отмена
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="inline">
+            <span className="ok-text">Ключ сохранён</span>
+            <button className="btn" onClick={() => setEditing(true)}>
+              Заменить
+            </button>
+            <button className="btn btn-danger" onClick={() => void clear()}>
+              Удалить
+            </button>
+          </div>
+        )
+      }
     </Row>
   );
 }
@@ -1064,18 +1071,24 @@ function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string
             {editing.id ? `Редактирование сценария «${editing.title}»` : "Новый сценарий автопилота"}
           </div>
           <Row label="Название">
-            <input
-              value={editing.title}
-              placeholder="Например, Глубокая работа"
-              onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-            />
+            {({ id }) => (
+              <input
+                id={id}
+                value={editing.title}
+                placeholder="Например, Глубокая работа"
+                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+              />
+            )}
           </Row>
           <Row label="Краткое описание">
-            <input
-              value={editing.subtitle}
-              placeholder="Фокус 45 мин · чистый стол · код + браузер"
-              onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
-            />
+            {({ id }) => (
+              <input
+                id={id}
+                value={editing.subtitle}
+                placeholder="Фокус 45 мин · чистый стол · код + браузер"
+                onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
+              />
+            )}
           </Row>
           <Row label="Значок">
             <Segmented
@@ -1092,12 +1105,16 @@ function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string
             />
           </Row>
           <Row label="Инструкция для агента" hint="Какие инструменты вызвать и какой результат получить.">
-            <textarea
-              rows={3}
-              value={editing.prompt}
-              placeholder="Сверни лишние окна и включи фокус на 45 минут…"
-              onChange={(e) => setEditing({ ...editing, prompt: e.target.value })}
-            />
+            {({ id, hintId }) => (
+              <textarea
+                id={id}
+                aria-describedby={hintId}
+                rows={3}
+                value={editing.prompt}
+                placeholder="Сверни лишние окна и включи фокус на 45 минут…"
+                onChange={(e) => setEditing({ ...editing, prompt: e.target.value })}
+              />
+            )}
           </Row>
           <Row label="Выполнять в режиме Автопилота" hint="Разрешить умеренные действия с окнами и таймером без лишних вопросов.">
             <Switch
@@ -1578,12 +1595,16 @@ export default function SettingsApp({
               </Group>
               <Group>
                 <Row label={vy ? "Как вас зовут" : "Как тебя зовут"} hint="Я буду иногда обращаться по имени — не в каждой фразе.">
-                  <input
-                    value={draft.persona.userName}
-                    placeholder="Имя"
-                    spellCheck={false}
-                    onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, userName: e.target.value } }))}
-                  />
+                  {({ id, hintId }) => (
+                    <input
+                      id={id}
+                      aria-describedby={hintId}
+                      value={draft.persona.userName}
+                      placeholder="Имя"
+                      spellCheck={false}
+                      onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, userName: e.target.value } }))}
+                    />
+                  )}
                 </Row>
                 <Row label="Обращение">
                   <Segmented
@@ -1633,19 +1654,23 @@ export default function SettingsApp({
                   label={`Юмор: ${draft.persona.humor}%`}
                   hint={`${humorHint(draft.persona.humor)} Можно сказать и голосом: «юмор на восемьдесят процентов».`}
                 >
-                  <div className="inline">
-                    <input
-                      className="slider"
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={draft.persona.humor}
-                      aria-label="Уровень юмора"
-                      onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, humor: Number(e.target.value) } }))}
-                    />
-                    <span className="slider-readout mono">{draft.persona.humor}%</span>
-                  </div>
+                  {({ id, hintId }) => (
+                    <div className="inline">
+                      <input
+                        id={id}
+                        aria-describedby={hintId}
+                        className="slider"
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={draft.persona.humor}
+                        aria-label="Уровень юмора"
+                        onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, humor: Number(e.target.value) } }))}
+                      />
+                      <span className="slider-readout mono">{draft.persona.humor}%</span>
+                    </div>
+                  )}
                 </Row>
                 <p className="note">
                   Я разговариваю не только о задачах: можно просто поболтать о дне, фильмах, идеях. Что {vy ? "вы расскажете" : "ты расскажешь"} о себе, я запомню —
@@ -1778,14 +1803,17 @@ export default function SettingsApp({
 
                 <div className="tts-bench-box">
                   <Row label="Другие голоса" hint={view.settings.provider.mode === "local" && mode !== "local" ? "Чтобы проверить облачную озвучку, сначала сохраните новый режим." : "Скачанные и подключённые голоса."}>
-                    <select
-                      aria-label="Другие голоса"
-                      value={voiceChoices.some((v) => v.id === draft.voice.ttsVoice) ? draft.voice.ttsVoice : ""}
-                      onChange={(e) => useCloudVoice(e.target.value)}
-                    >
-                      <option value="" disabled>Выберите голос</option>
-                      {voiceChoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                    </select>
+                    {({ id, hintId }) => (
+                      <select
+                        id={id}
+                        aria-describedby={hintId}
+                        value={voiceChoices.some((v) => v.id === draft.voice.ttsVoice) ? draft.voice.ttsVoice : ""}
+                        onChange={(e) => useCloudVoice(e.target.value)}
+                      >
+                        <option value="" disabled>Выберите голос</option>
+                        {voiceChoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                      </select>
+                    )}
                   </Row>
                   <div className="tts-bench-label-row">
                     <span className="tts-bench-label">Проверить</span>
@@ -1861,20 +1889,23 @@ export default function SettingsApp({
                   label="Скорость речи"
                   hint={liveSpeech ? "Темп разговора Gemini Live задаёт Google." : "Доступный диапазон зависит от выбранного голоса."}
                 >
-                  <div className="inline">
-                    <input
-                      className="slider"
-                      type="range"
-                      min={rateMin}
-                      max={rateMax}
-                      step={0.05}
-                      value={shownRate}
-                      disabled={draft.voice.ttsVoice.startsWith("gemini:")}
-                      aria-label="Скорость речи"
-                      onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, ttsRate: Number(e.target.value) } }))}
-                    />
-                    <span className="slider-readout mono">{draft.voice.ttsVoice.startsWith("gemini:") ? "Gemini задаёт сам" : `${shownRate.toFixed(2).replace(".", ",")}×`}</span>
-                  </div>
+                  {({ id, hintId }) => (
+                    <div className="inline">
+                      <input
+                        id={id}
+                        aria-describedby={hintId}
+                        className="slider"
+                        type="range"
+                        min={rateMin}
+                        max={rateMax}
+                        step={0.05}
+                        value={shownRate}
+                        disabled={draft.voice.ttsVoice.startsWith("gemini:")}
+                        onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, ttsRate: Number(e.target.value) } }))}
+                      />
+                      <span className="slider-readout mono">{draft.voice.ttsVoice.startsWith("gemini:") ? "Gemini задаёт сам" : `${shownRate.toFixed(2).replace(".", ",")}×`}</span>
+                    </div>
+                  )}
                 </Row>
               </Group>
 
@@ -1913,28 +1944,35 @@ export default function SettingsApp({
                       <p className="error-text">Добавьте ключ Gemini в разделе «Режим работы» или ниже, в «Облачной озвучке».</p>
                     )}
                     <Row label="Модель Live">
-                      <select
-                        value={draft.voice.liveModel ?? "gemini-4-live"}
-                        onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveModel: e.target.value } }))}
-                      >
-                        {LIVE_MODELS.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
+                      {({ id }) => (
+                        <select
+                          id={id}
+                          value={draft.voice.liveModel ?? "gemini-4-live"}
+                          onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveModel: e.target.value } }))}
+                        >
+                          {LIVE_MODELS.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </Row>
                     <Row label="Голос Live" hint="Свой голос живого разговора: Gemini говорит им сам, без отдельного синтеза.">
-                      <select
-                        value={draft.voice.liveVoice ?? "Charon"}
-                        onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveVoice: e.target.value } }))}
-                      >
-                        {LIVE_VOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
+                      {({ id, hintId }) => (
+                        <select
+                          id={id}
+                          aria-describedby={hintId}
+                          value={draft.voice.liveVoice ?? "Charon"}
+                          onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveVoice: e.target.value } }))}
+                        >
+                          {LIVE_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </Row>
                   </>
                 )}
@@ -2116,41 +2154,48 @@ export default function SettingsApp({
 
               <Group title="Устройства">
                 <Row label="Микрофон">
-                  <div className="inline">
+                  {({ id }) => (
+                    <div className="inline">
+                      <select
+                        id={id}
+                        value={draft.voice.inputDevice}
+                        onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, inputDevice: e.target.value } }))}
+                      >
+                        <option value="">По умолчанию{devices?.defaultInput ? ` (${devices.defaultInput})` : ""}</option>
+                        {draft.voice.inputDevice && !devices?.inputs.includes(draft.voice.inputDevice) && (
+                          <option value={draft.voice.inputDevice}>{draft.voice.inputDevice} (отключено)</option>
+                        )}
+                        {devices?.inputs.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn" onClick={refreshDevices}>
+                        Обновить
+                      </button>
+                    </div>
+                  )}
+                </Row>
+                <Row label="Вывод звука" hint="Для проверки нового устройства сначала сохраните настройки.">
+                  {({ id, hintId }) => (
                     <select
-                      value={draft.voice.inputDevice}
-                      onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, inputDevice: e.target.value } }))}
+                      id={id}
+                      aria-describedby={hintId}
+                      value={draft.voice.outputDevice}
+                      onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, outputDevice: e.target.value } }))}
                     >
-                      <option value="">По умолчанию{devices?.defaultInput ? ` (${devices.defaultInput})` : ""}</option>
-                      {draft.voice.inputDevice && !devices?.inputs.includes(draft.voice.inputDevice) && (
-                        <option value={draft.voice.inputDevice}>{draft.voice.inputDevice} (отключено)</option>
+                      <option value="">По умолчанию{devices?.defaultOutput ? ` (${devices.defaultOutput})` : ""}</option>
+                      {draft.voice.outputDevice && !devices?.outputs.includes(draft.voice.outputDevice) && (
+                        <option value={draft.voice.outputDevice}>{draft.voice.outputDevice} (отключено)</option>
                       )}
-                      {devices?.inputs.map((d) => (
+                      {devices?.outputs.map((d) => (
                         <option key={d} value={d}>
                           {d}
                         </option>
                       ))}
                     </select>
-                    <button type="button" className="btn" onClick={refreshDevices}>
-                      Обновить
-                    </button>
-                  </div>
-                </Row>
-                <Row label="Вывод звука" hint="Для проверки нового устройства сначала сохраните настройки.">
-                  <select
-                    value={draft.voice.outputDevice}
-                    onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, outputDevice: e.target.value } }))}
-                  >
-                    <option value="">По умолчанию{devices?.defaultOutput ? ` (${devices.defaultOutput})` : ""}</option>
-                    {draft.voice.outputDevice && !devices?.outputs.includes(draft.voice.outputDevice) && (
-                      <option value={draft.voice.outputDevice}>{draft.voice.outputDevice} (отключено)</option>
-                    )}
-                    {devices?.outputs.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
+                  )}
                 </Row>
               </Group>
 
@@ -2270,14 +2315,18 @@ export default function SettingsApp({
                   />
                 </Row>
                 <Row label="Папки проектов" hint="По одной на строке: здесь Джарвис ищет код, отсюда берёт коммиты для «Стрика».">
-                  <ListTextarea
-                    className="mono"
-                    rows={3}
-                    values={draft.agent.projectRoots}
-                    separator={"\n"}
-                    spellCheck={false}
-                    onChange={(projectRoots) => set((s) => ({ ...s, agent: { ...s.agent, projectRoots } }))}
-                  />
+                  {({ id, hintId }) => (
+                    <ListTextarea
+                      id={id}
+                      ariaDescribedBy={hintId}
+                      className="mono"
+                      rows={3}
+                      values={draft.agent.projectRoots}
+                      separator={"\n"}
+                      spellCheck={false}
+                      onChange={(projectRoots) => set((s) => ({ ...s, agent: { ...s.agent, projectRoots } }))}
+                    />
+                  )}
                 </Row>
               </Group>
 
@@ -2356,48 +2405,63 @@ export default function SettingsApp({
 
               <Group title="Сочетания клавиш">
                 <Row label="Открыть или свернуть чат" hint="Например, Ctrl+Alt+J. Сочетания с Win заняты системой.">
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
-                      value={draft.shortcuts.workspace}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, workspace: e.target.value } }))}
-                    />
-                    <Keycaps value={draft.shortcuts.workspace} />
-                  </div>
+                  {({ id, hintId }) => (
+                    <div className="inline">
+                      <input
+                        id={id}
+                        aria-describedby={hintId}
+                        className="mono narrow-wide"
+                        value={draft.shortcuts.workspace}
+                        spellCheck={false}
+                        onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, workspace: e.target.value } }))}
+                      />
+                      <Keycaps value={draft.shortcuts.workspace} />
+                    </div>
+                  )}
                 </Row>
                 <Row label="Голосовой режим">
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
-                      value={draft.shortcuts.voice}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, voice: e.target.value } }))}
-                    />
-                    <Keycaps value={draft.shortcuts.voice} />
-                  </div>
+                  {({ id }) => (
+                    <div className="inline">
+                      <input
+                        id={id}
+                        className="mono narrow-wide"
+                        value={draft.shortcuts.voice}
+                        spellCheck={false}
+                        onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, voice: e.target.value } }))}
+                      />
+                      <Keycaps value={draft.shortcuts.voice} />
+                    </div>
+                  )}
                 </Row>
                 <Row label="История буфера обмена" hint="Открывает историю с поиском: Enter вставляет, Esc закрывает.">
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
-                      value={draft.shortcuts.clipboard}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, clipboard: e.target.value } }))}
-                    />
-                    <Keycaps value={draft.shortcuts.clipboard} />
-                  </div>
+                  {({ id, hintId }) => (
+                    <div className="inline">
+                      <input
+                        id={id}
+                        aria-describedby={hintId}
+                        className="mono narrow-wide"
+                        value={draft.shortcuts.clipboard}
+                        spellCheck={false}
+                        onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, clipboard: e.target.value } }))}
+                      />
+                      <Keycaps value={draft.shortcuts.clipboard} />
+                    </div>
+                  )}
                 </Row>
                 <Row label="Спроси про область" hint="Выделите область экрана или кликните по окну, чтобы сразу задать вопрос.">
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
-                      value={draft.shortcuts.area}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, area: e.target.value } }))}
-                    />
-                    <Keycaps value={draft.shortcuts.area} />
-                  </div>
+                  {({ id, hintId }) => (
+                    <div className="inline">
+                      <input
+                        id={id}
+                        aria-describedby={hintId}
+                        className="mono narrow-wide"
+                        value={draft.shortcuts.area}
+                        spellCheck={false}
+                        onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, area: e.target.value } }))}
+                      />
+                      <Keycaps value={draft.shortcuts.area} />
+                    </div>
+                  )}
                 </Row>
               </Group>
               {shortcutProblems.length > 0 && (
@@ -2465,49 +2529,61 @@ export default function SettingsApp({
                   />
                 </Row>
                 <Row label="Программы, которые не слушать" hint="Часть имени процесса, по одной на строке: keepass подойдёт к KeePassXC.exe.">
-                  <ListTextarea
-                    className="mono"
-                    rows={4}
-                    values={draft.clipboard.ignoredApps}
-                    separator={"\n"}
-                    spellCheck={false}
-                    onChange={(ignoredApps) =>
-                      set((s) => ({
-                        ...s,
-                        clipboard: { ...s.clipboard, ignoredApps },
-                      }))
-                    }
-                  />
+                  {({ id, hintId }) => (
+                    <ListTextarea
+                      id={id}
+                      ariaDescribedBy={hintId}
+                      className="mono"
+                      rows={4}
+                      values={draft.clipboard.ignoredApps}
+                      separator={"\n"}
+                      spellCheck={false}
+                      onChange={(ignoredApps) =>
+                        set((s) => ({
+                          ...s,
+                          clipboard: { ...s.clipboard, ignoredApps },
+                        }))
+                      }
+                    />
+                  )}
                 </Row>
                 <Row label="Сколько записей хранить" hint="Закреплённые не считаются и не удаляются сами.">
-                  <ClampedNumberInput
-                    className="narrow"
-                    min={10}
-                    max={1000}
-                    fallback={100}
-                    value={draft.clipboard.maxItems}
-                    onChange={(maxItems) =>
-                      set((s) => ({
-                        ...s,
-                        clipboard: { ...s.clipboard, maxItems },
-                      }))
-                    }
-                  />
+                  {({ id, hintId }) => (
+                    <ClampedNumberInput
+                      id={id}
+                      ariaDescribedBy={hintId}
+                      className="narrow"
+                      min={10}
+                      max={1000}
+                      fallback={100}
+                      value={draft.clipboard.maxItems}
+                      onChange={(maxItems) =>
+                        set((s) => ({
+                          ...s,
+                          clipboard: { ...s.clipboard, maxItems },
+                        }))
+                      }
+                    />
+                  )}
                 </Row>
                 <Row label="Сколько дней хранить" hint="0 — пока не вытеснят новые.">
-                  <ClampedNumberInput
-                    className="narrow"
-                    min={0}
-                    max={365}
-                    fallback={0}
-                    value={draft.clipboard.keepDays}
-                    onChange={(keepDays) =>
-                      set((s) => ({
-                        ...s,
-                        clipboard: { ...s.clipboard, keepDays },
-                      }))
-                    }
-                  />
+                  {({ id, hintId }) => (
+                    <ClampedNumberInput
+                      id={id}
+                      ariaDescribedBy={hintId}
+                      className="narrow"
+                      min={0}
+                      max={365}
+                      fallback={0}
+                      value={draft.clipboard.keepDays}
+                      onChange={(keepDays) =>
+                        set((s) => ({
+                          ...s,
+                          clipboard: { ...s.clipboard, keepDays },
+                        }))
+                      }
+                    />
+                  )}
                 </Row>
                 <div className="actions">
                   {confirmClipsClear ? (

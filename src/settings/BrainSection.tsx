@@ -60,7 +60,17 @@ export function BrainSection({
         <Switch checked={brain.enabled} label="Второй мозг" onChange={(enabled) => onChange({ ...brain, enabled })} />
       </Row>
       <Row label="Папка" hint="Полный путь, например C:\Users\me\Documents\Obsidian\Мозг">
-        <input className="mono" value={brain.root} spellCheck={false} placeholder="C:\…\Заметки" onChange={(e) => onChange({ ...brain, root: e.target.value })} />
+        {({ id, hintId }) => (
+          <input
+            id={id}
+            aria-describedby={hintId}
+            className="mono"
+            value={brain.root}
+            spellCheck={false}
+            placeholder="C:\…\Заметки"
+            onChange={(e) => onChange({ ...brain, root: e.target.value })}
+          />
+        )}
       </Row>
       {root && status && (
         <Row label="Состояние">
