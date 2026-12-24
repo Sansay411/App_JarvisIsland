@@ -1,4 +1,5 @@
 import { useMemo, useState, type DragEvent } from "react";
+import { AccessibleBoardGrid } from "../ui/AccessibleBoardGrid";
 import {
   legalMoves,
   PIECE_RU_NAME,
@@ -13,6 +14,14 @@ import {
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"];
+
+const FEMININE_PIECES = new Set<PieceKind>(["p", "r"]);
+
+function pieceAriaName(piece: ChessPiece): string {
+  const fem = FEMININE_PIECES.has(piece.kind);
+  const color = piece.color === "w" ? (fem ? "белая" : "белый") : fem ? "чёрная" : "чёрный";
+  return `${color} ${PIECE_RU_NAME[piece.kind].toLowerCase()}`;
+}
 
 function PieceSvg({ piece, size = 48 }: { piece: ChessPiece; size?: number }) {
   const isW = piece.color === "w";
@@ -202,8 +211,15 @@ export function ChessBoard({ state, flipped, disabled, hintMove, onMove }: Props
       </div>
 
       <div className="gm-chess-frame">
-        <div className="gm-chess-grid" role="grid" aria-label="Шахматная доска">
-          {indices.map((sq, visualIdx) => {
+        <AccessibleBoardGrid
+          rows={8}
+          cols={8}
+          ariaLabel="Шахматная доска"
+          className="gm-chess-grid"
+          rowClassName="gm-chess-row"
+          renderCell={(cell) => {
+            const visualIdx = cell.index;
+            const sq = indices[visualIdx]!;
             const r = Math.floor(sq / 8);
             const c = sq % 8;
             const dark = (r + c) % 2 === 1;
@@ -214,15 +230,29 @@ export function ChessBoard({ state, flipped, disabled, hintMove, onMove }: Props
             const isCapture = isTarget && (piece !== null || state.ep === sq);
             const isHint = hintMove?.from === sq || hintMove?.to === sq;
             const isCheck = kingCheckSq === sq;
-            const showRank = visualIdx % 8 === 0;
-            const showFile = visualIdx >= 56;
+            const showRank = cell.col === 0;
+            const showFile = cell.row === 7;
+            const label = [
+              sqToCoord(sq),
+              piece ? pieceAriaName(piece) : "пустая клетка",
+              isSel ? "выбрана" : "",
+              isCheck ? "шах" : "",
+              isCapture ? "возможно взятие" : isTarget ? "возможный ход" : "",
+              isLast ? "последний ход" : "",
+              isHint ? "подсказка" : "",
+            ]
+              .filter(Boolean)
+              .join(", ");
 
             return (
               <button
                 key={sq}
+                ref={cell.ref}
                 type="button"
-                role="gridcell"
-                aria-label={`${sqToCoord(sq)}${piece ? ` ${PIECE_RU_NAME[piece.kind]}` : ""}`}
+                role={cell.role}
+                tabIndex={cell.tabIndex}
+                aria-selected={isSel}
+                aria-label={label}
                 className={[
                   "gm-sq",
                   dark ? "is-dark" : "is-light",
@@ -234,13 +264,15 @@ export function ChessBoard({ state, flipped, disabled, hintMove, onMove }: Props
                   .filter(Boolean)
                   .join(" ")}
                 onClick={() => handleSquareClick(sq)}
+                onFocus={cell.onFocus}
+                onKeyDown={cell.onKeyDown}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => onDrop(e, sq)}
               >
-                {showRank && <span className="gm-coord gm-coord-rank">{RANKS[r]}</span>}
-                {showFile && <span className="gm-coord gm-coord-file">{FILES[c]}</span>}
-                {isTarget && !isCapture && <span className="gm-move-dot" />}
-                {isCapture && <span className="gm-capture-ring" />}
+                {showRank && <span className="gm-coord gm-coord-rank" aria-hidden="true">{RANKS[r]}</span>}
+                {showFile && <span className="gm-coord gm-coord-file" aria-hidden="true">{FILES[c]}</span>}
+                {isTarget && !isCapture && <span className="gm-move-dot" aria-hidden="true" />}
+                {isCapture && <span className="gm-capture-ring" aria-hidden="true" />}
                 {piece && (
                   <span
                     className="gm-piece-wrap"
@@ -252,8 +284,8 @@ export function ChessBoard({ state, flipped, disabled, hintMove, onMove }: Props
                 )}
               </button>
             );
-          })}
-        </div>
+          }}
+        />
 
         {promoPending && (
           <div className="gm-promo-overlay" onClick={() => setPromoPending(null)}>

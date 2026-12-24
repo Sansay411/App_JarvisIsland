@@ -340,7 +340,7 @@ export const CardView = memo(function CardView({ spec: input, onClose, compact =
         )}
       </header>
 
-      <div className="jcard-body scroll">
+      <div className="jcard-body scroll" tabIndex={0} role="region" aria-label={spec.title}>
         {spec.blocks.map((block, idx) => (
           <div key={`${block.kind}-${idx}`} className="jcard-block">
             <BlockView block={block} />

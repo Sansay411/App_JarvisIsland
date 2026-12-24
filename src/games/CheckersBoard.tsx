@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { AccessibleBoardGrid } from "../ui/AccessibleBoardGrid";
 import {
   checkersScoreSummary,
   ckSqToCoord,
@@ -10,6 +11,11 @@ import {
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"];
+
+function checkerAriaName(piece: CheckerPiece): string {
+  const color = piece.color === "w" ? "белая" : "чёрная";
+  return `${color} ${piece.king ? "дамка" : "шашка"}`;
+}
 
 function CheckerDisc({ piece }: { piece: CheckerPiece }) {
   return (
@@ -101,8 +107,15 @@ export function CheckersBoard({ state, flipped, disabled, hintMove, onMove }: Pr
       </div>
 
       <div className="gm-chess-frame">
-        <div className="gm-chess-grid" role="grid" aria-label="Доска для русских шашек">
-          {indices.map((sq, visualIdx) => {
+        <AccessibleBoardGrid
+          rows={8}
+          cols={8}
+          ariaLabel="Доска для русских шашек"
+          className="gm-chess-grid"
+          rowClassName="gm-chess-row"
+          renderCell={(cell) => {
+            const visualIdx = cell.index;
+            const sq = indices[visualIdx]!;
             const r = Math.floor(sq / 8);
             const c = sq % 8;
             const dark = (r + c) % 2 === 1;
@@ -114,15 +127,35 @@ export function CheckersBoard({ state, flipped, disabled, hintMove, onMove }: Pr
             const isHint = hintMove?.from === sq || hintMove?.to === sq;
             const canPick =
               !disabled && state.turn === "w" && piece?.color === "w" && movableOrigins.has(sq);
-            const showRank = visualIdx % 8 === 0;
-            const showFile = visualIdx >= 56;
+            const showRank = cell.col === 0;
+            const showFile = cell.row === 7;
+            const label = [
+              ckSqToCoord(sq),
+              piece ? checkerAriaName(piece) : "пустая клетка",
+              isSel ? "выбрана" : "",
+              mustCapture && canPick ? "обязательный бой" : "",
+              targetMove && targetMove.captures.length > 0
+                ? "возможный бой"
+                : targetMove
+                  ? "возможный ход"
+                  : isVia
+                    ? "промежуточная клетка боя"
+                    : "",
+              isLast ? "последний ход" : "",
+              isHint ? "подсказка" : "",
+            ]
+              .filter(Boolean)
+              .join(", ");
 
             return (
               <button
                 key={sq}
+                ref={cell.ref}
                 type="button"
-                role="gridcell"
-                aria-label={ckSqToCoord(sq)}
+                role={cell.role}
+                tabIndex={cell.tabIndex}
+                aria-selected={isSel}
+                aria-label={label}
                 className={[
                   "gm-sq",
                   dark ? "is-dark" : "is-light",
@@ -134,17 +167,19 @@ export function CheckersBoard({ state, flipped, disabled, hintMove, onMove }: Pr
                   .filter(Boolean)
                   .join(" ")}
                 onClick={() => handleClick(sq)}
+                onFocus={cell.onFocus}
+                onKeyDown={cell.onKeyDown}
               >
-                {showRank && <span className="gm-coord gm-coord-rank">{RANKS[r]}</span>}
-                {showFile && <span className="gm-coord gm-coord-file">{FILES[c]}</span>}
-                {isVia && !targetMove && <span className="gm-via-dot" />}
-                {targetMove && targetMove.captures.length === 0 && <span className="gm-move-dot" />}
-                {targetMove && targetMove.captures.length > 0 && <span className="gm-capture-ring" />}
+                {showRank && <span className="gm-coord gm-coord-rank" aria-hidden="true">{RANKS[r]}</span>}
+                {showFile && <span className="gm-coord gm-coord-file" aria-hidden="true">{FILES[c]}</span>}
+                {isVia && !targetMove && <span className="gm-via-dot" aria-hidden="true" />}
+                {targetMove && targetMove.captures.length === 0 && <span className="gm-move-dot" aria-hidden="true" />}
+                {targetMove && targetMove.captures.length > 0 && <span className="gm-capture-ring" aria-hidden="true" />}
                 {piece && <CheckerDisc piece={piece} />}
               </button>
             );
-          })}
-        </div>
+          }}
+        />
       </div>
 
       <div className="gm-player-strip is-user">
