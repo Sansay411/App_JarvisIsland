@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS hub_tasks (
     created_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS hub_tasks_order ON hub_tasks(completed, scheduled_date, scheduled_time, created_at);
+CREATE INDEX IF NOT EXISTS hub_tasks_completed_at ON hub_tasks(completed, completed_at);
 
 CREATE TABLE IF NOT EXISTS focus_sessions (
     id           TEXT PRIMARY KEY,
@@ -1061,14 +1062,12 @@ impl Hub {
             // 4) User messages in conversations
             {
                 let mut stmt = conn.prepare(
-                    "SELECT created_at, payload FROM messages WHERE tool_title IS NULL AND created_at >= ?1",
+                    "SELECT created_at FROM messages WHERE is_user_text = 1 AND created_at >= ?1",
                 )?;
-                let rows = stmt.query_map(params![cutoff_iso], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-                for (ts, payload) in rows.flatten() {
-                    if payload.contains("\"role\":\"user\"") && !payload.contains("[tool-image]") {
-                        if let Some(d) = parse_local_date(&ts) {
-                            map.entry(d).or_default().agent_actions += 1;
-                        }
+                let rows = stmt.query_map(params![cutoff_iso], |r| r.get::<_, String>(0))?;
+                for ts in rows.flatten() {
+                    if let Some(d) = parse_local_date(&ts) {
+                        map.entry(d).or_default().agent_actions += 1;
                     }
                 }
             }
@@ -1715,5 +1714,185 @@ mod tests {
         let dup = collect_git_commits_from_roots(&[manifest, parent]);
         assert_eq!(single, dup);
         assert!(single.values().sum::<u32>() > 0, "Expected real git commits in this repo");
+    }
+
+    #[test]
+    fn activity_get_queries_use_indexes_without_table_scans() {
+        let store = Arc::new(Store::in_memory().unwrap());
+        let cutoff = (Utc::now() - chrono::Duration::days(366)).to_rfc3339();
+        let start_date = (Local::now().date_naive() - chrono::Duration::days(363))
+            .format("%Y-%m-%d")
+            .to_string();
+
+        let queries: &[(&str, &str, &str)] = &[
+            (
+                "SELECT local_date, SUM(minutes), COUNT(*) FROM focus_sessions WHERE local_date >= ?1 GROUP BY local_date",
+                &start_date,
+                "focus_sessions_date",
+            ),
+            (
+                "SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL AND completed_at >= ?1",
+                &cutoff,
+                "hub_tasks_completed_at",
+            ),
+            (
+                "SELECT at FROM audit_log WHERE at >= ?1",
+                &cutoff,
+                "audit_log_at",
+            ),
+            (
+                "SELECT created_at FROM messages WHERE is_user_text = 1 AND created_at >= ?1",
+                &cutoff,
+                "messages_user_text_created_at",
+            ),
+        ];
+
+        store
+            .with_conn(|conn| {
+                for &(sql, param, expected_index) in queries {
+                    let explain = format!("EXPLAIN QUERY PLAN {sql}");
+                    let mut stmt = conn.prepare(&explain)?;
+                    let details: Vec<String> = stmt
+                        .query_map(params![param], |r| r.get::<_, String>(3))?
+                        .filter_map(Result::ok)
+                        .collect();
+                    let plan = details.join(" | ");
+                    assert!(
+                        plan.contains("USING INDEX") || plan.contains("USING COVERING INDEX"),
+                        "Expected index usage for `{sql}`, got plan: {plan}"
+                    );
+                    assert!(
+                        plan.contains(expected_index),
+                        "Expected index `{expected_index}` for `{sql}`, got plan: {plan}"
+                    );
+                    assert!(
+                        !plan.contains("SCAN "),
+                        "Unexpected full-table SCAN for `{sql}`, got plan: {plan}"
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn activity_get_excludes_tool_image_and_reflects_mutations() {
+        use crate::ai::types::Part;
+
+        let store = Arc::new(Store::in_memory().unwrap());
+        store.create_conversation("c1").unwrap();
+        store.append_message("c1", &ChatMessage::text(Role::User, "обычный текст"), None, None).unwrap();
+        store.append_message("c1", &ChatMessage::text(Role::Assistant, "ответ модели"), None, None).unwrap();
+        store.append_message("c1", &ChatMessage::tool_result("t1", "{}"), Some("Инструмент"), Some(true)).unwrap();
+        store
+            .append_message(
+                "c1",
+                &ChatMessage {
+                    role: Role::User,
+                    parts: vec![
+                        Part::Text { text: "[tool-image] Изображения".into() },
+                        Part::Image { data_url: "data:image/png;base64,AAAA".into() },
+                    ],
+                    tool_calls: vec![],
+                    tool_call_id: None,
+                },
+                None,
+                None,
+            )
+            .unwrap();
+
+        let hub = Hub::new_headless(store.clone()).unwrap();
+        let task = hub.task_add("Задача".into(), None, None, None).unwrap();
+        hub.task_toggle(&task.id).unwrap();
+
+        let first = hub.activity_get().unwrap();
+        let last = first.days.last().unwrap();
+        assert_eq!(last.agent_actions, 1);
+        assert_eq!(last.tasks_done, 1);
+
+        // Reopen task and clear chat history -> both counts return to 0.
+        hub.task_toggle(&task.id).unwrap();
+        store.clear_history().unwrap();
+
+        let after = hub.activity_get().unwrap();
+        let last_after = after.days.last().unwrap();
+        assert_eq!(last_after.agent_actions, 0);
+        assert_eq!(last_after.tasks_done, 0);
+    }
+
+    #[test]
+    fn activity_get_large_history_benchmark_fixture() {
+        let store = Arc::new(Store::in_memory().unwrap());
+        store.create_conversation("bench").unwrap();
+
+        let now_utc = Utc::now();
+        let large_image_payload = format!(
+            r#"{{"role":"user","parts":[{{"type":"text","text":"[tool-image]"}},{{"type":"image","data_url":"data:image/png;base64,{}"}}]}}"#,
+            "A".repeat(1024 * 1024)
+        );
+        let user_payload = r#"{"role":"user","parts":[{"type":"text","text":"hello"}]}"#;
+        let assistant_payload = r#"{"role":"assistant","parts":[{"type":"text","text":"hi"}]}"#;
+
+        store
+            .with_conn(|conn| {
+                let tx = conn.unchecked_transaction()?;
+                {
+                    let mut msg_stmt = tx.prepare(
+                        "INSERT INTO messages(conversation_id, payload, tool_title, tool_ok, created_at, is_user_text) \
+                         VALUES('bench', ?1, ?2, ?3, ?4, ?5)",
+                    )?;
+                    for i in 0..10_000_i64 {
+                        let days_ago = i % 730;
+                        let ts = (now_utc - chrono::Duration::days(days_ago)).to_rfc3339();
+                        if i < 20 {
+                            msg_stmt.execute(params![&large_image_payload, Option::<&str>::None, Option::<i32>::None, ts, 0])?;
+                        } else if i % 2 == 0 {
+                            msg_stmt.execute(params![user_payload, Option::<&str>::None, Option::<i32>::None, ts, 1])?;
+                        } else {
+                            msg_stmt.execute(params![assistant_payload, Option::<&str>::None, Option::<i32>::None, ts, 0])?;
+                        }
+                    }
+                }
+                {
+                    let mut audit_stmt = tx.prepare(
+                        "INSERT INTO audit_log(at, task_id, tool, risk, args, decision, outcome) \
+                         VALUES(?1, NULL, 'tool', 'low', '{}', 'executed', 'ok')",
+                    )?;
+                    for i in 0..5_000_i64 {
+                        let days_ago = i % 730;
+                        let ts = (now_utc - chrono::Duration::days(days_ago)).to_rfc3339();
+                        audit_stmt.execute(params![ts])?;
+                    }
+                }
+                {
+                    let mut task_stmt = tx.prepare(
+                        "INSERT INTO hub_tasks(id, title, completed, completed_at, created_at) \
+                         VALUES(?1, 'task', ?2, ?3, ?4)",
+                    )?;
+                    for i in 0..1_000_i64 {
+                        let days_ago = i % 730;
+                        let ts = (now_utc - chrono::Duration::days(days_ago)).to_rfc3339();
+                        let completed = i32::from(i % 2 == 0);
+                        let completed_at = if completed == 1 { Some(ts.clone()) } else { None };
+                        task_stmt.execute(params![format!("t-{i}"), completed, completed_at, ts])?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .unwrap();
+
+        let hub = Hub::new_headless(store).unwrap();
+        let started = Instant::now();
+        let heatmap = hub.activity_get().unwrap();
+        let elapsed = started.elapsed();
+
+        assert_eq!(heatmap.days.len(), 364);
+        assert!(heatmap.total_year > 0);
+        // Should stay well below 2 seconds even on slow debug CI runners without reading 20 MB of image payloads.
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "activity_get took too long on large history: {elapsed:?}"
+        );
     }
 }
