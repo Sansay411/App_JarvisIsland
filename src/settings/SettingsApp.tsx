@@ -19,6 +19,7 @@ import {
   useWorkspaceRoutines,
   useWorkspaceTts,
   workspaceIpc,
+  workspaceTtsLevel,
   type RoutineItem,
 } from "../lib/workspace-ipc";
 import { Eyes, type EyeMood, type SkinId } from "../island/Eyes";
@@ -556,16 +557,18 @@ function useVoicePreview() {
   const ctx = useRef<AudioContext | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
-  const ttsLevel = useWorkspaceTts((s) => s.level);
 
   useEffect(() => {
     if (ttsSpeaking) {
-      level.set(Math.max(0.18, ttsLevel));
+      level.set(Math.max(0.18, workspaceTtsLevel.get()));
+      return workspaceTtsLevel.on("change", (v) => {
+        level.set(Math.max(0.18, v));
+      });
     } else if (!audio.current) {
       level.set(0);
       setPlaying((prev) => (prev?.startsWith("tts:") ? null : prev));
     }
-  }, [ttsSpeaking, ttsLevel, level]);
+  }, [ttsSpeaking, level]);
 
   const stop = useCallback(() => {
     audio.current?.pause();
