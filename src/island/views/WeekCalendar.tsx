@@ -64,7 +64,7 @@ function EventRow({ row, now }: { row: Extract<AgendaRow, { kind: "event" }>; no
       {canFocus && (
         <button
           type="button"
-          className="agenda-go"
+          className="hit-target agenda-go"
           aria-label="Начать фокус"
           title={live ? "Фокус до конца блока" : "Фокус на весь блок"}
           onClick={() => {
@@ -147,7 +147,7 @@ export function WeekCalendar() {
           </button>
           <button
             type="button"
-            className="week-planner-btn"
+            className="icon-btn week-planner-btn"
             aria-label="Открыть планировщик"
             title="Открыть планировщик"
             onClick={() => {
@@ -162,7 +162,7 @@ export function WeekCalendar() {
         <div className="week-strip" role="tablist" aria-label="Дни недели">
           <button
             type="button"
-            className="week-nav-btn"
+            className="icon-btn week-nav-btn"
             aria-label="Предыдущая неделя"
             onClick={() => setWeekOffset((w) => w - 1)}
           >
@@ -189,7 +189,7 @@ export function WeekCalendar() {
 
           <button
             type="button"
-            className="week-nav-btn"
+            className="icon-btn week-nav-btn"
             aria-label="Следующая неделя"
             onClick={() => setWeekOffset((w) => w + 1)}
           >
@@ -212,7 +212,7 @@ export function WeekCalendar() {
               <div key={row.key} className={`agenda-row${row.task.completed ? " is-done" : ""}`}>
                 <button
                   type="button"
-                  className={`task-ring ring-${row.task.color || "blue"}${row.task.completed ? " is-checked" : ""}`}
+                  className={`hit-target task-ring ring-${row.task.color || "blue"}${row.task.completed ? " is-checked" : ""}`}
                   aria-label={row.task.completed ? "Вернуть задачу" : "Отметить выполненной"}
                   onClick={() => void taskToggle(row.task.id)}
                 >
@@ -227,7 +227,7 @@ export function WeekCalendar() {
               <div key={row.key} className="agenda-row">
                 <button
                   type="button"
-                  className="task-ring ring-amber"
+                  className="hit-target task-ring ring-amber"
                   aria-label={row.reminder.repeatLabel ? "Отменить серию напоминаний" : "Завершить напоминание"}
                   title={row.reminder.repeatLabel ? `Отменить серию (${row.reminder.repeatLabel})` : "Завершить напоминание"}
                   onClick={() => void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))}

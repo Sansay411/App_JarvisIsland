@@ -89,11 +89,18 @@ body.welcome-window {
 .w-dots {
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 10px;
+  gap: 2px;
+  min-height: var(--target-min);
 }
 
 .w-dot {
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: var(--r-pill);
+  background: transparent;
+}
+.w-dot::before {
+  content: "";
   width: 6px;
   height: 6px;
   border-radius: var(--r-pill);
@@ -103,13 +110,13 @@ body.welcome-window {
     background var(--dur-med) var(--ease-out),
     box-shadow var(--dur-med) var(--ease-out);
 }
-.w-dot:hover {
+.w-dot:hover::before {
   background: var(--text-3);
 }
-.w-dot.is-done {
+.w-dot.is-done::before {
   background: rgba(236, 235, 230, 0.45);
 }
-.w-dot.is-active {
+.w-dot.is-active::before {
   width: 20px;
   background: linear-gradient(90deg, var(--amber-hi), var(--amber));
   box-shadow: 0 0 10px rgba(255, 178, 63, 0.42);

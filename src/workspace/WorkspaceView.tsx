@@ -110,6 +110,7 @@ function Composer({ visible }: { visible: boolean }) {
               </span>
               <button
                 type="button"
+                className="icon-btn"
                 aria-label="Убрать область"
                 onClick={() => {
                   stopInvitedVoice();
@@ -123,9 +124,10 @@ function Composer({ visible }: { visible: boolean }) {
           {attachments.map((a) => (
             <span key={a.path} className="chip" title={a.path}>
               <Icon name="file" size={13} />
-              {a.name}
+              <span className="chip-name">{a.name}</span>
               <button
                 type="button"
+                className="icon-btn"
                 aria-label={`Убрать ${a.name}`}
                 onClick={() => setIsland({ pendingAttachments: attachments.filter((x) => x.path !== a.path) })}
               >
@@ -505,7 +507,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                         {it.attachments.map((p) => (
                           <span key={p} className="chip" title={p}>
                             <Icon name="file" size={12} />
-                            {p.split(/[\\/]/).pop()}
+                            <span className="chip-name">{p.split(/[\\/]/).pop()}</span>
                           </span>
                         ))}
                       </div>

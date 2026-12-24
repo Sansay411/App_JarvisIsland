@@ -856,21 +856,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 2px;
 }
 .week-head-left {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
+  flex: 1;
   min-width: 0;
 }
 .week-month-btn {
-  font-size: 13.5px;
+  min-width: 0;
+  min-height: var(--target-min);
+  font-size: 12.5px;
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text-1);
-  padding: 2px 4px;
+  padding: 2px 3px;
   border-radius: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .week-month-btn:hover {
@@ -878,11 +884,9 @@
   background: rgba(255, 255, 255, 0.06);
 }
 .week-planner-btn {
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: var(--r-xs);
-  display: grid;
-  place-items: center;
   color: var(--text-3);
   transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
@@ -893,23 +897,23 @@
 .week-strip {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 0;
+  flex: none;
 }
 .week-nav-btn {
-  width: 15px;
+  width: var(--target-min);
   height: 26px;
   border-radius: 5px;
-  display: grid;
-  place-items: center;
   color: var(--text-4);
-  transition: color var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .week-nav-btn:hover {
   color: var(--text-2);
+  background: rgba(255, 255, 255, 0.06);
 }
 .week-day {
   position: relative;
-  width: 26px;
+  width: var(--target-min);
   height: 33px;
   border-radius: 8px;
   display: flex;
@@ -982,7 +986,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   padding: 0 4px;
   border-radius: 6px;
   transition: background var(--dur-fast) var(--ease-out);
@@ -1065,54 +1069,53 @@
 /* ---------- Needt colored task ring checkboxes (Ref 6) ---------- */
 
 .task-ring {
+  position: relative;
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: 50%;
+  flex: none;
+  color: var(--on-bone);
+  --ring-color: var(--ring-blue);
+}
+.task-ring::before {
+  content: "";
+  position: absolute;
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 1.5px solid var(--ring-blue);
-  color: var(--on-bone);
-  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  border: 1.5px solid var(--ring-color);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
 }
-.task-ring:hover {
+.task-ring svg {
+  position: relative;
+  z-index: 1;
+}
+.task-ring:hover::before {
   transform: scale(1.08);
 }
 .task-ring.ring-blue {
-  border-color: var(--ring-blue);
+  --ring-color: var(--ring-blue);
 }
 .task-ring.ring-amber {
-  border-color: var(--ring-amber);
+  --ring-color: var(--ring-amber);
 }
 .task-ring.ring-coral {
-  border-color: var(--ring-coral);
+  --ring-color: var(--ring-coral);
 }
 .task-ring.ring-emerald {
-  border-color: var(--ring-emerald);
+  --ring-color: var(--ring-emerald);
 }
 .task-ring.ring-violet {
-  border-color: var(--ring-violet);
+  --ring-color: var(--ring-violet);
 }
-.task-ring.is-checked.ring-blue {
-  background: var(--ring-blue);
-}
-.task-ring.is-checked.ring-amber {
-  background: var(--ring-amber);
-}
-.task-ring.is-checked.ring-coral {
-  background: var(--ring-coral);
-}
-.task-ring.is-checked.ring-emerald {
-  background: var(--ring-emerald);
-}
-.task-ring.is-checked.ring-violet {
-  background: var(--ring-violet);
-}
-.task-ring.is-checked {
+.task-ring.is-checked::before {
   background: var(--text-2);
   border-color: var(--text-2);
 }
-.task-ring:hover:not(.is-checked) {
+.task-ring:hover:not(.is-checked)::before {
   border-color: var(--text-1);
 }
 
@@ -1561,7 +1564,7 @@
 .focus-preset-pill.is-selected .focus-preset-label {
   color: var(--on-bone);
 }
-.task-ring.is-checked {
+.task-ring.is-checked::before {
   animation: task-check-pop 0.32s var(--ease-out) 1;
 }
 @keyframes task-check-pop {
@@ -1761,10 +1764,10 @@
   height: 31px;
   flex: none;
   display: grid;
-  grid-template-columns: 15px minmax(0, 1fr) auto 20px;
+  grid-template-columns: var(--target-min) minmax(0, 1fr) auto var(--target-min);
   align-items: center;
-  gap: 9px;
-  padding: 0 6px;
+  gap: 5px;
+  padding: 0 2px;
   border-radius: 8px;
   transition: background var(--dur-fast) var(--ease-out);
 }
@@ -1796,20 +1799,20 @@
 }
 .focus-task-del {
   grid-column: 4;
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: 5px;
-  display: grid;
-  place-items: center;
   color: var(--text-3);
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.focus-task-row:hover .focus-task-del {
+.focus-task-row:hover .focus-task-del,
+.focus-task-del:focus-visible {
   opacity: 1;
 }
 .focus-task-del:hover {
   color: var(--danger);
+  background: transparent;
 }
 
 .focus-add-bar {
@@ -1828,27 +1831,42 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 .focus-color-pick {
-  width: 18px;
-  height: 18px;
+  position: relative;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--graphite-3);
-  border: 1.5px solid var(--ring-blue);
   color: var(--text-2);
   flex: none;
+  --ring-color: var(--ring-blue);
+}
+.focus-color-pick::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--graphite-3);
+  border: 1.5px solid var(--ring-color);
+}
+.focus-color-pick > * {
+  position: relative;
+  z-index: 1;
 }
 .focus-color-pick.ring-amber {
-  border-color: var(--ring-amber);
+  --ring-color: var(--ring-amber);
 }
 .focus-color-pick.ring-coral {
-  border-color: var(--ring-coral);
+  --ring-color: var(--ring-coral);
 }
 .focus-color-pick.ring-emerald {
-  border-color: var(--ring-emerald);
+  --ring-color: var(--ring-emerald);
 }
 .focus-color-pick.ring-violet {
-  border-color: var(--ring-violet);
+  --ring-color: var(--ring-violet);
 }
 .focus-add-bar input {
   flex: 1;
@@ -2186,22 +2204,21 @@
   top: 5px;
   right: 5px;
   display: flex;
-  gap: 3px;
+  gap: 2px;
   opacity: 0;
   transform: translateY(-3px);
   transition: opacity 0.14s ease, transform 0.14s ease;
   z-index: 2;
 }
-.shelf-tile:hover .shelf-tile-actions {
+.shelf-tile:hover .shelf-tile-actions,
+.shelf-tile:focus-within .shelf-tile-actions {
   opacity: 1;
   transform: none;
 }
 .shelf-tile-actions button {
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: 999px;
-  display: grid;
-  place-items: center;
   border: 0;
   background: rgba(14, 14, 16, 0.78);
   color: var(--bone);
@@ -4725,24 +4742,24 @@
 .agenda-mark {
   flex: none;
   position: relative;
-  width: 15px;
-  height: 15px;
+  width: var(--target-min);
+  height: var(--target-min);
 }
 .agenda-mark::before {
   content: "";
   position: absolute;
-  left: 6px;
-  top: 1px;
-  bottom: 1px;
+  left: 10.5px;
+  top: 5.5px;
+  bottom: 5.5px;
   width: 3px;
   border-radius: 2px;
   background: var(--text-3);
 }
 .agenda-row.is-allday .agenda-mark::before {
-  left: 2px;
+  left: 6.5px;
   width: 11px;
-  top: 4px;
-  bottom: 4px;
+  top: 8.5px;
+  bottom: 8.5px;
   border-radius: 3px;
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
@@ -4777,18 +4794,29 @@ button.agenda-title:hover {
   color: var(--bone-hi);
 }
 .agenda-go {
+  position: relative;
   flex: none;
+  width: var(--target-min);
+  height: var(--target-min);
+  margin-right: -3px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-bone);
+}
+.agenda-go::before {
+  content: "";
+  position: absolute;
   width: 18px;
   height: 18px;
-  margin-right: -1px;
-  display: grid;
-  place-items: center;
   border-radius: 50%;
   background: var(--bone);
-  color: var(--on-bone);
   transition: transform var(--dur-fast) var(--ease-out);
 }
-.agenda-go:hover {
+.agenda-go svg {
+  position: relative;
+  z-index: 1;
+}
+.agenda-go:hover::before {
   transform: scale(1.1);
 }
 .agenda-row.is-next .agenda-go {
