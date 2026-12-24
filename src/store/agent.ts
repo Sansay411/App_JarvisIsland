@@ -59,7 +59,7 @@ export interface AgentStore {
   planTurnId: string | null;
   loadStatus: () => Promise<void>;
   loadHistory: () => Promise<void>;
-  send: (text: string, attachments: string[]) => Promise<void>;
+  send: (text: string, attachments: string[], displayText?: string) => Promise<void>;
   cancel: () => Promise<void>;
   confirm: (callId: string, approved: boolean) => Promise<void>;
   newConversation: () => Promise<void>;
@@ -131,8 +131,10 @@ export const useAgent = create<AgentStore>((set, get) => ({
     }
   },
 
-  send: async (text, attachments) => {
+  send: async (text, attachments, displayText) => {
     if (get().activeTurn) return;
+    const cleanDisplay = displayText?.trim() || undefined;
+    const visibleText = cleanDisplay ?? text;
     const area = useArea.getState().pending;
     if (!hasTauri()) {
       if (area) useArea.setState({ pending: null });
@@ -140,7 +142,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
       set((s) => ({
         activeTurn: turnId,
         phase: "thinking",
-        items: [...s.items, { kind: "user", id: uid(), text, attachments, area }],
+        items: [...s.items, { kind: "user", id: uid(), text: visibleText, attachments, area }],
       }));
       window.setTimeout(() => {
         set((s) => ({
@@ -152,13 +154,13 @@ export const useAgent = create<AgentStore>((set, get) => ({
               kind: "assistant",
               id: uid(),
               turnId,
-              text: `Выполняю запрос: **${text}**. Все исполнительные модули активны.`,
+              text: `Выполняю запрос: **${visibleText}**. Все исполнительные модули активны.`,
               streaming: false,
             },
           ],
         }));
         if (usePrefs.getState().autoSpeakReplies) {
-          void workspaceIpc.tts.speak(`Выполняю запрос: ${text}. Все исполнительные модули активны.`, { interrupt: true });
+          void workspaceIpc.tts.speak(`Выполняю запрос: ${visibleText}. Все исполнительные модули активны.`, { interrupt: true });
         }
       }, 450);
       return;
@@ -170,10 +172,11 @@ export const useAgent = create<AgentStore>((set, get) => ({
     set((s) => ({
       activeTurn: turnId,
       phase: "thinking",
-      items: [...s.items, { kind: "user", id: optimisticId, text, attachments, area }],
+      items: [...s.items, { kind: "user", id: optimisticId, text: visibleText, attachments, area }],
     }));
     try {
-      const res = await invoke<SendResult>("agent_send", { text, attachments, turnId });
+      const payload = cleanDisplay ? { text, attachments, turnId, displayText: cleanDisplay } : { text, attachments, turnId };
+      const res = await invoke<SendResult>("agent_send", payload);
       if (res && get().activeTurn === turnId && sentTurnIds.has(turnId) && !finishedTurns.includes(res.turnId)) {
         set({ activeTurn: res.turnId, phase: "thinking" });
       }
