@@ -1,9 +1,10 @@
 // Brain games for «Перезагрузка»: sudoku (4×4 and 6×6 with JARVIS's clay
-// icons instead of digits, classic 9×9 in three levels), the Schulte table
-// and memory pairs. Every puzzle is generated here and has one solution.
+// icons instead of digits), the Schulte table and memory pairs.
+// Every puzzle is generated here and has one solution.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ART } from "./art";
+import { clampResetMinutes } from "./Games";
 
 const ICONS = [ART.step, ART.streak, ART.trophy, ART.level, ART.feed, ART.words, ART.games, ART.breath, ART.sprint, ART.workout];
 
@@ -32,7 +33,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2,
 
 export interface SudokuMode {
   id: string;
-  n: 4 | 6 | 9;
+  n: 4 | 6;
   /** box rows × box cols */
   box: [number, number];
   clues: number;
@@ -45,9 +46,6 @@ export interface SudokuMode {
 export const SUDOKU_MODES: SudokuMode[] = [
   { id: "mini", n: 4, box: [2, 2], clues: 6, icons: true, label: "Мини 4×4", meta: "картинки · 1 минута", base: 40 },
   { id: "six", n: 6, box: [2, 3], clues: 14, icons: true, label: "6×6", meta: "картинки · 3 минуты", base: 90 },
-  { id: "easy", n: 9, box: [3, 3], clues: 40, icons: false, label: "9×9 лёгкая", meta: "цифры · 6 минут", base: 160 },
-  { id: "mid", n: 9, box: [3, 3], clues: 32, icons: false, label: "9×9 средняя", meta: "цифры · 10 минут", base: 240 },
-  { id: "hard", n: 9, box: [3, 3], clues: 26, icons: false, label: "9×9 сложная", meta: "для настоящих", base: 340 },
 ];
 
 /** Cells sharing a row, column or box with `i`. */
@@ -114,25 +112,21 @@ export function makeSudoku(mode: SudokuMode): { puzzle: number[]; solution: numb
   return { puzzle, solution };
 }
 
-export function Sudoku({ onDone }: { onDone: (score: number, note: string) => void }) {
+export function Sudoku({ onDone }: { onDone: (score: number, note: string, minutes: number) => void }) {
   const [mode, setMode] = useState<SudokuMode | null>(null);
   if (!mode) {
     return (
       <div className="pz-modes">
         <h3 className="pz-title">Судоку</h3>
-        <p className="rs-hint">Каждая строка, столбец и блок без повторов. В мини-режимах вместо цифр мои 3D-иконки.</p>
+        <p className="rs-hint">Каждая строка, столбец и блок без повторов. Вместо цифр — мои 3D-иконки.</p>
         <div className="pz-mode-grid">
           {SUDOKU_MODES.map((m) => (
-            <button key={m.id} type="button" className={`pz-mode${m.icons ? " is-icons" : ""}`} onClick={() => setMode(m)}>
-              {m.icons ? (
-                <span className="pz-mode-icons">
-                  {ICONS.slice(0, m.n === 4 ? 4 : 3).map((src, k) => (
-                    <img key={k} src={src} alt="" draggable={false} />
-                  ))}
-                </span>
-              ) : (
-                <span className="pz-mode-digits">{m.id === "hard" ? "7 · 3 · ?" : m.id === "mid" ? "5 · 9 · 2" : "1 · 2 · 3"}</span>
-              )}
+            <button key={m.id} type="button" className="pz-mode is-icons" onClick={() => setMode(m)}>
+              <span className="pz-mode-icons">
+                {ICONS.slice(0, m.n === 4 ? 4 : 3).map((src, k) => (
+                  <img key={k} src={src} alt="" draggable={false} />
+                ))}
+              </span>
               <b>{m.label}</b>
               <span>{m.meta}</span>
             </button>
@@ -144,7 +138,7 @@ export function Sudoku({ onDone }: { onDone: (score: number, note: string) => vo
   return <SudokuBoard key={mode.id} mode={mode} onDone={onDone} onBack={() => setMode(null)} />;
 }
 
-function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (score: number, note: string) => void; onBack: () => void }) {
+function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (score: number, note: string, minutes: number) => void; onBack: () => void }) {
   const { n, box } = mode;
   const game = useMemo(() => makeSudoku(mode), [mode]);
   const peers = useMemo(() => peersOf(n, box), [n, box]);
@@ -165,7 +159,8 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
     done.current = true;
     setWon(true);
     const score = Math.max(10, mode.base - Math.floor(sec / 6) - mistakes * 12 - hints * 18);
-    window.setTimeout(() => onDone(score, `${mode.label} за ${clock(sec)}${mistakes ? `, ошибок ${mistakes}` : ""}${hints ? `, подсказок ${hints}` : ""}`), 1300);
+    const minutes = clampResetMinutes(sec);
+    window.setTimeout(() => onDone(score, `${mode.label} за ${clock(sec)}${mistakes ? `, ошибок ${mistakes}` : ""}${hints ? `, подсказок ${hints}` : ""}`, minutes), 1300);
   }, [mode, sec, mistakes, hints, onDone]);
 
   const put = useCallback(
@@ -287,7 +282,7 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
 
 /* ---------------- Schulte table ---------------- */
 
-export function Schulte({ onDone }: { onDone: (score: number, note: string) => void }) {
+export function Schulte({ onDone }: { onDone: (score: number, note: string, minutes: number) => void }) {
   const [cells, setCells] = useState(() => shuffle(Array.from({ length: 25 }, (_, k) => k + 1)));
   const [next, setNext] = useState(1);
   const [bad, setBad] = useState<number | null>(null);
@@ -314,7 +309,7 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string) => v
     if (v === 25) {
       const s = (performance.now() - t0.current) / 1000;
       setNext(26);
-      onDone(Math.max(5, Math.round(180 - s * 3)), `25 чисел за ${s.toFixed(1)} с`);
+      onDone(Math.max(5, Math.round(180 - s * 3)), `25 чисел за ${s.toFixed(1)} с`, clampResetMinutes(s));
     } else setNext(v + 1);
   };
   return (
@@ -340,7 +335,7 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string) => v
 
 /* ---------------- memory pairs ---------------- */
 
-export function Memory({ onDone }: { onDone: (score: number, note: string) => void }) {
+export function Memory({ onDone }: { onDone: (score: number, note: string, minutes: number) => void }) {
   const deck = useMemo(() => shuffle(shuffle(ICONS).slice(0, 8).flatMap((src, k) => [{ k, src }, { k, src }])), []);
   const [open, setOpen] = useState<number[]>([]);
   const [matched, setMatched] = useState<Set<number>>(new Set());
@@ -357,7 +352,10 @@ export function Memory({ onDone }: { onDone: (score: number, note: string) => vo
         const m = new Set(matched).add(deck[a]!.k);
         setMatched(m);
         setOpen([]);
-        if (m.size === 8) window.setTimeout(() => onDone(Math.max(10, 120 - (moves + 1 - 8) * 6 - Math.floor(sec / 3)), `${moves + 1} ходов, ${sec} с`), 900);
+        if (m.size === 8) {
+          const minutes = clampResetMinutes(sec);
+          window.setTimeout(() => onDone(Math.max(10, 120 - (moves + 1 - 8) * 6 - Math.floor(sec / 3)), `${moves + 1} ходов, ${sec} с`, minutes), 900);
+        }
       } else window.setTimeout(() => setOpen([]), 750);
     }
   };
