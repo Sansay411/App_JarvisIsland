@@ -636,7 +636,6 @@ function QaHarness() {
       shelf: id === "tray-empty" ? [] : buildSampleShelf(),
       activity: buildSampleHeatmap(),
       missionSteps: [],
-      fullControl: id === "focus-deck" || id === "activity",
     });
 
     const activeFocus = {

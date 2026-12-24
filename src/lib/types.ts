@@ -218,24 +218,6 @@ export interface GithubState {
   error: string | null;
 }
 
-export interface RoutineItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  icon: string;
-  prompt: string;
-  autonomy: boolean;
-}
-
-export interface RoutineSaveInput {
-  id?: string | null;
-  title: string;
-  subtitle: string;
-  icon: string;
-  prompt: string;
-  autonomy: boolean;
-}
-
 export interface MissionPlanStep {
   id: string;
   title: string;
