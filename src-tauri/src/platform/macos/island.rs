@@ -11,10 +11,9 @@ use objc2_app_kit::{
 use objc2_foundation::NSPoint;
 use parking_lot::Mutex;
 use std::sync::{
-    atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicI32, Ordering},
     mpsc, Arc, Weak,
 };
-use std::time::Instant;
 use tauri::{AppHandle, Emitter, LogicalSize, WebviewWindow};
 pub const LABEL: &str = "island";
 pub const CANVAS_W: f64 = 760.0;
@@ -26,7 +25,6 @@ pub const EVT_CONTEXT: &str = "island:context";
 static INPUT_FOCUSABLE: AtomicBool = AtomicBool::new(false);
 static CAPTURE_ISLAND: Mutex<Weak<Island>> = Mutex::new(Weak::new());
 pub struct Island {
-    pub tracker_ticks: AtomicU64,
     window: WebviewWindow,
     app: AppHandle,
     hidden: AtomicBool,
@@ -50,7 +48,6 @@ impl Island {
         window.set_visible_on_all_workspaces(true)?;
         window.set_ignore_cursor_events(true)?;
         let island = Arc::new(Self {
-            tracker_ticks: AtomicU64::new(0),
             window,
             app,
             hidden: AtomicBool::new(false),
@@ -257,10 +254,12 @@ impl Island {
         let weak = Arc::downgrade(self);
         tauri::async_runtime::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_millis(32));
+            let mut ticks: u64 = 0;
             loop {
                 interval.tick().await;
                 let Some(island) = weak.upgrade() else { break };
-                let refresh = island.tracker_ticks.fetch_add(1, Ordering::Relaxed) % 32 == 0;
+                let refresh = ticks % 32 == 0;
+                ticks = ticks.wrapping_add(1);
                 let weak = Arc::downgrade(&island);
                 let _ = island.app.run_on_main_thread(move || {
                     if let Some(island) = weak.upgrade() {
@@ -299,12 +298,6 @@ impl Island {
                 });
             }
         });
-    }
-    pub fn tracker_rate(&self, since: Instant, ticks_then: u64) -> f64 {
-        self.tracker_ticks
-            .load(Ordering::Relaxed)
-            .saturating_sub(ticks_then) as f64
-            / since.elapsed().as_secs_f64().max(0.001)
     }
 }
 

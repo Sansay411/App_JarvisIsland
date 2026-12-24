@@ -4,13 +4,12 @@
 
 import { create } from "zustand";
 import { ipc, isTauri, on } from "../lib/ipc";
-import type { TtsBenchResult, TtsSpeakOptions, TtsStatePayload } from "../lib/types";
+import type { TtsSpeakOptions, TtsStatePayload } from "../lib/types";
 import { outputLevel } from "./voice";
 
 interface TtsStore extends TtsStatePayload {
   speak: (text: string, opts?: TtsSpeakOptions) => Promise<void>;
   stop: () => Promise<void>;
-  benchmark: (voice?: string | null) => Promise<TtsBenchResult | null>;
 }
 
 let simTimer: number | undefined;
@@ -73,23 +72,6 @@ export const useTts = create<TtsStore>((set) => ({
       await ipc.tts.stop();
     } catch {
       /* ignore */
-    }
-  },
-
-  benchmark: async (voice) => {
-    if (!isTauri()) {
-      return {
-        voice: voice ?? "edge:ru-RU-DmitryNeural",
-        firstChunkMs: 174,
-        totalMs: 612,
-        samples: 24000,
-        cachedMs: 6,
-      };
-    }
-    try {
-      return await ipc.tts.benchmark(voice);
-    } catch {
-      return null;
     }
   },
 }));

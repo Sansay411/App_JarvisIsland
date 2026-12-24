@@ -15,7 +15,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter, LogicalSize, PhysicalPosition, WebviewWindow};
@@ -103,8 +103,6 @@ pub struct Island {
     /// synthetic click near the top centre reaches the app underneath.
     pointer_suppressed: AtomicBool,
     prev_foreground: AtomicIsize,
-    /// Counters for diagnostics: tracker iterations and wall time spent.
-    pub tracker_ticks: std::sync::atomic::AtomicU64,
 }
 
 impl Island {
@@ -123,7 +121,6 @@ impl Island {
             top_covered: AtomicBool::new(false),
             pointer_suppressed: AtomicBool::new(false),
             prev_foreground: AtomicIsize::new(0),
-            tracker_ticks: std::sync::atomic::AtomicU64::new(0),
         });
         island.style_window();
         island.window.set_ignore_cursor_events(true)?;
@@ -328,7 +325,6 @@ impl Island {
         let mut press_inside = false;
         let mut catcher_shown = false;
         loop {
-            self.tracker_ticks.fetch_add(1, Ordering::Relaxed);
             if !self.is_visible() || self.pointer_suppressed.load(Ordering::Relaxed) {
                 if interactive {
                     let _ = self.window.set_ignore_cursor_events(true);
@@ -412,12 +408,6 @@ impl Island {
             };
             std::thread::sleep(Duration::from_millis(wait));
         }
-    }
-
-    /// Diagnostics: how many tracker iterations ran since `since`.
-    pub fn tracker_rate(&self, since: Instant, ticks_then: u64) -> f64 {
-        let ticks = self.tracker_ticks.load(Ordering::Relaxed) - ticks_then;
-        ticks as f64 / since.elapsed().as_secs_f64().max(0.001)
     }
 }
 

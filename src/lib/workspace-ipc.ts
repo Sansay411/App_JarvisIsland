@@ -19,14 +19,6 @@ export interface TtsStatePayload {
   latencyMs: number | null;
 }
 
-export interface TtsBenchResult {
-  voice: string;
-  firstChunkMs: number;
-  totalMs: number;
-  samples: number;
-  cachedMs: number;
-}
-
 export interface RoutineItem {
   id: string;
   title: string;
@@ -321,27 +313,6 @@ export const workspaceIpc = {
       useWorkspaceTts.getState().speak(text, opts),
     stop: () => useWorkspaceTts.getState().stop(),
     status: () => useWorkspaceTts.getState().refresh(),
-    benchmark: async (voice?: string | null): Promise<TtsBenchResult> => {
-      const targetVoice = voice || "edge:ru-RU-DmitryNeural";
-      if (hasTauri()) {
-        try {
-          const res = await invoke<TtsBenchResult | null>("tts_benchmark", { voice: targetVoice });
-          if (res && typeof res === "object" && "firstChunkMs" in res) {
-            return res;
-          }
-        } catch {
-          /* fallback for QA preview */
-        }
-      }
-      await new Promise((r) => setTimeout(r, 220));
-      return {
-        voice: targetVoice,
-        firstChunkMs: 168,
-        totalMs: 312,
-        samples: 38400,
-        cachedMs: 4,
-      };
-    },
   },
   routines: {
     list: () => useWorkspaceRoutines.getState().load(),

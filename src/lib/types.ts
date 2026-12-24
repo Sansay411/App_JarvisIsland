@@ -121,14 +121,6 @@ export interface TtsStatePayload {
   latencyMs: number | null;
 }
 
-export interface TtsBenchResult {
-  voice: string;
-  firstChunkMs: number;
-  totalMs: number;
-  samples: number;
-  cachedMs: number;
-}
-
 // ---------- Notch Hub (Tasks, Focus, Shelf/Tray, Activity, Routines) ----------
 
 export type TaskColor = "blue" | "amber" | "coral" | "emerald" | "violet";
