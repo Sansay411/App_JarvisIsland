@@ -90,11 +90,8 @@ const PHASE_LABEL = { thinking: "Думаю", acting: "Делаю", verifying: "
 function ThinkingCompact() {
   const phase = useAgent((s) => s.phase);
   // Primitive selectors: a fresh object per read would re-render forever.
-  const toolTitle = useAgent((s) => {
-    const it = s.items.findLast((i) => i.kind === "tool" && (i.status === "running" || i.status === "awaiting"));
-    return it?.kind === "tool" ? it.title : null;
-  });
-  const awaiting = useAgent((s) => s.items.some((i) => i.kind === "tool" && i.status === "awaiting"));
+  const toolTitle = useAgent((s) => s.runningTool?.title ?? null);
+  const awaiting = useAgent((s) => s.awaitingCount > 0);
   const turn = useAgent((s) => s.activeTurn);
   const [since, setSince] = useState(() => Date.now());
   useEffect(() => setSince(Date.now()), [turn]);

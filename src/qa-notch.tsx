@@ -565,13 +565,16 @@ function QaHarness() {
   const selectActivity = (act: Activity | null) => {
     setActiveActivity(act);
     if (!act) {
-      useAgent.setState({ activeTurn: null, phase: null, items: [] });
+      useAgent.setState({ activeTurn: null, phase: null, items: [], runningTool: null, awaitingCount: 0, awaitingToolTitle: null });
       return;
     }
     const sample = SAMPLE_TOOL_FOR_ACTIVITY[act];
     useAgent.setState({
       activeTurn: "qa-turn",
       phase: "acting",
+      runningTool: { tool: sample.tool, title: sample.title },
+      awaitingCount: 0,
+      awaitingToolTitle: null,
       items: [
         {
           kind: "tool",
@@ -657,9 +660,12 @@ function QaHarness() {
         ? {
             activeTurn: "qa-turn",
             phase: "acting",
+            runningTool: { tool: "web_search", title: "Ищу погоду на завтра" },
+            awaitingCount: 0,
+            awaitingToolTitle: null,
             items: [{ kind: "tool", id: "qa-tool", turnId: "qa-turn", tool: "web_search", title: "Ищу погоду на завтра", status: "running", args: {} }],
           }
-        : { activeTurn: null, phase: null, items: [] },
+        : { activeTurn: null, phase: null, runningTool: null, awaitingCount: 0, awaitingToolTitle: null, items: [] },
     );
     setActiveActivity(id === "thinking" ? "search" : null);
     useWeather.setState({ card: id === "weather" ? SAMPLE_WEATHER : id === "weather-tomorrow" ? { ...SAMPLE_WEATHER, focus: "tomorrow" } : null, here: SAMPLE_WEATHER, loadedAt: Date.now() });

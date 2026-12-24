@@ -18,11 +18,9 @@ export function useMissionActive(): boolean {
 export function AgentMissionBar() {
   const activeTurn = useAgent((s) => s.activeTurn);
   const cancel = useAgent((s) => s.cancel);
-  const runningToolTitle = useAgent((s) => {
-    const it = s.items.findLast((i) => i.kind === "tool" && (i.status === "running" || i.status === "awaiting"));
-    return it?.kind === "tool" ? it.title : null;
-  });
-  const awaiting = useAgent((s) => s.items.some((i) => i.kind === "tool" && i.status === "awaiting"));
+  const runningToolTitle = useAgent((s) => s.runningTool?.title ?? null);
+  const awaitingToolTitle = useAgent((s) => s.awaitingToolTitle);
+  const awaiting = useAgent((s) => s.awaitingCount > 0);
 
   const hubSteps = useHub((s) => s.missionSteps);
   const agentSteps = useAgent((s) => (s as unknown as { planSteps?: MissionPlanStep[] }).planSteps);
@@ -37,7 +35,7 @@ export function AgentMissionBar() {
     steps[steps.length - 1];
 
   const headline = awaiting
-    ? `Ждёт подтверждения: ${runningToolTitle ?? "действие"}`
+    ? `Ждёт подтверждения: ${awaitingToolTitle ?? runningToolTitle ?? "действие"}`
     : currentStep
       ? currentStep.title
       : runningToolTitle ?? "Джарвис выполняет задачу…";

@@ -46,6 +46,11 @@ export type ChatItem =
     }
   | { kind: "notice"; id: string; tone: "error" | "info" | "warn"; text: string };
 
+export interface RunningToolInfo {
+  tool: string;
+  title: string;
+}
+
 export interface AgentStore {
   items: ChatItem[];
   activeTurn: string | null;
@@ -57,6 +62,12 @@ export interface AgentStore {
   /** Live multi-step mission plan published by the agent during a turn. */
   planSteps: PlanStep[];
   planTurnId: string | null;
+  /** Active running tool (last tool item with status === "running"), maintained in O(1) for selectors. */
+  runningTool: RunningToolInfo | null;
+  /** Number of tool items currently awaiting user confirmation. */
+  awaitingCount: number;
+  /** Title of the most recent tool item awaiting user confirmation. */
+  awaitingToolTitle: string | null;
   loadStatus: () => Promise<void>;
   loadHistory: () => Promise<void>;
   send: (text: string, attachments: string[]) => Promise<void>;
@@ -80,6 +91,29 @@ function normalizeStepStatus(raw: string): PlanStepStatus {
   return "pending";
 }
 
+function deriveToolScalars(
+  items: ChatItem[],
+  prevRunningTool: RunningToolInfo | null,
+): Pick<AgentStore, "runningTool" | "awaitingCount" | "awaitingToolTitle"> {
+  let runningTool: RunningToolInfo | null = null;
+  let awaitingCount = 0;
+  let awaitingToolTitle: string | null = null;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]!;
+    if (it.kind !== "tool") continue;
+    if (it.status === "running") {
+      runningTool =
+        prevRunningTool && prevRunningTool.tool === it.tool && prevRunningTool.title === it.title
+          ? prevRunningTool
+          : { tool: it.tool, title: it.title };
+    } else if (it.status === "awaiting") {
+      awaitingCount++;
+      awaitingToolTitle = it.title;
+    }
+  }
+  return { runningTool, awaitingCount, awaitingToolTitle };
+}
+
 export const useAgent = create<AgentStore>((set, get) => ({
   items: [],
   activeTurn: null,
@@ -89,6 +123,9 @@ export const useAgent = create<AgentStore>((set, get) => ({
   waitUntil: null,
   planSteps: [],
   planTurnId: null,
+  runningTool: null,
+  awaitingCount: 0,
+  awaitingToolTitle: null,
 
   loadStatus: async () => {
     if (!hasTauri()) {
@@ -125,7 +162,8 @@ export const useAgent = create<AgentStore>((set, get) => ({
                 card: m.card,
               },
       );
-      set({ items });
+      flushTextDelta();
+      set({ items, runningTool: null, awaitingCount: 0, awaitingToolTitle: null });
     } catch {
       /* empty history is fine */
     }
@@ -205,20 +243,26 @@ export const useAgent = create<AgentStore>((set, get) => ({
   },
 
   confirm: async (callId, approved) => {
-    set((s) => ({
-      items: s.items.map((it) =>
-        it.kind === "tool" && it.id === callId ? { ...it, status: approved ? "running" : "declined" } : it,
-      ),
-    }));
+    set((s) => {
+      const items = s.items.map((it) =>
+        it.kind === "tool" && it.id === callId ? { ...it, status: approved ? ("running" as const) : ("declined" as const) } : it,
+      );
+      return { items, ...deriveToolScalars(items, s.runningTool) };
+    });
     if (!hasTauri()) {
       window.setTimeout(() => {
-        set((s) => ({
-          items: s.items.map((it) =>
+        set((s) => {
+          const items = s.items.map((it) =>
             it.kind === "tool" && it.id === callId
-              ? { ...it, status: approved ? "ok" : "declined", summary: approved ? "Подтверждено и выполнено" : "Отклонено пользователем" }
+              ? {
+                  ...it,
+                  status: approved ? ("ok" as const) : ("declined" as const),
+                  summary: approved ? "Подтверждено и выполнено" : "Отклонено пользователем",
+                }
               : it,
-          ),
-        }));
+          );
+          return { items, ...deriveToolScalars(items, s.runningTool) };
+        });
       }, 300);
       return;
     }
@@ -230,7 +274,8 @@ export const useAgent = create<AgentStore>((set, get) => ({
     if (hasTauri()) {
       await invoke("agent_new_conversation");
     }
-    set({ items: [], planSteps: [], planTurnId: null });
+    flushTextDelta();
+    set({ items: [], planSteps: [], planTurnId: null, runningTool: null, awaitingCount: 0, awaitingToolTitle: null });
   },
 
   clearPlan: () => set({ planSteps: [], planTurnId: null }),
@@ -251,6 +296,55 @@ function revealAmbient(turnId: string, items: ChatItem[]): ChatItem[] {
   return [...items, { kind: "user", id: uid(), text, attachments: [] }];
 }
 
+/** Buffered streaming textDelta awaiting the next animation frame flush. */
+let pendingDelta: { turnId: string; text: string } | null = null;
+let deltaRafId: number | null = null;
+
+/** Flush any buffered textDelta synchronously into the store. */
+export function flushTextDelta() {
+  if (deltaRafId !== null) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(deltaRafId);
+    }
+    deltaRafId = null;
+  }
+  if (!pendingDelta) return;
+  const { turnId, text } = pendingDelta;
+  pendingDelta = null;
+  useAgent.setState((s) => {
+    let items = s.items;
+    const patch: Partial<AgentStore> = {};
+    if (ambientTurns.has(turnId)) {
+      items = revealAmbient(turnId, items);
+      patch.activeTurn = turnId;
+      patch.phase = "thinking";
+      patch.planTurnId = turnId;
+    }
+    if (s.waitUntil) patch.waitUntil = null;
+    const last = items[items.length - 1];
+    if (last && last.kind === "assistant" && last.turnId === turnId && last.streaming) {
+      const nextItems = items.slice(0, -1);
+      nextItems.push({ ...last, text: last.text + text });
+      patch.items = nextItems;
+    } else {
+      patch.items = [...items, { kind: "assistant", id: uid(), turnId, text, streaming: true }];
+    }
+    return patch;
+  });
+}
+
+function scheduleDeltaFlush() {
+  if (deltaRafId !== null) return;
+  if (typeof requestAnimationFrame === "function") {
+    deltaRafId = requestAnimationFrame(() => {
+      deltaRafId = null;
+      flushTextDelta();
+    });
+  } else {
+    flushTextDelta();
+  }
+}
+
 export function applyAgentEvent(ev: AgentEvent) {
   const set = useAgent.setState;
   switch (ev.type) {
@@ -261,6 +355,7 @@ export function applyAgentEvent(ev: AgentEvent) {
         ambientTurns.set(ev.turnId, ev.userText);
         break;
       }
+      flushTextDelta();
       set((s) => {
         // Requests started outside the composer (CLI, voice) still appear in the chat.
         const known = sentTurnIds.delete(ev.turnId);
@@ -293,21 +388,18 @@ export function applyAgentEvent(ev: AgentEvent) {
       });
       break;
     case "textDelta":
-      if (ambientTurns.has(ev.turnId)) {
-        set((s) => ({ activeTurn: ev.turnId, phase: "thinking", planTurnId: ev.turnId, items: revealAmbient(ev.turnId, s.items) }));
+      if (pendingDelta && pendingDelta.turnId !== ev.turnId) {
+        flushTextDelta();
       }
-      set((s) => {
-        if (s.waitUntil) s = { ...s, waitUntil: null };
-        const last = s.items[s.items.length - 1];
-        if (last && last.kind === "assistant" && last.turnId === ev.turnId && last.streaming) {
-          const items = s.items.slice(0, -1);
-          items.push({ ...last, text: last.text + ev.text });
-          return { items };
-        }
-        return { items: [...s.items, { kind: "assistant", id: uid(), turnId: ev.turnId, text: ev.text, streaming: true }] };
-      });
+      if (pendingDelta) {
+        pendingDelta.text += ev.text;
+      } else {
+        pendingDelta = { turnId: ev.turnId, text: ev.text };
+      }
+      scheduleDeltaFlush();
       break;
     case "toolStarted":
+      flushTextDelta();
       if (ambientTurns.has(ev.turnId)) {
         set((s) => ({ activeTurn: ev.turnId, planTurnId: ev.turnId, items: revealAmbient(ev.turnId, s.items) }));
       }
@@ -316,11 +408,17 @@ export function applyAgentEvent(ev: AgentEvent) {
         const items = s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it));
         const existing = items.find((it) => it.kind === "tool" && it.id === ev.callId);
         if (existing) {
-          return { items: items.map((it) => (it.kind === "tool" && it.id === ev.callId ? { ...it, status: "running" as const } : it)) };
+          const nextItems = items.map((it) => (it.kind === "tool" && it.id === ev.callId ? { ...it, status: "running" as const } : it));
+          return { items: nextItems, ...deriveToolScalars(nextItems, s.runningTool) };
         }
+        const nextItems: ChatItem[] = [
+          ...items,
+          { kind: "tool", id: ev.callId, turnId: ev.turnId, tool: ev.tool, title: ev.title, status: "running", args: ev.args },
+        ];
         return {
           phase: "acting",
-          items: [...items, { kind: "tool", id: ev.callId, turnId: ev.turnId, tool: ev.tool, title: ev.title, status: "running", args: ev.args }],
+          items: nextItems,
+          ...deriveToolScalars(nextItems, s.runningTool),
         };
       });
       break;
@@ -332,42 +430,47 @@ export function applyAgentEvent(ev: AgentEvent) {
       }));
       break;
     case "confirmationRequired":
+      flushTextDelta();
       set((s) => {
         const items = s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it));
+        const nextItems: ChatItem[] = [
+          ...items.filter((it) => !(it.kind === "tool" && it.id === ev.callId)),
+          {
+            kind: "tool",
+            id: ev.callId,
+            turnId: ev.turnId,
+            tool: ev.tool,
+            title: ev.title,
+            status: "awaiting",
+            args: null,
+            risk: ev.risk,
+            details: ev.details,
+          },
+        ];
         return {
-          items: [
-            ...items.filter((it) => !(it.kind === "tool" && it.id === ev.callId)),
-            {
-              kind: "tool",
-              id: ev.callId,
-              turnId: ev.turnId,
-              tool: ev.tool,
-              title: ev.title,
-              status: "awaiting",
-              args: null,
-              risk: ev.risk,
-              details: ev.details,
-            },
-          ],
+          items: nextItems,
+          ...deriveToolScalars(nextItems, s.runningTool),
         };
       });
       break;
     case "toolFinished":
-      set((s) => ({
-        items: s.items.map((it) =>
+      set((s) => {
+        const items = s.items.map((it) =>
           it.kind === "tool" && it.id === ev.callId
             ? {
                 ...it,
-                status: it.status === "declined" ? "declined" : ev.ok ? "ok" : "failed",
+                status: it.status === "declined" ? ("declined" as const) : ev.ok ? ("ok" as const) : ("failed" as const),
                 summary: ev.summary,
                 error: ev.error,
                 card: ev.card ?? it.card,
               }
             : it,
-        ),
-      }));
+        );
+        return { items, ...deriveToolScalars(items, s.runningTool) };
+      });
       break;
     case "report": {
+      flushTextDelta();
       window.clearTimeout(flashTimer);
       const flash = ev.tone === "ok" ? "happy" : "error";
       set((s) => ({ flash, items: [...s.items, { kind: "assistant", id: uid(), turnId: "", text: ev.text, streaming: false }] }));
@@ -375,10 +478,12 @@ export function applyAgentEvent(ev: AgentEvent) {
       break;
     }
     case "notice":
+      flushTextDelta();
       set((s) => ({ items: [...s.items, { kind: "notice", id: uid(), tone: ev.tone, text: ev.text }] }));
       break;
     case "turnFinished":
     case "turn_done": {
+      flushTextDelta();
       const status = ev.status ?? "completed";
       const errText = ev.error ?? null;
       if (status === "ignored" || ambientTurns.has(ev.turnId)) {
@@ -453,7 +558,7 @@ export async function startAgentFeed() {
 export function useAgentMood(): EyeMood | null {
   const active = useAgent((s) => s.activeTurn);
   const flash = useAgent((s) => s.flash);
-  const awaiting = useAgent((s) => s.items.some((it) => it.kind === "tool" && it.status === "awaiting"));
+  const awaiting = useAgent((s) => s.awaitingCount > 0);
   if (active && awaiting) return "attentive";
   if (active) return "thinking";
   if (flash) return flash;
