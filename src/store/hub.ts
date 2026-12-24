@@ -1,6 +1,5 @@
 // Notch Hub store: persistent Tasks & Week Agenda, Focus Session Engine,
-// Holding Shelf (Tray), Real Activity Streak Heatmap, Routines, Mission Plan,
-// and Full-Control Autopilot quick-toggle.
+// Holding Shelf (Tray), Real Activity Streak Heatmap, and Mission Plan.
 //
 // Zero fake data in production: all initial collections start empty and populate
 // strictly from SQLite/Win32/Git via `ipc.hub`. When running in standalone Vite
@@ -11,13 +10,10 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { ipc, isTauri, on } from "../lib/ipc";
 import { mergeShelf } from "../lib/shelf";
-import { usePrefs } from "./prefs";
 import type {
   ActivityHeatmap,
   FocusState,
   MissionPlanStep,
-  RoutineItem,
-  RoutineSaveInput,
   ShelfItem,
   TaskColor,
   TaskItem,
@@ -41,9 +37,7 @@ interface HubStore {
   focus: FocusState;
   shelf: ShelfItem[];
   activity: ActivityHeatmap | null;
-  routines: RoutineItem[];
   missionSteps: MissionPlanStep[];
-  fullControl: boolean;
 
   refreshAll: () => Promise<void>;
   refreshActivity: () => Promise<void>;
@@ -64,13 +58,6 @@ interface HubStore {
   shelfAddText: (text: string) => Promise<void>;
   shelfRemove: (id: string) => Promise<void>;
   shelfClear: () => Promise<void>;
-
-  routineSave: (input: RoutineSaveInput) => Promise<RoutineItem | null>;
-  routineRemove: (id: string) => Promise<void>;
-  routineRun: (id: string) => Promise<void>;
-
-  setFullControl: (enabled: boolean) => Promise<void>;
-  toggleFullControl: () => Promise<void>;
 }
 
 let localSeq = 1;
@@ -129,25 +116,21 @@ export const useHub = create<HubStore>((set, get) => ({
   focus: EMPTY_FOCUS,
   shelf: [],
   activity: null,
-  routines: [],
   missionSteps: [],
-  fullControl: false,
 
   refreshAll: async () => {
     if (!isTauri()) return;
-    const [tasks, focus, shelf, activity, routines] = await Promise.allSettled([
+    const [tasks, focus, shelf, activity] = await Promise.allSettled([
       ipc.hub.tasksList(),
       ipc.hub.focusGet(),
       ipc.hub.shelfList(),
       ipc.hub.activityGet(),
-      ipc.hub.routinesList(),
     ]);
     set((s) => ({
       tasks: tasks.status === "fulfilled" ? tasks.value : s.tasks,
       focus: focus.status === "fulfilled" ? focus.value : s.focus,
       shelf: shelf.status === "fulfilled" ? shelf.value : s.shelf,
       activity: activity.status === "fulfilled" ? activity.value : s.activity,
-      routines: routines.status === "fulfilled" ? routines.value : s.routines,
     }));
   },
 
@@ -400,66 +383,6 @@ export const useHub = create<HubStore>((set, get) => ({
       void get().refreshAll();
     }
   },
-
-  routineSave: async (input) => {
-    if (!isTauri()) {
-      const item: RoutineItem = {
-        id: input.id ?? nextLocalId("routine"),
-        title: input.title,
-        subtitle: input.subtitle,
-        icon: input.icon,
-        prompt: input.prompt,
-        autonomy: input.autonomy,
-      };
-      set((s) => ({
-        routines: s.routines.some((r) => r.id === item.id)
-          ? s.routines.map((r) => (r.id === item.id ? item : r))
-          : [...s.routines, item],
-      }));
-      return item;
-    }
-    try {
-      const saved = await ipc.hub.routineSave(input);
-      return saved;
-    } catch {
-      return null;
-    }
-  },
-
-  routineRemove: async (id) => {
-    set((s) => ({ routines: s.routines.filter((r) => r.id !== id) }));
-    if (!isTauri()) return;
-    try {
-      await ipc.hub.routineRemove(id);
-    } catch {
-      void get().refreshAll();
-    }
-  },
-
-  routineRun: async (id) => {
-    if (!isTauri()) return;
-    try {
-      await ipc.hub.routineRun(id);
-    } catch {
-      /* ignore */
-    }
-  },
-
-  setFullControl: async (enabled) => {
-    set({ fullControl: enabled });
-    if (!isTauri()) return;
-    try {
-      const res = await ipc.hub.setFullControl(enabled);
-      set({ fullControl: res });
-    } catch {
-      /* revert if rejected */
-      void get().refreshAll();
-    }
-  },
-
-  toggleFullControl: async () => {
-    await get().setFullControl(!get().fullControl);
-  },
 }));
 
 let hubStarted = false;
@@ -472,12 +395,6 @@ export async function startHubFeed() {
   await on("hub:tasks", (tasks) => useHub.setState({ tasks }));
   await on("hub:focus", (focus) => useHub.setState({ focus }));
   await on("hub:shelf", (shelf) => useHub.setState({ shelf }));
-  await on("hub:routines", (routines) => useHub.setState({ routines }));
-
-  useHub.setState({ fullControl: usePrefs.getState().fullControl });
-  usePrefs.subscribe((prefs, previous) => {
-    if (prefs.fullControl !== previous.fullControl) useHub.setState({ fullControl: prefs.fullControl });
-  });
 
   // Listen for live multi-step executive plans published by `mission_plan` tool
   // (accepting both camelCase `planUpdated` and snake_case `plan_updated`).

@@ -19,8 +19,6 @@ import type {
   MediaState,
   PointerEvent,
   PresenceEvent,
-  RoutineItem,
-  RoutineSaveInput,
   ShapeRect,
   ShelfItem,
   TaskColor,
@@ -133,21 +131,6 @@ export const ipc = {
     activityGet: () => invoke<ActivityHeatmap>("hub_activity_get"),
     githubGet: (force = false) => invoke<GithubState>("hub_github_get", { force }),
     githubSetLogin: (login: string) => invoke<GithubState>("hub_github_set_login", { login }),
-
-    routinesList: () => invoke<RoutineItem[]>("hub_routines_list"),
-    routineSave: (input: RoutineSaveInput) =>
-      invoke<RoutineItem>("hub_routine_save", {
-        id: input.id ?? null,
-        title: input.title,
-        subtitle: input.subtitle,
-        icon: input.icon,
-        prompt: input.prompt,
-        autonomy: input.autonomy,
-      }),
-    routineRemove: (id: string) => invoke<void>("hub_routine_remove", { id }),
-    routineRun: (id: string) => invoke<{ turnId: string; conversationId: string }>("hub_routine_run", { id }),
-
-    setFullControl: (enabled: boolean) => invoke<boolean>("agent_set_full_control", { enabled }),
   },
 };
 
@@ -168,7 +151,6 @@ type EventMap = {
   "hub:tasks": TaskItem[];
   "hub:focus": FocusState;
   "hub:shelf": ShelfItem[];
-  "hub:routines": RoutineItem[];
   "settings:changed": unknown;
 };
 
