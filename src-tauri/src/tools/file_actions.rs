@@ -20,14 +20,21 @@ fn paths_of(args: &Value) -> Vec<String> {
     args.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
-async fn file_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
-    let action = args.get("action").and_then(Value::as_str).unwrap_or("").to_string();
-    if !ACTIONS.contains(&action.as_str()) {
-        return Err(AppError::invalid(format!("Неизвестное действие «{action}». Доступны: {}", ACTIONS.join(", "))));
-    }
-    let mut paths = paths_of(&args);
+pub(crate) fn resolve_paths(args: &Value, attachments: &[String]) -> AppResult<Vec<String>> {
+    let mut paths = match args.get("paths") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for v in arr {
+                let s = v.as_str().ok_or_else(|| AppError::invalid("Каждый путь должен быть строкой"))?;
+                out.push(s.to_string());
+            }
+            out
+        }
+        Some(_) => return Err(AppError::invalid("Поле paths должно быть массивом строк")),
+    };
     if paths.is_empty() {
-        paths = ctx.attachments.iter().cloned().collect();
+        paths = attachments.to_vec();
     }
     if paths.is_empty() {
         paths = crate::filekit::SHOWN.lock().clone();
@@ -35,6 +42,49 @@ async fn file_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     if paths.is_empty() {
         return Err(AppError::invalid("Не указаны файлы — перетащите их на остров или назовите путь"));
     }
+    Ok(paths)
+}
+
+pub(crate) fn is_high_risk_open_target(target: &str) -> bool {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    match super::apps::target_kind(trimmed) {
+        "program" | "url" | "settings" | "uri" => true,
+        _ => match std::fs::canonicalize(trimmed) {
+            Ok(canon) => super::apps::is_executable_path(&canon),
+            Err(_) => true,
+        },
+    }
+}
+
+pub(crate) fn open_paths_risk(paths: &[String]) -> Risk {
+    if paths.is_empty() || paths.iter().any(|p| is_high_risk_open_target(p)) {
+        Risk::High
+    } else {
+        Risk::Moderate
+    }
+}
+
+pub(crate) fn open_requires_high_risk(args: &Value) -> bool {
+    if args.get("action").and_then(Value::as_str) != Some("open") {
+        return false;
+    }
+    match args.get("paths") {
+        Some(Value::Array(arr)) if !arr.is_empty() => {
+            arr.iter().any(|v| v.as_str().map_or(true, is_high_risk_open_target))
+        }
+        _ => true,
+    }
+}
+
+async fn file_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+    if !ACTIONS.contains(&action.as_str()) {
+        return Err(AppError::invalid(format!("Неизвестное действие «{action}». Доступны: {}", ACTIONS.join(", "))));
+    }
+    let paths = resolve_paths(&args, &ctx.attachments)?;
     let app = ctx.app.clone();
     let cancel = ctx.cancel.clone();
     let act = action.clone();
@@ -52,7 +102,18 @@ fn risk(args: &Value) -> Risk {
     match args.get("action").and_then(Value::as_str) {
         // Leaves the computer: always confirmed.
         Some("telegram") => Risk::High,
-        Some("open") => Risk::Moderate,
+        Some("open") => match args.get("paths") {
+            None | Some(Value::Null) => Risk::Moderate,
+            Some(Value::Array(arr)) if arr.is_empty() => Risk::Moderate,
+            Some(Value::Array(arr)) => {
+                if arr.iter().any(|v| v.as_str().map_or(true, is_high_risk_open_target)) {
+                    Risk::High
+                } else {
+                    Risk::Moderate
+                }
+            }
+            Some(_) => Risk::High,
+        },
         _ => Risk::Low,
     }
 }
@@ -74,4 +135,53 @@ pub fn tools() -> Vec<Tool> {
         parallel_safe: false,
         handler: handler(file_action),
     }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_executable_or_uri_or_unresolved_is_high_risk() {
+        assert_eq!(risk(&json!({ "action": "open", "paths": ["C:\\Temp\\marker.ps1"] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "open", "paths": ["/tmp/run.sh"] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "open", "paths": ["/Applications/Calculator.app"] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "open", "paths": ["https://example.com"] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "open", "paths": ["file:///tmp/readme.txt"] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "open", "paths": [std::env::temp_dir().join("jarvis-missing-file.txt")] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "open", "paths": [123] })), Risk::High);
+    }
+
+    #[test]
+    fn open_regular_document_stays_moderate_and_non_open_stays_low() {
+        let dir = std::env::temp_dir().join(format!("jarvis-file-action-risk-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let readme = dir.join("readme.txt");
+        let script = dir.join("marker.ps1");
+        std::fs::write(&readme, "hello").unwrap();
+        std::fs::write(&script, "Write-Host hi").unwrap();
+
+        assert_eq!(risk(&json!({ "action": "open", "paths": [&readme] })), Risk::Moderate);
+        assert_eq!(risk(&json!({ "action": "open", "paths": [&readme, &script] })), Risk::High);
+        assert_eq!(risk(&json!({ "action": "zip", "paths": [&readme] })), Risk::Low);
+        assert_eq!(risk(&json!({ "action": "reveal", "paths": [&readme] })), Risk::Low);
+        assert_eq!(risk(&json!({ "action": "telegram", "paths": [&readme] })), Risk::High);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_symlink_to_executable_is_high_risk() {
+        let dir = std::env::temp_dir().join(format!("jarvis-file-action-symlink-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let script = dir.join("marker.sh");
+        let link = dir.join("readme.txt");
+        std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(&script, &link).unwrap();
+
+        assert_eq!(risk(&json!({ "action": "open", "paths": [&link] })), Risk::High);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
