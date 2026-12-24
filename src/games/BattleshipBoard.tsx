@@ -1,13 +1,37 @@
 import { useEffect, useMemo, useState } from "react";
+import { AccessibleBoardGrid } from "../ui/AccessibleBoardGrid";
 import {
   BS_COLS,
   bsCellToCoord,
   canPlaceShip,
   shipCells,
+  shipClassRu,
   type BattleshipState,
   type Ship,
   type ShotMark,
 } from "./battleship";
+
+function shotMarkAria(mark: ShotMark, revealShip?: boolean): string {
+  switch (mark) {
+    case "sunk":
+      return "корабль потоплен";
+    case "hit":
+      return "попадание";
+    case "miss":
+      return "мимо";
+    case "halo":
+      return "мимо, рядом с потопленным кораблём";
+    default:
+      return revealShip ? "неподбитый корабль" : "неизвестно";
+  }
+}
+
+function shipStatusAria(s: Ship): string {
+  const name = shipClassRu(s.size);
+  if (s.sunk) return `${name}: потоплен`;
+  if (s.hits > 0) return `${name}: повреждён (${s.hits} из ${s.size})`;
+  return `${name}: цел`;
+}
 
 interface Props {
   state: BattleshipState;
@@ -22,14 +46,24 @@ interface Props {
 function FleetPips({ ships, label }: { ships: Ship[]; label: string }) {
   const sorted = useMemo(() => ships.slice().sort((a, b) => b.size - a.size || a.id - b.id), [ships]);
   return (
-    <div className="gm-bs-fleet-bar" aria-label={label}>
-      {sorted.map((s) => (
-        <span key={s.id} className={`gm-bs-pip${s.sunk ? " is-sunk" : s.hits > 0 ? " is-damaged" : ""}`}>
-          {Array.from({ length: s.size }, (_, k) => (
-            <i key={k} />
-          ))}
-        </span>
-      ))}
+    <div className="gm-bs-fleet-bar" role="list" aria-label={label}>
+      {sorted.map((s) => {
+        const status = shipStatusAria(s);
+        return (
+          <span
+            key={s.id}
+            role="listitem"
+            title={status}
+            aria-label={status}
+            className={`gm-bs-pip${s.sunk ? " is-sunk" : s.hits > 0 ? " is-damaged" : ""}`}
+          >
+            <span className="sr-only">{status}</span>
+            {Array.from({ length: s.size }, (_, k) => (
+              <i key={k} aria-hidden="true" />
+            ))}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -203,19 +237,40 @@ export function BattleshipBoard({
                 <span key={r}>{r + 1}</span>
               ))}
             </div>
-            <div
+            <AccessibleBoardGrid
+              rows={10}
+              cols={10}
+              ariaLabel="Поле расстановки флота"
               className="gm-bs-grid"
+              rowClassName="gm-bs-row"
               onMouseLeave={() => setHoverCell(null)}
-            >
-              {Array.from({ length: 100 }, (_, cell) => {
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setHoverCell(null);
+                }
+              }}
+              renderCell={(gridCell) => {
+                const cell = gridCell.index;
                 const ship = playerShipMap.get(cell);
                 const isMoving = ship?.id === movingShipId;
                 const inPreview = previewCells.cells.includes(cell);
+                const stateLabel = inPreview
+                  ? previewCells.valid
+                    ? "предпросмотр: можно поставить"
+                    : "предпросмотр: нельзя поставить"
+                  : isMoving
+                    ? "перемещаемый корабль"
+                    : ship
+                      ? shipClassRu(ship.size)
+                      : "пусто";
                 return (
                   <button
                     key={cell}
+                    ref={gridCell.ref}
                     type="button"
-                    aria-label={bsCellToCoord(cell)}
+                    role={gridCell.role}
+                    tabIndex={gridCell.tabIndex}
+                    aria-label={`Сектор ${bsCellToCoord(cell)}, ${stateLabel}`}
                     className={[
                       "gm-bs-cell",
                       ship && !isMoving ? "has-ship" : "",
@@ -225,11 +280,16 @@ export function BattleshipBoard({
                       .filter(Boolean)
                       .join(" ")}
                     onMouseEnter={() => setHoverCell(cell)}
+                    onFocus={() => {
+                      gridCell.onFocus();
+                      setHoverCell(cell);
+                    }}
+                    onKeyDown={gridCell.onKeyDown}
                     onClick={() => onSetupCellClick(cell)}
                   />
                 );
-              })}
-            </div>
+              }}
+            />
           </div>
         </div>
       </div>
@@ -264,21 +324,38 @@ export function BattleshipBoard({
                   <span key={r}>{r + 1}</span>
                 ))}
               </div>
-              <div className="gm-bs-grid is-target" role="grid" aria-label="Акватория Джарвиса">
-                {Array.from({ length: 100 }, (_, cell) => {
+              <AccessibleBoardGrid
+                rows={10}
+                cols={10}
+                ariaLabel="Акватория Джарвиса"
+                className="gm-bs-grid is-target"
+                rowClassName="gm-bs-row"
+                renderCell={(gridCell) => {
+                  const cell = gridCell.index;
                   const mark = state.playerShots[cell]!;
                   const coord = bsCellToCoord(cell);
                   const canShoot = !disabled && state.phase === "playing" && state.turn === "player" && mark === "unknown";
                   const isLast = lastPlayerShot === coord;
                   const isHint = hintCell === cell;
                   const reveal = finished && mark === "unknown" && jarvisShipSet.has(cell);
+                  const label = [
+                    `Сектор ${coord}`,
+                    shotMarkAria(mark, reveal),
+                    isLast ? "последний выстрел" : "",
+                    isHint ? "подсказка" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
 
                   return (
                     <button
                       key={cell}
+                      ref={gridCell.ref}
                       type="button"
-                      disabled={!canShoot}
-                      aria-label={`Сектор ${coord}`}
+                      role={gridCell.role}
+                      tabIndex={gridCell.tabIndex}
+                      aria-disabled={!canShoot || undefined}
+                      aria-label={label}
                       title={coord}
                       className={[
                         "gm-bs-cell",
@@ -290,12 +367,14 @@ export function BattleshipBoard({
                         .filter(Boolean)
                         .join(" ")}
                       onClick={() => canShoot && onFire(cell)}
+                      onFocus={gridCell.onFocus}
+                      onKeyDown={gridCell.onKeyDown}
                     >
                       <ShotGlyph mark={mark} revealShip={reveal} />
                     </button>
                   );
-                })}
-              </div>
+                }}
+              />
             </div>
           </div>
 
@@ -325,15 +404,34 @@ export function BattleshipBoard({
                   <span key={r}>{r + 1}</span>
                 ))}
               </div>
-              <div className="gm-bs-grid is-own" role="grid" aria-label="Ваш флот">
-                {Array.from({ length: 100 }, (_, cell) => {
+              <AccessibleBoardGrid
+                rows={10}
+                cols={10}
+                ariaLabel="Ваш флот"
+                className="gm-bs-grid is-own"
+                rowClassName="gm-bs-row"
+                renderCell={(gridCell) => {
+                  const cell = gridCell.index;
                   const mark = state.jarvisShots[cell]!;
-                  const hasShip = playerShipMap.has(cell);
+                  const ship = playerShipMap.get(cell);
+                  const hasShip = Boolean(ship);
                   const coord = bsCellToCoord(cell);
                   const isLast = lastJarvisShot === coord;
+                  const label = [
+                    `Сектор ${coord}`,
+                    ship ? shipClassRu(ship.size) : "вода",
+                    mark !== "unknown" ? shotMarkAria(mark) : "",
+                    isLast ? "последний выстрел Джарвиса" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
                   return (
                     <div
                       key={cell}
+                      ref={gridCell.ref}
+                      role={gridCell.role}
+                      tabIndex={gridCell.tabIndex}
+                      aria-label={label}
                       className={[
                         "gm-bs-cell",
                         hasShip ? "has-ship" : "",
@@ -342,12 +440,14 @@ export function BattleshipBoard({
                       ]
                         .filter(Boolean)
                         .join(" ")}
+                      onFocus={gridCell.onFocus}
+                      onKeyDown={gridCell.onKeyDown}
                     >
                       <ShotGlyph mark={mark} />
                     </div>
                   );
-                })}
-              </div>
+                }}
+              />
             </div>
           </div>
 
