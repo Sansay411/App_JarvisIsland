@@ -22,36 +22,44 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
-
-<div class="island" id="island" data-state="idle" role="img" aria-label="Jarvis">
-  <div class="island-inner">
-    <div class="island-content" id="islandContent">
-      <div class="brow">
-        <span class="brow-left" id="islandLabel"></span>
-        <span class="eyes"><i class="eye"></i><i class="eye"></i></span>
-        <span class="brow-right" id="islandMeta"></span>
-      </div>
-      <div class="island-body" id="islandBody"></div>
-    </div>
-  </div>
-</div>
+<a class="skip-link" href="#main" data-i18n="nav.skip" aria-label="Перейти к содержимому" data-i18n-aria-label="nav.skip">Перейти к содержимому</a>
 
 <header class="top">
   <a class="brand" href="#" aria-label="Jarvis">
     <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
     <span class="brand-name">jarvis</span>
   </a>
-  <nav class="nav">
+  <nav class="nav" aria-label="Основная навигация" data-i18n-aria-label="nav.primary">
     <span><a href="#tour" data-i18n="nav.tour">Остров</a><a href="#features" data-i18n="nav.features">Возможности</a></span>
     <span><a href="#pricing" data-i18n="nav.pricing">Цены</a><a href="#faq" data-i18n="nav.faq">Вопросы</a></span>
   </nav>
   <div class="top-actions">
-    <button class="lang" id="lang" type="button" aria-label="Language">EN</button>
+    <button class="motion-toggle" id="motionToggle" type="button" aria-pressed="false" aria-label="Пауза анимации" data-i18n-aria-label="nav.motion.aria">
+      <svg class="motion-icon motion-icon-pause" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/></svg>
+      <svg class="motion-icon motion-icon-play" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8 4 2.8z" fill="currentColor"/></svg>
+      <span class="motion-toggle-label" data-i18n="nav.motion">Пауза</span>
+    </button>
+    <button class="lang" id="lang" type="button" aria-label="Язык" data-i18n-aria-label="nav.lang">EN</button>
     <a class="btn btn-small" href="#download" data-i18n="nav.download">Скачать</a>
   </div>
 </header>
 
-<main>
+<aside class="island-wrap" aria-label="Демонстрация острова Jarvis" data-i18n-aria-label="island.region">
+  <button class="island" id="island" type="button" data-state="idle" aria-label="Перезапустить демо острова Jarvis" data-i18n-aria-label="island.label">
+    <span class="island-inner">
+      <span class="island-content" id="islandContent">
+        <span class="brow">
+          <span class="brow-left" id="islandLabel"></span>
+          <span class="eyes" aria-hidden="true"><i class="eye"></i><i class="eye"></i></span>
+          <span class="brow-right" id="islandMeta"></span>
+        </span>
+        <span class="island-body" id="islandBody"></span>
+      </span>
+    </span>
+  </button>
+</aside>
+
+<main id="main" tabindex="-1">
 
   <section class="hero" id="hero">
     <div class="hero-glow" aria-hidden="true"></div>
@@ -352,7 +360,7 @@
 
 <footer class="foot">
   <div class="foot-brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span> <span class="brand-name">jarvis</span></div>
-  <nav>
+  <nav aria-label="Ссылки в подвале" data-i18n-aria-label="nav.footer">
     <a href="https://github.com/Sansay411/App_JarvisIsland" target="_blank" rel="noopener">GitHub</a>
     <a href="https://github.com/Sansay411/App_JarvisIsland/blob/main/PRIVACY.md" target="_blank" rel="noopener" data-i18n="foot.privacy">Конфиденциальность</a>
     <a href="https://github.com/Sansay411/App_JarvisIsland/blob/main/CHANGELOG.md" target="_blank" rel="noopener" data-i18n="foot.changelog">Что нового</a>
@@ -361,7 +369,7 @@
 </footer>
 
 <dialog class="modal modal-form" id="waitModal">
-  <button class="modal-x" type="button" data-close aria-label="Закрыть">×</button>
+  <button class="modal-x" type="button" data-close aria-label="Закрыть" data-i18n-aria-label="modal.close">×</button>
   <form id="waitForm">
     <img src="/img/medal.webp" width="640" height="640" alt="">
     <h3 data-i18n="wait.title">Pro скоро откроется</h3>
