@@ -1,4 +1,4 @@
-// Russian Checkers (Русские шашки 8×8) engine + Alpha-Beta AI + spoken move parser.
+// Russian Checkers (Русские шашки 8×8) engine + Alpha-Beta AI.
 // Rules:
 // - 12 white vs 12 black pieces on dark squares ((r + c) % 2 === 1).
 // - Men move diagonally forward 1 square, capture diagonally BOTH forward & backward.
@@ -55,15 +55,6 @@ export function ckSqToCoord(sq: number): string {
   const r = Math.floor(sq / 8);
   const c = sq % 8;
   return `${FILES[c]}${8 - r}`;
-}
-
-export function ckCoordToSq(coord: string): number | null {
-  const s = coord.trim().toLowerCase();
-  if (s.length !== 2) return null;
-  const c = FILES.indexOf(s[0]!);
-  const rank = Number(s[1]);
-  if (c < 0 || rank < 1 || rank > 8) return null;
-  return (8 - rank) * 8 + c;
 }
 
 export function formatCheckersMove(m: CheckersMove): string {
@@ -329,19 +320,6 @@ export function checkersScoreSummary(st: CheckersState): { wMen: number; wKings:
   };
 }
 
-export function checkersBoardText(st: CheckersState): string {
-  const w: string[] = [];
-  const b: string[] = [];
-  for (let sq = 0; sq < 64; sq++) {
-    const p = st.board[sq];
-    if (!p) continue;
-    const tag = `${p.king ? "Д" : ""}${ckSqToCoord(sq)}`;
-    if (p.color === "w") w.push(tag);
-    else b.push(tag);
-  }
-  return `Белые [${w.join(",")}] | Чёрные [${b.join(",")}]`;
-}
-
 function evalCheckers(board: Array<CheckerPiece | null>): number {
   let score = 0;
   for (let sq = 0; sq < 64; sq++) {
@@ -426,72 +404,4 @@ export function hintCheckersMove(st: CheckersState): { move: CheckersMove; text:
   else if (m.captures.length === 1) why = "выполняет обязательное взятие в выгодную сторону";
   else if (m.promoted) why = "проводит шашку в дамки!";
   return { move: m, text: `Хороший ход: ${notation} — он ${why}.` };
-}
-
-export function describeCheckersExchange(
-  afterPlayer: CheckersState,
-  afterJarvis: CheckersState | null,
-): string[] {
-  const notes: string[] = [];
-  const pLast = afterPlayer.history.at(-1);
-  if (pLast) {
-    if (pLast.move.captures.length >= 2) {
-      notes.push(`Игрок провёл красивую комбинацию и срубил ${pLast.move.captures.length} шашки за ход!`);
-    } else if (pLast.move.captures.length === 1) {
-      notes.push("Игрок побил шашку Джарвиса");
-    }
-    if (pLast.move.promoted) notes.push("Игрок прорвался в дамки!");
-    if (afterPlayer.winner === "w") notes.push("Игрок победил в шашки!");
-  }
-  if (afterJarvis) {
-    const jLast = afterJarvis.history.at(-1);
-    if (jLast) {
-      if (jLast.move.captures.length >= 2) {
-        notes.push(`Джарвис устроил каскадный разгром: побил сразу ${jLast.move.captures.length} шашки!`);
-      } else if (jLast.move.captures.length === 1) {
-        notes.push("Джарвис срубил шашку игрока");
-      }
-      if (jLast.move.promoted) notes.push("Джарвис провёл дамку!");
-    }
-    if (afterJarvis.winner === "b") notes.push("Джарвис выиграл партию в шашки!");
-    else if (afterJarvis.winner === "draw") notes.push("Партия в шашки завершилась ничьей");
-  }
-  return notes;
-}
-
-const RU_FILE_MAP: Record<string, string> = {
-  а: "a", бэ: "b", бе: "b", б: "b", в: "b", цэ: "c", це: "c", с: "c", ц: "c", дэ: "d", де: "d", д: "d", е: "e", эф: "f", ф: "f", жэ: "g", же: "g", ж: "g", г: "g", аш: "h", х: "h",
-};
-const RU_RANK_WORDS: Record<string, string> = {
-  один: "1", раз: "1", два: "2", три: "3", четыре: "4", пять: "5", шесть: "6", семь: "7", восемь: "8",
-};
-
-export function parseSpokenCheckersMove(st: CheckersState, raw: string): CheckersMove | null {
-  const legal = legalCheckersMoves(st);
-  if (legal.length === 0) return null;
-  let norm = raw.trim().toLowerCase().replace(/ё/g, "е");
-  for (const [w, d] of Object.entries(RU_RANK_WORDS)) {
-    norm = norm.replace(new RegExp(`(^|[^a-zа-я0-9])(${w})(?=$|[^a-zа-я0-9])`, "gi"), `$1${d}`);
-  }
-  norm = norm.replace(
-    /(аш|эф|бэ|бе|цэ|це|дэ|де|жэ|же|[абвсцдефжгх])\s*([1-8])/g,
-    (_, f: string, d: string) => `${RU_FILE_MAP[f] ?? f}${d}`,
-  );
-
-  const sqs = [...norm.matchAll(/([a-h][1-8])/g)].map((m) => ckCoordToSq(m[1]!)).filter((x): x is number => x !== null);
-  if (sqs.length >= 2) {
-    const from = sqs[0]!;
-    const to = sqs[sqs.length - 1]!;
-    const exact = legal.find(
-      (m) => m.from === from && m.to === to && (sqs.length === 2 || m.path.every((p, idx) => sqs[idx + 1] === p)),
-    );
-    if (exact) return exact;
-    return legal.find((m) => m.from === from && m.to === to) ?? null;
-  }
-  if (sqs.length === 1) {
-    const to = sqs[0]!;
-    const hits = legal.filter((m) => m.to === to);
-    if (hits.length === 1) return hits[0]!;
-  }
-  return null;
 }
