@@ -369,7 +369,7 @@ impl MicChunk {
         self.stt.as_deref().unwrap_or(&self.vad)
     }
 
-    /// The recognition stream as PCM16 (realtime engine).
+    /// The recognition stream as PCM16 (live voice engine).
     pub fn stt_pcm16(&self) -> Vec<i16> {
         self.stt_samples().iter().map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect()
     }

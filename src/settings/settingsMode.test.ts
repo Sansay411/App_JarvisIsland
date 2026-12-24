@@ -14,7 +14,7 @@ const legacy: Pick<Settings, "provider" | "voice"> = {
   provider: { preset: "auto", baseUrl: "https://example.com", model: "old", visionModel: "old", temperature: 0.3, fallbacks: [{ preset: "jarvis-cloud", model: "deepseek-flash" }] },
   voice: {
     enabled: true, engine: "gemini-live", ttsVoice: "gemini:Charon", ttsRate: 1.2, autoSpeakReplies: false,
-    wakeWord: true, realtimeUrl: "", model: "", voice: "", reuseLlmKey: false,
+    wakeWord: true,
     inputDevice: "USB", outputDevice: "", duckMedia: false, cloudStt: true, circleToAsk: true,
     micGainMode: "manual", micGainDb: 8, noiseSuppression: "strong",
   },
