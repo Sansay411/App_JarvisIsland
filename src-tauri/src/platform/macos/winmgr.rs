@@ -26,12 +26,10 @@ static RESTORE: LazyLock<Mutex<HashMap<i64, Rect>>> = LazyLock::new(Default::def
 
 type Dict = CFDictionary<CFString, CFType>;
 fn number(d: &Dict, key: &str) -> Option<f64> {
-    d.find(&CFString::new(key))?
-        .downcast::<CFNumber>()?
-        .to_f64()
+    d.find(CFString::new(key))?.downcast::<CFNumber>()?.to_f64()
 }
 fn text(d: &Dict, key: &str) -> String {
-    d.find(&CFString::new(key))
+    d.find(CFString::new(key))
         .and_then(|v| v.downcast::<CFString>())
         .map(|s| s.to_string())
         .unwrap_or_default()
@@ -189,7 +187,7 @@ pub fn list_windows() -> Vec<WindowInfo> {
                 return None;
             }
             let raw = d
-                .find(&CFString::new("kCGWindowBounds"))?
+                .find(CFString::new("kCGWindowBounds"))?
                 .downcast::<CFDictionary>()?;
             let bounds: Dict = unsafe { TCFType::wrap_under_get_rule(raw.as_concrete_TypeRef()) };
             let rect = Rect {

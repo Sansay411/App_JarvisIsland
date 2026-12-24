@@ -62,14 +62,21 @@ pub async fn ensure_ollama_running(root: &str) {
         }
         attempts.insert(root.to_string(), Instant::now());
     }
-    let mut candidates = Vec::new();
     #[cfg(target_os = "macos")]
-    candidates.push("/Applications/Ollama.app/Contents/Resources/ollama".to_string());
-    #[cfg(windows)]
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        candidates.push(format!(r"{local}\Programs\Ollama\ollama.exe"));
-    }
-    candidates.push("ollama".to_string());
+    let candidates = vec![
+        "/Applications/Ollama.app/Contents/Resources/ollama".to_string(),
+        "ollama".to_string(),
+    ];
+    #[cfg(not(target_os = "macos"))]
+    let candidates = {
+        let mut candidates = Vec::new();
+        #[cfg(windows)]
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(format!(r"{local}\Programs\Ollama\ollama.exe"));
+        }
+        candidates.push("ollama".to_string());
+        candidates
+    };
     let mut spawned = false;
     for binary in candidates {
         let mut cmd = std::process::Command::new(binary);

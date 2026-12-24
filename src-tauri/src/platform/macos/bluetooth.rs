@@ -113,7 +113,9 @@ fn parse(json: &str) -> AppResult<Vec<BtDevice>> {
 
 /// macOS reports each bud itself: nothing to listen for.
 #[derive(Default)]
-pub struct PodsWatch;
+pub struct PodsWatch {
+    _private: (),
+}
 
 impl PodsWatch {
     pub fn watch(&self, _model: Option<u16>) {}

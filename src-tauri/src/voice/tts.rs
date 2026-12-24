@@ -961,6 +961,9 @@ fn trim_leading_silence(s: &[f32], rate: u32) -> &[f32] {
     &s[first.saturating_sub(keep)..]
 }
 
+#[cfg(target_os = "macos")]
+pub use super::tts_macos::{windows_voices, WindowsSpeaker};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1142,6 +1145,3 @@ mod tests {
         assert_eq!(trim_leading_silence(&s, 16_000).len(), 480 + 100);
     }
 }
-
-#[cfg(target_os = "macos")]
-pub use super::tts_macos::{windows_voices, WindowsSpeaker};

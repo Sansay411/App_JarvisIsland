@@ -144,6 +144,20 @@ pub fn ocr_pdf(_path: &Path, _progress: impl FnMut(u32, u32) -> bool) -> AppResu
     Err(AppError::unsupported("OCR пока не поддерживается на macOS"))
 }
 
+pub type OcrLineBoxes = Vec<(String, [f64; 4])>;
+
+/// Screen text recognition is Windows OCR only.
+pub fn ocr_words(
+    _width: u32,
+    _height: u32,
+    _rgba: &[u8],
+    _upscale: u32,
+) -> AppResult<Vec<OcrLineBoxes>> {
+    Err(AppError::unsupported(
+        "Распознавание текста на экране доступно в Windows",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,18 +228,4 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(decode(&path, None).is_err());
     }
-}
-
-pub type OcrLineBoxes = Vec<(String, [f64; 4])>;
-
-/// Screen text recognition is Windows OCR only.
-pub fn ocr_words(
-    _width: u32,
-    _height: u32,
-    _rgba: &[u8],
-    _upscale: u32,
-) -> AppResult<Vec<OcrLineBoxes>> {
-    Err(AppError::unsupported(
-        "Распознавание текста на экране доступно в Windows",
-    ))
 }
