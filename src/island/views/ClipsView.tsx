@@ -5,6 +5,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { useIsland } from "../../store/island";
 import { ago, clearClips, closeClips, moveSelection, pasteClip, pinClip, removeClip, selectRow, setQuery, setRecording, useClips, type Clip } from "../../store/clips";
 
@@ -71,6 +72,20 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
   const listRef = useRef<HTMLDivElement>(null);
   const sureTimer = useRef<number | undefined>(undefined);
   const [sure, setSure] = useState(false);
+  const { announce } = useLiveAnnouncer();
+  const prevEnabled = useRef(enabled);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
+
+  useEffect(() => {
+    if (prevEnabled.current === enabled) return;
+    prevEnabled.current = enabled;
+    announce(enabled ? "Запись буфера обмена возобновлена" : "Запись буфера обмена на паузе", "polite");
+  }, [enabled, announce]);
 
   // Report the natural height so the island shape fits the panel.
   useLayoutEffect(() => {

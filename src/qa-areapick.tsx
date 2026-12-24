@@ -9,6 +9,7 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import AreaPickApp from "./areapick/AreaPickApp";
 import type { PickerState } from "./areapick/selection";
 
@@ -225,6 +226,7 @@ test result: ok. 6 passed; 0 failed`}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <QaDesktop />
   </StrictMode>,
 );

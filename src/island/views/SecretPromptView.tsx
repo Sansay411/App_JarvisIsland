@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { WsIcon } from "../../workspace/WorkspaceIcons";
 import { ipc } from "../../lib/ipc";
 import { useMcpPrompt } from "../../store/mcpPrompt";
@@ -20,6 +21,13 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const rootRef = useRef<HTMLFormElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
 
   useEffect(() => {
     setValues({});

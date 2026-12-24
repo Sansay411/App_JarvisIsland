@@ -5,6 +5,7 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 const label = getCurrentWebviewWindow().label;
 const root = createRoot(document.getElementById("root")!);
@@ -14,6 +15,7 @@ if (label === "areapick") {
   document.body.classList.add("areapick-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <Suspense fallback={null}>
         <AreaPick />
       </Suspense>
@@ -24,6 +26,7 @@ if (label === "areapick") {
   document.body.classList.add("overlay-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <Suspense fallback={null}>
         <Overlay />
       </Suspense>
@@ -34,6 +37,7 @@ if (label === "areapick") {
   document.body.classList.add("reset-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <Suspense fallback={null}>
         <Reset />
       </Suspense>
@@ -44,6 +48,7 @@ if (label === "areapick") {
   document.body.classList.add("planner-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <Suspense fallback={null}>
         <Planner />
       </Suspense>
@@ -54,6 +59,7 @@ if (label === "areapick") {
   document.body.classList.add("welcome-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <Suspense fallback={null}>
         <Welcome />
       </Suspense>
@@ -64,6 +70,7 @@ if (label === "areapick") {
   document.body.classList.add("settings-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <Suspense fallback={null}>
         <Settings />
       </Suspense>
@@ -75,6 +82,7 @@ if (label === "areapick") {
     async ([{ Island }, system, agent, prefs, jobs, voice, files, reminders, stopwatch, emotes, clips, mentor, agenda, mcpPrompt, area]) => {
       root.render(
         <StrictMode>
+          <LiveAnnouncer />
           <Island />
         </StrictMode>,
       );

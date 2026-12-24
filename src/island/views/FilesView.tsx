@@ -3,8 +3,9 @@
 // The island takes the card's measured height, so it grows with the
 // result instead of clipping it.
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { cancelFileJob, closeFiles, resultAction, runFileAction, useFiles, type FileInfo } from "../../store/files";
 import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
@@ -87,6 +88,17 @@ function Head() {
 
 function Job() {
   const job = useFiles((s) => s.job);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (!job) return;
+    if (job.state === "running") {
+      announce(job.title || "Выполняю", "polite");
+    } else if (job.message) {
+      announce(job.message, job.state === "failed" ? "assertive" : "polite");
+    }
+  }, [job?.state, job?.title, job?.message, announce]);
+
   if (!job) return null;
   if (job.state === "running") {
     return (
@@ -128,7 +140,14 @@ export function FilesView() {
   const error = useFiles((s) => s.error);
   const running = useFiles((s) => s.job?.state === "running");
   const shelfAddFiles = useHub((s) => s.shelfAddFiles);
+  const { announce } = useLiveAnnouncer();
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
 
   // Report the natural height so the island shape fits the card.
   useLayoutEffect(() => {
