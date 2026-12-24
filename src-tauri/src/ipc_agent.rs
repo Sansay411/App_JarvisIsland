@@ -365,6 +365,12 @@ pub async fn models_list(
     ai::probe::list_models(&state, agent.registry(), &preset, &url).await
 }
 
+/// Fetch today's per-device Jarvis Cloud quota usage (`GET /v1/status`).
+#[tauri::command]
+pub async fn cloud_status() -> AppResult<crate::cloud::CloudStatus> {
+    crate::cloud::status().await
+}
+
 // ---------- Ollama model downloads ----------
 
 pub const EVT_OLLAMA_PULL: &str = "ollama:pull";

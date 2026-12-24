@@ -480,6 +480,7 @@ pub fn run() {
             ipc_agent::ollama_prepare,
             ipc_agent::ollama_pull_cancel,
             ipc_agent::ollama_open_download,
+            ipc_agent::cloud_status,
             ipc_agent::memories_list,
             ipc_agent::memory_add,
             ipc_agent::memory_delete,

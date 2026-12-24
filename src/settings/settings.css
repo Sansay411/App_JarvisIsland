@@ -2670,6 +2670,135 @@ details.more[open] {
   color: var(--text-2);
 }
 
+.cloud-quota-card {
+  margin: 12px 0 14px;
+  gap: 14px;
+}
+.cloud-quota-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.cloud-quota-sub {
+  font-size: var(--fs-12);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.cloud-quota-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(255, 107, 90, 0.08);
+  border: 1px solid rgba(255, 107, 90, 0.28);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #ff9c90;
+}
+.cloud-quota-meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.cloud-quota-meter {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.cloud-quota-meter.is-warn {
+  border-color: rgba(255, 207, 90, 0.3);
+}
+.cloud-quota-meter.is-bad {
+  border-color: rgba(255, 107, 90, 0.34);
+}
+.cloud-quota-meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.cloud-quota-label {
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--text-2);
+}
+.cloud-quota-value {
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cloud-quota-value.is-warn {
+  color: var(--warn);
+}
+.cloud-quota-value.is-bad {
+  color: #ff8a7d;
+}
+.cloud-quota-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.cloud-quota-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ok);
+  transition: width var(--dur-med) var(--ease-out);
+}
+.cloud-quota-fill.is-warn {
+  background: var(--warn);
+}
+.cloud-quota-fill.is-bad {
+  background: var(--danger);
+}
+.cloud-quota-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 207, 90, 0.28);
+  background: rgba(255, 207, 90, 0.07);
+}
+.cloud-quota-callout.is-bad {
+  border-color: rgba(255, 107, 90, 0.34);
+  background: rgba(255, 107, 90, 0.08);
+}
+.cloud-quota-callout-text {
+  margin: 0;
+  flex: 1 1 240px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-1);
+}
+.cloud-quota-callout-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .cloud-quota-meters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .vision-field {
   width: 100%;
   display: flex;
