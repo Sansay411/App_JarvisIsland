@@ -1,10 +1,9 @@
-//! Child-process supervision: no console window, the whole process tree in a
-//! Job Object (killed together on cancel/timeout/drop), line-by-line
-//! stdout/stderr capture with streaming callback, bounded output retention
-//! and exit-code reporting. Starting a process is never treated as success —
-//! callers get the exit status.
+//! Child-process supervision: no console window / isolated process group, the
+//! whole process tree in a Job Object or process group (killed together on
+//! cancel/timeout/drop), line-by-line stdout/stderr capture with streaming
+//! callback, bounded output retention and exit-code reporting. Starting a
+//! process is never treated as success — callers get the exit status.
 
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,83 +11,139 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-};
 
 use crate::error::{AppError, AppResult};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-pub(crate) const CREATE_SUSPENDED: u32 = 0x0000_0004;
+#[cfg(windows)]
+mod imp {
+    use std::path::PathBuf;
+
+    use tokio::process::Command;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    use crate::error::{AppError, AppResult};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    pub(crate) const CREATE_SUSPENDED: u32 = 0x0000_0004;
+
+    pub(crate) struct Job(HANDLE);
+
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        pub(crate) fn new() -> AppResult<Job> {
+            unsafe {
+                let h = CreateJobObjectW(None, None)?;
+                let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                SetInformationJobObject(
+                    h,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )?;
+                Ok(Job(h))
+            }
+        }
+
+        /// Put a child started with `CREATE_SUSPENDED` into the job, then let it
+        /// run. Assigning before it runs means nothing it starts can escape the
+        /// job; if assignment fails the child stays suspended for the caller to kill.
+        pub(crate) fn contain(&self, child: &tokio::process::Child) -> AppResult<()> {
+            let (Some(raw), Some(pid)) = (child.raw_handle(), child.id()) else {
+                return Err(AppError::platform("Процесс завершился при запуске"));
+            };
+            unsafe {
+                AssignProcessToJobObject(self.0, HANDLE(raw)).map_err(|e| AppError::platform(format!("Не удалось ограничить процесс: {e}")))?;
+            }
+            resume_threads(pid);
+            Ok(())
+        }
+
+        pub(super) fn kill(&self) {
+            unsafe {
+                let _ = TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // KILL_ON_JOB_CLOSE: closing the last handle terminates the tree.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// Resume every thread of a process created suspended.
+    fn resume_threads(pid: u32) {
+        use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
+        use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+        unsafe {
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return };
+            let mut entry = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
+            let mut ok = Thread32First(snap, &mut entry).is_ok();
+            while ok {
+                if entry.th32OwnerProcessID == pid {
+                    if let Ok(t) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID) {
+                        ResumeThread(t);
+                        let _ = CloseHandle(t);
+                    }
+                }
+                ok = Thread32Next(snap, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+
+    pub(super) fn configure_command(cmd: &mut Command) {
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+    }
+
+    /// Resolve an executable on PATH (also trying PATHEXT extensions).
+    pub fn which(name: &str) -> Option<PathBuf> {
+        let exts: Vec<String> = std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
+            .split(';')
+            .map(|s| s.to_lowercase())
+            .collect();
+        let path = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path) {
+            let direct = dir.join(name);
+            if direct.is_file() {
+                return Some(direct);
+            }
+            for ext in &exts {
+                let p = dir.join(format!("{name}{ext}"));
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[path = "macos/supervisor.rs"]
+mod imp;
+
+pub use super::data_supervisor::{ProcessResult, Spec};
+pub use imp::which;
+pub(crate) use imp::Job;
+#[cfg(windows)]
+pub(crate) use imp::CREATE_SUSPENDED;
+
 /// One output line longer than this is cut (the rest is read and dropped).
 const MAX_LINE_BYTES: usize = 64 * 1024;
 /// Keep at most this many characters of combined output for the model.
 const MAX_RETAINED: usize = 24_000;
-
-pub(crate) struct Job(HANDLE);
-
-unsafe impl Send for Job {}
-unsafe impl Sync for Job {}
-
-impl Job {
-    pub(crate) fn new() -> AppResult<Job> {
-        unsafe {
-            let h = CreateJobObjectW(None, None)?;
-            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(
-                h,
-                JobObjectExtendedLimitInformation,
-                &info as *const _ as *const _,
-                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )?;
-            Ok(Job(h))
-        }
-    }
-
-    /// Put a child started with `CREATE_SUSPENDED` into the job, then let it
-    /// run. Assigning before it runs means nothing it starts can escape the
-    /// job; if assignment fails the child stays suspended for the caller to kill.
-    pub(crate) fn contain(&self, child: &tokio::process::Child) -> AppResult<()> {
-        let (Some(raw), Some(pid)) = (child.raw_handle(), child.id()) else {
-            return Err(AppError::platform("Процесс завершился при запуске"));
-        };
-        unsafe {
-            AssignProcessToJobObject(self.0, HANDLE(raw)).map_err(|e| AppError::platform(format!("Не удалось ограничить процесс: {e}")))?;
-        }
-        resume_threads(pid);
-        Ok(())
-    }
-
-    fn kill(&self) {
-        unsafe {
-            let _ = TerminateJobObject(self.0, 1);
-        }
-    }
-}
-
-/// Resume every thread of a process created suspended.
-fn resume_threads(pid: u32) {
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
-    use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return };
-        let mut entry = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
-        let mut ok = Thread32First(snap, &mut entry).is_ok();
-        while ok {
-            if entry.th32OwnerProcessID == pid {
-                if let Ok(t) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID) {
-                    ResumeThread(t);
-                    let _ = CloseHandle(t);
-                }
-            }
-            ok = Thread32Next(snap, &mut entry).is_ok();
-        }
-        let _ = CloseHandle(snap);
-    }
-}
 
 /// Read one `\n`-terminated line, keeping at most `max` bytes of it: a
 /// process that writes without newlines cannot grow our memory. Returns the
@@ -114,19 +169,6 @@ pub(crate) async fn read_line_capped<R: tokio::io::AsyncBufRead + Unpin>(r: &mut
         }
     }
 }
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        // KILL_ON_JOB_CLOSE: closing the last handle terminates the tree.
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
-
-pub use super::data_supervisor::Spec;
-
-pub use super::data_supervisor::ProcessResult;
 
 pub type LineSink = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -160,8 +202,8 @@ pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink
         .stdin(if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
         .kill_on_drop(true);
+    imp::configure_command(&mut cmd);
     if let Some(cwd) = &spec.cwd {
         cmd.current_dir(cwd);
     }
@@ -245,30 +287,7 @@ pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink
     })
 }
 
-/// Resolve an executable on PATH (also trying PATHEXT extensions).
-pub fn which(name: &str) -> Option<PathBuf> {
-    let exts: Vec<String> = std::env::var("PATHEXT")
-        .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
-        .split(';')
-        .map(|s| s.to_lowercase())
-        .collect();
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        let direct = dir.join(name);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        for ext in &exts {
-            let p = dir.join(format!("{name}{ext}"));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
-}
-
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

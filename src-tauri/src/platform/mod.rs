@@ -88,10 +88,6 @@ pub mod process;
 #[cfg(target_os = "macos")]
 #[path = "macos/process.rs"]
 pub mod process;
-#[cfg(windows)]
-pub mod supervisor;
-#[cfg(target_os = "macos")]
-#[path = "macos/supervisor.rs"]
 pub mod supervisor;
 #[cfg(windows)]
 pub mod uia;
