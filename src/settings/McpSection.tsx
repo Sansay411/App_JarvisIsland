@@ -3,12 +3,14 @@
 // Credential Manager; this page only ever sees their names.
 
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
+import { useAsyncData } from "../lib/useAsyncData";
 import { hasTauri } from "../lib/workspace-ipc";
 import { settingsPlatformCopy } from "../lib/platform";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 
 const platformCopy = settingsPlatformCopy();
 import { Group, Row, Segmented, Switch } from "./controls";
@@ -534,25 +536,23 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
 }
 
 export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) => void; vy: boolean }) {
-  const [servers, setServers] = useState<ServerView[] | null>(null);
+  const serversState = useAsyncData<ServerView[]>(() => invoke<ServerView[]>("mcp_list"), [], {
+    enabled: hasTauri(),
+    initialData: [],
+  });
   const [form, setForm] = useState<Draft | "import" | null>(null);
-  const refresh = useCallback(() => {
-    if (!hasTauri()) {
-      setServers([]);
-      return;
-    }
-    void invoke<ServerView[]>("mcp_list").then(setServers).catch(() => setServers([]));
-  }, []);
 
   useEffect(() => {
-    refresh();
     if (!hasTauri()) return;
-    const un = listen("mcp:changed", refresh);
-    return () => void un.then((f) => f());
-  }, [refresh]);
+    const un = listen("mcp:changed", serversState.retry);
+    return () => {
+      void un.then((f) => f());
+    };
+  }, [serversState.retry]);
 
-  if (!servers) return <p className="empty">Загружаю…</p>;
-  const close = () => (setForm(null), refresh());
+  if (serversState.status === "loading") return <p className="empty">Загружаю…</p>;
+  const servers = serversState.status === "ready" ? serversState.data : [];
+  const close = () => (setForm(null), serversState.retry());
   const total = servers.filter((s) => s.config.enabled).reduce((n, s) => n + s.tools.filter((t) => t.enabled).length, 0);
 
   return (
@@ -568,7 +568,14 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
       )}
 
       <Group title="Серверы">
-        {servers.length === 0 ? (
+        {serversState.status === "error" ? (
+          <AsyncErrorBanner
+            title="Не удалось загрузить список MCP-серверов"
+            detail={serversState.error}
+            onRetry={serversState.retry}
+            compact
+          />
+        ) : servers.length === 0 ? (
           <p className="empty">Пока ни одного. Подключите готовый из каталога ниже в один клик.</p>
         ) : (
           <ul className="mcp-servers">
@@ -580,7 +587,7 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
       </Group>
 
       <Group title="Каталог">
-        <Catalog servers={servers} notify={notify} onDone={refresh} />
+        <Catalog servers={servers} notify={notify} onDone={serversState.retry} />
       </Group>
 
       {form === null ? (

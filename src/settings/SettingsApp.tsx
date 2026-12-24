@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { LOCAL_TTS_ID, offlineVoiceAfterPackDownload, offlineVoiceDownloadCompleted } from "./offlineVoice";
 import { apiOrigin, chooseMode, LOCAL_AUTO_VOICE, MODE_HINTS, MODES, presetsForMode, selectOfflineOllamaProvider, type AssistantMode } from "./settingsMode";
 import { settingsPlatformCopy } from "../lib/platform";
@@ -1152,8 +1153,14 @@ export default function SettingsApp({
   const [busy, setBusy] = useState(false);
   const [happy, setHappy] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [memoriesError, setMemoriesError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [tasksError, setTasksError] = useState<string | null>(null);
   const [shortcutProblems, setShortcutProblems] = useState<string[]>([]);
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const memoriesReq = useRef(0);
+  const tasksReq = useRef(0);
+  const shortcutReq = useRef(0);
   const [devices, setDevices] = useState<AudioDevices | null>(null);
   const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([]);
 
@@ -1183,6 +1190,9 @@ export default function SettingsApp({
   useEffect(() => () => {
     window.clearTimeout(statusTimer.current);
     window.clearTimeout(demoTimer.current);
+    memoriesReq.current += 1;
+    tasksReq.current += 1;
+    shortcutReq.current += 1;
   }, []);
 
   const notify = useCallback((tone: Tone, text: string) => {
@@ -1252,15 +1262,58 @@ export default function SettingsApp({
       .catch(() => setTtsVoices(CURATED_EDGE_VOICES.map((v) => ({ id: v.id, name: v.name, language: v.lang }))));
   };
 
+  const loadShortcutProblems = useCallback(() => {
+    if (!hasTauri()) return;
+    const seq = ++shortcutReq.current;
+    void invoke<string[]>("shortcut_problems")
+      .then((list) => {
+        if (seq !== shortcutReq.current) return;
+        setShortcutProblems(list);
+        setShortcutError(null);
+      })
+      .catch((e) => {
+        if (seq !== shortcutReq.current) return;
+        setShortcutError(errorMessage(e));
+      });
+  }, []);
+
+  const loadMemories = useCallback(() => {
+    if (!hasTauri()) return;
+    const seq = ++memoriesReq.current;
+    void invoke<Memory[]>("memories_list")
+      .then((list) => {
+        if (seq !== memoriesReq.current) return;
+        setMemories(list);
+        setMemoriesError(null);
+      })
+      .catch((e) => {
+        if (seq !== memoriesReq.current) return;
+        setMemoriesError(errorMessage(e));
+      });
+  }, []);
+
+  const loadTasks = useCallback(() => {
+    if (!hasTauri()) return;
+    const seq = ++tasksReq.current;
+    void invoke<TaskRecord[]>("tasks_recent")
+      .then((list) => {
+        if (seq !== tasksReq.current) return;
+        setTasks(list);
+        setTasksError(null);
+      })
+      .catch((e) => {
+        if (seq !== tasksReq.current) return;
+        setTasksError(errorMessage(e));
+      });
+  }, []);
+
   useEffect(() => {
     void ensureWorkspaceFeeds();
     void startUpdatesFeed();
     void load();
     loadVoices();
-    if (hasTauri()) {
-      void invoke<string[]>("shortcut_problems").then(setShortcutProblems).catch(() => {});
-    }
-  }, []);
+    loadShortcutProblems();
+  }, [loadShortcutProblems]);
 
   // «Юмор на восемьдесят» or a Telegram/Google bind changes the settings while this
   // window is open: take every clean top-level section and backend-owned metadata.
@@ -1291,10 +1344,10 @@ export default function SettingsApp({
           next.onboarding = structuredClone(norm.settings.onboarding);
           setDraft(next);
         })
-        .catch(() => {});
+        .catch((e) => notify("error", `Не удалось обновить настройки: ${errorMessage(e)}`));
     });
     const offLearn = listen("learn:changed", () => {
-      void invoke<Memory[]>("memories_list").then(setMemories).catch(() => {});
+      loadMemories();
     });
     const offGeminiUsage = listen<GeminiUsage>("voice:gemini-usage", ({ payload }) => {
       setView((current) => current && { ...current, geminiUsage: payload });
@@ -1304,18 +1357,18 @@ export default function SettingsApp({
       void offLearn.then((f) => f());
       void offGeminiUsage.then((f) => f());
     };
-  }, []);
+  }, [notify, loadMemories]);
 
   useEffect(() => {
     if (!hasTauri()) return;
     if (section === "memory") {
-      void invoke<Memory[]>("memories_list").then(setMemories).catch(() => {});
-      void invoke<TaskRecord[]>("tasks_recent").then(setTasks).catch(() => {});
+      loadMemories();
+      loadTasks();
     }
     if (section === "voice") {
       refreshDevices();
     }
-  }, [section, refreshDevices]);
+  }, [section, refreshDevices, loadMemories, loadTasks]);
 
   useEffect(() => {
     if (progress?.state === "done") loadVoices();
@@ -1389,7 +1442,16 @@ export default function SettingsApp({
     });
   }, [offlineVoiceCompletion, ttsVoices]);
 
-  if (!view || !draft) return <div className="settings-loading" />;
+  if (!view || !draft) {
+    return (
+      <div className="settings-loading" role="status" aria-live="polite">
+        <div className="settings-loading-inner">
+          <span className="settings-loading-dot" aria-hidden="true" />
+          <span>Загружаю настройки…</span>
+        </div>
+      </div>
+    );
+  }
 
   const vy = draft.persona.address === "vy";
   const preset = view.presets.find((p) => p.id === draft.provider.preset) ?? view.presets[0]!;
@@ -1432,7 +1494,7 @@ export default function SettingsApp({
       if (hasTauri()) {
         await invoke("settings_save", { settings: draft });
         await load();
-        setShortcutProblems(await invoke<string[]>("shortcut_problems").catch(() => []));
+        loadShortcutProblems();
       } else {
         setView({ ...view, settings: structuredClone(draft) });
         usePrefs.getState().setSkin(draft.appearance.skin);
@@ -2400,7 +2462,15 @@ export default function SettingsApp({
                   </div>
                 </Row>
               </Group>
-              {shortcutProblems.length > 0 && (
+              {shortcutError && (
+                <AsyncErrorBanner
+                  title="Не удалось проверить горячие клавиши"
+                  detail={shortcutError}
+                  onRetry={loadShortcutProblems}
+                  compact
+                />
+              )}
+              {!shortcutError && shortcutProblems.length > 0 && (
                 <div className="callout">
                   {shortcutProblems.map((p) => (
                     <div key={p}>{p}</div>
@@ -2545,7 +2615,14 @@ export default function SettingsApp({
           {section === "memory" && (
             <>
               <Group title="Что я помню">
-                {memories.length === 0 ? (
+                {memoriesError ? (
+                  <AsyncErrorBanner
+                    title="Не удалось загрузить воспоминания"
+                    detail={memoriesError}
+                    onRetry={loadMemories}
+                    compact
+                  />
+                ) : memories.length === 0 ? (
                   <p className="empty">Пока ничего. {vy ? "Скажите" : "Скажи"} «запомни, что…» — или просто {vy ? "расскажите" : "расскажи"} о себе.</p>
                 ) : (
                   <ul className="memories">
@@ -2575,7 +2652,14 @@ export default function SettingsApp({
               <BrainSection brain={draft.brain ?? { enabled: false, root: "" }} onChange={(brain) => set((s) => ({ ...s, brain }))} notify={notify} vy={vy} />
               <LessonsSection draft={draft} set={set} notify={notify} vy={vy} />
               <Group title="Последние задачи">
-                {tasks.length === 0 ? (
+                {tasksError ? (
+                  <AsyncErrorBanner
+                    title="Не удалось загрузить последние задачи"
+                    detail={tasksError}
+                    onRetry={loadTasks}
+                    compact
+                  />
+                ) : tasks.length === 0 ? (
                   <p className="empty">Задач ещё не было.</p>
                 ) : (
                   <ul className="tasks">

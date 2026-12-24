@@ -2,11 +2,13 @@
 // with the user (their words for things, how the recogniser mishears them,
 // preferences, humour), the «Учиться» switch and the review on demand.
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
+import { useAsyncData } from "../lib/useAsyncData";
 import { hasTauri } from "../lib/workspace-ipc";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Group, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
 import { groupLessons, kindTitle, lessonText, SAMPLE_LESSONS, SOURCE_LABEL, type Lesson } from "./lessonsModel";
@@ -21,29 +23,26 @@ interface Props {
 }
 
 export function LessonsSection({ draft, set, notify, vy }: Props) {
-  const [lessons, setLessons] = useState<Lesson[]>(hasTauri() ? [] : SAMPLE_LESSONS);
+  const lessonsState = useAsyncData<Lesson[]>(() => invoke<Lesson[]>("lessons_list"), [], {
+    enabled: hasTauri(),
+    initialData: SAMPLE_LESSONS,
+  });
   const [reviewing, setReviewing] = useState(false);
 
-  const load = useCallback(() => {
-    if (!hasTauri()) return;
-    void invoke<Lesson[]>("lessons_list").then(setLessons).catch(() => {});
-  }, []);
-
   useEffect(() => {
-    load();
     if (!hasTauri()) return;
-    const off = listen("learn:changed", load);
+    const off = listen("learn:changed", lessonsState.retry);
     return () => {
       void off.then((f) => f());
     };
-  }, [load]);
+  }, [lessonsState.retry]);
 
   const forget = (id: number) => {
     if (!hasTauri()) {
-      setLessons((l) => l.filter((x) => x.id !== id));
+      lessonsState.setData((l) => l.filter((x) => x.id !== id));
       return;
     }
-    void invoke("lesson_delete", { id }).then(load).catch((e) => notify("error", errorMessage(e)));
+    void invoke("lesson_delete", { id }).then(lessonsState.retry).catch((e) => notify("error", errorMessage(e)));
   };
 
   const review = async () => {
@@ -55,7 +54,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
     try {
       const n = await invoke<number>("learn_reflect_now");
       notify("ok", n > 0 ? `Готово: ${n} ${n === 1 ? "новый вывод" : n < 5 ? "новых вывода" : "новых выводов"}` : "Новых выводов нет — всё уже учтено");
-      load();
+      lessonsState.retry();
     } catch (e) {
       notify("error", errorMessage(e));
     } finally {
@@ -63,6 +62,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
     }
   };
 
+  const lessons = lessonsState.status === "ready" ? lessonsState.data : [];
   const groups = groupLessons(lessons);
   const on = draft.agent.selfLearning;
 
@@ -78,7 +78,16 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
           onChange={(v) => set((s) => ({ ...s, agent: { ...s.agent, selfLearning: v } }))}
         />
       </Row>
-      {groups.length === 0 ? (
+      {lessonsState.status === "loading" ? (
+        <p className="empty">Загружаю…</p>
+      ) : lessonsState.status === "error" ? (
+        <AsyncErrorBanner
+          title="Не удалось загрузить выводы"
+          detail={lessonsState.error}
+          onRetry={lessonsState.retry}
+          compact
+        />
+      ) : groups.length === 0 ? (
         <p className="empty">
           Пока ничего. {vy ? "Поправьте" : "Поправь"} меня, когда я ошибусь, — я запомню и в следующий раз пойму с полуслова.
         </p>

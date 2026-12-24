@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { daysRu, minutesRu, momentOf, type MentorState } from "./mentor";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { daysRu, minutesRu, momentOf, useMentor, type MentorState } from "./mentor";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 
 const base: MentorState = {
   guard: true,
@@ -47,3 +51,31 @@ describe("growth moments", () => {
     expect([1, 3, 5, 12].map(daysRu)).toEqual(["1 день", "3 дня", "5 дней", "12 дней"]);
   });
 });
+
+describe("useMentor async state and MentorPanel recovery", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    useMentor.setState({ state: null, status: "loading", error: null });
+  });
+
+  it("records mentor_state error status and recovers on retry", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    useMentor.setState({ state: null, status: "loading", error: null });
+
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("База данных занята"));
+    await useMentor.getState().refresh();
+
+    expect(useMentor.getState().status).toBe("error");
+    expect(useMentor.getState().error).toBe("База данных занята");
+    expect(useMentor.getState().state).toBeNull();
+
+    vi.mocked(invoke).mockResolvedValueOnce(base);
+    await useMentor.getState().refresh();
+
+    expect(useMentor.getState().status).toBe("ready");
+    expect(useMentor.getState().error).toBeNull();
+    expect(useMentor.getState().state).toEqual(base);
+  });
+});
+

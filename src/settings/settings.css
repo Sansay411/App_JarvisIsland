@@ -62,7 +62,38 @@
 
 .settings-loading {
   height: 100%;
+  display: grid;
+  place-items: center;
   background: var(--obsidian);
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+
+.settings-loading-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-loading-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 12px var(--amber-glow);
+  animation: settings-loading-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes settings-loading-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .settings :focus-visible {

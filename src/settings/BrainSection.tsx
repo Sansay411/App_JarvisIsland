@@ -1,9 +1,10 @@
 // «Второй мозг»: the user's notes folder that JARVIS reads and writes
 // (src-tauri/src/brain.rs).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "../lib/ipc";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Group, Row, Switch } from "./controls";
 
 export type BrainSettings = { enabled: boolean; root: string };
@@ -26,26 +27,48 @@ export function BrainSection({
   vy: boolean;
 }) {
   const [status, setStatus] = useState<BrainStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const reqRef = useRef(0);
   const root = brain.root.trim();
+
+  const checkStatus = useCallback((path: string) => {
+    const seq = ++reqRef.current;
+    setStatusError(null);
+    void invoke<BrainStatus>("brain_status", { path })
+      .then((next) => {
+        if (seq !== reqRef.current) return;
+        setStatus(next);
+        setStatusError(null);
+      })
+      .catch((e) => {
+        if (seq !== reqRef.current) return;
+        setStatus(null);
+        setStatusError(errorMessage(e));
+      });
+  }, []);
 
   useEffect(() => {
     if (!root || !hasTauri()) {
+      reqRef.current += 1;
       setStatus(null);
+      setStatusError(null);
       return;
     }
     const t = setTimeout(() => {
-      void invoke<BrainStatus>("brain_status", { path: root })
-        .then(setStatus)
-        .catch(() => setStatus(null));
+      checkStatus(root);
     }, 300);
-    return () => clearTimeout(t);
-  }, [root]);
+    return () => {
+      clearTimeout(t);
+      reqRef.current += 1;
+    };
+  }, [root, checkStatus]);
 
   const init = async () => {
     try {
       const made = await invoke<string[]>("brain_init", { path: root });
       notify("ok", made.length ? `Создал: ${made.join(", ")}` : "Структура уже на месте");
       setStatus(await invoke<BrainStatus>("brain_status", { path: root }));
+      setStatusError(null);
     } catch (e) {
       notify("error", errorMessage(e));
     }
@@ -62,7 +85,17 @@ export function BrainSection({
       <Row label="Папка" hint="Полный путь, например C:\Users\me\Documents\Obsidian\Мозг">
         <input className="mono" value={brain.root} spellCheck={false} placeholder="C:\…\Заметки" onChange={(e) => onChange({ ...brain, root: e.target.value })} />
       </Row>
-      {root && status && (
+      {root && statusError && (
+        <Row label="Состояние" wide>
+          <AsyncErrorBanner
+            title="Не удалось проверить папку заметок"
+            detail={statusError}
+            onRetry={() => checkStatus(root)}
+            compact
+          />
+        </Row>
+      )}
+      {root && !statusError && status && (
         <Row label="Состояние">
           {status.ok ? (
             <div className="inline">
