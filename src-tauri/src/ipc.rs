@@ -166,8 +166,28 @@ pub async fn app_launch(state: State<'_, AppState>, id: String) -> AppResult<app
 }
 
 #[tauri::command]
-pub fn shortcut_problems() -> Vec<String> {
+pub fn shortcut_problems() -> Vec<crate::shortcuts::ShortcutProblem> {
     crate::shortcuts::problems()
+}
+
+#[tauri::command]
+pub fn shortcut_pause(app: tauri::AppHandle) {
+    crate::shortcuts::pause(&app);
+}
+
+#[tauri::command]
+pub fn shortcut_resume(app: tauri::AppHandle) {
+    crate::shortcuts::resume(&app);
+}
+
+#[tauri::command]
+pub fn shortcut_probe(
+    app: tauri::AppHandle,
+    action: String,
+    shortcut: String,
+    all: crate::store::settings::ShortcutSettings,
+) -> crate::shortcuts::ShortcutProbeResult {
+    crate::shortcuts::probe(&app, &action, &shortcut, &all)
 }
 
 // ---------- diagnostics ----------

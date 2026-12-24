@@ -42,6 +42,8 @@ import { HeadsetHello } from "./views/SoundDeck";
 import { useBluetooth } from "../store/bluetooth";
 import { UpdateCard } from "./views/UpdateCard";
 import { useUpdates } from "../store/updates";
+import { ShortcutConflictCard } from "./views/ShortcutConflictCard";
+import { useShortcuts } from "../store/shortcuts";
 import { useMentor } from "../store/mentor";
 import { useAgenda } from "../store/agenda";
 import { useArea } from "../store/area";
@@ -432,6 +434,7 @@ export function Island() {
   const weatherCard = useWeather((s) => s.card !== null);
   const helloCard = useBluetooth((s) => s.hello !== null);
   const updateCard = useUpdates((s) => s.card && s.status?.available != null);
+  const shortcutConflictCard = useShortcuts((s) => s.card && s.problems.length > 0);
   const greetCard = greet !== null;
   // A calendar reminder holds under the pointer so its buttons can be used;
   // a growth moment gives way to «Рост» as soon as the pointer comes.
@@ -450,7 +453,7 @@ export function Island() {
               ? "notice"
               : eventCard && (base === "compact" || base === "peek")
                 ? "event"
-                : (helloCard || updateCard || greetCard) && base === "compact"
+                : (helloCard || updateCard || shortcutConflictCard || greetCard) && base === "compact"
                   ? "hello"
                   : momentCard && base === "compact"
                     ? "moment"
@@ -657,6 +660,8 @@ export function Island() {
                     <HeadsetHello />
                   ) : updateCard ? (
                     <UpdateCard />
+                  ) : shortcutConflictCard ? (
+                    <ShortcutConflictCard />
                   ) : greet ? (
                     <div className="view view-hello" role="status" onClick={dismissGreet}>
                       <div className="hello-main">

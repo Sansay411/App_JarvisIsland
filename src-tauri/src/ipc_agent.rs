@@ -826,14 +826,34 @@ pub async fn open_url(url: String) -> AppResult<()> {
 // ---------- windows ----------
 
 #[tauri::command]
-pub async fn settings_open(app: AppHandle) -> AppResult<()> {
+pub async fn settings_open(app: AppHandle, section: Option<String>, focus: Option<String>) -> AppResult<()> {
+    let section = section.filter(|s| !s.trim().is_empty());
+    let focus = focus.filter(|s| !s.trim().is_empty());
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         w.show()?;
         w.set_focus()?;
+        if section.is_some() || focus.is_some() {
+            let _ = w.emit(
+                "settings:navigate",
+                serde_json::json!({ "section": section, "focus": focus }),
+            );
+        }
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
+    let mut query = Vec::new();
+    if let Some(sec) = section {
+        query.push(format!("section={sec}"));
+    }
+    if let Some(target) = focus {
+        query.push(format!("focus={target}"));
+    }
+    let url = if query.is_empty() {
+        "index.html".to_string()
+    } else {
+        format!("index.html?{}", query.join("&"))
+    };
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url.into()))
         .title("JARVIS — настройки")
         .inner_size(960.0, 700.0)
         .min_inner_size(780.0, 560.0)

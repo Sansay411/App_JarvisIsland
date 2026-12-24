@@ -23,6 +23,7 @@ import { useAgent } from "./store/agent";
 import { useWeather, type Weather } from "./store/weather";
 import { primeShelfThumbs } from "./island/shelfThumbs";
 import { useBluetooth } from "./store/bluetooth";
+import { useShortcuts } from "./store/shortcuts";
 import { useMentor } from "./store/mentor";
 import { useMcpPrompt } from "./store/mcpPrompt";
 import { useAgenda, remember, upcoming, type CalEvent } from "./store/agenda";
@@ -88,6 +89,7 @@ type PresetId =
   | "sound-low"
   | "sound-empty"
   | "hello"
+  | "shortcut-conflict"
   | "pinned"
   | "growth"
   | "watching"
@@ -456,6 +458,7 @@ const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "sound-low", label: "13c. Звук: садятся" },
   { id: "sound-empty", label: "13d. Звук: ничего не подключено" },
   { id: "hello", label: "14. Наушники подключились" },
+  { id: "shortcut-conflict", label: "14b. Конфликт клавиш" },
   { id: "pinned", label: "15. Закреплённый остров" },
   { id: "growth", label: "16. Рост (наставник)" },
   { id: "watching", label: "17. Компакт: минуты TikTok" },
@@ -624,6 +627,7 @@ function QaHarness() {
     useFiles.setState({ open: false, loading: false, error: null, paths: [], files: [], actions: [], job: null });
     useMcpPrompt.setState({ prompt: null, submitting: false, error: null });
     useBluetooth.setState({ devices: buildBtDevices(id === "sound-single" ? "single" : id === "sound-low" ? "low" : id === "sound-empty" ? "away" : "pods"), hello: null });
+    useShortcuts.setState({ problems: [], card: false, dismissedKey: null });
     useIsland.setState({ pinned: id === "pinned" });
     if (id !== "watching") useMentor.setState({ watching: null });
     useMentor.setState({ moment: null, gain: null });
@@ -984,6 +988,32 @@ function QaHarness() {
           },
           submitting: false,
           error: null,
+        });
+        break;
+
+      case "shortcut-conflict":
+        useSystem.setState({ media: null, artwork: null });
+        useHub.setState({ focus: EMPTY_FOCUS });
+        useShortcuts.setState({
+          problems: [
+            {
+              action: "clipboard",
+              label: "История буфера",
+              shortcut: "Ctrl+Alt+V",
+              reason: "«Ctrl+Alt+V» уже занято другой программой",
+            },
+          ],
+          card: true,
+          dismissedKey: null,
+        });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
         });
         break;
 

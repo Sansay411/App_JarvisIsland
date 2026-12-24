@@ -16,7 +16,16 @@ import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
 import { usePrefs } from "./store/prefs";
 import { ensureWorkspaceFeeds, useWorkspaceTts } from "./lib/workspace-ipc";
 
-type QaScene = "workspace-active" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene = "workspace-active" | "workspace-empty" | "settings-general" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+
+const QA_SHORTCUT_PROBLEMS = [
+  {
+    action: "clipboard" as const,
+    label: "История буфера",
+    shortcut: "Ctrl+Alt+V",
+    reason: "«Ctrl+Alt+V» уже занято другой программой",
+  },
+];
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
@@ -251,6 +260,7 @@ function getInitialScene(): QaScene {
   const p = new URLSearchParams(window.location.search).get("scene");
   if (
     p === "workspace-empty" ||
+    p === "settings-general" ||
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
@@ -293,6 +303,8 @@ function QaWorkspaceApp() {
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
       {scene === "workspace-active" || scene === "workspace-empty" ? (
         <IslandWorkspaceFrame />
+      ) : scene === "settings-general" ? (
+        <SettingsApp key={scene} initialSection="general" qaShortcutProblems={QA_SHORTCUT_PROBLEMS} />
       ) : scene === "settings-voice" ? (
         <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />
       ) : scene === "settings-mode" ? (
@@ -339,7 +351,8 @@ function QaWorkspaceApp() {
           [
             ["workspace-active", "1 · Чат + План + TTS"],
             ["workspace-empty", "2 · Пустой чат + Сценарии"],
-            ["settings-voice", "3 · Голос"],
+            ["settings-general", "3 · Основное (Клавиши)"],
+            ["settings-voice", "4 · Голос"],
             ["settings-behaviour", "4 · Настройки: Автопилот"],
             ["settings-skills", "5 · Настройки: Навыки"],
             ["settings-model", "6 · Локальная модель"],

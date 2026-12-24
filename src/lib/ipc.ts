@@ -21,8 +21,13 @@ import type {
   PresenceEvent,
   RoutineItem,
   RoutineSaveInput,
+  SettingsNavigatePayload,
   ShapeRect,
   ShelfItem,
+  ShortcutAction,
+  ShortcutProbeResult,
+  ShortcutProblem,
+  ShortcutSettings,
   TaskColor,
   TaskItem,
   TtsBenchResult,
@@ -55,7 +60,22 @@ export const ipc = {
     setHidden: (hidden: boolean) => (isTauri() ? invoke<void>("island_set_hidden", { hidden }) : noopAsync()),
   },
   settings: {
-    open: () => (isTauri() ? invoke<void>("settings_open") : noopAsync()),
+    open: (opts?: { section?: string; focus?: string }) =>
+      isTauri()
+        ? invoke<void>("settings_open", {
+            section: opts?.section ?? null,
+            focus: opts?.focus ?? null,
+          })
+        : noopAsync(),
+  },
+  shortcuts: {
+    problems: () => (isTauri() ? invoke<ShortcutProblem[]>("shortcut_problems") : Promise.resolve<ShortcutProblem[]>([])),
+    pause: () => (isTauri() ? invoke<void>("shortcut_pause") : noopAsync()),
+    resume: () => (isTauri() ? invoke<void>("shortcut_resume") : noopAsync()),
+    probe: (action: ShortcutAction, shortcut: string, all: ShortcutSettings) =>
+      isTauri()
+        ? invoke<ShortcutProbeResult>("shortcut_probe", { action, shortcut, all })
+        : Promise.resolve<ShortcutProbeResult>({ ok: true, normalized: shortcut.trim(), status: shortcut.trim() ? "ok" : "empty", message: null }),
   },
   audio: {
     get: () => invoke<AudioState>("audio_get"),
@@ -170,6 +190,8 @@ type EventMap = {
   "hub:shelf": ShelfItem[];
   "hub:routines": RoutineItem[];
   "settings:changed": unknown;
+  "settings:navigate": SettingsNavigatePayload;
+  "shortcuts:problems": ShortcutProblem[];
 };
 
 export function on<K extends keyof EventMap>(event: K, handler: (payload: EventMap[K]) => void): Promise<UnlistenFn> {
