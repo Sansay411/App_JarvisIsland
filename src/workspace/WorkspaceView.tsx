@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../ui/Icon";
+import { ipc } from "../lib/ipc";
 import { useAgent, type ChatItem } from "../store/agent";
 import { useArea } from "../store/area";
 import { useIsland } from "../store/island";
@@ -336,9 +337,7 @@ function EmptyState() {
         <button
           type="button"
           className="btn btn-solid"
-          onClick={() => {
-            if (hasTauri()) void invoke("settings_open");
-          }}
+          onClick={() => void ipc.settings.open("model")}
         >
           Открыть настройки
         </button>

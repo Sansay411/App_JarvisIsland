@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Section as SettingsSection } from "../settings/settingsNavigation";
 import type {
   ActivityHeatmap,
   GithubState,
@@ -55,7 +56,8 @@ export const ipc = {
     setHidden: (hidden: boolean) => (isTauri() ? invoke<void>("island_set_hidden", { hidden }) : noopAsync()),
   },
   settings: {
-    open: () => (isTauri() ? invoke<void>("settings_open") : noopAsync()),
+    open: (section?: SettingsSection) =>
+      isTauri() ? invoke<void>("settings_open", { section: section ?? null }) : noopAsync(),
   },
   audio: {
     get: () => invoke<AudioState>("audio_get"),
