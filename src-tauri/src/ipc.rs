@@ -181,19 +181,79 @@ pub struct Diagnostics {
     pub working_set_mb: f64,
 }
 
-#[tauri::command]
-pub async fn diagnostics_get(state: State<'_, AppState>) -> AppResult<Diagnostics> {
+pub async fn sample_diagnostics(state: &AppState) -> Diagnostics {
     // Sample the pointer tracker rate over half a second.
     let ticks = state.island.tracker_ticks.load(std::sync::atomic::Ordering::Relaxed);
     let t0 = Instant::now();
     tokio::time::sleep(Duration::from_millis(500)).await;
     let tracker_hz = state.island.tracker_rate(t0, ticks);
-    Ok(Diagnostics {
+    Diagnostics {
         uptime_secs: state.started_at.elapsed().as_secs(),
         tracker_hz,
         monitors: display::list_monitors(),
         working_set_mb: crate::util::working_set_mb(),
+    }
+}
+
+#[tauri::command]
+pub async fn diagnostics_get(state: State<'_, AppState>) -> AppResult<Diagnostics> {
+    Ok(sample_diagnostics(&state).await)
+}
+
+#[tauri::command]
+pub async fn support_reveal_path(app: tauri::AppHandle, target: String) -> AppResult<()> {
+    use tauri::Manager;
+    let log_dir = crate::logging::log_dir();
+    let data_dir = app.path().app_local_data_dir().ok();
+    let path = crate::support::resolve_allowlisted_path(&target, log_dir, data_dir)?;
+    platform::blocking(move || {
+        if !path.exists() {
+            let dir = if path.extension().is_some() {
+                path.parent().unwrap_or(&path)
+            } else {
+                &path
+            };
+            let _ = std::fs::create_dir_all(dir);
+        }
+        crate::support::reveal_in_file_manager(&path)
     })
+    .await
+}
+
+#[tauri::command]
+pub async fn support_export_logs(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<crate::support::ExportResult> {
+    let diag = sample_diagnostics(&state).await;
+    let diag_json = serde_json::to_string_pretty(&diag)
+        .map_err(|e| crate::error::AppError::internal(format!("Сериализация диагностики: {e}")))?;
+    let store = state.store.clone();
+    let app_version = app.package_info().version.to_string();
+    let os_info = crate::support::os_info_string();
+
+    platform::blocking(move || {
+        let tasks = store.recent_tasks(50).unwrap_or_default();
+        let log_dir = crate::logging::log_dir();
+        let out_dir = crate::support::choose_export_dir(
+            dirs::download_dir(),
+            dirs::desktop_dir(),
+            std::env::temp_dir(),
+        );
+        let home_dir = dirs::home_dir();
+        let res = crate::support::build_diagnostics_zip(
+            log_dir.as_deref(),
+            &out_dir,
+            home_dir.as_deref(),
+            &app_version,
+            &os_info,
+            &diag_json,
+            &tasks,
+        )?;
+        let _ = crate::support::reveal_in_file_manager(std::path::Path::new(&res.path));
+        Ok(res)
+    })
+    .await
 }
 
 // ---------- background jobs ----------
