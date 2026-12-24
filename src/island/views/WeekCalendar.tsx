@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../../ui/Icon";
+import { Tab, TabList, TabPanel, Tabs } from "../../ui/Tabs";
 import { isTauri } from "../../lib/ipc";
 import { localDateIso, useHub } from "../../store/hub";
 import { reminderCancel, reminderDone, useReminders } from "../../store/reminders";
@@ -131,74 +132,74 @@ export function WeekCalendar() {
   }, [anchor, selectedIso]);
 
   return (
-    <div className="week-cal">
-      <div className="week-cal-head">
-        <div className="week-head-left">
-          <button
-            type="button"
-            className="week-month-btn"
-            title="Вернуться к сегодня"
-            onClick={() => {
-              setWeekOffset(0);
-              setSelectedIso(todayIso);
-            }}
-          >
-            {monthLabel}
-          </button>
-          <button
-            type="button"
-            className="week-planner-btn"
-            aria-label="Открыть планировщик"
-            title="Открыть планировщик"
-            onClick={() => {
-              if (isTauri()) void invoke("planner_open", { date: selectedIso });
-              else window.open("/qa/planner.html?plan=1", "_blank");
-            }}
-          >
-            <Icon name="calendar" size={12} />
-          </button>
+    <Tabs value={selectedIso} onValueChange={setSelectedIso}>
+      <div className="week-cal">
+        <div className="week-cal-head">
+          <div className="week-head-left">
+            <button
+              type="button"
+              className="week-month-btn"
+              title="Вернуться к сегодня"
+              onClick={() => {
+                setWeekOffset(0);
+                setSelectedIso(todayIso);
+              }}
+            >
+              {monthLabel}
+            </button>
+            <button
+              type="button"
+              className="week-planner-btn"
+              aria-label="Открыть планировщик"
+              title="Открыть планировщик"
+              onClick={() => {
+                if (isTauri()) void invoke("planner_open", { date: selectedIso });
+                else window.open("/qa/planner.html?plan=1", "_blank");
+              }}
+            >
+              <Icon name="calendar" size={12} />
+            </button>
+          </div>
+
+          <div className="week-strip">
+            <button
+              type="button"
+              className="week-nav-btn"
+              aria-label="Предыдущая неделя"
+              onClick={() => setWeekOffset((w) => w - 1)}
+            >
+              <Icon name="chevronLeft" size={11} />
+            </button>
+
+            <TabList values={weekDays.map((d) => d.iso)} className="week-days" aria-label="Дни недели">
+              {weekDays.map((d) => {
+                const selected = d.iso === selectedIso;
+                return (
+                  <Tab
+                    key={d.iso}
+                    value={d.iso}
+                    className={`week-day${selected ? " is-selected" : ""}${d.isToday ? " is-today" : ""}`}
+                  >
+                    <span className="week-dow">{d.dow}</span>
+                    <span className="week-num">{d.dayNum}</span>
+                    {d.hasItems && <span className="week-dot" aria-hidden="true" />}
+                  </Tab>
+                );
+              })}
+            </TabList>
+
+            <button
+              type="button"
+              className="week-nav-btn"
+              aria-label="Следующая неделя"
+              onClick={() => setWeekOffset((w) => w + 1)}
+            >
+              <Icon name="chevron" size={11} />
+            </button>
+          </div>
         </div>
 
-        <div className="week-strip" role="tablist" aria-label="Дни недели">
-          <button
-            type="button"
-            className="week-nav-btn"
-            aria-label="Предыдущая неделя"
-            onClick={() => setWeekOffset((w) => w - 1)}
-          >
-            <Icon name="chevronLeft" size={11} />
-          </button>
-
-          {weekDays.map((d) => {
-            const selected = d.iso === selectedIso;
-            return (
-              <button
-                key={d.iso}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                className={`week-day${selected ? " is-selected" : ""}${d.isToday ? " is-today" : ""}`}
-                onClick={() => setSelectedIso(d.iso)}
-              >
-                <span className="week-dow">{d.dow}</span>
-                <span className="week-num">{d.dayNum}</span>
-                {d.hasItems && <span className="week-dot" aria-hidden="true" />}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            className="week-nav-btn"
-            aria-label="Следующая неделя"
-            onClick={() => setWeekOffset((w) => w + 1)}
-          >
-            <Icon name="chevron" size={11} />
-          </button>
-        </div>
-      </div>
-
-      <div ref={listRef} className="week-agenda scroll">
+        <TabPanel ref={listRef} className="week-agenda scroll">
         {rows.length === 0 ? (
           <div className="week-empty">
             <Icon name="calendar" size={14} />
@@ -248,7 +249,8 @@ export function WeekCalendar() {
             ),
           )
         )}
+        </TabPanel>
       </div>
-    </div>
+    </Tabs>
   );
 }

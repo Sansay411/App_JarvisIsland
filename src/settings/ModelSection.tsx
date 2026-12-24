@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Row } from "./controls";
+import { Combobox, ComboboxInput, ComboboxListbox, ComboboxOption } from "../ui/Combobox";
 import { isLoopbackEndpoint, type AssistantMode } from "./settingsMode";
 import {
   buildProbeBadges,
@@ -259,109 +260,97 @@ function ModelCombobox({
     setActiveIdx((i) => (i >= visible.length ? Math.max(-1, visible.length - 1) : i));
   }, [visible.length]);
 
+  const selectIndex = useCallback(
+    (idx: number) => {
+      const picked = visible[idx];
+      if (picked) {
+        onChange(picked.id);
+        setOpen(false);
+      }
+    },
+    [onChange, visible],
+  );
+
   return (
-    <div className="model-combo" ref={wrapRef}>
-      <div className="inline">
-        <input
-          className="mono"
-          value={value}
-          placeholder={placeholder}
-          spellCheck={false}
-          aria-expanded={open}
-          aria-autocomplete="list"
-          onFocus={() => {
-            if (models.length > 0) {
-              setShowAll(true);
-              setOpen(true);
-            }
-          }}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setShowAll(false);
-            setActiveIdx(-1);
-            if (models.length > 0) setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              setOpen(false);
-              return;
-            }
-            if (visible.length === 0) return;
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              if (!open) setOpen(true);
-              setActiveIdx((i) => (i + 1) % visible.length);
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              if (!open) setOpen(true);
-              setActiveIdx((i) => (i <= 0 ? visible.length - 1 : i - 1));
-            } else if (e.key === "Enter" && open && activeIdx >= 0 && activeIdx < visible.length) {
-              e.preventDefault();
-              const picked = visible[activeIdx];
-              if (picked) {
-                onChange(picked.id);
-                setOpen(false);
+    <Combobox
+      open={open}
+      onOpenChange={setOpen}
+      activeIndex={activeIdx}
+      onActiveIndexChange={setActiveIdx}
+      optionCount={visible.length}
+      onSelectIndex={selectIndex}
+    >
+      <div className="model-combo" ref={wrapRef}>
+        <div className="inline">
+          <ComboboxInput
+            className="mono"
+            value={value}
+            placeholder={placeholder}
+            spellCheck={false}
+            onFocus={() => {
+              if (models.length > 0) {
+                setShowAll(true);
+                setOpen(true);
               }
-            }
-          }}
-        />
-        {models.length > 0 && (
+            }}
+            onChange={(e) => {
+              onChange(e.target.value);
+              setShowAll(false);
+              setActiveIdx(-1);
+              if (models.length > 0) setOpen(true);
+            }}
+          />
+          {models.length > 0 && (
+            <button
+              type="button"
+              className="btn model-list-btn"
+              title="Выбрать из списка моделей сервера"
+              aria-label="Список моделей"
+              onClick={() => {
+                setShowAll(true);
+                setOpen((o) => !o);
+              }}
+            >
+              <span>{models.length}</span>
+              <span className={`model-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
-            className="btn model-list-btn"
-            title="Выбрать из списка моделей сервера"
-            aria-label="Список моделей"
-            onClick={() => {
-              setShowAll(true);
-              setOpen((o) => !o);
-            }}
+            className="btn"
+            disabled={loading}
+            title="Обновить список моделей с сервера"
+            onClick={onRefresh}
           >
-            <span>{models.length}</span>
-            <span className={`model-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+            {loading ? "…" : "Обновить"}
           </button>
-        )}
-        <button
-          type="button"
-          className="btn"
-          disabled={loading}
-          title="Обновить список моделей с сервера"
-          onClick={onRefresh}
-        >
-          {loading ? "…" : "Обновить"}
-        </button>
-      </div>
+        </div>
 
-      {open && visible.length > 0 && (
-        <ul className="model-menu" role="listbox" aria-label="Модели на сервере">
+        <ComboboxListbox className="model-menu" aria-label="Модели на сервере">
           {visible.map((m, idx) => {
             const selected = m.id === value;
             const active = idx === activeIdx || (activeIdx < 0 && selected);
             const note = m.reason ?? (m.vision === "yes" ? "видит экран" : undefined);
             return (
-              <li key={m.id} role="option" aria-selected={selected}>
-                <button
-                  type="button"
-                  className={`model-opt${active ? " is-active" : ""}${!m.suitable ? " is-unsuitable" : ""}`}
-                  title={m.reason ?? undefined}
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => {
-                    onChange(m.id);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="model-opt-id mono">{m.id}</span>
-                  {note && (
-                    <span className={`model-opt-tag${!m.suitable ? " is-bad" : m.vision === "yes" ? " is-vision" : ""}`}>
-                      {note}
-                    </span>
-                  )}
-                </button>
-              </li>
+              <ComboboxOption
+                key={m.id}
+                index={idx}
+                selected={selected}
+                className={`model-opt${active ? " is-active" : ""}${!m.suitable ? " is-unsuitable" : ""}`}
+                title={m.reason ?? undefined}
+              >
+                <span className="model-opt-id mono">{m.id}</span>
+                {note && (
+                  <span className={`model-opt-tag${!m.suitable ? " is-bad" : m.vision === "yes" ? " is-vision" : ""}`}>
+                    {note}
+                  </span>
+                )}
+              </ComboboxOption>
             );
           })}
-        </ul>
-      )}
-    </div>
+        </ComboboxListbox>
+      </div>
+    </Combobox>
   );
 }
 
