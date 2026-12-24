@@ -3,11 +3,12 @@
 // GitHub green. Data: `hub_github_get` (GraphQL through the signed-in GitHub
 // CLI, or the public profile). Nothing here is made up.
 
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { useReducedMotion } from "motion/react";
 import { countUpValue, waveDelay } from "../motion";
 import { localDateIso } from "../../store/hub";
 import { useGithub } from "../../store/github";
+import { islandInputHandlers } from "../../store/island";
 import type { GithubActivity, GithubDay } from "../../lib/types";
 
 const WEEKS = 52;
@@ -201,6 +202,32 @@ function ConnectGithub() {
   const formError = useGithub((s) => s.formError);
   const connect = useGithub((s) => s.connect);
   const [login, setLogin] = useState(st?.login ?? "");
+  const focusedRef = useRef(false);
+  const baseInputProps = useMemo(() => islandInputHandlers(), []);
+  const inputProps = useMemo(
+    () => ({
+      onFocus: () => {
+        if (focusedRef.current) return;
+        focusedRef.current = true;
+        baseInputProps.onFocus();
+      },
+      onBlur: () => {
+        if (!focusedRef.current) return;
+        focusedRef.current = false;
+        baseInputProps.onBlur();
+      },
+    }),
+    [baseInputProps],
+  );
+
+  useEffect(
+    () => () => {
+      if (!focusedRef.current) return;
+      focusedRef.current = false;
+      baseInputProps.onBlur();
+    },
+    [baseInputProps],
+  );
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -219,6 +246,7 @@ function ConnectGithub() {
           spellCheck={false}
           autoComplete="off"
           aria-label="Логин GitHub"
+          {...inputProps}
         />
         <button type="submit" className="streak-connect-btn" disabled={loading || !login.trim()}>
           {loading ? "Подключаю…" : "Подключить"}
