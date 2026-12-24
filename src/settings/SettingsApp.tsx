@@ -2188,6 +2188,7 @@ export default function SettingsApp({
               onPatchProvider={patchProvider}
               onTest={() => void test()}
               onUseOfflineModel={useOfflineModel}
+              onChooseMode={(next) => set((s) => chooseMode(s, next, view.presets))}
               qaMock={qaModelMock}
               renderKeyField={(baseUrl) =>
                 sharedGeminiKey ? (

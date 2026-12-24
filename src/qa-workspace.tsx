@@ -246,6 +246,50 @@ function IslandWorkspaceFrame() {
   );
 }
 
+function getQaCloudMock(): ModelSectionQaMock {
+  if (typeof window === "undefined") return {};
+  const q = new URLSearchParams(window.location.search).get("quota") ?? "normal";
+  if (q === "loading") return { cloudStatus: null, cloudStatusError: null, cloudStatusLoading: true };
+  if (q === "error") {
+    return {
+      cloudStatus: null,
+      cloudStatusError: "Нет связи с Jarvis Cloud. Проверьте подключение к интернету.",
+      cloudStatusLoading: false,
+    };
+  }
+  if (q === "warn") {
+    return {
+      cloudStatus: {
+        day: "2026-12-24",
+        resetsIn: 4 * 3600 + 25 * 60,
+        chat: { used: 252, limit: 300 },
+        tts: { used: 118, limit: 300 },
+        sttSeconds: { used: 740, limit: 1200 },
+      },
+    };
+  }
+  if (q === "limit") {
+    return {
+      cloudStatus: {
+        day: "2026-12-24",
+        resetsIn: 2 * 3600 + 12 * 60,
+        chat: { used: 300, limit: 300 },
+        tts: { used: 265, limit: 300 },
+        sttSeconds: { used: 990, limit: 1200 },
+      },
+    };
+  }
+  return {
+    cloudStatus: {
+      day: "2026-12-24",
+      resetsIn: 7 * 3600 + 42 * 60,
+      chat: { used: 42, limit: 300 },
+      tts: { used: 18, limit: 300 },
+      sttSeconds: { used: 185, limit: 1200 },
+    },
+  };
+}
+
 function getInitialScene(): QaScene {
   if (typeof window === "undefined") return "workspace-active";
   const p = new URLSearchParams(window.location.search).get("scene");
@@ -296,7 +340,7 @@ function QaWorkspaceApp() {
       ) : scene === "settings-voice" ? (
         <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />
       ) : scene === "settings-mode" ? (
-        <SettingsApp key={scene} initialSection="model" qaInitialProvider={{ mode: "cloud" }} />
+        <SettingsApp key={scene} initialSection="model" qaInitialProvider={{ mode: "cloud" }} qaModelMock={getQaCloudMock()} />
       ) : scene === "settings-skills" ? (
         <SettingsApp initialSection="skills" />
       ) : scene === "settings-model" ? (
