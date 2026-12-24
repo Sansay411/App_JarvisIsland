@@ -3,7 +3,7 @@
 // week at a glance, the user's own «если потянет — то я…» plan and the
 // evening review: what went well, what I learned, tomorrow's main thing.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../lib/ipc";
 import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type ResetScreen } from "../store/mentor";
@@ -26,6 +26,8 @@ export function MentorPanel({ now }: { now: Date }) {
   const [ifThen, setIfThen] = useState("");
   const [review, setReview] = useState(false);
   const [r, setR] = useState({ wentWell: "", learned: "", tomorrow: "" });
+  const ifThenId = useId();
+  const ifThenNoteId = useId();
   useEffect(() => {
     void startMentorFeed();
   }, []);
@@ -158,12 +160,14 @@ export function MentorPanel({ now }: { now: Date }) {
 
       <div className="pl-m-card">
         <div className="pl-m-row">
-          <b className="pl-m-title">
+          <label className="pl-m-title" htmlFor={ifThenId}>
             <Icon name="bolt" size={16} />
-            Если потянет в ленту, то я…
-          </b>
+            <b>Если потянет в ленту, то я…</b>
+          </label>
         </div>
         <input
+          id={ifThenId}
+          aria-describedby={ifThenNoteId}
           className="pl-field"
           placeholder="сделаю 20 приседаний и одну карточку"
           value={ifThen}
@@ -171,7 +175,7 @@ export function MentorPanel({ now }: { now: Date }) {
           onBlur={() => ifThen.trim() !== st.ifThen && void saveIfThen()}
           onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
         />
-        <p className="pl-m-note">Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.</p>
+        <p className="pl-m-note" id={ifThenNoteId}>Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.</p>
       </div>
 
       {(evening || review) && (
@@ -189,9 +193,9 @@ export function MentorPanel({ now }: { now: Date }) {
           </div>
           {review ? (
             <>
-              <textarea className="pl-field pl-notes" rows={2} placeholder="Что получилось сегодня?" value={r.wentWell} onChange={(e) => setR({ ...r, wentWell: e.target.value })} />
-              <textarea className="pl-field pl-notes" rows={2} placeholder="Что я узнал? (своими словами — так запоминается)" value={r.learned} onChange={(e) => setR({ ...r, learned: e.target.value })} />
-              <input className="pl-field" placeholder="Главное на завтра — одно дело" value={r.tomorrow} onChange={(e) => setR({ ...r, tomorrow: e.target.value })} />
+              <textarea className="pl-field pl-notes" rows={2} aria-label="Что получилось сегодня?" placeholder="Что получилось сегодня?" value={r.wentWell} onChange={(e) => setR({ ...r, wentWell: e.target.value })} />
+              <textarea className="pl-field pl-notes" rows={2} aria-label="Что я узнал сегодня?" placeholder="Что я узнал? (своими словами — так запоминается)" value={r.learned} onChange={(e) => setR({ ...r, learned: e.target.value })} />
+              <input className="pl-field" aria-label="Главное дело на завтра" placeholder="Главное на завтра — одно дело" value={r.tomorrow} onChange={(e) => setR({ ...r, tomorrow: e.target.value })} />
               <button
                 type="button"
                 className="pl-m-btn"

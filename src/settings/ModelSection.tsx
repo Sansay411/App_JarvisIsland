@@ -75,35 +75,42 @@ function FallbackRows({
                 ? "Если основная модель упёрлась в лимит, ключ не подошёл или провайдер недоступен, шаг продолжит запасная."
                 : undefined
             }
+            group
           >
-            <div className="inline">
-              <select
-                value={row.preset}
-                style={{ maxWidth: 190 }}
-                onChange={(e) => {
-                  const np = presets.find((x) => x.id === e.target.value);
-                  update(i, { preset: e.target.value, model: np?.defaultModel ?? "" });
-                }}
-              >
-                <option value="">Нет</option>
-                {options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              {row.preset && row.preset !== "jarvis-cloud" && (
-                <input
-                  className="mono"
-                  style={{ minWidth: 170, flex: 1 }}
-                  value={row.model}
-                  placeholder={p?.defaultModel || "модель"}
-                  spellCheck={false}
-                  list={row.preset === "gemini" ? "gemini-models" : undefined}
-                  onChange={(e) => update(i, { model: e.target.value })}
-                />
-              )}
-            </div>
+            {({ hintId }) => (
+              <div className="inline">
+                <select
+                  aria-label={i === 0 ? "Провайдер запасной модели" : "Провайдер второй запасной модели"}
+                  aria-describedby={hintId}
+                  value={row.preset}
+                  style={{ maxWidth: 190 }}
+                  onChange={(e) => {
+                    const np = presets.find((x) => x.id === e.target.value);
+                    update(i, { preset: e.target.value, model: np?.defaultModel ?? "" });
+                  }}
+                >
+                  <option value="">Нет</option>
+                  {options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {row.preset && row.preset !== "jarvis-cloud" && (
+                  <input
+                    aria-label={i === 0 ? "Название запасной модели" : "Название второй запасной модели"}
+                    aria-describedby={hintId}
+                    className="mono"
+                    style={{ minWidth: 170, flex: 1 }}
+                    value={row.model}
+                    placeholder={p?.defaultModel || "модель"}
+                    spellCheck={false}
+                    list={row.preset === "gemini" ? "gemini-models" : undefined}
+                    onChange={(e) => update(i, { model: e.target.value })}
+                  />
+                )}
+              </div>
+            )}
           </Row>
         );
       })}
@@ -220,6 +227,8 @@ function modelFilter(models: ModelOption[], query: string, showAll: boolean): Mo
 }
 
 function ModelCombobox({
+  id,
+  ariaDescribedBy,
   value,
   placeholder,
   models,
@@ -227,6 +236,8 @@ function ModelCombobox({
   onChange,
   onRefresh,
 }: {
+  id?: string;
+  ariaDescribedBy?: string;
   value: string;
   placeholder: string;
   models: ModelOption[];
@@ -263,6 +274,8 @@ function ModelCombobox({
     <div className="model-combo" ref={wrapRef}>
       <div className="inline">
         <input
+          id={id}
+          aria-describedby={ariaDescribedBy}
           className="mono"
           value={value}
           placeholder={placeholder}
@@ -674,13 +687,17 @@ export function ModelSection({
       label="Адрес API"
       hint={preset.baseUrl ? `Пусто — ${preset.baseUrl}` : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."}
     >
-      <input
-        className="mono"
-        value={provider.baseUrl}
-        placeholder={preset.baseUrl || "http://localhost:8080/v1"}
-        spellCheck={false}
-        onChange={(e) => onPatchProvider({ baseUrl: e.target.value })}
-      />
+      {({ id, hintId }) => (
+        <input
+          id={id}
+          aria-describedby={hintId}
+          className="mono"
+          value={provider.baseUrl}
+          placeholder={preset.baseUrl || "http://localhost:8080/v1"}
+          spellCheck={false}
+          onChange={(e) => onPatchProvider({ baseUrl: e.target.value })}
+        />
+      )}
     </Row>
   );
 
@@ -703,61 +720,71 @@ export function ModelSection({
                   : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
       }
     >
-      {isLocal ? (
-        <>
-          <ModelCombobox
-            value={provider.model}
-            placeholder="Выберите или введите модель"
-            models={modelsList?.models ?? []}
-            loading={modelsLoading}
-            onChange={(m) => onPatchProvider({ model: m })}
-            onRefresh={() => void fetchModels()}
-          />
-          {modelsError && (
-            <p className="probe-key-hint" style={{ color: "var(--err, #b42318)" }}>
-              {modelsError}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <input
-            className="mono"
-            value={provider.model}
-            spellCheck={false}
-            list={preset.id === "gemini" ? "gemini-models" : undefined}
-            onChange={(e) => onPatchProvider({ model: e.target.value })}
-          />
-        </>
-      )}
+      {({ id, hintId }) =>
+        isLocal ? (
+          <>
+            <ModelCombobox
+              id={id}
+              ariaDescribedBy={hintId}
+              value={provider.model}
+              placeholder="Выберите или введите модель"
+              models={modelsList?.models ?? []}
+              loading={modelsLoading}
+              onChange={(m) => onPatchProvider({ model: m })}
+              onRefresh={() => void fetchModels()}
+            />
+            {modelsError && (
+              <p className="probe-key-hint" style={{ color: "var(--err, #b42318)" }}>
+                {modelsError}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <input
+              id={id}
+              aria-describedby={hintId}
+              className="mono"
+              value={provider.model}
+              spellCheck={false}
+              list={preset.id === "gemini" ? "gemini-models" : undefined}
+              onChange={(e) => onPatchProvider({ model: e.target.value })}
+            />
+          </>
+        )
+      }
     </Row>
   );
 
   const visionModelRow = (
     <Row label="Модель для экрана" hint="Для скриншотов и картинок. Пусто — используется основная модель.">
-      <div className="vision-field">
-        <input
-          className="mono"
-          value={provider.visionModel}
-          placeholder="Например qwen2.5vl:7b"
-          spellCheck={false}
-          onChange={(e) => onPatchProvider({ visionModel: e.target.value })}
-        />
-        {visionModels.length > 0 && (
-          <div className="vision-chips">
-            {visionModels.slice(0, 4).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`vision-chip${provider.visionModel === m.id ? " is-on" : ""}`}
-                onClick={() => onPatchProvider({ visionModel: m.id })}
-              >
-                {m.id}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {({ id, hintId }) => (
+        <div className="vision-field">
+          <input
+            id={id}
+            aria-describedby={hintId}
+            className="mono"
+            value={provider.visionModel}
+            placeholder="Например qwen2.5vl:7b"
+            spellCheck={false}
+            onChange={(e) => onPatchProvider({ visionModel: e.target.value })}
+          />
+          {visionModels.length > 0 && (
+            <div className="vision-chips">
+              {visionModels.slice(0, 4).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`vision-chip${provider.visionModel === m.id ? " is-on" : ""}`}
+                  onClick={() => onPatchProvider({ visionModel: m.id })}
+                >
+                  {m.id}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </Row>
   );
 
@@ -766,24 +793,27 @@ export function ModelSection({
       <h2>Модель для ответов</h2>
       <div className="group-rows">
         {cloud ? <Row label="DeepSeek Flash" hint="Работает через Jarvis Cloud. Ключ не нужен."><span>Jarvis Cloud</span></Row> : <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
-          <select
-            value={provider.preset}
-            onChange={(e) => {
-              const p = presets.find((x) => x.id === e.target.value)!;
-              const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
-              onPatchProvider({
-                preset: p.id,
-                baseUrl: "",
-                model: keepModel,
-              });
-            }}
-          >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          {({ id }) => (
+            <select
+              id={id}
+              value={provider.preset}
+              onChange={(e) => {
+                const p = presets.find((x) => x.id === e.target.value)!;
+                const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
+                onPatchProvider({
+                  preset: p.id,
+                  baseUrl: "",
+                  model: keepModel,
+                });
+              }}
+            >
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
         </Row>}
 
         {invalidLocalEndpoint && <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>}

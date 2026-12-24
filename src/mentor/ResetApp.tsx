@@ -451,10 +451,10 @@ function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number)
             </span>
           </button>
         ))}
-        <input className="rs-input" placeholder="Или своё: над чем поработать" value={own} onChange={(e) => setOwn(e.target.value)} />
+        <input className="rs-input" aria-label="Своя задача для фокуса" placeholder="Или своё: над чем поработать" value={own} onChange={(e) => setOwn(e.target.value)} />
       </div>
       <div className="rs-step-row">
-        <input className="rs-input" placeholder="Первый крошечный шаг: например, «открыть файл и написать заголовок функции»" value={tiny} onChange={(e) => setTiny(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void start()} />
+        <input className="rs-input" aria-label="Первый крошечный шаг" placeholder="Первый крошечный шаг: например, «открыть файл и написать заголовок функции»" value={tiny} onChange={(e) => setTiny(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void start()} />
         <div className="rs-chips">
           {[10, 15, 25].map((m) => (
             <button key={m} type="button" className={`rs-mood${minutes === m ? " is-on" : ""}`} onClick={() => setMinutes(m)}>

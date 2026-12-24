@@ -191,6 +191,7 @@ export function QuickCreate({
           <input
             ref={inputRef}
             className="pl-quick-title"
+            aria-label={kind === "event" ? "Название мероприятия" : "Название задачи"}
             placeholder={kind === "event" ? "Добавьте название и время" : "Добавьте название"}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -477,6 +478,7 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
           <input
             ref={titleRef}
             className="pl-editor-title"
+            aria-label="Название мероприятия"
             placeholder="Добавьте название"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -517,10 +519,10 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
             </div>
           </Row>
           <Row icon="place">
-            <input className="pl-field" placeholder="Добавить место" value={location} onChange={(e) => setLocation(e.target.value)} />
+            <input className="pl-field" aria-label="Место проведения" placeholder="Добавить место" value={location} onChange={(e) => setLocation(e.target.value)} />
           </Row>
           <Row icon="notes">
-            <textarea className="pl-field pl-notes" placeholder="Добавить описание" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea className="pl-field pl-notes" aria-label="Описание мероприятия" placeholder="Добавить описание" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Row>
           <Row icon="calendar">
             <CategorySelect value={category} onChange={setCategory} />

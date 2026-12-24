@@ -36,10 +36,12 @@ export function MentorSection({ draft, set }: Props) {
           <Switch label="Следить за короткими видео" checked={m.guard} onChange={(v) => put({ guard: v })} />
         </Row>
         <Row label="Минут коротких видео в день">
-          <ClampedNumberInput min={0} max={240} value={m.shortMinutes} onChange={(v) => put({ shortMinutes: v })} />
+          {({ id }) => <ClampedNumberInput id={id} min={0} max={240} value={m.shortMinutes} onChange={(v) => put({ shortMinutes: v })} />}
         </Row>
         <Row label="Минут YouTube в день" hint="Учебные ролики не считаются: по словам в названии или после «Это была учёба».">
-          <ClampedNumberInput min={0} max={480} value={m.youtubeMinutes} onChange={(v) => put({ youtubeMinutes: v })} />
+          {({ id, hintId }) => (
+            <ClampedNumberInput id={id} ariaDescribedBy={hintId} min={0} max={480} value={m.youtubeMinutes} onChange={(v) => put({ youtubeMinutes: v })} />
+          )}
         </Row>
         <Row label="Польза добавляет минуты" hint="Лента, игра, разминка и фокус дают ещё до 20 минут в день: сначала полезное, потом приятное.">
           <Switch label="Польза добавляет минуты" checked={m.earn} onChange={(v) => put({ earn: v })} />
@@ -73,10 +75,20 @@ export function MentorSection({ draft, set }: Props) {
 
       <Group title="Мой план на момент тяги">
         <Row label="Если потянет в ленту, то я…" hint="Свой план «если — то» срабатывает намного чаще простого намерения. Джарвис покажет его, когда закроет ленту." wide>
-          <input value={m.ifThen} placeholder="сделаю 20 приседаний и одну карточку английского" onChange={(e) => put({ ifThen: e.target.value })} />
+          {({ id, hintId }) => (
+            <input
+              id={id}
+              aria-describedby={hintId}
+              value={m.ifThen}
+              placeholder="сделаю 20 приседаний и одну карточку английского"
+              onChange={(e) => put({ ifThen: e.target.value })}
+            />
+          )}
         </Row>
         <Row label="Слова учебных видео" hint="Через запятую. Ролик с таким словом в названии не тратит минуты YouTube." wide>
-          <ListTextarea rows={3} values={m.learningWords} separator="," onChange={(learningWords) => put({ learningWords })} />
+          {({ id, hintId }) => (
+            <ListTextarea id={id} ariaDescribedBy={hintId} rows={3} values={m.learningWords} separator="," onChange={(learningWords) => put({ learningWords })} />
+          )}
         </Row>
       </Group>
     </>
@@ -151,7 +163,7 @@ export function CalendarSection({ draft, set, notify }: Props) {
           </span>
         </Row>
         <Row label="Напоминать на острове за, мин" hint="Остров откроется с событием и кнопкой «Фокус», а в компактном виде покажет обратный отсчёт. 0 — не напоминать.">
-          <ClampedNumberInput min={0} max={60} value={p.islandRemind} onChange={(v) => put({ islandRemind: v })} />
+          {({ id, hintId }) => <ClampedNumberInput id={id} ariaDescribedBy={hintId} min={0} max={60} value={p.islandRemind} onChange={(v) => put({ islandRemind: v })} />}
         </Row>
         <Row label="Окно календаря" hint="Как в Google: неделя, день, месяц, перетаскивание и растягивание событий. Клавиши T, D, W, M, C.">
           <button
@@ -199,10 +211,23 @@ export function CalendarSection({ draft, set, notify }: Props) {
         {!st?.connected && (
           <>
             <Row label="Client ID" wide>
-              <input className="mono" value={clientId} spellCheck={false} placeholder="123…apps.googleusercontent.com" onChange={(e) => setClientId(e.target.value.trim())} />
+              {({ id }) => (
+                <input id={id} className="mono" value={clientId} spellCheck={false} placeholder="123…apps.googleusercontent.com" onChange={(e) => setClientId(e.target.value.trim())} />
+              )}
             </Row>
             <Row label="Client secret" hint={st?.hasSecret ? "Сохранён в хранилище ключей Windows. Оставьте пустым, чтобы не менять." : undefined} wide>
-              <input className="mono" type="password" value={secret} spellCheck={false} placeholder={st?.hasSecret ? "••••••••" : "GOCSPX-…"} onChange={(e) => setSecret(e.target.value.trim())} />
+              {({ id, hintId }) => (
+                <input
+                  id={id}
+                  aria-describedby={hintId}
+                  className="mono"
+                  type="password"
+                  value={secret}
+                  spellCheck={false}
+                  placeholder={st?.hasSecret ? "••••••••" : "GOCSPX-…"}
+                  onChange={(e) => setSecret(e.target.value.trim())}
+                />
+              )}
             </Row>
             <Row label="Войти через Google" hint={st?.connecting ? "Откройте браузер и подтвердите доступ…" : "Откроется браузер: выберите аккаунт и разрешите доступ к календарю."}>
               <button type="button" className="btn btn-solid" disabled={busy || !clientId} onClick={() => void run("planner_google_connect", { clientId, clientSecret: secret }, "Google Календарь подключён")}>
@@ -303,20 +328,31 @@ export function TelegramSection({ draft, set, notify }: Props) {
         </Row>
         {!st?.hasToken && (
           <Row label="Токен от @BotFather" hint="Хранится в диспетчере учётных данных Windows." wide>
-            <span className="row-pair is-grow">
-              <input className="mono" type="password" value={token} spellCheck={false} placeholder="123456789:AA…" onChange={(e) => setToken(e.target.value.trim())} />
-              <button
-                type="button"
-                className="btn btn-solid"
-                disabled={busy || !token}
-                onClick={async () => {
-                  const ok = await run("telegram_set_token", { token }, "Токен сохранён");
-                  if (ok) setToken("");
-                }}
-              >
-                {busy ? "Проверяю…" : "Сохранить"}
-              </button>
-            </span>
+            {({ id, hintId }) => (
+              <span className="row-pair is-grow">
+                <input
+                  id={id}
+                  aria-describedby={hintId}
+                  className="mono"
+                  type="password"
+                  value={token}
+                  spellCheck={false}
+                  placeholder="123456789:AA…"
+                  onChange={(e) => setToken(e.target.value.trim())}
+                />
+                <button
+                  type="button"
+                  className="btn btn-solid"
+                  disabled={busy || !token}
+                  onClick={async () => {
+                    const ok = await run("telegram_set_token", { token }, "Токен сохранён");
+                    if (ok) setToken("");
+                  }}
+                >
+                  {busy ? "Проверяю…" : "Сохранить"}
+                </button>
+              </span>
+            )}
           </Row>
         )}
         {st?.hasToken && (
@@ -343,13 +379,17 @@ export function TelegramSection({ draft, set, notify }: Props) {
           <Switch label="Бот включён" checked={t.enabled} onChange={(v) => put({ enabled: v })} />
         </Row>
         <Row label="Утренний план" hint={`План дня, задачи и ${vy ? "ваш" : "твой"} план «если — то». Пусто — не присылать.`}>
-          <ClearableTimeInput value={t.morning} ariaLabel="Время утреннего плана" onChange={(v) => put({ morning: v })} />
+          {({ id, hintId }) => (
+            <ClearableTimeInput id={id} ariaDescribedBy={hintId} value={t.morning} onChange={(v) => put({ morning: v })} />
+          )}
         </Row>
         <Row label="Вечерний итог" hint="Статистика дня и итог из трёх вопросов. Пусто — не присылать.">
-          <ClearableTimeInput value={t.evening} ariaLabel="Время вечернего итога" onChange={(v) => put({ evening: v })} />
+          {({ id, hintId }) => (
+            <ClearableTimeInput id={id} ariaDescribedBy={hintId} value={t.evening} onChange={(v) => put({ evening: v })} />
+          )}
         </Row>
         <Row label="Напоминать о событии за, мин" hint="0 — не напоминать. С кнопкой «Начать фокус на компьютере».">
-          <ClampedNumberInput min={0} max={120} value={t.remindBefore} onChange={(v) => put({ remindBefore: v })} />
+          {({ id, hintId }) => <ClampedNumberInput id={id} ariaDescribedBy={hintId} min={0} max={120} value={t.remindBefore} onChange={(v) => put({ remindBefore: v })} />}
         </Row>
         <Row label="Просьбы Джарвису с телефона" hint="Обычное сообщение боту — задача Джарвису на компьютере. Всё, что что-то меняет, ждёт подтверждения на компьютере.">
           <Switch label="Просьбы с телефона" checked={t.agent} onChange={(v) => put({ agent: v })} />

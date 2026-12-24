@@ -256,6 +256,7 @@
   grid-template-columns: 180px minmax(0, 1fr);
 }
 .row-label {
+  display: block;
   font-size: var(--fs-14);
   font-weight: 500;
   color: var(--text-1);
