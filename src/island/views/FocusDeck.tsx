@@ -397,7 +397,7 @@ export function FocusDeck() {
               >
                 <button
                   type="button"
-                  className={`task-ring ring-${t.color || "blue"}${t.completed ? " is-checked" : ""}`}
+                  className={`hit-target task-ring ring-${t.color || "blue"}${t.completed ? " is-checked" : ""}`}
                   aria-label={t.completed ? "Снять отметку" : "Выполнить задачу"}
                   onClick={() => void taskToggle(t.id)}
                 >
@@ -419,7 +419,7 @@ export function FocusDeck() {
 
                 <button
                   type="button"
-                  className="focus-task-del"
+                  className="icon-btn focus-task-del"
                   aria-label="Удалить задачу"
                   onClick={() => void taskRemove(t.id)}
                 >
