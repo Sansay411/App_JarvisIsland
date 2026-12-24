@@ -10,10 +10,6 @@ mod browser;
 mod clipboard_history;
 pub mod connect;
 mod dev;
-#[cfg(windows)]
-pub mod executive;
-#[cfg(target_os = "macos")]
-#[path = "executive_macos.rs"]
 pub mod executive;
 mod explain;
 mod file_actions;
