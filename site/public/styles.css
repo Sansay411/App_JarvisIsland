@@ -105,7 +105,7 @@ p { margin: 0; }
 .nav span { display: flex; gap: 2px; }
 .nav a { padding: 8px 12px; border-radius: 10px; color: var(--ink-2); font-size: 15px; font-weight: 500; }
 .nav a:hover { color: var(--ink); background: rgba(22, 22, 26, 0.05); }
-.island.big ~ .top .nav { opacity: 0; pointer-events: none; }
+.island.big ~ .top .nav { opacity: 0; visibility: hidden; pointer-events: none; }
 @media (min-width: 1100px) { .nav { visibility: visible; gap: 230px; } }
 .top-actions { display: flex; align-items: center; gap: 8px; }
 .lang {
@@ -455,10 +455,10 @@ p { margin: 0; }
 .modal-form h3 { font-size: 28px; font-weight: 640; letter-spacing: -0.03em; }
 .modal-form p { color: var(--ink-2); font-size: 15.5px; }
 .modal-form input[type="email"] {
-  height: 52px; padding: 0 18px; border-radius: 12px; border: 0; outline: 0;
+  height: 52px; padding: 0 18px; border-radius: 12px; border: 0;
   background: var(--bg); color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--line);
 }
-.modal-form input[type="email"]:focus { box-shadow: inset 0 0 0 2px var(--amber); background: #fff; }
+.modal-form input[type="email"]:focus { box-shadow: inset 0 0 0 2px var(--amber-ink); background: #fff; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .wait-msg { min-height: 22px; font-size: 14.5px; }
 .wait-msg.ok { color: #1e7a3b; }

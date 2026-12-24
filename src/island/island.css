@@ -1316,12 +1316,12 @@
   height: 28px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-xs);
   background: none;
   color: var(--text-1);
   font-size: 17px;
   font-weight: 620;
   letter-spacing: -0.01em;
-  outline: none;
 }
 .focus-hero-input::placeholder {
   color: rgba(236, 235, 230, 0.32);
@@ -1805,7 +1805,9 @@
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.focus-task-row:hover .focus-task-del {
+.focus-task-row:hover .focus-task-del,
+.focus-task-row:focus-within .focus-task-del,
+.focus-task-del:focus-visible {
   opacity: 1;
 }
 .focus-task-del:hover {
@@ -1826,6 +1828,10 @@
 .focus-add-bar:focus-within {
   background: var(--graphite-2);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+.focus-add-bar:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 .focus-color-pick {
   width: 18px;
@@ -1928,6 +1934,10 @@
   background: var(--graphite-2);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
+.tray-quick-input:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .tray-quick-input input {
   flex: 1;
   min-width: 0;
@@ -1935,6 +1945,8 @@
   background: transparent;
   color: var(--text-1);
   font-size: 11.5px;
+}
+.tray-quick-input input:focus-visible {
   outline: none;
 }
 .tray-quick-input input::placeholder {
@@ -2192,7 +2204,9 @@
   transition: opacity 0.14s ease, transform 0.14s ease;
   z-index: 2;
 }
-.shelf-tile:hover .shelf-tile-actions {
+.shelf-tile:hover .shelf-tile-actions,
+.shelf-tile:focus-within .shelf-tile-actions,
+.shelf-tile-actions:focus-within {
   opacity: 1;
   transform: none;
 }
@@ -2460,6 +2474,10 @@
 .streak-connect:focus-within {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26);
 }
+.streak-connect:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .streak-at {
   font-size: 12.5px;
   color: var(--text-3);
@@ -2471,6 +2489,8 @@
   background: transparent;
   color: var(--text-1);
   font-size: 12.5px;
+}
+.streak-connect input:focus-visible {
   outline: none;
 }
 .streak-connect input::placeholder {
