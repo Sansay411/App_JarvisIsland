@@ -258,8 +258,8 @@ pub async fn audio_devices() -> AppResult<crate::voice::audio::AudioDevices> {
 }
 
 #[tauri::command]
-pub fn stt_models() -> Vec<crate::voice::models::AssetInfo> {
-    crate::voice::models::list()
+pub async fn stt_models() -> AppResult<Vec<crate::voice::models::AssetInfo>> {
+    platform::blocking(|| Ok(crate::voice::models::list())).await
 }
 
 #[tauri::command]
@@ -308,4 +308,17 @@ pub fn island_context(state: State<'_, AppState>) -> serde_json::Value {
 #[tauri::command]
 pub fn perf_report(label: String, fps: u32, worst_ms: u32, frames: u32) {
     tracing::info!(label, fps, worst_ms, frames, "island animation");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stt_models_returns_all_catalog_assets() {
+        let models = stt_models().await.unwrap();
+        let expected_ids: Vec<&str> = crate::voice::models::ASSETS.iter().map(|a| a.id).collect();
+        let actual_ids: Vec<&str> = models.iter().map(|m| m.id).collect();
+        assert_eq!(actual_ids, expected_ids);
+    }
 }
