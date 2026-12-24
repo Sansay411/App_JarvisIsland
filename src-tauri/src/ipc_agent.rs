@@ -20,7 +20,7 @@ use crate::state::AppState;
 use crate::store::{
     secrets,
     settings::{should_auto_open_onboarding, ProviderPreset, Settings, ONBOARDING_VERSION, PRESETS},
-    Memory, TaskRecord,
+    ConversationSearchHit, ConversationSummary, Memory, TaskRecord,
 };
 
 // ---------- agent ----------
@@ -57,6 +57,93 @@ pub async fn agent_new_conversation(agent: State<'_, Arc<Agent>>) -> AppResult<(
 pub async fn agent_history(agent: State<'_, Arc<Agent>>) -> AppResult<Vec<HistoryItem>> {
     let agent = agent.inner().clone();
     platform::blocking(move || Ok(agent.history())).await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationsList {
+    pub active_id: String,
+    pub conversations: Vec<ConversationSummary>,
+}
+
+#[tauri::command]
+pub async fn agent_conversations_list(
+    state: State<'_, AppState>,
+    agent: State<'_, Arc<Agent>>,
+    limit: Option<u32>,
+) -> AppResult<ConversationsList> {
+    let store = state.store.clone();
+    let agent = agent.inner().clone();
+    let limit = limit.unwrap_or(50);
+    platform::blocking(move || {
+        let active_id = agent.conversation_id();
+        let conversations = store.list_conversations(limit)?;
+        Ok(ConversationsList { active_id, conversations })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn agent_conversations_search(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<u32>,
+) -> AppResult<Vec<ConversationSearchHit>> {
+    let store = state.store.clone();
+    let limit = limit.unwrap_or(30);
+    platform::blocking(move || store.search_conversations(&query, limit)).await
+}
+
+#[tauri::command]
+pub async fn agent_conversation_switch(
+    state: State<'_, AppState>,
+    agent: State<'_, Arc<Agent>>,
+    id: String,
+) -> AppResult<Vec<HistoryItem>> {
+    let store = state.store.clone();
+    let agent = agent.inner().clone();
+    platform::blocking(move || {
+        if !store.conversation_exists(&id)? {
+            return Err(AppError::not_found("Разговор не найден"));
+        }
+        agent.use_conversation(id)?;
+        Ok(agent.history())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn agent_conversation_rename(
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+) -> AppResult<()> {
+    let store = state.store.clone();
+    platform::blocking(move || {
+        if !store.rename_conversation(&id, &title)? {
+            return Err(AppError::not_found("Разговор не найден"));
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn agent_conversation_delete(
+    agent: State<'_, Arc<Agent>>,
+    id: String,
+) -> AppResult<Option<String>> {
+    let agent = agent.inner().clone();
+    platform::blocking(move || agent.delete_conversation(&id)).await
+}
+
+#[tauri::command]
+pub async fn agent_conversation_export(
+    agent: State<'_, Arc<Agent>>,
+    id: Option<String>,
+) -> AppResult<String> {
+    let agent = agent.inner().clone();
+    platform::blocking(move || agent.export_conversation_markdown(id.as_deref())).await
 }
 
 #[tauri::command]

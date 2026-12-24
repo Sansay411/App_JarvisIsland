@@ -8,6 +8,9 @@ import type {
   AgentEvent,
   AgentPhase,
   AgentStatus,
+  ConversationSearchHit,
+  ConversationsList,
+  ConversationSummary,
   HistoryMessage,
   PlanStep,
   PlanStepStatus,
@@ -57,8 +60,23 @@ export interface AgentStore {
   /** Live multi-step mission plan published by the agent during a turn. */
   planSteps: PlanStep[];
   planTurnId: string | null;
+  /** Conversation history drawer & FTS5 search state. */
+  activeConversationId: string | null;
+  conversations: ConversationSummary[];
+  conversationsLoading: boolean;
+  searchQuery: string;
+  searchResults: ConversationSearchHit[];
+  searchLoading: boolean;
+  historyOpen: boolean;
   loadStatus: () => Promise<void>;
   loadHistory: () => Promise<void>;
+  setHistoryOpen: (open: boolean) => void;
+  loadConversations: () => Promise<void>;
+  searchConversations: (query: string) => Promise<void>;
+  switchConversation: (id: string) => Promise<void>;
+  renameConversation: (id: string, title: string) => Promise<void>;
+  deleteConversation: (id: string) => Promise<void>;
+  exportConversation: (id?: string) => Promise<string>;
   send: (text: string, attachments: string[]) => Promise<void>;
   cancel: () => Promise<void>;
   confirm: (callId: string, approved: boolean) => Promise<void>;
@@ -69,9 +87,43 @@ export interface AgentStore {
 let seq = 0;
 const uid = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
 let flashTimer: number | undefined;
+let searchSeq = 0;
 /** Turns already reported finished: a fast turn can finish before the
  * `agent_send` reply arrives, and must not be marked active again by it. */
 const finishedTurns: string[] = [];
+
+function historyToChatItems(history: HistoryMessage[]): ChatItem[] {
+  return history.map((m) =>
+    m.role === "user"
+      ? { kind: "user", id: uid(), text: m.text, attachments: [] }
+      : m.role === "assistant"
+        ? { kind: "assistant", id: uid(), turnId: "", text: m.text, streaming: false }
+        : {
+            kind: "tool",
+            id: uid(),
+            turnId: "",
+            tool: m.card ? "explain_card" : "",
+            title: m.toolTitle ?? "",
+            status: m.toolOk ? "ok" : "failed",
+            args: null,
+            summary: m.text,
+            card: m.card,
+          },
+  );
+}
+
+export function formatItemsAsMarkdown(title: string, items: ChatItem[]): string {
+  const heading = title.trim() || "Разговор с JARVIS";
+  let md = `# ${heading}\n`;
+  for (const it of items) {
+    if (it.kind === "user" && it.text.trim()) {
+      md += `\n**Вы**\n\n${it.text.trim()}\n`;
+    } else if (it.kind === "assistant" && it.text.trim()) {
+      md += `\n**JARVIS**\n\n${it.text.trim()}\n`;
+    }
+  }
+  return md;
+}
 
 function normalizeStepStatus(raw: string): PlanStepStatus {
   if (raw === "running" || raw === "in_progress" || raw === "active") return "running";
@@ -89,6 +141,13 @@ export const useAgent = create<AgentStore>((set, get) => ({
   waitUntil: null,
   planSteps: [],
   planTurnId: null,
+  activeConversationId: null,
+  conversations: [],
+  conversationsLoading: false,
+  searchQuery: "",
+  searchResults: [],
+  searchLoading: false,
+  historyOpen: false,
 
   loadStatus: async () => {
     if (!hasTauri()) {
@@ -108,27 +167,148 @@ export const useAgent = create<AgentStore>((set, get) => ({
     if (!hasTauri()) return;
     try {
       const history = await invoke<HistoryMessage[]>("agent_history");
-      const items: ChatItem[] = history.map((m) =>
-        m.role === "user"
-          ? { kind: "user", id: uid(), text: m.text, attachments: [] }
-          : m.role === "assistant"
-            ? { kind: "assistant", id: uid(), turnId: "", text: m.text, streaming: false }
-            : {
-                kind: "tool",
-                id: uid(),
-                turnId: "",
-                tool: m.card ? "explain_card" : "",
-                title: m.toolTitle ?? "",
-                status: m.toolOk ? "ok" : "failed",
-                args: null,
-                summary: m.text,
-                card: m.card,
-              },
-      );
-      set({ items });
+      set({ items: historyToChatItems(history) });
     } catch {
       /* empty history is fine */
     }
+  },
+
+  setHistoryOpen: (open) => {
+    set({ historyOpen: open });
+    if (open) {
+      void get().loadConversations();
+    } else {
+      searchSeq += 1;
+      set({ searchQuery: "", searchResults: [], searchLoading: false });
+    }
+  },
+
+  loadConversations: async () => {
+    if (!hasTauri()) return;
+    set({ conversationsLoading: true });
+    try {
+      const res = await invoke<ConversationsList>("agent_conversations_list", { limit: 50 });
+      set({
+        activeConversationId: res.activeId,
+        conversations: res.conversations,
+        conversationsLoading: false,
+      });
+    } catch {
+      set({ conversationsLoading: false });
+    }
+  },
+
+  searchConversations: async (query) => {
+    const reqId = ++searchSeq;
+    const trimmed = query.trim();
+    set({ searchQuery: query });
+    if (!trimmed) {
+      set({ searchResults: [], searchLoading: false });
+      return;
+    }
+    if (!hasTauri()) {
+      const q = trimmed.toLowerCase();
+      const hits: ConversationSearchHit[] = get()
+        .conversations.filter(
+          (c) => c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q),
+        )
+        .map((c) => {
+          const source = c.preview.toLowerCase().includes(q) ? c.preview : c.title;
+          const idx = source.toLowerCase().indexOf(q);
+          const snippet =
+            idx >= 0
+              ? `${source.slice(0, idx)}\x1e${source.slice(idx, idx + trimmed.length)}\x1f${source.slice(idx + trimmed.length)}`
+              : source;
+          return {
+            conversationId: c.id,
+            title: c.title,
+            snippet,
+            updatedAt: c.updatedAt,
+            matchCount: 1,
+          };
+        });
+      set({ searchResults: hits, searchLoading: false });
+      return;
+    }
+    set({ searchLoading: true });
+    try {
+      const hits = await invoke<ConversationSearchHit[]>("agent_conversations_search", {
+        query: trimmed,
+        limit: 30,
+      });
+      if (reqId === searchSeq) {
+        set({ searchResults: hits, searchLoading: false });
+      }
+    } catch {
+      if (reqId === searchSeq) {
+        set({ searchResults: [], searchLoading: false });
+      }
+    }
+  },
+
+  switchConversation: async (id) => {
+    if (get().activeTurn) return;
+    if (!hasTauri()) {
+      set({ activeConversationId: id, historyOpen: false, planSteps: [], planTurnId: null });
+      return;
+    }
+    try {
+      const history = await invoke<HistoryMessage[]>("agent_conversation_switch", { id });
+      set({
+        activeConversationId: id,
+        items: historyToChatItems(history),
+        planSteps: [],
+        planTurnId: null,
+        historyOpen: false,
+        searchQuery: "",
+        searchResults: [],
+      });
+    } catch (e) {
+      set((s) => ({ items: [...s.items, { kind: "notice", id: uid(), tone: "error", text: errorMessage(e) }] }));
+    }
+  },
+
+  renameConversation: async (id, title) => {
+    const clean = title.trim();
+    if (!clean) return;
+    if (hasTauri()) {
+      await invoke("agent_conversation_rename", { id, title: clean });
+    }
+    set((s) => ({
+      conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: clean } : c)),
+      searchResults: s.searchResults.map((h) => (h.conversationId === id ? { ...h, title: clean } : h)),
+    }));
+  },
+
+  deleteConversation: async (id) => {
+    const isActive = get().activeConversationId === id;
+    if (isActive && get().activeTurn) return;
+    if (!hasTauri()) {
+      set((s) => ({
+        conversations: s.conversations.filter((c) => c.id !== id),
+        searchResults: s.searchResults.filter((h) => h.conversationId !== id),
+        ...(isActive ? { activeConversationId: uid(), items: [], planSteps: [], planTurnId: null } : {}),
+      }));
+      return;
+    }
+    const nextActiveId = await invoke<string | null>("agent_conversation_delete", { id });
+    set((s) => ({
+      conversations: s.conversations.filter((c) => c.id !== id),
+      searchResults: s.searchResults.filter((h) => h.conversationId !== id),
+      ...(nextActiveId
+        ? { activeConversationId: nextActiveId, items: [], planSteps: [], planTurnId: null }
+        : {}),
+    }));
+  },
+
+  exportConversation: async (id) => {
+    if (hasTauri()) {
+      return await invoke<string>("agent_conversation_export", { id: id ?? null });
+    }
+    const s = get();
+    const targetId = id ?? s.activeConversationId;
+    const conv = s.conversations.find((c) => c.id === targetId);
+    return formatItemsAsMarkdown(conv?.title ?? "Разговор с JARVIS", s.items);
   },
 
   send: async (text, attachments) => {
@@ -174,6 +354,9 @@ export const useAgent = create<AgentStore>((set, get) => ({
     }));
     try {
       const res = await invoke<SendResult>("agent_send", { text, attachments, turnId });
+      if (res?.conversationId) {
+        set({ activeConversationId: res.conversationId });
+      }
       if (res && get().activeTurn === turnId && sentTurnIds.has(turnId) && !finishedTurns.includes(res.turnId)) {
         set({ activeTurn: res.turnId, phase: "thinking" });
       }
@@ -230,7 +413,10 @@ export const useAgent = create<AgentStore>((set, get) => ({
     if (hasTauri()) {
       await invoke("agent_new_conversation");
     }
-    set({ items: [], planSteps: [], planTurnId: null });
+    set({ items: [], planSteps: [], planTurnId: null, activeConversationId: null });
+    if (hasTauri()) {
+      void get().loadConversations();
+    }
   },
 
   clearPlan: () => set({ planSteps: [], planTurnId: null }),
@@ -266,6 +452,7 @@ export function applyAgentEvent(ev: AgentEvent) {
         const known = sentTurnIds.delete(ev.turnId);
         return {
           activeTurn: ev.turnId,
+          activeConversationId: ev.conversationId || s.activeConversationId,
           phase: "thinking",
           planSteps: s.planTurnId === ev.turnId ? s.planSteps : [],
           planTurnId: ev.turnId,
@@ -418,6 +605,9 @@ export function applyAgentEvent(ev: AgentEvent) {
       }));
 
       if (flash) flashTimer = window.setTimeout(() => set({ flash: null }), flash === "happy" ? 1600 : 2400);
+      if (useAgent.getState().historyOpen) {
+        void useAgent.getState().loadConversations();
+      }
 
       // Auto-speak reply if enabled in preferences and not an active voice-mode turn
       if (status === "completed" && assistantReply && usePrefs.getState().autoSpeakReplies) {
@@ -447,6 +637,7 @@ export async function startAgentFeed() {
   }
   await useAgent.getState().loadStatus();
   await useAgent.getState().loadHistory();
+  await useAgent.getState().loadConversations();
 }
 
 /** Eye mood implied by the agent's state, or null when idle. */

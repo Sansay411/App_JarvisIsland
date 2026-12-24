@@ -264,6 +264,14 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_local_data_dir()?;
             let store = Arc::new(store::Store::open(&data_dir.join("jarvis.db"))?);
+            {
+                let fts_store = store.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = platform::blocking(move || fts_store.backfill_messages_fts()).await {
+                        tracing::warn!("messages FTS5 backfill failed: {e}");
+                    }
+                });
+            }
             learn::reload(&store);
             let settings = store.settings();
             learn::set_enabled(settings.agent.self_learning);
@@ -467,6 +475,12 @@ pub fn run() {
             ipc_agent::agent_confirm,
             ipc_agent::agent_new_conversation,
             ipc_agent::agent_history,
+            ipc_agent::agent_conversations_list,
+            ipc_agent::agent_conversations_search,
+            ipc_agent::agent_conversation_switch,
+            ipc_agent::agent_conversation_rename,
+            ipc_agent::agent_conversation_delete,
+            ipc_agent::agent_conversation_export,
             ipc_agent::agent_set_full_control,
             ipc_agent::settings_get,
             ipc_agent::settings_read,
