@@ -550,7 +550,7 @@ impl Default for TelegramSettings {
 /// First-run «Знакомство» flow state.
 pub const ONBOARDING_VERSION: u32 = 1;
 /// Stop auto-opening after this many «позже» closes.
-pub const ONBOARDING_MAX_DISMISSALS: u32 = 3;
+pub const ONBOARDING_MAX_DISMISSALS: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -706,10 +706,10 @@ mod tests {
         assert!(!should_auto_open_onboarding(&s, 0));
         s.persona.user_name.clear();
 
-        // Closing as «позже» asks again up to 3 times.
-        s.onboarding.dismissed_count = 2;
+        // Closing as «позже» once stops auto-opening on later launches.
+        s.onboarding.dismissed_count = 0;
         assert!(should_auto_open_onboarding(&s, 0));
-        s.onboarding.dismissed_count = 3;
+        s.onboarding.dismissed_count = 1;
         assert!(!should_auto_open_onboarding(&s, 0));
 
         // Completed never auto-opens again.

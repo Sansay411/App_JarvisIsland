@@ -1,7 +1,6 @@
-// Visual & interactive QA for «Знакомство» (`qa/welcome.html?step=0..5`,
-// plus `step=6` or `step=done` for the final tips screen). Renders the real
-// WelcomeApp inside a 640×560 window frame with mocked IPC and a bottom step
-// switcher dock.
+// Visual & interactive QA for «Знакомство» (`qa/welcome.html?step=0..2`,
+// plus `step=done` for Step 3: First Try). Renders the real WelcomeApp inside
+// a 640×560 window frame with mocked IPC and a bottom step switcher dock.
 
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,21 +13,17 @@ import type { OnboardingStep } from "./welcome/onboarding";
 import type { Settings } from "./settings/SettingsApp";
 
 const LABELS: Array<[OnboardingStep, string]> = [
-  [0, "0 · Привет"],
-  [1, "1 · Имя"],
-  [2, "2 · Занятие"],
-  [3, "3 · Цели"],
-  [4, "4 · Ритм"],
-  [5, "5 · Голос"],
-  [6, "Готово"],
+  [0, "1 · Имя и тон"],
+  [1, "2 · Микрофон"],
+  [2, "3 · Первый запуск"],
 ];
 
 function readInitialStep(): OnboardingStep {
   if (typeof window === "undefined") return 0;
   const raw = new URLSearchParams(window.location.search).get("step");
-  if (raw === "done") return 6;
+  if (raw === "done") return 2;
   const n = Number(raw);
-  if (Number.isInteger(n) && n >= 0 && n <= 6) return n as OnboardingStep;
+  if (Number.isInteger(n) && n >= 0 && n <= 2) return n as OnboardingStep;
   return 0;
 }
 
@@ -83,8 +78,9 @@ function QaWelcome() {
             padding: "8px 12px",
           }}
         >
-          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», треки [{saved.settings.mentor.tracks.join(", ")}], память:{" "}
-          {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
+          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», обращение «{saved.settings.persona.address}», стиль «
+          {saved.settings.persona.style}», микрофон «{saved.settings.voice.inputDevice || "по умолчанию"}», отклик{" "}
+          {saved.settings.voice.wakeWord ? "вкл" : "выкл"}, память: {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
         </div>
       )}
 
