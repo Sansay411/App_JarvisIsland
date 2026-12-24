@@ -9,6 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Group, Row, Segmented } from "./controls";
+import type { SaveMode } from "./autoSave";
 import {
   clampGain,
   formatDb,
@@ -69,7 +70,7 @@ function useDemoMeter(on: boolean, set: (m: MicMeter) => void) {
   }, [on, set]);
 }
 
-export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (patch: Partial<MicSettings>) => void }) {
+export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (patch: Partial<MicSettings>, mode?: SaveMode) => void }) {
   const tauri = hasTauri();
   const reduced = useReducedMotion();
   const [meter, setMeter] = useState<MicMeter | null>(null);
@@ -183,7 +184,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             { id: "auto", label: "Авто" },
             { id: "manual", label: "Вручную" },
           ]}
-          onChange={(v) => onChange({ micGainMode: v })}
+          onChange={(v) => onChange({ micGainMode: v }, "immediate")}
         />
       </Row>
       <AnimatePresence initial={false}>
@@ -206,7 +207,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
                   step={1}
                   value={clampGain(value.micGainDb)}
                   aria-label="Усиление микрофона"
-                  onChange={(e) => onChange({ micGainDb: Number(e.target.value) })}
+                  onChange={(e) => onChange({ micGainDb: Number(e.target.value) }, "debounced")}
                 />
                 <span className="slider-readout mono">{formatGain(value.micGainDb)}</span>
               </div>
@@ -226,7 +227,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             { id: "auto", label: "Обычное" },
             { id: "strong", label: "Сильное" },
           ]}
-          onChange={(v) => onChange({ noiseSuppression: v })}
+          onChange={(v) => onChange({ noiseSuppression: v }, "immediate")}
         />
       </Row>
 

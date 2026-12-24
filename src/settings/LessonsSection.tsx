@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
-import { Group, Row, Switch } from "./controls";
+import { ConfirmButton, Group, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
 import { groupLessons, kindTitle, lessonText, SAMPLE_LESSONS, SOURCE_LABEL, type Lesson } from "./lessonsModel";
 
@@ -96,9 +96,11 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
                       {l.hits > 0 ? ` · пригодилось ${l.hits}×` : ""}
                     </small>
                   </span>
-                  <button className="btn btn-danger" onClick={() => forget(l.id)}>
-                    Забыть
-                  </button>
+                  <ConfirmButton
+                    label="Забыть"
+                    confirmLabel="Забыть?"
+                    onConfirm={() => forget(l.id)}
+                  />
                 </li>
               ))}
             </ul>

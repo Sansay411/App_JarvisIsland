@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "../lib/ipc";
 import { Group, Row, Switch } from "./controls";
+import type { SaveMode } from "./autoSave";
 
 export type BrainSettings = { enabled: boolean; root: string };
 
@@ -21,7 +22,7 @@ export function BrainSection({
   vy,
 }: {
   brain: BrainSettings;
-  onChange: (next: BrainSettings) => void;
+  onChange: (next: BrainSettings, mode?: SaveMode) => void;
   notify: (tone: Tone, text: string) => void;
   vy: boolean;
 }) {
@@ -57,10 +58,10 @@ export function BrainSection({
         Папка {vy ? "ваших" : "твоих"} заметок (например хранилище Obsidian) как память Джарвиса. Он ищет и читает в ней ответы о проектах, планах и людях, а итоги пишет в <code>_research/</code>. Правила из <code>AGENTS.md</code> и контекст из <code>_context/index.md</code> он видит в каждом разговоре. Папка <code>_raw/</code> только для чтения. Заметки никуда не отправляются, кроме выбранной модели.
       </p>
       <Row label="Подключить заметки">
-        <Switch checked={brain.enabled} label="Второй мозг" onChange={(enabled) => onChange({ ...brain, enabled })} />
+        <Switch checked={brain.enabled} label="Второй мозг" onChange={(enabled) => onChange({ ...brain, enabled }, "immediate")} />
       </Row>
       <Row label="Папка" hint="Полный путь, например C:\Users\me\Documents\Obsidian\Мозг">
-        <input className="mono" value={brain.root} spellCheck={false} placeholder="C:\…\Заметки" onChange={(e) => onChange({ ...brain, root: e.target.value })} />
+        <input className="mono" value={brain.root} spellCheck={false} placeholder="C:\…\Заметки" onChange={(e) => onChange({ ...brain, root: e.target.value }, "debounced")} />
       </Row>
       {root && status && (
         <Row label="Состояние">

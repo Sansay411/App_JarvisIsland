@@ -8,7 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Icon } from "../ui/Icon";
-import { Group, Row, Switch } from "./controls";
+import { ConfirmButton, Group, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
 import {
   buildSamplePreview,
@@ -80,7 +80,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
 
   // Install-from-URL state
   const [installUrl, setInstallUrl] = useState("");
@@ -120,10 +119,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   const openSkill = async (slug: string) => {
     if (editor?.slug === slug) {
       setEditor(null);
-      setConfirmDeleteSlug(null);
       return;
     }
-    setConfirmDeleteSlug(null);
     if (!hasTauri()) {
       const found = fallbackDetails[slug];
       if (found) setEditor(editorFromDetail(found));
@@ -223,7 +220,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   };
 
   const deleteSkill = async (s: SkillSummary) => {
-    setConfirmDeleteSlug(null);
     if (!hasTauri()) {
       setSkills((prev) => (prev ?? []).filter((x) => x.slug !== s.slug));
       setFallbackDetails((prev) => {
@@ -401,7 +397,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
             type="button"
             className="btn"
             onClick={() => {
-              setConfirmDeleteSlug(null);
               setEditor((cur) => (cur && cur.slug === null ? null : emptyEditor()));
             }}
           >
@@ -434,7 +429,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
           <ul className="skills-list">
             {visible.map((s) => {
               const isOpen = editor?.slug === s.slug;
-              const isConfirmingDelete = confirmDeleteSlug === s.slug;
               const last = formatLastUsed(s.lastUsed);
               return (
                 <li
@@ -460,43 +454,20 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
                     </button>
 
                     <div className="skill-controls">
-                      {isConfirmingDelete ? (
-                        <div className="skill-confirm-del">
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            onClick={() => void deleteSkill(s)}
-                          >
-                            Удалить?
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => setConfirmDeleteSlug(null)}
-                          >
-                            Отмена
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="btn"
-                            disabled={loadingSlug === s.slug}
-                            onClick={() => void openSkill(s.slug)}
-                          >
-                            {loadingSlug === s.slug ? "…" : isOpen ? "Свернуть" : "Открыть"}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            aria-label={`Удалить навык ${s.name}`}
-                            onClick={() => setConfirmDeleteSlug(s.slug)}
-                          >
-                            Удалить
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={loadingSlug === s.slug}
+                        onClick={() => void openSkill(s.slug)}
+                      >
+                        {loadingSlug === s.slug ? "…" : isOpen ? "Свернуть" : "Открыть"}
+                      </button>
+                      <ConfirmButton
+                        label="Удалить"
+                        confirmLabel="Удалить?"
+                        ariaLabel={`Удалить навык ${s.name}`}
+                        onConfirm={() => deleteSkill(s)}
+                      />
                       <Switch
                         label={`Навык ${s.name}`}
                         checked={s.enabled}

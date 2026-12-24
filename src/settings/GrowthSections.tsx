@@ -7,11 +7,12 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage, isTauri } from "../lib/ipc";
-import { ClearableTimeInput, ClampedNumberInput, Group, ListTextarea, Row, Switch } from "./controls";
+import { ClearableTimeInput, ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Switch } from "./controls";
+import type { SaveMode } from "./autoSave";
 import type { Settings } from "./SettingsApp";
 
 type Tone = "ok" | "error" | "info";
-type SetFn = (patch: (s: Settings) => Settings) => void;
+type SetFn = (patch: (s: Settings) => Settings, mode?: SaveMode) => void;
 interface Props {
   draft: Settings;
   set: SetFn;
@@ -28,7 +29,8 @@ const TRACKS: Array<{ id: string; label: string; hint: string }> = [
 
 export function MentorSection({ draft, set }: Props) {
   const m = draft.mentor;
-  const put = (patch: Partial<Settings["mentor"]>) => set((s) => ({ ...s, mentor: { ...s.mentor, ...patch } }));
+  const put = (patch: Partial<Settings["mentor"]>, mode: SaveMode = "immediate") =>
+    set((s) => ({ ...s, mentor: { ...s.mentor, ...patch } }), mode);
   return (
     <>
       <Group title="Короткие видео">
@@ -36,10 +38,10 @@ export function MentorSection({ draft, set }: Props) {
           <Switch label="Следить за короткими видео" checked={m.guard} onChange={(v) => put({ guard: v })} />
         </Row>
         <Row label="Минут коротких видео в день">
-          <ClampedNumberInput min={0} max={240} value={m.shortMinutes} onChange={(v) => put({ shortMinutes: v })} />
+          <ClampedNumberInput min={0} max={240} value={m.shortMinutes} onChange={(v) => put({ shortMinutes: v }, "debounced")} />
         </Row>
         <Row label="Минут YouTube в день" hint="Учебные ролики не считаются: по словам в названии или после «Это была учёба».">
-          <ClampedNumberInput min={0} max={480} value={m.youtubeMinutes} onChange={(v) => put({ youtubeMinutes: v })} />
+          <ClampedNumberInput min={0} max={480} value={m.youtubeMinutes} onChange={(v) => put({ youtubeMinutes: v }, "debounced")} />
         </Row>
         <Row label="Польза добавляет минуты" hint="Лента, игра, разминка и фокус дают ещё до 20 минут в день: сначала полезное, потом приятное.">
           <Switch label="Польза добавляет минуты" checked={m.earn} onChange={(v) => put({ earn: v })} />
@@ -49,9 +51,9 @@ export function MentorSection({ draft, set }: Props) {
         </Row>
         <Row label="Тихие часы" hint="Ночью лента крадёт сон. В эти часы короткие видео закрываются сразу. Пусто — выключено.">
           <span className="row-pair">
-            <ClearableTimeInput value={m.nightFrom} ariaLabel="С" onChange={(v) => put({ nightFrom: v })} />
+            <ClearableTimeInput value={m.nightFrom} ariaLabel="С" onChange={(v, mode) => put({ nightFrom: v }, mode ?? "debounced")} />
             <span>—</span>
-            <ClearableTimeInput value={m.nightTo} ariaLabel="До" onChange={(v) => put({ nightTo: v })} />
+            <ClearableTimeInput value={m.nightTo} ariaLabel="До" onChange={(v, mode) => put({ nightTo: v }, mode ?? "debounced")} />
           </span>
         </Row>
         <Row label="Говорить вслух" hint="«TikTok уже десять минут. Я закрыл…» — голосом Джарвиса.">
@@ -73,10 +75,10 @@ export function MentorSection({ draft, set }: Props) {
 
       <Group title="Мой план на момент тяги">
         <Row label="Если потянет в ленту, то я…" hint="Свой план «если — то» срабатывает намного чаще простого намерения. Джарвис покажет его, когда закроет ленту." wide>
-          <input value={m.ifThen} placeholder="сделаю 20 приседаний и одну карточку английского" onChange={(e) => put({ ifThen: e.target.value })} />
+          <input value={m.ifThen} placeholder="сделаю 20 приседаний и одну карточку английского" onChange={(e) => put({ ifThen: e.target.value }, "debounced")} />
         </Row>
         <Row label="Слова учебных видео" hint="Через запятую. Ролик с таким словом в названии не тратит минуты YouTube." wide>
-          <ListTextarea rows={3} values={m.learningWords} separator="," onChange={(learningWords) => put({ learningWords })} />
+          <ListTextarea rows={3} values={m.learningWords} separator="," onChange={(learningWords) => put({ learningWords }, "debounced")} />
         </Row>
       </Group>
     </>
@@ -96,7 +98,8 @@ interface SyncStatus {
 
 export function CalendarSection({ draft, set, notify }: Props) {
   const p = draft.planner;
-  const put = (patch: Partial<Settings["planner"]>) => set((s) => ({ ...s, planner: { ...s.planner, ...patch } }));
+  const put = (patch: Partial<Settings["planner"]>, mode: SaveMode = "immediate") =>
+    set((s) => ({ ...s, planner: { ...s.planner, ...patch } }), mode);
   const [st, setSt] = useState<SyncStatus | null>(null);
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
@@ -145,13 +148,13 @@ export function CalendarSection({ draft, set, notify }: Props) {
       <Group title="Планировщик">
         <Row label="Рабочий день" hint="«Спланировать день» ставит глубокую работу и учёбу внутрь него.">
           <span className="row-pair">
-            <input type="time" value={p.workStart} onChange={(e) => put({ workStart: e.target.value })} aria-label="Начало" />
+            <input type="time" value={p.workStart} onChange={(e) => put({ workStart: e.target.value }, "debounced")} aria-label="Начало" />
             <span>—</span>
-            <input type="time" value={p.workEnd} onChange={(e) => put({ workEnd: e.target.value })} aria-label="Конец" />
+            <input type="time" value={p.workEnd} onChange={(e) => put({ workEnd: e.target.value }, "debounced")} aria-label="Конец" />
           </span>
         </Row>
         <Row label="Напоминать на острове за, мин" hint="Остров откроется с событием и кнопкой «Фокус», а в компактном виде покажет обратный отсчёт. 0 — не напоминать.">
-          <ClampedNumberInput min={0} max={60} value={p.islandRemind} onChange={(v) => put({ islandRemind: v })} />
+          <ClampedNumberInput min={0} max={60} value={p.islandRemind} onChange={(v) => put({ islandRemind: v }, "debounced")} />
         </Row>
         <Row label="Окно календаря" hint="Как в Google: неделя, день, месяц, перетаскивание и растягивание событий. Клавиши T, D, W, M, C.">
           <button
@@ -240,7 +243,8 @@ interface BotStatus {
 export function TelegramSection({ draft, set, notify }: Props) {
   const t = draft.telegram;
   const vy = draft.persona.address === "vy";
-  const put = (patch: Partial<Settings["telegram"]>) => set((s) => ({ ...s, telegram: { ...s.telegram, ...patch } }));
+  const put = (patch: Partial<Settings["telegram"]>, mode: SaveMode = "immediate") =>
+    set((s) => ({ ...s, telegram: { ...s.telegram, ...patch } }), mode);
   const [st, setSt] = useState<BotStatus | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -296,9 +300,15 @@ export function TelegramSection({ draft, set, notify }: Props) {
           }
         >
           {st?.hasToken && (
-            <button type="button" className="btn" disabled={busy} onClick={() => void run("telegram_set_token", { token: "" }, "Токен удалён")}>
-              Удалить токен
-            </button>
+            <ConfirmButton
+              label="Удалить токен"
+              confirmLabel="Удалить?"
+              className="btn btn-danger"
+              disabled={busy}
+              onConfirm={async () => {
+                await run("telegram_set_token", { token: "" }, "Токен удалён");
+              }}
+            />
           )}
         </Row>
         {!st?.hasToken && (
@@ -343,13 +353,13 @@ export function TelegramSection({ draft, set, notify }: Props) {
           <Switch label="Бот включён" checked={t.enabled} onChange={(v) => put({ enabled: v })} />
         </Row>
         <Row label="Утренний план" hint={`План дня, задачи и ${vy ? "ваш" : "твой"} план «если — то». Пусто — не присылать.`}>
-          <ClearableTimeInput value={t.morning} ariaLabel="Время утреннего плана" onChange={(v) => put({ morning: v })} />
+          <ClearableTimeInput value={t.morning} ariaLabel="Время утреннего плана" onChange={(v, mode) => put({ morning: v }, mode ?? "debounced")} />
         </Row>
         <Row label="Вечерний итог" hint="Статистика дня и итог из трёх вопросов. Пусто — не присылать.">
-          <ClearableTimeInput value={t.evening} ariaLabel="Время вечернего итога" onChange={(v) => put({ evening: v })} />
+          <ClearableTimeInput value={t.evening} ariaLabel="Время вечернего итога" onChange={(v, mode) => put({ evening: v }, mode ?? "debounced")} />
         </Row>
         <Row label="Напоминать о событии за, мин" hint="0 — не напоминать. С кнопкой «Начать фокус на компьютере».">
-          <ClampedNumberInput min={0} max={120} value={t.remindBefore} onChange={(v) => put({ remindBefore: v })} />
+          <ClampedNumberInput min={0} max={120} value={t.remindBefore} onChange={(v) => put({ remindBefore: v }, "debounced")} />
         </Row>
         <Row label="Просьбы Джарвису с телефона" hint="Обычное сообщение боту — задача Джарвису на компьютере. Всё, что что-то меняет, ждёт подтверждения на компьютере.">
           <Switch label="Просьбы с телефона" checked={t.agent} onChange={(v) => put({ agent: v })} />
