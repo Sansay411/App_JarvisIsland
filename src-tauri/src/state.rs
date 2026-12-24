@@ -1,7 +1,6 @@
 //! Shared application state managed by Tauri.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use crate::platform::apps::AppIndex;
 use crate::platform::island::Island;
@@ -13,5 +12,4 @@ pub struct AppState {
     pub history: Arc<ForegroundHistory>,
     pub apps: Arc<AppIndex>,
     pub store: Arc<Store>,
-    pub started_at: Instant,
 }

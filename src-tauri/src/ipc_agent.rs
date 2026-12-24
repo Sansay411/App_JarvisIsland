@@ -433,35 +433,6 @@ fn emit_pull_finished(app: &AppHandle, model: &str, status: &str, state: &'stati
     emit_pull(app, model, status, 0, 0, state, error);
 }
 
-/// Pull a model through Ollama's native API with progress events.
-#[tauri::command]
-pub async fn ollama_pull(app: AppHandle, base_url: String, model: String) -> AppResult<()> {
-    let model = model.trim().to_string();
-    if model.is_empty() {
-        return Err(AppError::invalid("Укажите модель для скачивания"));
-    }
-    let base = if base_url.trim().is_empty() { "http://localhost:11434/v1" } else { base_url.trim() };
-    let root = ai::probe::native_api_root(base);
-    if !crate::ai::is_local_url(&root) {
-        return Err(AppError::invalid("Скачивание доступно только на локальном сервере Ollama"));
-    }
-    let cancel = {
-        let mut current = OLLAMA_PULL.lock();
-        if current.is_some() {
-            return Err(AppError::invalid("Модель уже скачивается"));
-        }
-        let token = CancellationToken::new();
-        *current = Some(token.clone());
-        token
-    };
-
-    emit_pull(&app, &model, "Подключаюсь…", 0, 0, "downloading", None);
-    finish_ollama_pull(async {
-        ensure_ollama_running_cancellable(&root, &cancel).await?;
-        pull_ollama_model(&app, &root, &model, &model, &cancel).await
-    }, |status, state, error| emit_pull_finished(&app, &model, status, state, error)).await
-}
-
 #[tauri::command]
 pub fn ollama_pull_cancel() {
     if let Some(token) = OLLAMA_PULL.lock().as_ref() {

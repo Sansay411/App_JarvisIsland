@@ -43,7 +43,6 @@ export async function startRemindersFeed() {
 
 export const reminderDone = (id: number) => invoke("reminder_done", { id });
 export const reminderCancel = (id: number) => invoke("reminder_cancel", { id });
-export const reminderSkip = (id: number) => invoke<string | null>("reminder_skip", { id });
 export const reminderSnooze = (id: number, minutes: number) => invoke("reminder_snooze", { id, minutes });
 export const reminderExtend = (id: number, seconds: number) => invoke("reminder_extend", { id, seconds });
 

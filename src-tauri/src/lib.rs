@@ -58,7 +58,7 @@ pub mod util;
 pub mod voice;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -280,7 +280,6 @@ pub fn run() {
                 history: history.clone(),
                 apps: apps.clone(),
                 store,
-                started_at: Instant::now(),
             });
             let mcp = mcp::Hub::new(app.handle().clone());
             mcp.spawn_background();
@@ -403,7 +402,6 @@ pub fn run() {
             ipc::island_notch_geometry,
             ipc::island_begin_input,
             ipc::island_end_input,
-            ipc::island_set_hidden,
             ipc::island_context,
             ipc::perf_report,
             ipc::update_status,
@@ -421,16 +419,11 @@ pub fn run() {
             ipc::media_app_icon,
             ipc::media_control,
             ipc::media_seek,
-            ipc::windows_list,
-            ipc::window_focus,
-            ipc::apps_search,
             ipc::app_launch,
-            ipc::diagnostics_get,
             ipc::shortcut_problems,
             ipc::jobs_list,
             ipc::voice_toggle,
             ipc::voice_stop,
-            ipc::voice_status,
             ipc::voice_mic_monitor,
             ipc::voice_mic_test,
             ipc::audio_devices,
@@ -448,7 +441,6 @@ pub fn run() {
             ipc_files::reminders_list,
             ipc_files::reminder_done,
             ipc_files::reminder_cancel,
-            ipc_files::reminder_skip,
             ipc_files::reminder_snooze,
             ipc_files::reminder_extend,
             ipc_files::stopwatch_get,
@@ -457,7 +449,6 @@ pub fn run() {
             ipc_clips::clips_status,
             ipc_clips::clips_set_enabled,
             ipc_clips::clips_paste,
-            ipc_clips::clips_copy,
             ipc_clips::clips_pin,
             ipc_clips::clips_delete,
             ipc_clips::clips_clear,
@@ -476,7 +467,6 @@ pub fn run() {
             ipc_agent::provider_test,
             ipc_agent::model_probe,
             ipc_agent::models_list,
-            ipc_agent::ollama_pull,
             ipc_agent::ollama_prepare,
             ipc_agent::ollama_pull_cancel,
             ipc_agent::ollama_open_download,
@@ -543,7 +533,6 @@ pub fn run() {
             ipc_tts::tts_speak,
             ipc_tts::tts_stop,
             ipc_tts::tts_status,
-            ipc_tts::tts_benchmark,
             ipc_planner::planner_open,
             ipc_planner::planner_events,
             ipc_planner::planner_create,

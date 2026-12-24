@@ -35,13 +35,6 @@ pub async fn clips_paste(clips: State<'_, Arc<Clips>>, id: i64) -> AppResult<Str
     clips.paste(id).await
 }
 
-/// Put the entry on the clipboard without pasting.
-#[tauri::command]
-pub async fn clips_copy(clips: State<'_, Arc<Clips>>, id: i64) -> AppResult<()> {
-    let clips = Arc::clone(clips.inner());
-    crate::platform::blocking(move || clips.copy(id).map(|_| ())).await
-}
-
 #[tauri::command]
 pub async fn clips_pin(clips: State<'_, Arc<Clips>>, id: i64, pinned: bool) -> AppResult<()> {
     let clips = clips.inner().clone();
