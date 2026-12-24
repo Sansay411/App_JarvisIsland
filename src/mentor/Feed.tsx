@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mentorIpc, type FeedCard } from "../store/mentor";
 import { Icon, type IconName } from "../ui/Icon";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 
 const TRACK: Record<string, string> = { code: "Код", english: "English", mind: "Логика", body: "Тело", projects: "Проекты" };
 const TRACK_ICON: Record<string, IconName> = { code: "code", english: "book", mind: "spark", body: "heart", projects: "rocket" };
@@ -29,6 +30,7 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   const [stats, setStats] = useState({ right: 0, answered: 0, bestCombo: 0 });
   const shownAt = useRef(performance.now());
   const started = useRef(performance.now());
+  const { announce } = useLiveAnnouncer();
 
   useEffect(() => {
     void mentorIpc.feed(7).then(setCards);
@@ -45,6 +47,23 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   const options = (card?.data.options as string[] | undefined) ?? [];
   const isQuestion = card ? ["quiz", "code", "word"].includes(card.kind) : false;
   const settled = isQuestion ? picked !== null : doneCard;
+
+  useEffect(() => {
+    if (!card || !isQuestion || picked === null) return;
+    const d = card.data as Record<string, string>;
+    const head = picked === answer ? (combo >= 3 ? "Огонь — серия!" : "Верно.") : "Мимо — запомним и повторим завтра.";
+    const detail = card.kind === "word" ? [d.ex, d.exRu].filter(Boolean).join(" — ") : d.explain ?? "";
+    announce(detail ? `${head} ${detail}` : head, "polite");
+  }, [card, isQuestion, picked, answer, combo, announce]);
+
+  useEffect(() => {
+    if (!card || !doneCard || (card.kind !== "fact" && card.kind !== "challenge")) return;
+    const msg =
+      card.kind === "challenge"
+        ? "Засчитано. Тело сказало спасибо — и тяга стала слабее."
+        : "Записал. Завтра напомню — так запоминается надолго.";
+    announce(msg, "polite");
+  }, [card, doneCard, announce]);
 
   const award = (v: number) => {
     setXp((x) => x + v);

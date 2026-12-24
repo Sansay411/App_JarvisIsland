@@ -2,6 +2,7 @@
 // Battleship). Light theme, all difficulty modes, zero voice/chat/LLM tokens.
 
 import { useEffect, useRef, useState } from "react";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import {
   applyChessMove,
   chooseChessMove,
@@ -388,6 +389,37 @@ export function BoardGameView({ game, onDone }: BoardGameViewProps) {
     if (battleship.phase === "setup") return "Расставьте флот";
     return battleship.turn === "player" ? "Ваш выстрел" : "Ход Джарвиса…";
   })();
+
+  const { announce } = useLiveAnnouncer();
+  const prevStatusPill = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (isFinished) {
+      prevStatusPill.current = statusPill;
+      return;
+    }
+    if (prevStatusPill.current === null) {
+      prevStatusPill.current = statusPill;
+      return;
+    }
+    if (prevStatusPill.current !== statusPill) {
+      prevStatusPill.current = statusPill;
+      announce(statusPill, "polite");
+    }
+  }, [statusPill, isFinished, announce]);
+
+  useEffect(() => {
+    if (hintText) {
+      announce(hintText, "polite");
+    }
+  }, [hintText, announce]);
+
+  const outcomeSummary = isFinished && outcomeText ? `${outcomeText.title}. ${outcomeText.sub}` : null;
+  useEffect(() => {
+    if (outcomeSummary) {
+      announce(outcomeSummary, "polite");
+    }
+  }, [outcomeSummary, announce]);
 
   const canUndo =
     !thinking &&

@@ -13,6 +13,7 @@ import type { Emote } from "../store/emote";
 import { TitleBar } from "../settings/TitleBar";
 import type { Settings } from "../settings/SettingsApp";
 import { Icon } from "../ui/Icon";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import {
   GOAL_OPTIONS,
   OCCUPATION_OPTIONS,
@@ -292,12 +293,38 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     }
   }, [micLevel, qaMode]);
 
+  const { announce } = useLiveAnnouncer();
+
   // Clean up mic test when leaving step 5 or unmounting.
   useEffect(() => {
     if (step !== 5 && micTesting) {
       stopMicTest();
     }
   }, [step, micTesting, stopMicTest]);
+
+  useEffect(() => {
+    if (micStatus) {
+      announce(micStatus, "polite");
+    }
+  }, [micStatus, announce]);
+
+  useEffect(() => {
+    if (heardText) {
+      announce(`Услышал: «${heardText}»`, "polite");
+    }
+  }, [heardText, announce]);
+
+  useEffect(() => {
+    if (micHint) {
+      announce(micHint, "polite");
+    }
+  }, [micHint, announce]);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
 
   useEffect(() => () => stopMicTest(), [stopMicTest]);
 
@@ -897,7 +924,7 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                   <MicMeter level={micLevel} active={micTesting} />
 
                   {heardText && (
-                    <div className="w-heard" role="status">
+                    <div className="w-heard">
                       <Icon name="check" size={13} />
                       <span>Услышал: «{heardText}»</span>
                     </div>
@@ -974,7 +1001,7 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
       </main>
 
       {error && (
-        <div className="w-error" role="alert">
+        <div className="w-error">
           {error}
         </div>
       )}

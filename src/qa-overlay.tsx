@@ -10,6 +10,7 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import OverlayApp from "./overlay/OverlayApp";
 import type { OverlayCursorState, OverlayItem, OverlayMonitor } from "./overlay/types";
 
@@ -549,6 +550,7 @@ function QaOverlayHarness() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <QaOverlayHarness />
   </StrictMode>,
 );

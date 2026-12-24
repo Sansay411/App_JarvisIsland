@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../ui/Icon";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { useAgent, type ChatItem } from "../store/agent";
 import { useArea } from "../store/area";
 import { useIsland } from "../store/island";
@@ -363,9 +364,16 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
 
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const { announce } = useLiveAnnouncer();
 
   const body = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const announcedIds = useRef<Set<string>>(new Set(items.map((it) => it.id)));
+  const seenStreamingIds = useRef<Set<string>>(
+    new Set(items.filter((it) => it.kind === "assistant" && it.streaming).map((it) => it.id)),
+  );
+  const lastBusyRef = useRef<string | null>(null);
+  const wasRateLimitedRef = useRef(false);
 
   useEffect(() => {
     void ensureWorkspaceFeeds();
@@ -374,6 +382,54 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   useEffect(() => {
     if (!ttsSpeaking) setSpeakingMsgId(null);
   }, [ttsSpeaking]);
+
+  useEffect(() => {
+    if (!active) {
+      lastBusyRef.current = null;
+      wasRateLimitedRef.current = false;
+      return;
+    }
+    if (waitLeft > 0) {
+      if (!wasRateLimitedRef.current) {
+        wasRateLimitedRef.current = true;
+        announce(`Лимит запросов, ожидание ${waitLeft} секунд`, "polite");
+      }
+      return;
+    }
+    wasRateLimitedRef.current = false;
+    const label = phase ? `${PHASE_LABEL[phase]}…` : "Думает…";
+    if (lastBusyRef.current !== label) {
+      lastBusyRef.current = label;
+      announce(label, "polite");
+    }
+  }, [active, phase, waitLeft, announce]);
+
+  useEffect(() => {
+    for (const it of items) {
+      if (it.kind === "assistant") {
+        if (it.streaming) {
+          seenStreamingIds.current.add(it.id);
+          continue;
+        }
+        if (announcedIds.current.has(it.id)) continue;
+        // Skip historical messages loaded asynchronously (turnId === "") unless seen streaming.
+        if (!it.turnId && !seenStreamingIds.current.has(it.id)) {
+          announcedIds.current.add(it.id);
+          continue;
+        }
+        const spoken = stripMarkdownForSpeech(it.text) || it.text.trim();
+        if (spoken) {
+          announcedIds.current.add(it.id);
+          seenStreamingIds.current.delete(it.id);
+          announce(spoken, "polite");
+        }
+      } else if (it.kind === "notice") {
+        if (announcedIds.current.has(it.id)) continue;
+        announcedIds.current.add(it.id);
+        announce(it.text, it.tone === "error" ? "assertive" : "polite");
+      }
+    }
+  }, [items, announce]);
 
   useLayoutEffect(() => {
     const el = body.current;
@@ -476,6 +532,9 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
       <div
         ref={body}
         className="ws-body scroll"
+        role="log"
+        aria-live="off"
+        aria-label="История разговора"
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;

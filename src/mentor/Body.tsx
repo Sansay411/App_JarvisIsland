@@ -4,16 +4,34 @@
 
 import { useEffect, useState } from "react";
 import { mentorIpc, type WorkoutMove } from "../store/mentor";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
+
+const WORKOUT_MILESTONES = new Set([10, 5, 3, 1]);
 
 export function Workout({ onDone }: { onDone: (moves: number) => void }) {
   const [moves, setMoves] = useState<WorkoutMove[] | null>(null);
   const [i, setI] = useState(0);
   const [left, setLeft] = useState<number | null>(null);
   const [done, setDone] = useState(0);
+  const { announce } = useLiveAnnouncer();
   useEffect(() => {
     void mentorIpc.workout().then(setMoves);
   }, []);
   const move = moves?.[i];
+  const total = move?.seconds ?? 0;
+
+  useEffect(() => {
+    if (!move) return;
+    const target = move.reps ? `${move.reps} повторений` : `${move.seconds} секунд`;
+    announce(`${move.title}. ${target}`, "polite");
+  }, [i, move, announce]);
+
+  useEffect(() => {
+    if (left === null || left <= 0) return;
+    if (left === total || WORKOUT_MILESTONES.has(left)) {
+      announce(`Осталось ${left} секунд`, "polite");
+    }
+  }, [left, total, announce]);
   const advance = (counted: boolean) => {
     const n = done + (counted ? 1 : 0);
     setDone(n);
@@ -32,7 +50,6 @@ export function Workout({ onDone }: { onDone: (moves: number) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left]);
   if (!moves || !move) return <div className="rs-loading">Готовлю разминку…</div>;
-  const total = move.seconds ?? 0;
   return (
     <div className="rs-body-screen">
       <ol className="steps rs-moves">
@@ -85,6 +102,7 @@ const CYCLES = 6;
 
 export function Breath({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(-1);
+  const { announce } = useLiveAnnouncer();
   useEffect(() => {
     if (step < 0) return;
     if (step >= CYCLES * PHASES.length) {
@@ -94,7 +112,15 @@ export function Breath({ onDone }: { onDone: () => void }) {
     const id = window.setTimeout(() => setStep(step + 1), PHASES[step % PHASES.length]!.ms);
     return () => window.clearTimeout(id);
   }, [step, onDone]);
-  const phase = step >= 0 ? PHASES[step % PHASES.length]! : null;
+  const phase = step >= 0 && step < CYCLES * PHASES.length ? PHASES[step % PHASES.length]! : null;
+
+  useEffect(() => {
+    if (!phase) return;
+    const phaseIndex = step % PHASES.length;
+    const cycle = Math.min(CYCLES, Math.floor(step / PHASES.length) + 1);
+    const cue = phaseIndex === 0 ? `${phase.label}. Цикл ${cycle} из ${CYCLES}` : phase.label;
+    announce(cue, "polite");
+  }, [step, phase, announce]);
   return (
     <div className="rs-breath">
       <div className="rs-breath-orb" style={{ transform: `scale(${phase?.scale ?? 0.45})`, transitionDuration: `${phase?.ms ?? 600}ms` }} />

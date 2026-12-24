@@ -37,6 +37,7 @@ import { CalendarSection, MentorSection, TelegramSection } from "./GrowthSection
 import { SkinGallery } from "./SkinGallery";
 import { ACTIVITIES, EMOTES, emote, useEmote, type Activity } from "../store/emote";
 import { usePrefs } from "../store/prefs";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { LiveAudioBars, routineIconName, WsIcon } from "../workspace/WorkspaceIcons";
 import { Icon, type IconName } from "../ui/Icon";
 import { startUpdatesFeed, useUpdates } from "../store/updates";
@@ -1149,6 +1150,7 @@ export default function SettingsApp({
   const [draft, setDraft] = useState<Settings | null>(null);
   const [section, setSection] = useState<Section>(initialSection);
   const [status, setStatus] = useState<{ tone: Tone; text: string } | null>(null);
+  const { announce } = useLiveAnnouncer();
   const [busy, setBusy] = useState(false);
   const [happy, setHappy] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -1388,6 +1390,34 @@ export default function SettingsApp({
       return { ...d, voice: { ...d.voice, ttsVoice: nextVoice } };
     });
   }, [offlineVoiceCompletion, ttsVoices]);
+
+  const missingGeminiKey = Boolean(
+    section === "voice" &&
+      view &&
+      draft &&
+      !(draft.provider.mode === "local" || draft.provider.model.trim().toLowerCase().startsWith("jarvis-qwen")) &&
+      draft.voice.engine === "gemini-live" &&
+      !view.hasGeminiKey,
+  );
+
+  useEffect(() => {
+    if (status?.text) {
+      announce(status.text, status.tone === "error" ? "assertive" : "polite");
+    }
+  }, [status, announce]);
+
+  useEffect(() => {
+    if (missingGeminiKey) {
+      announce("Добавьте ключ Gemini в разделе «Режим работы» или ниже, в «Облачной озвучке».", "assertive");
+    }
+  }, [missingGeminiKey, announce]);
+
+  const shortcutErrorText = shortcutProblems.join(". ");
+  useEffect(() => {
+    if (shortcutErrorText) {
+      announce(shortcutErrorText, "assertive");
+    }
+  }, [shortcutErrorText, announce]);
 
   if (!view || !draft) return <div className="settings-loading" />;
 
@@ -2643,7 +2673,7 @@ export default function SettingsApp({
               exit={{ y: 24, opacity: 0 }}
               transition={{ type: "spring", stiffness: 420, damping: 34 }}
             >
-              <span className={`savebar-status ${status?.tone ?? ""}`} role="status">
+              <span className={`savebar-status ${status?.tone ?? ""}`}>
                 {status?.text ?? "Есть несохранённые изменения"}
               </span>
               {dirty && (
