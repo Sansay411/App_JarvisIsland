@@ -18,6 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check LF line endings
+        shell: bash
+        run: |
+          bad=$(git ls-files --eol | awk -F'\t' '$1 ~ /^i\/(crlf|mixed) / && tolower($2) !~ /\.(bat|cmd|ps1)$/')
+          if [ -n "$bad" ]; then
+            echo "Found tracked files with CRLF line endings in the Git index:"
+            echo "$bad"
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
