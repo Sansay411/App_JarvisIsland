@@ -49,12 +49,18 @@
   --emerald: var(--amber);
   --emerald-hi: var(--amber);
 
-  /* Task rings: one quiet ring for every task */
-  --ring-blue: #5d5d66;
-  --ring-amber: #5d5d66;
-  --ring-coral: #5d5d66;
-  --ring-emerald: #5d5d66;
-  --ring-violet: #5d5d66;
+  /* Task rings: one quiet ring for every task (>= 3.0:1 vs graphite-1/2/3) */
+  --ring-blue: #72727c;
+  --ring-amber: #72727c;
+  --ring-coral: #72727c;
+  --ring-emerald: #72727c;
+  --ring-violet: #72727c;
+
+  /* Focus rings (WCAG 2.2 SC 2.4.7 & SC 1.4.11 >= 3.0:1) */
+  --focus-ring-color: var(--amber);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring: var(--focus-ring-width) solid var(--focus-ring-color);
 
   /* Contribution calendar: graphite to amber */
   --heat-0: #17161a;
