@@ -169,20 +169,44 @@ struct ActiveTurn {
 enum ApprovalScope {
     Tool(String),
     FileRead(PathBuf),
+    FileAction { action: String, paths: Vec<PathBuf> },
 }
 
 impl ApprovalScope {
+    #[cfg_attr(not(test), allow(dead_code))]
     fn prepare(tool: &str, args: &mut Value) -> AppResult<Self> {
-        if tool != "file_read" {
-            return Ok(Self::Tool(tool.to_string()));
+        Self::prepare_with_attachments(tool, args, &[])
+    }
+
+    fn prepare_with_attachments(tool: &str, args: &mut Value, attachments: &[String]) -> AppResult<Self> {
+        match tool {
+            "file_read" => {
+                let requested = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())
+                    .ok_or_else(|| AppError::invalid("Укажите путь для чтения"))?;
+                let path = std::fs::canonicalize(requested)?;
+                let extension = Path::new(requested).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned();
+                args["path"] = serde_json::to_value(&path)?;
+                args["_requested_extension"] = Value::String(extension);
+                Ok(Self::FileRead(path))
+            }
+            "file_action" => {
+                let action = args.get("action").and_then(Value::as_str).filter(|a| !a.is_empty())
+                    .ok_or_else(|| AppError::invalid("Укажите действие для файла"))?
+                    .to_string();
+                let requested = crate::tools::file_actions::resolve_paths(args, attachments)?;
+                let mut paths = Vec::with_capacity(requested.len());
+                for p in &requested {
+                    let trimmed = p.trim();
+                    if trimmed.is_empty() {
+                        return Err(AppError::invalid("Пустой путь к файлу"));
+                    }
+                    paths.push(std::fs::canonicalize(trimmed)?);
+                }
+                args["paths"] = serde_json::to_value(&paths)?;
+                Ok(Self::FileAction { action, paths })
+            }
+            _ => Ok(Self::Tool(tool.to_string())),
         }
-        let requested = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())
-            .ok_or_else(|| AppError::invalid("Укажите путь для чтения"))?;
-        let path = std::fs::canonicalize(requested)?;
-        let extension = Path::new(requested).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned();
-        args["path"] = serde_json::to_value(&path)?;
-        args["_requested_extension"] = Value::String(extension);
-        Ok(Self::FileRead(path))
     }
 
     fn is_approved(scope: &AppResult<Self>, approvals: &HashSet<Self>) -> bool {
@@ -321,7 +345,9 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
     // Installing a remote skill requires reviewing its preview every time.
     matches!(tool, "input_key" | "input_click" | "ui_act" | "shell_run" | "connect_service" | "skill_install" | "open_target")
         || tool.starts_with(crate::mcp::PREFIX)
-        || (tool == "file_action" && args.get("action").and_then(Value::as_str) == Some("telegram"))
+        || (tool == "file_action"
+            && (args.get("action").and_then(Value::as_str) == Some("telegram")
+                || crate::tools::file_actions::open_requires_high_risk(args)))
 }
 
 /// Keep memory bounded in long conversations. Only the last `HISTORY_WINDOW`
@@ -700,7 +726,7 @@ impl Agent {
             Ok(v) => v,
             Err(e) => return json!({ "ok": false, "error": format!("invalid JSON arguments: {e}") }).to_string(),
         };
-        let scope = ApprovalScope::prepare(name, &mut args);
+        let scope = ApprovalScope::prepare_with_attachments(name, &mut args, &turn.attachments);
         let risk = match self.registry.describe(name, &args) {
             Some(t) => self.effective_risk(&turn, &scope, &t.name, t.risk, &args).await,
             None => return json!({ "ok": false, "error": format!("unknown tool {name}") }).to_string(),
@@ -1712,6 +1738,15 @@ impl Agent {
                     .any(|a| p == &a || (a.is_dir() && p.starts_with(&a)));
                 if attached { Risk::Low } else { base }
             }
+            "file_action" if args.get("action").and_then(Value::as_str) == Some("open") => {
+                if scope.is_err() {
+                    return Risk::High;
+                }
+                match crate::tools::file_actions::resolve_paths(args, &turn.attachments) {
+                    Ok(paths) => crate::tools::file_actions::open_paths_risk(&paths),
+                    Err(_) => Risk::High,
+                }
+            }
             "clipboard_read" if turn.settings.privacy.allow_clipboard_read => Risk::Low,
             // Reading the history is reading the clipboard; pasting types into
             // a window, so it stays confirmed.
@@ -1795,7 +1830,7 @@ impl Agent {
                 }
             }
             let args = args.map(|mut a| {
-                    let scope = ApprovalScope::prepare(&call.name, &mut a);
+                    let scope = ApprovalScope::prepare_with_attachments(&call.name, &mut a, &turn.attachments);
                     (a, scope)
                 });
             let tool = args.as_ref().ok().and_then(|(a, _)| self.registry.describe(&call.name, a));
@@ -2082,6 +2117,60 @@ mod tests {
     #[test]
     fn high_risk_open_target_stays_confirmed_in_full_control() {
         assert!(still_confirmed("open_target", &serde_json::json!({"target": "C:\\tools\\setup.exe"})));
+    }
+
+    #[test]
+    fn file_action_open_executable_stays_confirmed_in_full_control() {
+        assert!(still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": ["C:\\Temp\\marker.ps1"]})));
+        assert!(still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": []})));
+        assert!(still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": ["https://example.com"]})));
+
+        let dir = std::env::temp_dir().join(format!("jarvis-file-action-confirm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let readme = dir.join("readme.txt");
+        std::fs::write(&readme, "hello").unwrap();
+        assert!(!still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": [&readme]})));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn file_action_approval_is_scoped_by_action_and_canonical_paths() {
+        let dir = std::env::temp_dir().join(format!("jarvis-file-action-scope-{}", uuid::Uuid::new_v4()));
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let readme = dir.join("readme.txt");
+        let other = dir.join("other.txt");
+        let script = dir.join("marker.ps1");
+        std::fs::write(&readme, "hello").unwrap();
+        std::fs::write(&other, "world").unwrap();
+        std::fs::write(&script, "Write-Host hi").unwrap();
+
+        let mut open_readme = serde_json::json!({ "action": "open", "paths": [&readme] });
+        let approved = ApprovalScope::prepare("file_action", &mut open_readme).unwrap();
+        assert_eq!(open_readme["paths"], serde_json::json!([readme.canonicalize().unwrap()]));
+        let approvals = std::collections::HashSet::from([approved]);
+
+        let same_via_parent = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": [sub.join("..").join("readme.txt")] }));
+        let open_other = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": [&other] }));
+        let open_script = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": [&script] }));
+        let zip_readme = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "zip", "paths": [&readme] }));
+        let unresolved = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": ["C:\\Temp\\marker.ps1"] }));
+
+        assert!(ApprovalScope::is_approved(&same_via_parent, &approvals));
+        assert!(!ApprovalScope::is_approved(&open_other, &approvals));
+        assert!(!ApprovalScope::is_approved(&open_script, &approvals));
+        assert!(!ApprovalScope::is_approved(&zip_readme, &approvals));
+        assert!(unresolved.is_err());
+        assert!(!ApprovalScope::is_approved(&unresolved, &approvals));
+
+        let mut implicit_script = serde_json::json!({ "action": "open", "paths": [] });
+        let attached = vec![script.to_string_lossy().to_string()];
+        let attached_scope = ApprovalScope::prepare_with_attachments("file_action", &mut implicit_script, &attached).unwrap();
+        assert_eq!(implicit_script["paths"], serde_json::json!([script.canonicalize().unwrap()]));
+        assert!(!approvals.contains(&attached_scope));
+        assert!(still_confirmed("file_action", &implicit_script));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

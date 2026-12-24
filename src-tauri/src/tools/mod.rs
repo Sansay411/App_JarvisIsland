@@ -16,7 +16,7 @@ pub mod executive;
 #[path = "executive_macos.rs"]
 pub mod executive;
 mod explain;
-mod file_actions;
+pub(crate) mod file_actions;
 mod files;
 mod learn;
 mod memory;
