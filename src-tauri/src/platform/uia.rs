@@ -100,13 +100,32 @@ fn role_name(ct: UIA_CONTROLTYPE_ID) -> &'static str {
 fn interactive(role: &str) -> bool {
     matches!(
         role,
-        "button" | "checkbox" | "combobox" | "edit" | "link" | "listitem" | "menuitem" | "radio" | "slider" | "spinner"
-            | "tabitem" | "treeitem" | "splitbutton" | "dataitem" | "document" | "headeritem"
+        "button"
+            | "checkbox"
+            | "combobox"
+            | "edit"
+            | "link"
+            | "listitem"
+            | "menuitem"
+            | "radio"
+            | "slider"
+            | "spinner"
+            | "tabitem"
+            | "treeitem"
+            | "splitbutton"
+            | "dataitem"
+            | "document"
+            | "headeritem"
     )
 }
 
 fn cached_bool(e: &IUIAutomationElement, prop: UIA_PROPERTY_ID) -> bool {
-    unsafe { e.GetCachedPropertyValue(prop).ok().and_then(|v| bool::try_from(&v).ok()).unwrap_or(false) }
+    unsafe {
+        e.GetCachedPropertyValue(prop)
+            .ok()
+            .and_then(|v| bool::try_from(&v).ok())
+            .unwrap_or(false)
+    }
 }
 
 /// Inspect a window (default: the foreground window).
@@ -114,8 +133,13 @@ pub fn snapshot(hwnd: HWND, budget: usize) -> AppResult<Snapshot> {
     let started = Instant::now();
     let uia = automation()?;
     unsafe {
-        let root = uia.ElementFromHandle(hwnd).map_err(|_| AppError::not_found("Окно недоступно для UI Automation"))?;
-        let title = root.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+        let root = uia
+            .ElementFromHandle(hwnd)
+            .map_err(|_| AppError::not_found("Окно недоступно для UI Automation"))?;
+        let title = root
+            .CurrentName()
+            .map(|b| b.to_string())
+            .unwrap_or_default();
         let cache = uia.CreateCacheRequest()?;
         for p in [
             UIA_NamePropertyId,
@@ -133,7 +157,8 @@ pub fn snapshot(hwnd: HWND, budget: usize) -> AppResult<Snapshot> {
         ] {
             cache.AddProperty(p)?;
         }
-        let on_screen = uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
+        let on_screen =
+            uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
         let control = uia.ControlViewCondition()?;
         let cond = uia.CreateAndCondition(&on_screen, &control)?;
         let found = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cache)?;
@@ -144,7 +169,12 @@ pub fn snapshot(hwnd: HWND, budget: usize) -> AppResult<Snapshot> {
         for i in 0..total as i32 {
             let Ok(e) = found.GetElement(i) else { continue };
             let role = role_name(e.CachedControlType().unwrap_or_default());
-            let name = e.CachedName().map(|b| b.to_string()).unwrap_or_default().trim().to_string();
+            let name = e
+                .CachedName()
+                .map(|b| b.to_string())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             let r = e.CachedBoundingRectangle().unwrap_or_default();
             let rect: Rect = r.into();
             if rect.width <= 1 || rect.height <= 1 {
@@ -214,7 +244,11 @@ pub fn snapshot(hwnd: HWND, budget: usize) -> AppResult<Snapshot> {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         {
             let mut last = LAST.lock();
-            last.push_front(Stored { id, elements, infos: infos.clone() });
+            last.push_front(Stored {
+                id,
+                elements,
+                infos: infos.clone(),
+            });
             while last.len() > MAX_SNAPSHOTS {
                 last.pop_back();
             }
@@ -247,11 +281,19 @@ pub fn render(s: &Snapshot) -> String {
         if e.focused {
             line.push_str(" focused");
         }
-        let acts: Vec<&str> = e.actions.iter().copied().filter(|a| *a != "click").collect();
+        let acts: Vec<&str> = e
+            .actions
+            .iter()
+            .copied()
+            .filter(|a| *a != "click")
+            .collect();
         if !acts.is_empty() {
             line.push_str(&format!(" {{{}}}", acts.join(",")));
         }
-        line.push_str(&format!(" @{},{} {}x{}\n", e.rect.x, e.rect.y, e.rect.width, e.rect.height));
+        line.push_str(&format!(
+            " @{},{} {}x{}\n",
+            e.rect.x, e.rect.y, e.rect.width, e.rect.height
+        ));
         out.push_str(&line);
     }
     out
@@ -264,7 +306,9 @@ pub fn names_at_point(x: i32, y: i32) -> Option<Vec<String>> {
     super::com::ensure_mta();
     let uia = automation().ok()?;
     unsafe {
-        let mut el = uia.ElementFromPoint(windows::Win32::Foundation::POINT { x, y }).ok()?;
+        let mut el = uia
+            .ElementFromPoint(windows::Win32::Foundation::POINT { x, y })
+            .ok()?;
         let walker = uia.ControlViewWalker().ok()?;
         let mut names = Vec::new();
         for _ in 0..4 {
@@ -289,9 +333,16 @@ pub fn rect_at_point(x: i32, y: i32) -> Option<Rect> {
     super::com::ensure_mta();
     let uia = automation().ok()?;
     unsafe {
-        let el = uia.ElementFromPoint(windows::Win32::Foundation::POINT { x, y }).ok()?;
+        let el = uia
+            .ElementFromPoint(windows::Win32::Foundation::POINT { x, y })
+            .ok()?;
         let b = el.CurrentBoundingRectangle().ok()?;
-        let r = Rect { x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top };
+        let r = Rect {
+            x: b.left,
+            y: b.top,
+            width: b.right - b.left,
+            height: b.bottom - b.top,
+        };
         (r.width > 0 && r.height > 0).then_some(r)
     }
 }
@@ -343,9 +394,21 @@ pub fn score_element_match(
     if rect.width <= 1 || rect.height <= 1 {
         return None;
     }
-    let want_id = query.automation_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let want_type = query.control_type.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let want_name = query.name.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let want_id = query
+        .automation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let want_type = query
+        .control_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let want_name = query
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if want_id.is_none() && want_type.is_none() && want_name.is_none() {
         return None;
     }
@@ -415,22 +478,33 @@ pub fn score_element_match(
 pub fn element_rect(snapshot_id: u64, id: usize) -> AppResult<ElementMatch> {
     let (el, info) = {
         let last = LAST.lock();
-        let s = last
-            .iter()
-            .find(|s| s.id == snapshot_id)
-            .ok_or_else(|| AppError::invalid("Снимок интерфейса устарел — сделайте новый ui_inspect"))?;
-        let el = s.elements.get(id).ok_or_else(|| AppError::invalid(format!("Элемента [{id}] нет в снимке")))?;
+        let s = last.iter().find(|s| s.id == snapshot_id).ok_or_else(|| {
+            AppError::invalid("Снимок интерфейса устарел — сделайте новый ui_inspect")
+        })?;
+        let el = s
+            .elements
+            .get(id)
+            .ok_or_else(|| AppError::invalid(format!("Элемента [{id}] нет в снимке")))?;
         (el.0.clone(), s.infos[id].clone())
     };
     unsafe {
-        let current = el
-            .CurrentBoundingRectangle()
-            .map_err(|_| AppError::not_found(format!("{} «{}» больше не существует", info.role, info.name)))?;
+        let current = el.CurrentBoundingRectangle().map_err(|_| {
+            AppError::not_found(format!(
+                "{} «{}» больше не существует",
+                info.role, info.name
+            ))
+        })?;
         let rect: Rect = current.into();
         if rect.width <= 1 || rect.height <= 1 {
-            return Err(AppError::not_found(format!("{} «{}» не видно на экране", info.role, info.name)));
+            return Err(AppError::not_found(format!(
+                "{} «{}» не видно на экране",
+                info.role, info.name
+            )));
         }
-        let automation_id = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
+        let automation_id = el
+            .CurrentAutomationId()
+            .map(|b| b.to_string())
+            .unwrap_or_default();
         Ok(ElementMatch {
             role: info.role,
             name: info.name,
@@ -457,7 +531,8 @@ pub fn find_element(hwnd: HWND, query: &ElementQuery) -> AppResult<ElementMatch>
         ] {
             cache.AddProperty(p)?;
         }
-        let on_screen = uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
+        let on_screen =
+            uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
         let control = uia.ControlViewCondition()?;
         let cond = uia.CreateAndCondition(&on_screen, &control)?;
         let found = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cache)?;
@@ -467,13 +542,33 @@ pub fn find_element(hwnd: HWND, query: &ElementQuery) -> AppResult<ElementMatch>
         for i in 0..total {
             let Ok(e) = found.GetElement(i) else { continue };
             let role = role_name(e.CachedControlType().unwrap_or_default());
-            let name = e.CachedName().map(|b| b.to_string()).unwrap_or_default().trim().to_string();
-            let automation_id = e.CachedAutomationId().map(|b| b.to_string()).unwrap_or_default().trim().to_string();
+            let name = e
+                .CachedName()
+                .map(|b| b.to_string())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let automation_id = e
+                .CachedAutomationId()
+                .map(|b| b.to_string())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             let rect: Rect = e.CachedBoundingRectangle().unwrap_or_default().into();
             let enabled = cached_bool(&e, UIA_IsEnabledPropertyId);
-            if let Some(score) = score_element_match(role, &name, &automation_id, enabled, rect, query) {
+            if let Some(score) =
+                score_element_match(role, &name, &automation_id, enabled, rect, query)
+            {
                 if best.as_ref().is_none_or(|(s, _)| score > *s) {
-                    best = Some((score, ElementMatch { role, name, automation_id, rect }));
+                    best = Some((
+                        score,
+                        ElementMatch {
+                            role,
+                            name,
+                            automation_id,
+                            rect,
+                        },
+                    ));
                 }
             }
         }
@@ -482,23 +577,35 @@ pub fn find_element(hwnd: HWND, query: &ElementQuery) -> AppResult<ElementMatch>
     }
 }
 
-pub fn act(snapshot_id: u64, id: usize, action: &str, value: Option<&str>) -> AppResult<ActOutcome> {
+pub fn act(
+    snapshot_id: u64,
+    id: usize,
+    action: &str,
+    value: Option<&str>,
+) -> AppResult<ActOutcome> {
     let (el, info) = {
         let last = LAST.lock();
-        let s = last
-            .iter()
-            .find(|s| s.id == snapshot_id)
-            .ok_or_else(|| AppError::invalid("Снимок интерфейса устарел — сделайте новый ui_inspect"))?;
-        let el = s.elements.get(id).ok_or_else(|| AppError::invalid(format!("Элемента [{id}] нет в снимке")))?;
+        let s = last.iter().find(|s| s.id == snapshot_id).ok_or_else(|| {
+            AppError::invalid("Снимок интерфейса устарел — сделайте новый ui_inspect")
+        })?;
+        let el = s
+            .elements
+            .get(id)
+            .ok_or_else(|| AppError::invalid(format!("Элемента [{id}] нет в снимке")))?;
         (el.0.clone(), s.infos[id].clone())
     };
     let label = format!("{} \"{}\"", info.role, info.name);
     unsafe {
         // Re-validate: the element must still exist.
-        let current = el.CurrentBoundingRectangle().map_err(|_| AppError::not_found(format!("{label} больше не существует — интерфейс изменился")))?;
+        let current = el.CurrentBoundingRectangle().map_err(|_| {
+            AppError::not_found(format!(
+                "{label} больше не существует — интерфейс изменился"
+            ))
+        })?;
         let after = match action {
             "invoke" => {
-                el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()?;
+                el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?
+                    .Invoke()?;
                 None
             }
             "set_value" => {
@@ -506,28 +613,64 @@ pub fn act(snapshot_id: u64, id: usize, action: &str, value: Option<&str>) -> Ap
                 let p = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?;
                 p.SetValue(&BSTR::from(v))?;
                 std::thread::sleep(Duration::from_millis(80));
-                p.CurrentValue().ok().map(|b| format!("value=\"{}\"", b.to_string().chars().take(200).collect::<String>()))
+                p.CurrentValue().ok().map(|b| {
+                    format!(
+                        "value=\"{}\"",
+                        b.to_string().chars().take(200).collect::<String>()
+                    )
+                })
             }
             "toggle" => {
-                let p = el.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)?;
+                let p =
+                    el.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)?;
                 p.Toggle()?;
                 std::thread::sleep(Duration::from_millis(80));
-                p.CurrentToggleState().ok().map(|s| format!("toggle={}", match s.0 { 0 => "off", 1 => "on", _ => "indeterminate" }))
+                p.CurrentToggleState().ok().map(|s| {
+                    format!(
+                        "toggle={}",
+                        match s.0 {
+                            0 => "off",
+                            1 => "on",
+                            _ => "indeterminate",
+                        }
+                    )
+                })
             }
             "select" => {
-                let p = el.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)?;
+                let p = el.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                )?;
                 p.Select()?;
                 std::thread::sleep(Duration::from_millis(80));
-                p.CurrentIsSelected().ok().map(|b| format!("selected={}", b.as_bool()))
+                p.CurrentIsSelected()
+                    .ok()
+                    .map(|b| format!("selected={}", b.as_bool()))
             }
             "expand" | "collapse" => {
-                let p = el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)?;
-                if action == "expand" { p.Expand()? } else { p.Collapse()? }
+                let p = el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                    UIA_ExpandCollapsePatternId,
+                )?;
+                if action == "expand" {
+                    p.Expand()?
+                } else {
+                    p.Collapse()?
+                }
                 std::thread::sleep(Duration::from_millis(120));
-                p.CurrentExpandCollapseState().ok().map(|s| format!("state={}", match s.0 { 0 => "collapsed", 1 => "expanded", 2 => "partial", _ => "leaf" }))
+                p.CurrentExpandCollapseState().ok().map(|s| {
+                    format!(
+                        "state={}",
+                        match s.0 {
+                            0 => "collapsed",
+                            1 => "expanded",
+                            2 => "partial",
+                            _ => "leaf",
+                        }
+                    )
+                })
             }
             "scroll_into_view" => {
-                el.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)?.ScrollIntoView()?;
+                el.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)?
+                    .ScrollIntoView()?;
                 None
             }
             "focus" => {
@@ -536,19 +679,37 @@ pub fn act(snapshot_id: u64, id: usize, action: &str, value: Option<&str>) -> Ap
             }
             "click" => {
                 // Try pattern-based background activation first so we don't steal focus or pull the cursor.
-                if let Ok(p) = el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                if let Ok(p) =
+                    el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                {
                     if p.Invoke().is_ok() {
-                        return Ok(ActOutcome { action: action.to_string(), element: label, after: Some("invoked".into()) });
+                        return Ok(ActOutcome {
+                            action: action.to_string(),
+                            element: label,
+                            after: Some("invoked".into()),
+                        });
                     }
                 }
-                if let Ok(p) = el.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                if let Ok(p) = el.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                ) {
                     if p.Select().is_ok() {
-                        return Ok(ActOutcome { action: action.to_string(), element: label, after: Some("selected".into()) });
+                        return Ok(ActOutcome {
+                            action: action.to_string(),
+                            element: label,
+                            after: Some("selected".into()),
+                        });
                     }
                 }
-                if let Ok(p) = el.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
+                if let Ok(p) =
+                    el.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                {
                     if p.Toggle().is_ok() {
-                        return Ok(ActOutcome { action: action.to_string(), element: label, after: Some("toggled".into()) });
+                        return Ok(ActOutcome {
+                            action: action.to_string(),
+                            element: label,
+                            after: Some("toggled".into()),
+                        });
                     }
                 }
                 let r: Rect = current.into();
@@ -565,13 +726,26 @@ pub fn act(snapshot_id: u64, id: usize, action: &str, value: Option<&str>) -> Ap
                     return Err(AppError::invalid(format!("{label} не видно на экране")));
                 }
                 let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
-                let button = if action == "right_click" { input::Button::Right } else { input::Button::Left };
-                input::click_preserving_cursor(cx, cy, button, if action == "double_click" { 2 } else { 1 })?;
+                let button = if action == "right_click" {
+                    input::Button::Right
+                } else {
+                    input::Button::Left
+                };
+                input::click_preserving_cursor(
+                    cx,
+                    cy,
+                    button,
+                    if action == "double_click" { 2 } else { 1 },
+                )?;
                 None
             }
             other => return Err(AppError::invalid(format!("Неизвестное действие «{other}»"))),
         };
-        Ok(ActOutcome { action: action.to_string(), element: label, after })
+        Ok(ActOutcome {
+            action: action.to_string(),
+            element: label,
+            after,
+        })
     }
 }
 
@@ -591,22 +765,52 @@ mod tests {
 
     #[test]
     fn uia_element_scoring_prefers_exact_id_and_name_over_containers() {
-        let btn_rect = Rect { x: 200, y: 120, width: 96, height: 32 };
-        let pane_rect = Rect { x: 0, y: 0, width: 1200, height: 800 };
+        let btn_rect = Rect {
+            x: 200,
+            y: 120,
+            width: 96,
+            height: 32,
+        };
+        let pane_rect = Rect {
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+        };
 
-        let q_name = ElementQuery { name: Some("Сохранить".into()), control_type: Some("button".into()), automation_id: None };
-        let exact = score_element_match("button", "Сохранить", "", true, btn_rect, &q_name).unwrap();
-        let partial = score_element_match("button", "Сохранить как…", "", true, btn_rect, &q_name).unwrap();
+        let q_name = ElementQuery {
+            name: Some("Сохранить".into()),
+            control_type: Some("button".into()),
+            automation_id: None,
+        };
+        let exact =
+            score_element_match("button", "Сохранить", "", true, btn_rect, &q_name).unwrap();
+        let partial =
+            score_element_match("button", "Сохранить как…", "", true, btn_rect, &q_name).unwrap();
         assert!(exact > partial);
         assert!(score_element_match("text", "Сохранить", "", true, btn_rect, &q_name).is_none());
 
-        let q_any = ElementQuery { name: Some("Настройки".into()), control_type: None, automation_id: None };
-        let small_btn = score_element_match("button", "Настройки", "", true, btn_rect, &q_any).unwrap();
-        let huge_pane = score_element_match("pane", "Настройки", "", true, pane_rect, &q_any).unwrap();
+        let q_any = ElementQuery {
+            name: Some("Настройки".into()),
+            control_type: None,
+            automation_id: None,
+        };
+        let small_btn =
+            score_element_match("button", "Настройки", "", true, btn_rect, &q_any).unwrap();
+        let huge_pane =
+            score_element_match("pane", "Настройки", "", true, pane_rect, &q_any).unwrap();
         assert!(small_btn > huge_pane);
 
-        let q_id = ElementQuery { name: None, control_type: None, automation_id: Some("SaveButton".into()) };
-        assert!(score_element_match("button", "", "savebutton", true, btn_rect, &q_id).unwrap() >= 120);
-        assert!(score_element_match("button", "SaveButton", "OtherId", true, btn_rect, &q_id).is_none());
+        let q_id = ElementQuery {
+            name: None,
+            control_type: None,
+            automation_id: Some("SaveButton".into()),
+        };
+        assert!(
+            score_element_match("button", "", "savebutton", true, btn_rect, &q_id).unwrap() >= 120
+        );
+        assert!(
+            score_element_match("button", "SaveButton", "OtherId", true, btn_rect, &q_id).is_none()
+        );
     }
 }

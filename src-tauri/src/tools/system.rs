@@ -23,11 +23,15 @@ async fn system_volume(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let state = platform::blocking(move || match a.action.as_str() {
         "get" => audio::get_state(),
         "set" => {
-            let p = a.percent.ok_or_else(|| AppError::invalid("Для action=set нужен percent"))?;
+            let p = a
+                .percent
+                .ok_or_else(|| AppError::invalid("Для action=set нужен percent"))?;
             audio::set_volume(p.clamp(0, 100) as u8)
         }
         "change" => {
-            let d = a.delta.ok_or_else(|| AppError::invalid("Для action=change нужен delta"))?;
+            let d = a
+                .delta
+                .ok_or_else(|| AppError::invalid("Для action=change нужен delta"))?;
             audio::adjust_volume(d.clamp(-100, 100) as i16)
         }
         "mute" => audio::set_mute(true),
@@ -40,12 +44,18 @@ async fn system_volume(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     } else {
         format!("Громкость {}% ({})", state.volume, state.device)
     };
-    Ok(ToolOutput::ok(summary, json!({ "volume": state.volume, "muted": state.muted, "device": state.device, "verified": true })))
+    Ok(ToolOutput::ok(
+        summary,
+        json!({ "volume": state.volume, "muted": state.muted, "device": state.device, "verified": true }),
+    ))
 }
 
 fn volume_title(a: &Value) -> String {
     match str_arg(a, "action") {
-        "set" => format!("Громкость → {}%", a.get("percent").and_then(Value::as_i64).unwrap_or(0)),
+        "set" => format!(
+            "Громкость → {}%",
+            a.get("percent").and_then(Value::as_i64).unwrap_or(0)
+        ),
         "change" => {
             let d = a.get("delta").and_then(Value::as_i64).unwrap_or(0);
             format!("Громкость {}{}%", if d >= 0 { "+" } else { "" }, d)
@@ -66,16 +76,22 @@ async fn app_volume(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: AppVolumeArgs = parse(args)?;
     match (a.process, a.percent) {
         (Some(p), Some(pct)) => {
-            let sessions = platform::blocking(move || audio::set_app_volume(&p, pct.clamp(0, 100) as u8)).await?;
+            let sessions =
+                platform::blocking(move || audio::set_app_volume(&p, pct.clamp(0, 100) as u8))
+                    .await?;
             let s = sessions.first().cloned();
             Ok(ToolOutput::ok(
-                s.map(|s| format!("{}: громкость {}%", s.process, s.volume)).unwrap_or_else(|| "Готово".into()),
+                s.map(|s| format!("{}: громкость {}%", s.process, s.volume))
+                    .unwrap_or_else(|| "Готово".into()),
                 json!({ "sessions": sessions, "verified": true }),
             ))
         }
         _ => {
             let sessions = platform::blocking(audio::list_app_sessions).await?;
-            Ok(ToolOutput::ok(format!("Активных аудиосеансов: {}", sessions.len()), json!({ "sessions": sessions })))
+            Ok(ToolOutput::ok(
+                format!("Активных аудиосеансов: {}", sessions.len()),
+                json!({ "sessions": sessions }),
+            ))
         }
     }
 }
@@ -91,7 +107,8 @@ async fn display_brightness(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let list = match a.percent {
         Some(p) => {
             let target = a.display.clone();
-            platform::blocking(move || brightness::set(p.clamp(0, 100) as u8, target.as_deref())).await?
+            platform::blocking(move || brightness::set(p.clamp(0, 100) as u8, target.as_deref()))
+                .await?
         }
         None => platform::blocking(brightness::list).await?,
     };
@@ -104,10 +121,19 @@ async fn display_brightness(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     }
     let summary = supported
         .iter()
-        .map(|d| format!("{} — {}%", d.name, d.brightness.map(|b| b.to_string()).unwrap_or("?".into())))
+        .map(|d| {
+            format!(
+                "{} — {}%",
+                d.name,
+                d.brightness.map(|b| b.to_string()).unwrap_or("?".into())
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    Ok(ToolOutput::ok(format!("Яркость: {summary}"), json!({ "displays": list, "verified": true })))
+    Ok(ToolOutput::ok(
+        format!("Яркость: {summary}"),
+        json!({ "displays": list, "verified": true }),
+    ))
 }
 
 async fn media_control(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -125,7 +151,13 @@ async fn media_control(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         .map_err(|_| AppError::invalid(format!("Неизвестное действие медиа: {action}")))?;
     let out = platform::blocking(move || media::control(act)).await?;
     let what = match act {
-        media::MediaAction::PlayPause => if out.state.status == "playing" { "Воспроизведение" } else { "Пауза" },
+        media::MediaAction::PlayPause => {
+            if out.state.status == "playing" {
+                "Воспроизведение"
+            } else {
+                "Пауза"
+            }
+        }
         media::MediaAction::Play => "Воспроизведение",
         media::MediaAction::Pause => "Пауза",
         media::MediaAction::Next => "Следующий трек",
@@ -135,7 +167,13 @@ async fn media_control(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     // Nothing open to resume: a media key into the void is not «playing».
     // Saying so plainly stops the model from pressing play again and again
     // or opening a music site (the user wants only their own player, 2026-11-18).
-    if out.method == "media_key" && !out.state.available && matches!(act, media::MediaAction::Play | media::MediaAction::PlayPause) {
+    if out.method == "media_key"
+        && !out.state.available
+        && matches!(
+            act,
+            media::MediaAction::Play | media::MediaAction::PlayPause
+        )
+    {
         return Ok(ToolOutput {
             ok: false,
             summary: "Плеер не открыт: отправил клавишу воспроизведения, но Windows не видит ни одного плеера. Скажи пользователю, что музыку нужно запустить в его плеере — сайты не открывай, если он сам не попросил.".into(),
@@ -146,7 +184,11 @@ async fn media_control(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let summary = if out.method == "media_key" {
         format!("{what}: отправлена медиаклавиша (плеер не сообщает состояние)")
     } else if out.verified {
-        if out.state.title.is_empty() { what.to_string() } else { format!("{what}: {} — {}", out.state.title, out.state.artist) }
+        if out.state.title.is_empty() {
+            what.to_string()
+        } else {
+            format!("{what}: {} — {}", out.state.title, out.state.artist)
+        }
     } else {
         format!("{what}: команда принята, но состояние плеера не изменилось")
     };
@@ -186,7 +228,11 @@ async fn context_snapshot(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
         }))
     })
     .await?;
-    let fg_title = data.pointer("/foreground/title").and_then(Value::as_str).unwrap_or("—").to_string();
+    let fg_title = data
+        .pointer("/foreground/title")
+        .and_then(Value::as_str)
+        .unwrap_or("—")
+        .to_string();
     Ok(ToolOutput::ok(format!("Активное окно: {fg_title}"), data))
 }
 
@@ -194,8 +240,13 @@ async fn context_snapshot(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
 /// Bluetooth devices that report a battery.
 async fn bluetooth_battery(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
     use tauri::Manager;
-    let views = ctx.app.state::<std::sync::Arc<crate::bluetooth::Bluetooth>>().snapshot();
-    let part = |p: Option<platform::bluetooth::BtPart>| p.map(|p| json!({ "level": p.level, "charging": p.charging, "inEar": p.in_ear }));
+    let views = ctx
+        .app
+        .state::<std::sync::Arc<crate::bluetooth::Bluetooth>>()
+        .snapshot();
+    let part = |p: Option<platform::bluetooth::BtPart>| {
+        p.map(|p| json!({ "level": p.level, "charging": p.charging, "inEar": p.in_ear }))
+    };
     let devices: Vec<Value> = views
         .iter()
         .filter(|v| v.device.battery.is_some() || v.device.is_audio())
@@ -208,16 +259,26 @@ async fn bluetooth_battery(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> 
             })
         })
         .collect();
-    Ok(ToolOutput::ok(crate::bluetooth::describe(&views), json!({ "devices": devices })))
+    Ok(ToolOutput::ok(
+        crate::bluetooth::describe(&views),
+        json!({ "devices": devices }),
+    ))
 }
 
 async fn wait(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
-    let secs = args.get("seconds").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.2, 15.0);
+    let secs = args
+        .get("seconds")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0)
+        .clamp(0.2, 15.0);
     tokio::select! {
         _ = ctx.cancel.cancelled() => return Err(AppError::Cancelled),
         _ = tokio::time::sleep(Duration::from_secs_f64(secs)) => {}
     }
-    Ok(ToolOutput::ok(format!("Подождал {secs:.1} с"), json!({ "waited": secs })))
+    Ok(ToolOutput::ok(
+        format!("Подождал {secs:.1} с"),
+        json!({ "waited": secs }),
+    ))
 }
 
 pub fn tools() -> Vec<Tool> {

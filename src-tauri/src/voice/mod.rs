@@ -134,10 +134,16 @@ struct TtsRequestEvent {
 }
 
 fn reusable_voice_key(owner: &str, realtime_url: &str) -> bool {
-    let Ok(mut url) = url::Url::parse(realtime_url) else { return false };
-    if url.scheme() != "wss" || url.set_scheme("https").is_err() { return false; }
+    let Ok(mut url) = url::Url::parse(realtime_url) else {
+        return false;
+    };
+    if url.scheme() != "wss" || url.set_scheme("https").is_err() {
+        return false;
+    }
     let host = url.host_str().unwrap_or("");
-    host.ends_with(".aliyuncs.com") && !owner.is_empty() && owner == url.origin().ascii_serialization()
+    host.ends_with(".aliyuncs.com")
+        && !owner.is_empty()
+        && owner == url.origin().ascii_serialization()
 }
 
 /// Tools exposed to the realtime model directly (fast, conversational).
@@ -212,9 +218,22 @@ struct ModelEvent {
     error: Option<String>,
 }
 
-async fn download_asset_with_events(app: &AppHandle, m: &'static models::Asset, cancel: CancellationToken) -> AppResult<()> {
+async fn download_asset_with_events(
+    app: &AppHandle,
+    m: &'static models::Asset,
+    cancel: CancellationToken,
+) -> AppResult<()> {
     let progress = |done, total| {
-        let _ = app.emit(EVT_MODEL, ModelEvent { id: m.id, done, total, state: "downloading", error: None });
+        let _ = app.emit(
+            EVT_MODEL,
+            ModelEvent {
+                id: m.id,
+                done,
+                total,
+                state: "downloading",
+                error: None,
+            },
+        );
     };
     let res = models::download(m, cancel, progress).await;
     let (state, error) = match &res {
@@ -222,7 +241,16 @@ async fn download_asset_with_events(app: &AppHandle, m: &'static models::Asset, 
         Err(AppError::Cancelled) => ("cancelled", None),
         Err(e) => ("error", Some(e.to_string())),
     };
-    let _ = app.emit(EVT_MODEL, ModelEvent { id: m.id, done: 0, total: m.size, state, error });
+    let _ = app.emit(
+        EVT_MODEL,
+        ModelEvent {
+            id: m.id,
+            done: 0,
+            total: m.size,
+            state,
+            error,
+        },
+    );
     res.map(|_| ())
 }
 
@@ -258,7 +286,7 @@ pub enum Ctl {
 }
 
 struct Session {
-    id:u64,
+    id: u64,
     cancel: CancellationToken,
     /// Local engine only.
     ctl: Option<mpsc::UnboundedSender<Ctl>>,
@@ -267,9 +295,14 @@ struct Session {
     engine: String,
 }
 
-fn finish_session(slot:&Mutex<Option<Session>>,id:u64)->bool {
-    let mut current=slot.lock();
-    if current.as_ref().is_some_and(|s|s.id==id) { current.take();true } else { false }
+fn finish_session(slot: &Mutex<Option<Session>>, id: u64) -> bool {
+    let mut current = slot.lock();
+    if current.as_ref().is_some_and(|s| s.id == id) {
+        current.take();
+        true
+    } else {
+        false
+    }
 }
 
 /// Errors of `AudioIo::start` that mean the microphone did not open (a hang
@@ -288,7 +321,9 @@ fn is_mic_failure(e: &AppError) -> bool {
 fn probe_mic_in_child(input: &str) -> bool {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let Ok(exe) = std::env::current_exe() else { return false };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
     let Ok(mut child) = std::process::Command::new(exe)
         .args(["--probe-mic", input])
         .creation_flags(CREATE_NO_WINDOW)
@@ -315,8 +350,14 @@ fn probe_mic_in_child(input: &str) -> bool {
 /// restarts in a marker file, so a device that only works in fresh
 /// processes for a moment cannot make JARVIS restart in a loop.
 fn restart_allowed(marker: &std::path::Path) -> bool {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let last = std::fs::read_to_string(marker).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let last = std::fs::read_to_string(marker)
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
     if now.saturating_sub(last) < 600 {
         return false;
     }
@@ -330,9 +371,14 @@ fn restart_allowed(marker: &std::path::Path) -> bool {
 fn relaunch(app: &AppHandle) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
     let spawned = std::process::Command::new("cmd.exe")
-        .raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & start \"\" \"{}\"", exe.display()))
+        .raw_arg(format!(
+            "/c ping -n 3 127.0.0.1 >nul & start \"\" \"{}\"",
+            exe.display()
+        ))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
     if let Err(e) = spawned {
@@ -368,7 +414,7 @@ pub struct VoiceManager {
     mic_failures: std::sync::atomic::AtomicU32,
     /// A microphone probe / self-restart is under way.
     healing: std::sync::atomic::AtomicBool,
-    session_seq:std::sync::atomic::AtomicU64,
+    session_seq: std::sync::atomic::AtomicU64,
     /// Monotonic generation counter for universal standalone TTS (`tts_speak` / `speak_aloud`).
     tts_gen: Arc<AtomicU64>,
     tts_status: Arc<Mutex<TtsStatusPayload>>,
@@ -468,7 +514,10 @@ impl VoiceManager {
 
     pub fn save_mic_gains(&self, gains: &conditioner::LearnedGains) {
         let store = &self.app.state::<AppState>().store;
-        if let Err(e) = store.kv_set(conditioner::MIC_GAINS_KEY, &conditioner::serialize_learned_gains(gains)) {
+        if let Err(e) = store.kv_set(
+            conditioner::MIC_GAINS_KEY,
+            &conditioner::serialize_learned_gains(gains),
+        ) {
             tracing::warn!("microphone gain not saved: {e}");
         }
     }
@@ -487,7 +536,11 @@ impl VoiceManager {
         let mut settings = self.app.state::<AppState>().store.settings();
         enforce_compact_offline_voice(&mut settings);
         let v = settings.voice;
-        v.enabled && use_gemini_live(&v.engine, v.engine == "auto" && crate::ai::gemini::configured())
+        v.enabled
+            && use_gemini_live(
+                &v.engine,
+                v.engine == "auto" && crate::ai::gemini::configured(),
+            )
     }
 
     /// The name was heard while waiting for it in Gemini Live mode: close the
@@ -530,13 +583,30 @@ impl VoiceManager {
             return;
         }
         let me = Arc::clone(self);
-        let input = me.app.state::<AppState>().store.settings().voice.input_device;
+        let input = me
+            .app
+            .state::<AppState>()
+            .store
+            .settings()
+            .voice
+            .input_device;
         tauri::async_runtime::spawn_blocking(move || {
             let works_elsewhere = probe_mic_in_child(&input);
-            let marker = me.app.path().app_local_data_dir().ok().map(|d| d.join("audio-restart.txt"));
+            let marker = me
+                .app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|d| d.join("audio-restart.txt"));
             if works_elsewhere && marker.as_deref().is_some_and(restart_allowed) {
-                tracing::warn!("microphone works in a fresh process but not in this one: restarting JARVIS");
-                me.set_state(VoiceState::Connecting, Some("Перезапускаю звук…".into()), None);
+                tracing::warn!(
+                    "microphone works in a fresh process but not in this one: restarting JARVIS"
+                );
+                me.set_state(
+                    VoiceState::Connecting,
+                    Some("Перезапускаю звук…".into()),
+                    None,
+                );
                 me.stop();
                 relaunch(&me.app);
                 return;
@@ -580,7 +650,10 @@ impl VoiceManager {
     /// Uses the same loaded model as the live voice session.
     /// Phrases of a recording whose samples `decode` hands over piece by
     /// piece (mono 16 kHz), with start and end in seconds.
-    pub fn transcribe_stream(&self, decode: impl FnOnce(&mut dyn FnMut(&[f32]) -> AppResult<()>) -> AppResult<()>) -> AppResult<Vec<(f64, f64, String)>> {
+    pub fn transcribe_stream(
+        &self,
+        decode: impl FnOnce(&mut dyn FnMut(&[f32]) -> AppResult<()>) -> AppResult<()>,
+    ) -> AppResult<Vec<(f64, f64, String)>> {
         let path = models::preferred_stt_asset().path();
         let mut recognise = |seg: &[f32]| self.stt.transcribe(&path, seg);
         let mut segments = SegmentTranscriber::new()?;
@@ -637,11 +710,17 @@ impl VoiceManager {
 
         let chunks = phrases::split_all(&text);
         if chunks.is_empty() {
-            return Ok(TtsSpeakOutcome { started: false, voice: effective_voice });
+            return Ok(TtsSpeakOutcome {
+                started: false,
+                voice: effective_voice,
+            });
         }
 
         if !interrupt && self.tts_status.lock().speaking {
-            return Ok(TtsSpeakOutcome { started: false, voice: effective_voice });
+            return Ok(TtsSpeakOutcome {
+                started: false,
+                voice: effective_voice,
+            });
         }
 
         let gen = self.tts_gen.fetch_add(1, Ordering::AcqRel) + 1;
@@ -667,7 +746,8 @@ impl VoiceManager {
                 let existing = {
                     let guard = me.tts_audio.lock();
                     guard.as_ref().and_then(|(dev, used, ao)| {
-                        (dev == &output_dev && used.elapsed() < TTS_AUDIO_IDLE_KEEP).then(|| ao.clone())
+                        (dev == &output_dev && used.elapsed() < TTS_AUDIO_IDLE_KEEP)
+                            .then(|| ao.clone())
                     })
                 };
                 match existing {
@@ -684,10 +764,11 @@ impl VoiceManager {
 
             let speech_engine = me.speech.clone();
             let v_req = voice_for_task.clone();
-            let speaker_res = tokio::task::spawn_blocking(move || speech_engine.get(&v_req, effective_rate))
-                .await
-                .map_err(|e| AppError::internal(e.to_string()))
-                .and_then(|r| r);
+            let speaker_res =
+                tokio::task::spawn_blocking(move || speech_engine.get(&v_req, effective_rate))
+                    .await
+                    .map_err(|e| AppError::internal(e.to_string()))
+                    .and_then(|r| r);
 
             let (audio_out, speaker) = match (audio_res, speaker_res) {
                 (Ok(ao), Ok(sp)) => {
@@ -771,8 +852,9 @@ impl VoiceManager {
                         true
                     })?;
                     if idx + 1 < total_phrases && vm_chunk.tts_gen.load(Ordering::Acquire) == gen {
-                        let pause_samples =
-                            ru_speech::pause_after_ms(&phrase) as usize * SPEAKER_RATE as usize / 1000;
+                        let pause_samples = ru_speech::pause_after_ms(&phrase) as usize
+                            * SPEAKER_RATE as usize
+                            / 1000;
                         ao.play_pcm16(&vec![0i16; pause_samples]);
                     }
                     Ok::<(), AppError>(())
@@ -807,7 +889,9 @@ impl VoiceManager {
                     return;
                 }
                 let mut guard = vm_idle.tts_audio.lock();
-                if guard.as_ref().is_some_and(|(_, used, ao)| used.elapsed() >= TTS_AUDIO_IDLE_KEEP && !ao.is_playing()) {
+                if guard.as_ref().is_some_and(|(_, used, ao)| {
+                    used.elapsed() >= TTS_AUDIO_IDLE_KEEP && !ao.is_playing()
+                }) {
                     if let Some((_, _, ao)) = guard.take() {
                         ao.stop();
                     }
@@ -815,11 +899,18 @@ impl VoiceManager {
             });
         });
 
-        Ok(TtsSpeakOutcome { started: true, voice: effective_voice })
+        Ok(TtsSpeakOutcome {
+            started: true,
+            voice: effective_voice,
+        })
     }
 
     fn finish_tts_gen(&self, gen: u64, voice: String, latency_ms: Option<u64>) {
-        if self.tts_gen.compare_exchange(gen, gen + 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        if self
+            .tts_gen
+            .compare_exchange(gen, gen + 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
             let done = TtsStatusPayload {
                 speaking: false,
                 text: String::new(),
@@ -829,7 +920,13 @@ impl VoiceManager {
             *self.tts_status.lock() = done.clone();
             let _ = self.app.emit(EVT_TTS_STATE, done);
             if !self.is_active() {
-                let _ = self.app.emit(EVT_LEVEL, LevelEvent { input: 0.0, output: 0.0 });
+                let _ = self.app.emit(
+                    EVT_LEVEL,
+                    LevelEvent {
+                        input: 0.0,
+                        output: 0.0,
+                    },
+                );
             }
         }
     }
@@ -865,7 +962,13 @@ impl VoiceManager {
                 },
             );
             if !self.is_active() {
-                let _ = self.app.emit(EVT_LEVEL, LevelEvent { input: 0.0, output: 0.0 });
+                let _ = self.app.emit(
+                    EVT_LEVEL,
+                    LevelEvent {
+                        input: 0.0,
+                        output: 0.0,
+                    },
+                );
             }
         }
         if let Some(ctl) = self.session.lock().as_ref().and_then(|s| s.ctl.clone()) {
@@ -878,7 +981,10 @@ impl VoiceManager {
     }
 
     /// Live synthesis + 2-tier cache speed benchmark for Settings → Голос.
-    pub async fn tts_benchmark(self: &Arc<Self>, voice: Option<String>) -> AppResult<TtsBenchResult> {
+    pub async fn tts_benchmark(
+        self: &Arc<Self>,
+        voice: Option<String>,
+    ) -> AppResult<TtsBenchResult> {
         let settings = self.app.state::<AppState>().store.settings();
         let effective_voice = voice
             .as_deref()
@@ -896,28 +1002,35 @@ impl VoiceManager {
             let t0 = Instant::now();
             let mut first_chunk_ms = None;
             let mut all_samples = Vec::new();
-            cached_speaker.speaker.synthesize_stream(phrase, &mut |pcm| {
-                if first_chunk_ms.is_none() && !pcm.is_empty() {
-                    first_chunk_ms = Some(t0.elapsed().as_millis() as u64);
-                }
-                all_samples.extend_from_slice(pcm);
-                true
-            })?;
+            cached_speaker
+                .speaker
+                .synthesize_stream(phrase, &mut |pcm| {
+                    if first_chunk_ms.is_none() && !pcm.is_empty() {
+                        first_chunk_ms = Some(t0.elapsed().as_millis() as u64);
+                    }
+                    all_samples.extend_from_slice(pcm);
+                    true
+                })?;
             let total_ms = t0.elapsed().as_millis() as u64;
             let first_ms = first_chunk_ms.unwrap_or(total_ms);
 
             // Populate 2-tier cache, then measure cold-disk + RAM lookup time.
-            cached_speaker
-                .cache
-                .put(&cached_speaker.voice_id, cached_speaker.rate_bits, phrase, &all_samples);
+            cached_speaker.cache.put(
+                &cached_speaker.voice_id,
+                cached_speaker.rate_bits,
+                phrase,
+                &all_samples,
+            );
             let disk_probe = tts::PcmCache::default();
             let t_cache = Instant::now();
             let _ = disk_probe
                 .get(&cached_speaker.voice_id, cached_speaker.rate_bits, phrase)
                 .or_else(|| {
-                    cached_speaker
-                        .cache
-                        .get(&cached_speaker.voice_id, cached_speaker.rate_bits, phrase)
+                    cached_speaker.cache.get(
+                        &cached_speaker.voice_id,
+                        cached_speaker.rate_bits,
+                        phrase,
+                    )
                 });
             let cached_ms = t_cache.elapsed().as_millis() as u64;
 
@@ -1010,7 +1123,8 @@ impl VoiceManager {
         let restart_devices = {
             let s = self.session.lock();
             if let Some(sess) = s.as_ref() {
-                let devices_changed = sess.input_device != v.input_device || sess.output_device != v.output_device;
+                let devices_changed =
+                    sess.input_device != v.input_device || sess.output_device != v.output_device;
                 let engine_changed = sess.engine != v.engine;
                 let restart = restart || devices_changed || engine_changed;
                 if !restart {
@@ -1052,7 +1166,9 @@ impl VoiceManager {
         if !settings.voice.enabled {
             return Err(AppError::invalid("Голосовой режим выключен в настройках"));
         }
-        let auto_key = (settings.voice.engine == "auto" && !dormant).then(crate::ai::gemini::key).flatten();
+        let auto_key = (settings.voice.engine == "auto" && !dormant)
+            .then(crate::ai::gemini::key)
+            .flatten();
         let live = !dormant && use_gemini_live(&settings.voice.engine, auto_key.is_some());
         let live_key = if live && settings.voice.engine != "auto" {
             Some(crate::ai::gemini::key().ok_or_else(|| {
@@ -1061,7 +1177,11 @@ impl VoiceManager {
         } else {
             auto_key
         };
-        let mut live_seed = if live { self.live_seed.lock().take() } else { None };
+        let mut live_seed = if live {
+            self.live_seed.lock().take()
+        } else {
+            None
+        };
         let realtime = settings.voice.engine == "realtime";
         let key = if realtime {
             let key = if settings.voice.reuse_llm_key {
@@ -1074,13 +1194,18 @@ impl VoiceManager {
                 secrets::get(secrets::VOICE_API_KEY)?.filter(|k| !k.trim().is_empty())
             };
             Some(key.ok_or_else(|| {
-                AppError::invalid("Для голоса Qwen Omni нужен API-ключ Model Studio — добавьте его в настройках")
+                AppError::invalid(
+                    "Для голоса Qwen Omni нужен API-ключ Model Studio — добавьте его в настройках",
+                )
             })?)
         } else {
             None
         };
         let (ctl_tx, ctl_rx) = mpsc::unbounded_channel::<Ctl>();
-        let session_id=self.session_seq.fetch_add(1,std::sync::atomic::Ordering::Relaxed)+1;
+        let session_id = self
+            .session_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
         let cancel = {
             let mut s = self.session.lock();
             if s.is_some() {
@@ -1106,12 +1231,23 @@ impl VoiceManager {
         tauri::async_runtime::spawn(async move {
             let res = match (live_key, key) {
                 (Some(key), _) => {
-                    match me.run_gemini_live(settings.voice.clone(), key, &mut live_seed, cancel.clone()).await {
+                    match me
+                        .run_gemini_live(
+                            settings.voice.clone(),
+                            key,
+                            &mut live_seed,
+                            cancel.clone(),
+                        )
+                        .await
+                    {
                         Err(e) if crate::ai::unavailable(&e) && !cancel.is_cancelled() => {
                             let speech_ready = has_local_speech_models();
                             {
                                 let mut session = me.session.lock();
-                                let Some(current) = session.as_mut().filter(|s| s.id == session_id) else { return };
+                                let Some(current) = session.as_mut().filter(|s| s.id == session_id)
+                                else {
+                                    return;
+                                };
                                 if speech_ready {
                                     current.ctl = Some(ctl_tx);
                                 }
@@ -1120,7 +1256,14 @@ impl VoiceManager {
                             if speech_ready {
                                 tracing::warn!("Gemini Live unavailable; switching to local speech with Gemini text: {e}");
                                 agent.fallback_notice("Gemini (текстовая модель)");
-                                me.run_local(settings.voice.clone(), cancel.clone(), ctl_rx, false, Some(live_seed)).await
+                                me.run_local(
+                                    settings.voice.clone(),
+                                    cancel.clone(),
+                                    ctl_rx,
+                                    false,
+                                    Some(live_seed),
+                                )
+                                .await
                             } else if cancel.is_cancelled() {
                                 Err(AppError::Cancelled)
                             } else {
@@ -1128,7 +1271,8 @@ impl VoiceManager {
                                 me.app.state::<AppState>().island.set_user_hidden(false);
                                 crate::shortcuts::emit_command(&me.app, "open-workspace");
                                 agent.text_only_voice_notice();
-                                if let Some(seed) = live_seed.filter(|seed| !seed.trim().is_empty()) {
+                                if let Some(seed) = live_seed.filter(|seed| !seed.trim().is_empty())
+                                {
                                     if let Err(error) = agent.continue_voice_in_text(seed) {
                                         agent.post_report(format!("Не удалось продолжить голосовой запрос в чате: {error}"), false);
                                     }
@@ -1139,10 +1283,24 @@ impl VoiceManager {
                         result => result,
                     }
                 }
-                (None, Some(key)) => me.run_realtime(settings.voice.clone(), key, cancel.clone()).await,
-                (None, None) => me.run_local(settings.voice.clone(), cancel.clone(), ctl_rx, dormant, None).await,
+                (None, Some(key)) => {
+                    me.run_realtime(settings.voice.clone(), key, cancel.clone())
+                        .await
+                }
+                (None, None) => {
+                    me.run_local(
+                        settings.voice.clone(),
+                        cancel.clone(),
+                        ctl_rx,
+                        dormant,
+                        None,
+                    )
+                    .await
+                }
             };
-            if !finish_session(&me.session,session_id) { return; }
+            if !finish_session(&me.session, session_id) {
+                return;
+            }
             let was_awake = me.awake.swap(false, std::sync::atomic::Ordering::Relaxed);
             match res {
                 Ok(()) | Err(AppError::Cancelled) => {
@@ -1160,10 +1318,19 @@ impl VoiceManager {
                 // no error on the island, try again later.
                 Err(e) if !was_awake => {
                     me.heal_audio(&e);
-                    let n = me.listener_failures.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let n = me
+                        .listener_failures
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let wait = Duration::from_secs((5u64 << n.min(3)).min(30));
-                    tracing::warn!("name listener failed ({e}); retrying in {} s", wait.as_secs());
-                    me.set_state(VoiceState::Dormant, Some(format!("Не слышу микрофон. Повторяю подключение: {e}")), None);
+                    tracing::warn!(
+                        "name listener failed ({e}); retrying in {} s",
+                        wait.as_secs()
+                    );
+                    me.set_state(
+                        VoiceState::Dormant,
+                        Some(format!("Не слышу микрофон. Повторяю подключение: {e}")),
+                        None,
+                    );
                     let again = Arc::clone(&me);
                     tauri::async_runtime::spawn(async move {
                         tokio::time::sleep(wait).await;
@@ -1175,8 +1342,11 @@ impl VoiceManager {
                     me.heal_audio(&e);
                     me.set_state(VoiceState::Error, Some(e.to_string()), None);
                     if me.wake_word_on() {
-                        let again=me.clone();
-                        tauri::async_runtime::spawn(async move {tokio::time::sleep(Duration::from_secs(5)).await;again.apply_settings();});
+                        let again = me.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                            again.apply_settings();
+                        });
                     }
                 }
             }
@@ -1187,7 +1357,8 @@ impl VoiceManager {
     /// Download a speech model in the background, reporting `voice:model`.
     /// Recognition also needs Silero VAD, which comes along with it.
     pub fn download_model(self: &Arc<Self>, id: &str) -> AppResult<()> {
-        let m = models::asset(id).ok_or_else(|| AppError::invalid(format!("Неизвестная модель: {id}")))?;
+        let m = models::asset(id)
+            .ok_or_else(|| AppError::invalid(format!("Неизвестная модель: {id}")))?;
         let cancel = {
             let mut d = self.download.lock();
             if d.is_some() {
@@ -1201,7 +1372,16 @@ impl VoiceManager {
         tauri::async_runtime::spawn(async move {
             let app = me.app.clone();
             let progress = |done, total| {
-                let _ = app.emit(EVT_MODEL, ModelEvent { id: m.id, done, total, state: "downloading", error: None });
+                let _ = app.emit(
+                    EVT_MODEL,
+                    ModelEvent {
+                        id: m.id,
+                        done,
+                        total,
+                        state: "downloading",
+                        error: None,
+                    },
+                );
             };
             let mut res = Ok(m.path());
             if m.kind == models::Kind::Stt {
@@ -1219,7 +1399,16 @@ impl VoiceManager {
                 Err(e) => ("error", Some(e.to_string())),
             };
             tracing::info!(model = m.id, state, "speech model download finished");
-            let _ = me.app.emit(EVT_MODEL, ModelEvent { id: m.id, done: 0, total: m.size, state, error });
+            let _ = me.app.emit(
+                EVT_MODEL,
+                ModelEvent {
+                    id: m.id,
+                    done: 0,
+                    total: m.size,
+                    state,
+                    error,
+                },
+            );
             if state == "done" {
                 me.apply_settings();
             }
@@ -1251,7 +1440,16 @@ impl VoiceManager {
                     break;
                 }
                 if cancel.is_cancelled() {
-                    let _ = app.emit(EVT_MODEL, ModelEvent { id: m.id, done: 0, total: m.size, state: "cancelled", error: None });
+                    let _ = app.emit(
+                        EVT_MODEL,
+                        ModelEvent {
+                            id: m.id,
+                            done: 0,
+                            total: m.size,
+                            state: "cancelled",
+                            error: None,
+                        },
+                    );
                     result = Err(AppError::Cancelled);
                     break;
                 }
@@ -1270,7 +1468,16 @@ impl VoiceManager {
             if result.is_ok() {
                 // Parts already present before the pack started emit no events of
                 // their own. The final STT event is the pack completion signal.
-                let _ = app.emit(EVT_MODEL, ModelEvent { id: stt.id, done: stt.size, total: stt.size, state: "done", error: None });
+                let _ = app.emit(
+                    EVT_MODEL,
+                    ModelEvent {
+                        id: stt.id,
+                        done: stt.size,
+                        total: stt.size,
+                        state: "done",
+                        error: None,
+                    },
+                );
                 me.apply_settings();
             }
         });
@@ -1301,13 +1508,27 @@ impl VoiceManager {
         specs
     }
 
-    async fn run_realtime(self: &Arc<Self>, cfg: crate::store::settings::VoiceSettings, key: String, cancel: CancellationToken) -> AppResult<()> {
+    async fn run_realtime(
+        self: &Arc<Self>,
+        cfg: crate::store::settings::VoiceSettings,
+        key: String,
+        cancel: CancellationToken,
+    ) -> AppResult<()> {
         let started = Instant::now();
-        let url = format!("{}?model={}", cfg.realtime_url.trim_end_matches('/'), cfg.model.trim());
-        let mut req = url.as_str().into_client_request().map_err(|e| AppError::invalid(format!("Некорректный адрес realtime: {e}")))?;
+        let url = format!(
+            "{}?model={}",
+            cfg.realtime_url.trim_end_matches('/'),
+            cfg.model.trim()
+        );
+        let mut req = url
+            .as_str()
+            .into_client_request()
+            .map_err(|e| AppError::invalid(format!("Некорректный адрес realtime: {e}")))?;
         req.headers_mut().insert(
             "Authorization",
-            format!("Bearer {key}").parse().map_err(|_| AppError::invalid("Некорректный ключ"))?,
+            format!("Bearer {key}")
+                .parse()
+                .map_err(|_| AppError::invalid("Некорректный ключ"))?,
         );
         let connect = tokio_tungstenite::connect_async(req);
         let (ws, _) = tokio::select! {
@@ -1336,12 +1557,23 @@ impl VoiceManager {
                 "tools": self.tool_specs(),
             }
         });
-        sink.send(Message::Text(session.to_string().into())).await.map_err(|e| AppError::Network(e.to_string()))?;
+        sink.send(Message::Text(session.to_string().into()))
+            .await
+            .map_err(|e| AppError::Network(e.to_string()))?;
 
         let cond_cfg = conditioner::ConditionerConfig::from_voice_settings(&cfg);
-        let (audio, mut mic) = AudioIo::start(&cfg.input_device, &cfg.output_device, cond_cfg, self.mic_gains())?;
+        let (audio, mut mic) = AudioIo::start(
+            &cfg.input_device,
+            &cfg.output_device,
+            cond_cfg,
+            self.mic_gains(),
+        )?;
         self.set_mic_audio(&audio);
-        self.set_state(VoiceState::Listening, None, Some((&audio.input_device, &audio.output_device)));
+        self.set_state(
+            VoiceState::Listening,
+            None,
+            Some((&audio.input_device, &audio.output_device)),
+        );
 
         let (out_tx, mut out_rx) = mpsc::channel::<Value>(32);
         let mut level_tick = tokio::time::interval(Duration::from_millis(33));
@@ -1526,14 +1758,25 @@ struct SegmentTranscriber {
 
 impl SegmentTranscriber {
     fn new() -> AppResult<Self> {
-        let (asr, silero) = (models::preferred_stt_asset(), models::asset("silero-vad").expect("catalog"));
+        let (asr, silero) = (
+            models::preferred_stt_asset(),
+            models::asset("silero-vad").expect("catalog"),
+        );
         if !asr.installed() || !silero.installed() {
             return Err(AppError::invalid("Для расшифровки нужна модель распознавания речи — скачайте её в Настройках → Голос"));
         }
-        Ok(SegmentTranscriber { vad: vad::Vad::new(&silero.path())?, out: Vec::new(), pending: Vec::with_capacity(512) })
+        Ok(SegmentTranscriber {
+            vad: vad::Vad::new(&silero.path())?,
+            out: Vec::new(),
+            pending: Vec::with_capacity(512),
+        })
     }
 
-    fn push(&mut self, chunk: &[f32], recognise: &mut impl FnMut(&[f32]) -> AppResult<stt::Transcript>) -> AppResult<()> {
+    fn push(
+        &mut self,
+        chunk: &[f32],
+        recognise: &mut impl FnMut(&[f32]) -> AppResult<stt::Transcript>,
+    ) -> AppResult<()> {
         for ev in self.vad.push(chunk) {
             if let vad::VadEvent::Ended(seg) = ev {
                 let start = self.vad.last_segment_start as f64 / 16_000.0;
@@ -1547,7 +1790,11 @@ impl SegmentTranscriber {
         Ok(())
     }
 
-    fn feed(&mut self, mut samples: &[f32], recognise: &mut impl FnMut(&[f32]) -> AppResult<stt::Transcript>) -> AppResult<()> {
+    fn feed(
+        &mut self,
+        mut samples: &[f32],
+        recognise: &mut impl FnMut(&[f32]) -> AppResult<stt::Transcript>,
+    ) -> AppResult<()> {
         if !self.pending.is_empty() {
             let need = (512 - self.pending.len()).min(samples.len());
             self.pending.extend_from_slice(&samples[..need]);
@@ -1568,7 +1815,10 @@ impl SegmentTranscriber {
 
     /// Flush the last partial frame and two seconds of silence, which ends a
     /// phrase still open at the end of the recording.
-    fn finish(mut self, recognise: &mut impl FnMut(&[f32]) -> AppResult<stt::Transcript>) -> AppResult<Vec<(f64, f64, String)>> {
+    fn finish(
+        mut self,
+        recognise: &mut impl FnMut(&[f32]) -> AppResult<stt::Transcript>,
+    ) -> AppResult<Vec<(f64, f64, String)>> {
         let rest = std::mem::take(&mut self.pending);
         if !rest.is_empty() {
             self.push(&rest, recognise)?;
@@ -1587,8 +1837,12 @@ mod key_tests {
     #[test]
     fn live_speech_fallback_requires_both_local_assets() {
         assert!(super::local_speech_ready(|_| true));
-        assert!(super::local_speech_ready(|id| id == "gigaam-v4" || id == "silero-vad"));
-        assert!(super::local_speech_ready(|id| id == "gigaam-v3" || id == "silero-vad"));
+        assert!(super::local_speech_ready(
+            |id| id == "gigaam-v4" || id == "silero-vad"
+        ));
+        assert!(super::local_speech_ready(
+            |id| id == "gigaam-v3" || id == "silero-vad"
+        ));
         assert!(!super::local_speech_ready(|id| id == "gigaam-v4"));
         assert!(!super::local_speech_ready(|id| id == "silero-vad"));
         assert!(!super::local_speech_ready(|_| false));
@@ -1627,10 +1881,18 @@ mod key_tests {
     #[test]
     fn only_a_microphone_that_did_not_open_triggers_the_audio_probe() {
         use super::{is_mic_failure, AppError};
-        assert!(is_mic_failure(&AppError::Platform("Не удалось открыть микрофон: Failed to initialize audio client".into())));
-        assert!(is_mic_failure(&AppError::Timeout("Микрофон «fifine» не отвечает".into())));
-        assert!(is_mic_failure(&AppError::Timeout("Это аудиоустройство всё ещё не ответило".into())));
-        assert!(!is_mic_failure(&AppError::InvalidInput("Голосовой режим выключен в настройках".into())));
+        assert!(is_mic_failure(&AppError::Platform(
+            "Не удалось открыть микрофон: Failed to initialize audio client".into()
+        )));
+        assert!(is_mic_failure(&AppError::Timeout(
+            "Микрофон «fifine» не отвечает".into()
+        )));
+        assert!(is_mic_failure(&AppError::Timeout(
+            "Это аудиоустройство всё ещё не ответило".into()
+        )));
+        assert!(!is_mic_failure(&AppError::InvalidInput(
+            "Голосовой режим выключен в настройках".into()
+        )));
         assert!(!is_mic_failure(&AppError::Network("ElevenLabs".into())));
     }
 
@@ -1649,10 +1911,17 @@ mod key_tests {
 
     #[test]
     fn old_session_finishing_cannot_remove_a_new_microphone_session() {
-        let slot=super::Mutex::new(Some(super::Session {id:2,engine:"local".into(),input_device:String::new(),output_device:String::new(),cancel:Default::default(),ctl:None}));
-        assert!(!super::finish_session(&slot,1));
-        assert_eq!(slot.lock().as_ref().map(|s|s.id),Some(2));
-        assert!(super::finish_session(&slot,2));
+        let slot = super::Mutex::new(Some(super::Session {
+            id: 2,
+            engine: "local".into(),
+            input_device: String::new(),
+            output_device: String::new(),
+            cancel: Default::default(),
+            ctl: None,
+        }));
+        assert!(!super::finish_session(&slot, 1));
+        assert_eq!(slot.lock().as_ref().map(|s| s.id), Some(2));
+        assert!(super::finish_session(&slot, 2));
         assert!(slot.lock().is_none());
     }
     #[test]
@@ -1660,7 +1929,10 @@ mod key_tests {
         let url = "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime";
         assert!(!reusable_voice_key("https://api.deepseek.com", url));
         assert!(!reusable_voice_key("", url));
-        assert!(reusable_voice_key("https://dashscope-intl.aliyuncs.com", url));
+        assert!(reusable_voice_key(
+            "https://dashscope-intl.aliyuncs.com",
+            url
+        ));
         assert!(!reusable_voice_key("https://dashscope.aliyuncs.com", url));
     }
 }

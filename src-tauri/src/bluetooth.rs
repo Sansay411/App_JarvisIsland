@@ -106,7 +106,12 @@ fn drain_per_hour(samples: &[(i64, u8)], minutes_left: Option<u32>) -> Option<f3
 
 impl Bluetooth {
     pub fn new(app: AppHandle) -> Arc<Self> {
-        Arc::new(Bluetooth { app, pods: PodsWatch::default(), state: Mutex::new(State::default()), wake: Mutex::new(None) })
+        Arc::new(Bluetooth {
+            app,
+            pods: PodsWatch::default(),
+            state: Mutex::new(State::default()),
+            wake: Mutex::new(None),
+        })
     }
 
     /// Read the devices now and then every so often, on a thread of its own.
@@ -114,25 +119,27 @@ impl Bluetooth {
         let me = Arc::clone(self);
         let (tx, rx) = mpsc::channel::<()>();
         *self.wake.lock() = Some(tx);
-        let started = std::thread::Builder::new().name("bluetooth".into()).spawn(move || {
-            #[cfg(windows)]
-            crate::platform::com::ensure_mta();
-            loop {
-                let busy = me.refresh();
-                // While headphones are on, often: the buds' adverts change by
-                // the second. Otherwise a slow look for new connections.
-                let every = match (busy, cfg!(target_os = "macos")) {
-                    (true, false) => Duration::from_secs(5),
-                    (true, true) => Duration::from_secs(30),
-                    (false, false) => Duration::from_secs(20),
-                    (false, true) => Duration::from_secs(90),
-                };
-                match rx.recv_timeout(every) {
-                    Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        let started = std::thread::Builder::new()
+            .name("bluetooth".into())
+            .spawn(move || {
+                #[cfg(windows)]
+                crate::platform::com::ensure_mta();
+                loop {
+                    let busy = me.refresh();
+                    // While headphones are on, often: the buds' adverts change by
+                    // the second. Otherwise a slow look for new connections.
+                    let every = match (busy, cfg!(target_os = "macos")) {
+                        (true, false) => Duration::from_secs(5),
+                        (true, true) => Duration::from_secs(30),
+                        (false, false) => Duration::from_secs(20),
+                        (false, true) => Duration::from_secs(90),
+                    };
+                    match rx.recv_timeout(every) {
+                        Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
                 }
-            }
-        });
+            });
         if let Err(e) = started {
             tracing::warn!("bluetooth watcher not started: {e}");
         }
@@ -154,7 +161,10 @@ impl Bluetooth {
             return;
         }
         let store = &self.app.state::<AppState>().store;
-        if let Some(saved) = store.kv_get(HISTORY_KEY).and_then(|j| serde_json::from_str::<HashMap<String, VecDeque<(i64, u8)>>>(&j).ok()) {
+        if let Some(saved) = store
+            .kv_get(HISTORY_KEY)
+            .and_then(|j| serde_json::from_str::<HashMap<String, VecDeque<(i64, u8)>>>(&j).ok())
+        {
             st.history = saved;
         }
     }
@@ -164,7 +174,13 @@ impl Bluetooth {
             return;
         }
         if let Ok(json) = serde_json::to_string(&st.history) {
-            if self.app.state::<AppState>().store.kv_set(HISTORY_KEY, &json).is_ok() {
+            if self
+                .app
+                .state::<AppState>()
+                .store
+                .kv_set(HISTORY_KEY, &json)
+                .is_ok()
+            {
                 st.history_saved_at = now;
                 st.history_dirty = false;
             }
@@ -181,7 +197,10 @@ impl Bluetooth {
             }
         };
         // Apple headphones say more about themselves in their adverts.
-        let apple = raw.iter().find(|d| d.connected && d.vid == bt::APPLE && bt::apple_model(d.pid).is_some()).map(|d| d.pid);
+        let apple = raw
+            .iter()
+            .find(|d| d.connected && d.vid == bt::APPLE && bt::apple_model(d.pid).is_some())
+            .map(|d| d.pid);
         self.pods.watch(apple);
         let advert = self.pods.latest();
         let output = default_output().unwrap_or_default();
@@ -191,7 +210,9 @@ impl Bluetooth {
         self.load_history(&mut st);
         let mut views = Vec::with_capacity(raw.len());
         for mut d in raw {
-            if let Some(a) = advert.filter(|a| d.connected && d.vid == bt::APPLE && a.model == d.pid) {
+            if let Some(a) =
+                advert.filter(|a| d.connected && d.vid == bt::APPLE && a.model == d.pid)
+            {
                 if let Some(single) = a.single {
                     d.battery = single.level.or(d.battery);
                 } else {
@@ -205,7 +226,9 @@ impl Bluetooth {
             let history = st.history.entry(d.id.clone()).or_default();
             if d.connected {
                 if let Some(level) = level {
-                    let fresh = history.back().is_none_or(|(t, l)| *l != level || now - t >= SAMPLE_EVERY_MS);
+                    let fresh = history
+                        .back()
+                        .is_none_or(|(t, l)| *l != level || now - t >= SAMPLE_EVERY_MS);
                     if fresh {
                         history.push_back((now, level));
                         st.history_dirty = true;
@@ -218,7 +241,14 @@ impl Bluetooth {
             }
             let samples: Vec<(i64, u8)> = history.iter().copied().collect();
             let audio_output = d.connected && d.is_audio() && plays_through(&output, &d.name);
-            let mut view = BtView { device: d, audio_output, history: samples, minutes_left: None, drain_per_hour: None, updated_at: now };
+            let mut view = BtView {
+                device: d,
+                audio_output,
+                history: samples,
+                minutes_left: None,
+                drain_per_hour: None,
+                updated_at: now,
+            };
             if view.device.connected && !view.charging() {
                 view.minutes_left = bt::minutes_left(&view.history, now);
                 view.drain_per_hour = drain_per_hour(&view.history, view.minutes_left);
@@ -227,10 +257,20 @@ impl Bluetooth {
         }
         views.sort_by_key(rank);
         self.warn_low(&mut st, &views);
-        let busy = views.iter().any(|v| v.device.connected && v.device.is_audio());
+        let busy = views
+            .iter()
+            .any(|v| v.device.connected && v.device.is_audio());
         // `updated_at` moves every time: compare without it.
         let same = st.devices.len() == views.len()
-            && st.devices.iter().zip(&views).all(|(a, b)| BtView { updated_at: 0, ..a.clone() } == BtView { updated_at: 0, ..b.clone() });
+            && st.devices.iter().zip(&views).all(|(a, b)| {
+                BtView {
+                    updated_at: 0,
+                    ..a.clone()
+                } == BtView {
+                    updated_at: 0,
+                    ..b.clone()
+                }
+            });
         st.devices = views;
         self.save_history(&mut st, now);
         if !same {
@@ -241,18 +281,32 @@ impl Bluetooth {
 
     /// Say once when connected headphones fall to 20 % and to 10 %.
     fn warn_low(&self, st: &mut State, views: &[BtView]) {
-        for v in views.iter().filter(|v| v.device.connected && v.device.is_audio()) {
-            let Some(level) = v.device.level() else { continue };
+        for v in views
+            .iter()
+            .filter(|v| v.device.connected && v.device.is_audio())
+        {
+            let Some(level) = v.device.level() else {
+                continue;
+            };
             let warned = st.warned.get(&v.device.id).copied().unwrap_or(100);
             if level > 30 || v.charging() {
                 st.warned.remove(&v.device.id);
                 continue;
             }
-            let step = if level <= 10 { 10 } else if level <= 20 { 20 } else { continue };
+            let step = if level <= 10 {
+                10
+            } else if level <= 20 {
+                20
+            } else {
+                continue;
+            };
             if step < warned {
                 st.warned.insert(v.device.id.clone(), step);
                 tracing::info!(name = %v.device.name, level, "bluetooth: headphones running low");
-                let _ = self.app.emit(EVT_LOW, serde_json::json!({ "name": v.device.name, "level": level }));
+                let _ = self.app.emit(
+                    EVT_LOW,
+                    serde_json::json!({ "name": v.device.name, "level": level }),
+                );
             }
         }
     }
@@ -260,10 +314,16 @@ impl Bluetooth {
 
 /// One spoken line about the headphones' charge for the voice and the chat.
 pub fn describe(views: &[BtView]) -> String {
-    let Some(v) = views.iter().find(|v| v.device.connected && v.device.is_audio()) else {
+    let Some(v) = views
+        .iter()
+        .find(|v| v.device.connected && v.device.is_audio())
+    else {
         return match views.iter().find(|v| v.device.is_audio()) {
             Some(v) => match v.device.battery {
-                Some(b) => format!("{} сейчас не подключены, в последний раз было {b} %.", v.device.name),
+                Some(b) => format!(
+                    "{} сейчас не подключены, в последний раз было {b} %.",
+                    v.device.name
+                ),
                 None => format!("{} сейчас не подключены.", v.device.name),
             },
             None => "Наушников с Bluetooth не вижу.".into(),
@@ -271,9 +331,27 @@ pub fn describe(views: &[BtView]) -> String {
     };
     let d = &v.device;
     let part = |label: &str, p: Option<bt::BtPart>| {
-        p.and_then(|p| p.level.map(|l| format!("{label} {l} %{}", if p.charging { ", заряжается" } else { "" })))
+        p.and_then(|p| {
+            p.level.map(|l| {
+                format!(
+                    "{label} {l} %{}",
+                    if p.charging {
+                        ", заряжается"
+                    } else {
+                        ""
+                    }
+                )
+            })
+        })
     };
-    let parts: Vec<String> = [part("левый", d.left), part("правый", d.right), part("кейс", d.case_part)].into_iter().flatten().collect();
+    let parts: Vec<String> = [
+        part("левый", d.left),
+        part("правый", d.right),
+        part("кейс", d.case_part),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let mut line = if !parts.is_empty() {
         format!("{}: {}.", d.name, parts.join(", "))
     } else if let Some(b) = d.battery {
@@ -282,7 +360,10 @@ pub fn describe(views: &[BtView]) -> String {
         format!("{} подключены, но заряд они не сообщают.", d.name)
     };
     if let Some(m) = v.minutes_left {
-        line.push_str(&format!(" Хватит примерно на {}.", crate::util::human_minutes(m)));
+        line.push_str(&format!(
+            " Хватит примерно на {}.",
+            crate::util::human_minutes(m)
+        ));
     }
     line
 }
@@ -294,7 +375,13 @@ mod tests {
 
     fn view(name: &str, connected: bool, kind: &'static str) -> BtView {
         BtView {
-            device: BtDevice { id: name.into(), name: name.into(), kind, connected, ..Default::default() },
+            device: BtDevice {
+                id: name.into(),
+                name: name.into(),
+                kind,
+                connected,
+                ..Default::default()
+            },
             audio_output: false,
             history: Vec::new(),
             minutes_left: None,
@@ -305,7 +392,10 @@ mod tests {
 
     #[test]
     fn the_output_device_name_carries_the_headphones() {
-        assert!(plays_through("Наушники (AirPods Pro🔥 - Find My)", "AirPods Pro🔥 - Find My"));
+        assert!(plays_through(
+            "Наушники (AirPods Pro🔥 - Find My)",
+            "AirPods Pro🔥 - Find My"
+        ));
         assert!(plays_through("Headphones (WH-1000XM5)", "WH-1000XM5"));
         assert!(!plays_through("Динамики (Realtek(R) Audio)", "WH-1000XM5"));
         assert!(!plays_through("Динамики", ""));
@@ -313,18 +403,35 @@ mod tests {
 
     #[test]
     fn playing_headphones_come_first() {
-        let mut v = [view("Mouse", true, "mouse"), view("Old", false, "headphones"), view("Buds", true, "earbuds")];
+        let mut v = [
+            view("Mouse", true, "mouse"),
+            view("Old", false, "headphones"),
+            view("Buds", true, "earbuds"),
+        ];
         v[2].audio_output = true;
         v.sort_by_key(rank);
-        assert_eq!(v.iter().map(|v| v.device.name.as_str()).collect::<Vec<_>>(), ["Buds", "Mouse", "Old"]);
+        assert_eq!(
+            v.iter().map(|v| v.device.name.as_str()).collect::<Vec<_>>(),
+            ["Buds", "Mouse", "Old"]
+        );
     }
 
     #[test]
     fn describes_buds_case_and_time_left() {
         let mut v = view("AirPods", true, "earbuds");
-        v.device.left = Some(BtPart { level: Some(90), ..Default::default() });
-        v.device.right = Some(BtPart { level: Some(80), charging: true, ..Default::default() });
-        v.device.case_part = Some(BtPart { level: Some(40), ..Default::default() });
+        v.device.left = Some(BtPart {
+            level: Some(90),
+            ..Default::default()
+        });
+        v.device.right = Some(BtPart {
+            level: Some(80),
+            charging: true,
+            ..Default::default()
+        });
+        v.device.case_part = Some(BtPart {
+            level: Some(40),
+            ..Default::default()
+        });
         v.minutes_left = Some(150);
         assert_eq!(describe(&[v]), "AirPods: левый 90 %, правый 80 %, заряжается, кейс 40 %. Хватит примерно на 2 ч 30 мин.");
         let mut plain = view("WH-1000XM5", true, "headphones");
@@ -332,7 +439,10 @@ mod tests {
         assert_eq!(describe(&[plain]), "WH-1000XM5: 55 %.");
         let mut away = view("WH-1000XM5", false, "headphones");
         away.device.battery = Some(30);
-        assert_eq!(describe(&[away]), "WH-1000XM5 сейчас не подключены, в последний раз было 30 %.");
+        assert_eq!(
+            describe(&[away]),
+            "WH-1000XM5 сейчас не подключены, в последний раз было 30 %."
+        );
         assert_eq!(describe(&[]), "Наушников с Bluetooth не вижу.");
     }
 }

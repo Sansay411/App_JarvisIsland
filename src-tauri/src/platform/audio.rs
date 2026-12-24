@@ -6,8 +6,8 @@ use windows::core::{Interface, GUID};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
-    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    eConsole, eRender, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2,
+    IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
@@ -130,7 +130,9 @@ fn sessions() -> AppResult<Vec<(u32, ISimpleAudioVolume)>> {
         let mut out = Vec::new();
         for i in 0..en.GetCount()? {
             let ctl = en.GetSession(i)?;
-            let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+            let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else {
+                continue;
+            };
             // The system-sounds session has PID 0 and is not an application.
             if ctl2.IsSystemSoundsSession().is_ok() {
                 continue;
@@ -213,19 +215,28 @@ pub fn duck(factor: f32) -> AppResult<Vec<Ducked>> {
             if ctl.GetState().ok() != Some(AudioSessionStateActive) {
                 continue;
             }
-            let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+            let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else {
+                continue;
+            };
             let pid = ctl2.GetProcessId().unwrap_or(0);
             if pid == 0 || pid == own || ctl2.IsSystemSoundsSession().is_ok() {
                 continue;
             }
-            let Ok(simple) = ctl.cast::<ISimpleAudioVolume>() else { continue };
+            let Ok(simple) = ctl.cast::<ISimpleAudioVolume>() else {
+                continue;
+            };
             let original = simple.GetMasterVolume()?;
             let ducked = ducked_level(original, factor);
             if original <= 0.01 || simple.GetMute()?.as_bool() {
                 continue;
             }
             simple.SetMasterVolume(ducked, &GUID::zeroed())?;
-            out.push(Ducked { pid, process: process_name(pid).unwrap_or_default(), original, ducked });
+            out.push(Ducked {
+                pid,
+                process: process_name(pid).unwrap_or_default(),
+                original,
+                ducked,
+            });
         }
     }
     Ok(out)
@@ -239,8 +250,18 @@ pub fn unduck(list: &[Ducked], by_name: bool) -> AppResult<()> {
         return Ok(());
     }
     for (pid, simple) in sessions()? {
-        let name = if by_name { process_name(pid).unwrap_or_default().to_lowercase() } else { String::new() };
-        let Some(d) = list.iter().find(|d| if by_name { !name.is_empty() && d.process.to_lowercase() == name } else { d.pid == pid }) else {
+        let name = if by_name {
+            process_name(pid).unwrap_or_default().to_lowercase()
+        } else {
+            String::new()
+        };
+        let Some(d) = list.iter().find(|d| {
+            if by_name {
+                !name.is_empty() && d.process.to_lowercase() == name
+            } else {
+                d.pid == pid
+            }
+        }) else {
             continue;
         };
         unsafe {

@@ -12,7 +12,11 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::store::{secrets, settings::{self, Settings}, Store};
+use crate::store::{
+    secrets,
+    settings::{self, Settings},
+    Store,
+};
 
 pub use openai::OpenAiCompatible;
 
@@ -35,7 +39,11 @@ impl KeyBinding {
 
 fn key_metadata(store: &Store, name: &str) -> AppResult<Option<String>> {
     store.with_conn(|conn| {
-        Ok(conn.query_row("SELECT value FROM kv WHERE key = ?1", [name], |row| row.get(0)).optional()?)
+        Ok(conn
+            .query_row("SELECT value FROM kv WHERE key = ?1", [name], |row| {
+                row.get(0)
+            })
+            .optional()?)
     })
 }
 
@@ -54,10 +62,16 @@ fn read_llm_key_binding(store: &Store) -> AppResult<(Option<String>, String)> {
     read_key_binding(store, secrets::get)
 }
 
-fn read_key_binding(store: &Store, read: impl FnOnce(&str) -> AppResult<Option<String>>) -> AppResult<(Option<String>, String)> {
+fn read_key_binding(
+    store: &Store,
+    read: impl FnOnce(&str) -> AppResult<Option<String>>,
+) -> AppResult<(Option<String>, String)> {
     let (slot, origin) = match stored_key_binding(store)? {
         Some(binding) => (binding.target(), binding.origin),
-        None => (secrets::LLM_API_KEY.into(), key_metadata(store, KEY_ORIGIN)?.unwrap_or_default()),
+        None => (
+            secrets::LLM_API_KEY.into(),
+            key_metadata(store, KEY_ORIGIN)?.unwrap_or_default(),
+        ),
     };
     Ok((read(&slot)?.filter(|k| !k.trim().is_empty()), origin))
 }
@@ -115,19 +129,22 @@ pub fn origin_of(base_url: &str) -> String {
 /// OpenAI-compatible servers commonly run without an API key).
 pub fn is_local_url(base_url: &str) -> bool {
     url::Url::parse(base_url.trim()).ok().is_some_and(|u| {
-        matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"))
-            || u.host_str().is_some_and(|h| h.ends_with(".local"))
+        matches!(
+            u.host_str(),
+            Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+        ) || u.host_str().is_some_and(|h| h.ends_with(".local"))
     })
 }
 
 pub fn is_loopback_url(base_url: &str) -> bool {
     url::Url::parse(base_url.trim()).ok().is_some_and(|u| {
-        matches!(u.scheme(), "http" | "https") && match u.host() {
-            Some(url::Host::Domain("localhost")) => true,
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            _ => false,
-        }
+        matches!(u.scheme(), "http" | "https")
+            && match u.host() {
+                Some(url::Host::Domain("localhost")) => true,
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                _ => false,
+            }
     })
 }
 
@@ -139,14 +156,19 @@ pub const OLLAMA_OFFLINE_KEEP_ALIVE: &str = "15m";
 /// local server on another port (notably LM Studio) is intentionally not
 /// treated as Ollama: it does not accept Ollama's `keep_alive` extension.
 pub fn is_ollama_url(base_url: &str) -> bool {
-    url::Url::parse(base_url.trim()).ok().is_some_and(|u| {
-        is_local_url(base_url) && u.port_or_known_default() == Some(11434)
-    })
+    url::Url::parse(base_url.trim())
+        .ok()
+        .is_some_and(|u| is_local_url(base_url) && u.port_or_known_default() == Some(11434))
 }
 
 /// Resolve the optional API key for `base_url`, checking its saved origin so
 /// a saved key never leaks to a different origin.
-pub fn resolve_key_for_url(preset_id: &str, base_url: &str, store: &Store, require_for_remote: bool) -> AppResult<Option<String>> {
+pub fn resolve_key_for_url(
+    preset_id: &str,
+    base_url: &str,
+    store: &Store,
+    require_for_remote: bool,
+) -> AppResult<Option<String>> {
     let preset = settings::preset(preset_id);
     if !preset.needs_key {
         return Ok(None);
@@ -166,7 +188,9 @@ pub fn resolve_key_for_url(preset_id: &str, base_url: &str, store: &Store, requi
         (Some(k), Some(owner)) if owner == origin => Ok(Some(k)),
         (_, _) if preset.id == "custom" && is_local_url(base_url) => Ok(None),
         (None, _) if !require_for_remote => Ok(None),
-        (None, _) => Err(AppError::invalid("Добавьте API-ключ провайдера в настройках")),
+        (None, _) => Err(AppError::invalid(
+            "Добавьте API-ключ провайдера в настройках",
+        )),
         (Some(_), Some(_owner)) if !require_for_remote => Ok(None),
         (Some(_), Some(owner)) => Err(AppError::invalid(format!(
             "Сохранённый ключ относится к {owner}. Добавьте ключ для {origin} в настройках"
@@ -190,23 +214,39 @@ pub fn client_from_settings(s: &Settings, store: &Store) -> AppResult<OpenAiComp
     {
         return Err(AppError::invalid("Локальный режим требует адрес модели на этом компьютере, например http://localhost:11434/v1"));
     }
-    if s.provider.mode == "own" && matches!(s.provider.preset.as_str(), "auto" | "jarvis-cloud" | "ollama" | "lmstudio") {
-        return Err(AppError::invalid("Выберите провайдера для режима «Свои ключи»"));
+    if s.provider.mode == "own"
+        && matches!(
+            s.provider.preset.as_str(),
+            "auto" | "jarvis-cloud" | "ollama" | "lmstudio"
+        )
+    {
+        return Err(AppError::invalid(
+            "Выберите провайдера для режима «Свои ключи»",
+        ));
     }
     if s.provider.preset == "auto" {
         let key = gemini::key();
         let preset = settings::preset(auto_preset(key.is_some()));
-        return Ok(OpenAiCompatible::new(preset.base_url.into(), key, preset.default_model.into(), false, s.provider.temperature));
+        return Ok(OpenAiCompatible::new(
+            preset.base_url.into(),
+            key,
+            preset.default_model.into(),
+            false,
+            s.provider.temperature,
+        ));
     }
     let preset = settings::preset(&s.provider.preset);
     let base_url = s.provider.effective_base_url();
     if base_url.is_empty() {
-        return Err(AppError::invalid("Укажите адрес API провайдера в настройках"));
+        return Err(AppError::invalid(
+            "Укажите адрес API провайдера в настройках",
+        ));
     }
     if s.provider.model.trim().is_empty() {
         return Err(AppError::invalid("Укажите модель в настройках"));
     }
-    if preset.id == "deepseek" && s.provider.mode != "own" && s.provider.base_url.trim().is_empty() {
+    if preset.id == "deepseek" && s.provider.mode != "own" && s.provider.base_url.trim().is_empty()
+    {
         let (key, _) = llm_key_binding(store)?;
         if key.is_none() {
             // DeepSeek without an own key (installs from before Jarvis
@@ -221,16 +261,29 @@ pub fn client_from_settings(s: &Settings, store: &Store) -> AppResult<OpenAiComp
         }
     }
     let key = resolve_key_for_url(&s.provider.preset, &base_url, store, true)?;
-    Ok(OpenAiCompatible::new(base_url, key, s.provider.model.trim().to_string(), preset.dashscope, s.provider.temperature))
+    Ok(OpenAiCompatible::new(
+        base_url,
+        key,
+        s.provider.model.trim().to_string(),
+        preset.dashscope,
+        s.provider.temperature,
+    ))
 }
 
 fn auto_preset(has_gemini_key: bool) -> &'static str {
-    if has_gemini_key { "gemini" } else { "jarvis-cloud" }
+    if has_gemini_key {
+        "gemini"
+    } else {
+        "jarvis-cloud"
+    }
 }
 
 pub fn use_auto_provider(s: &mut Settings) {
     if s.provider.mode.is_empty() {
-        s.provider = settings::ProviderSettings { temperature: s.provider.temperature, ..Default::default() };
+        s.provider = settings::ProviderSettings {
+            temperature: s.provider.temperature,
+            ..Default::default()
+        };
     }
 }
 
@@ -239,12 +292,28 @@ pub fn use_auto_provider(s: &mut Settings) {
 /// the step. Cancels and request problems a backup wouldn't fix are not.
 pub fn unavailable(e: &AppError) -> bool {
     match e {
-        AppError::RateLimited(_) | AppError::CloudLimit(_) | AppError::Network(_) | AppError::Timeout(_) => true,
+        AppError::RateLimited(_)
+        | AppError::CloudLimit(_)
+        | AppError::Network(_)
+        | AppError::Timeout(_) => true,
         AppError::Provider(m) => {
             let m = m.to_lowercase();
-            ["ключ", "временно", "средств", "лимит", "не найдены", "недоступ", "high demand", "quota", "exhausted", "overloaded", "429", "rate limit"]
-                .iter()
-                .any(|k| m.contains(k))
+            [
+                "ключ",
+                "временно",
+                "средств",
+                "лимит",
+                "не найдены",
+                "недоступ",
+                "high demand",
+                "quota",
+                "exhausted",
+                "overloaded",
+                "429",
+                "rate limit",
+            ]
+            .iter()
+            .any(|k| m.contains(k))
         }
         _ => false,
     }
@@ -252,24 +321,40 @@ pub fn unavailable(e: &AppError) -> bool {
 
 pub(crate) fn can_fallback(s: &Settings, client: &OpenAiCompatible, error: &AppError) -> bool {
     unavailable(error)
-        || (s.provider.preset == "auto" && gemini::is_gemini_url(&client.base_url)
+        || (s.provider.preset == "auto"
+            && gemini::is_gemini_url(&client.base_url)
             && matches!(error, AppError::Provider(_) | AppError::Unsupported(_)))
 }
 
-pub(crate) fn gemini_vision_client(active: &OpenAiCompatible, vision_model: &str) -> Option<OpenAiCompatible> {
+pub(crate) fn gemini_vision_client(
+    active: &OpenAiCompatible,
+    vision_model: &str,
+) -> Option<OpenAiCompatible> {
     gemini::is_gemini_url(&active.base_url).then(|| {
-        if vision_model.is_empty() { active.clone() } else { active.with_model(vision_model) }
+        if vision_model.is_empty() {
+            active.clone()
+        } else {
+            active.with_model(vision_model)
+        }
     })
 }
 
 pub(crate) fn vision_model(settings: &Settings) -> &str {
-    if settings.provider.preset == "auto" { "" } else { settings.provider.vision_model.trim() }
+    if settings.provider.preset == "auto" {
+        ""
+    } else {
+        settings.provider.vision_model.trim()
+    }
 }
 
 /// Clients for the backup models in `s.provider.fallbacks`, in order:
 /// each built like the main one (so keys stay bound to their origins),
 /// skipping the ones that can't be built and the main model itself.
-pub fn fallback_clients(s: &Settings, store: &Store, primary: &OpenAiCompatible) -> Vec<(String, OpenAiCompatible)> {
+pub fn fallback_clients(
+    s: &Settings,
+    store: &Store,
+    primary: &OpenAiCompatible,
+) -> Vec<(String, OpenAiCompatible)> {
     let mut out: Vec<(String, OpenAiCompatible)> = Vec::new();
     if s.local_mode() || s.provider.mode == "cloud" {
         return out;
@@ -278,7 +363,13 @@ pub fn fallback_clients(s: &Settings, store: &Store, primary: &OpenAiCompatible)
     if s.provider.preset == "auto" {
         let cloud = settings::preset("jarvis-cloud");
         if !compact_offline && primary.base_url != cloud.base_url {
-            let client = OpenAiCompatible::new(cloud.base_url.into(), None, cloud.default_model.into(), false, s.provider.temperature);
+            let client = OpenAiCompatible::new(
+                cloud.base_url.into(),
+                None,
+                cloud.default_model.into(),
+                false,
+                s.provider.temperature,
+            );
             out.push(("Jarvis Cloud".into(), client));
         }
         return out;
@@ -288,7 +379,11 @@ pub fn fallback_clients(s: &Settings, store: &Store, primary: &OpenAiCompatible)
         if preset.id != fb.preset {
             continue;
         }
-        let model = if fb.model.trim().is_empty() { preset.default_model.to_string() } else { fb.model.trim().to_string() };
+        let model = if fb.model.trim().is_empty() {
+            preset.default_model.to_string()
+        } else {
+            fb.model.trim().to_string()
+        };
         if model.is_empty() {
             continue;
         }
@@ -301,17 +396,33 @@ pub fn fallback_clients(s: &Settings, store: &Store, primary: &OpenAiCompatible)
         }
         alt.provider.preset = preset.id.to_string();
         // The main provider's own URL override applies to its other models.
-        alt.provider.base_url = if preset.id == s.provider.preset { s.provider.base_url.clone() } else { String::new() };
+        alt.provider.base_url = if preset.id == s.provider.preset {
+            s.provider.base_url.clone()
+        } else {
+            String::new()
+        };
         alt.provider.model = model.clone();
         alt.provider.vision_model = String::new();
         if compact_offline && !is_local_url(&alt.provider.effective_base_url()) {
             continue;
         }
-        let Ok(c) = client_from_settings(&alt, store) else { continue };
-        if (c.base_url == primary.base_url && c.model == primary.model) || out.iter().any(|(_, o)| o.base_url == c.base_url && o.model == c.model) {
+        let Ok(c) = client_from_settings(&alt, store) else {
+            continue;
+        };
+        if (c.base_url == primary.base_url && c.model == primary.model)
+            || out
+                .iter()
+                .any(|(_, o)| o.base_url == c.base_url && o.model == c.model)
+        {
             continue;
         }
-        let label = preset.label.split(['—', '(']).next().unwrap_or(preset.label).trim().to_string();
+        let label = preset
+            .label
+            .split(['—', '('])
+            .next()
+            .unwrap_or(preset.label)
+            .trim()
+            .to_string();
         out.push((format!("{label}: {model}"), c));
     }
     out
@@ -333,10 +444,17 @@ mod tests {
             vault.borrow_mut().remove(slot);
             Ok(())
         };
-        let read = || read_key_binding(&store, |slot| Ok(vault.borrow().get(slot).cloned())).unwrap();
+        let read =
+            || read_key_binding(&store, |slot| Ok(vault.borrow().get(slot).cloned())).unwrap();
         replace_key_binding(&store, "https://old.example/v1", "old", write, delete).unwrap();
-        assert!(replace_key_binding(&store, "https://new.example/v1", "new",
-            |_, _| Err(AppError::Storage("credential rejected".into())), delete).is_err());
+        assert!(replace_key_binding(
+            &store,
+            "https://new.example/v1",
+            "new",
+            |_, _| Err(AppError::Storage("credential rejected".into())),
+            delete
+        )
+        .is_err());
         assert_eq!(read(), (Some("old".into()), "https://old.example".into()));
         replace_key_binding(&store, "https://new.example/v1", "new", write, delete).unwrap();
         assert_eq!(read(), (Some("new".into()), "https://new.example".into()));
@@ -364,11 +482,21 @@ mod tests {
         settings.provider.preset = "ollama".into();
         settings.provider.model = "jarvis-qwen3.5:2b".into();
         settings.provider.fallbacks = vec![
-            crate::store::settings::FallbackModel { preset: "jarvis-cloud".into(), model: String::new() },
-            crate::store::settings::FallbackModel { preset: "ollama".into(), model: "qwen3.5:2b".into() },
+            crate::store::settings::FallbackModel {
+                preset: "jarvis-cloud".into(),
+                model: String::new(),
+            },
+            crate::store::settings::FallbackModel {
+                preset: "ollama".into(),
+                model: "qwen3.5:2b".into(),
+            },
         ];
         let primary = super::client_from_settings(&settings, &store).unwrap();
-        assert!(super::can_fallback(&settings, &primary, &AppError::Network("Ollama unavailable".into())));
+        assert!(super::can_fallback(
+            &settings,
+            &primary,
+            &AppError::Network("Ollama unavailable".into())
+        ));
         let backups = super::fallback_clients(&settings, &store, &primary);
         assert_eq!(backups.len(), 1);
         assert_eq!(backups[0].1.model, "qwen3.5:2b");
@@ -381,15 +509,26 @@ mod tests {
         assert_eq!(super::auto_preset(false), "jarvis-cloud");
         let store = crate::store::Store::in_memory().unwrap();
         let settings = crate::store::settings::Settings::default();
-        let primary = super::OpenAiCompatible::new(super::gemini::OPENAI_BASE.into(), None, "gemini-3.1-flash-lite".into(), false, 0.3);
+        let primary = super::OpenAiCompatible::new(
+            super::gemini::OPENAI_BASE.into(),
+            None,
+            "gemini-3.1-flash-lite".into(),
+            false,
+            0.3,
+        );
         let backups = super::fallback_clients(&settings, &store, &primary);
         assert_eq!(backups.len(), 1);
         assert_eq!(backups[0].1.base_url, crate::cloud::API);
         assert!(super::fallback_clients(&settings, &store, &backups[0].1).is_empty());
-        let bad_schema = crate::error::AppError::Provider("Запрос отклонён (HTTP 400): invalid schema".into());
+        let bad_schema =
+            crate::error::AppError::Provider("Запрос отклонён (HTTP 400): invalid schema".into());
         assert!(super::can_fallback(&settings, &primary, &bad_schema));
         assert!(!super::can_fallback(&settings, &backups[0].1, &bad_schema));
-        assert!(!super::can_fallback(&settings, &primary, &crate::error::AppError::Cancelled));
+        assert!(!super::can_fallback(
+            &settings,
+            &primary,
+            &crate::error::AppError::Cancelled
+        ));
     }
 
     #[test]
@@ -403,12 +542,23 @@ mod tests {
 
     #[test]
     fn crop_analysis_only_uses_the_active_gemini_client() {
-        let client = |base: &str| super::OpenAiCompatible::new(base.into(), None, "default".into(), false, 0.3);
-        assert!(super::gemini_vision_client(&client("http://localhost:11434/v1"), "local-vision").is_none());
+        let client = |base: &str| {
+            super::OpenAiCompatible::new(base.into(), None, "default".into(), false, 0.3)
+        };
+        assert!(
+            super::gemini_vision_client(&client("http://localhost:11434/v1"), "local-vision")
+                .is_none()
+        );
         assert!(super::gemini_vision_client(&client(crate::cloud::API), "").is_none());
         let gemini = client(super::gemini::OPENAI_BASE);
-        assert_eq!(super::gemini_vision_client(&gemini, "").unwrap().model, "default");
-        assert_eq!(super::gemini_vision_client(&gemini, "other").unwrap().model, "other");
+        assert_eq!(
+            super::gemini_vision_client(&gemini, "").unwrap().model,
+            "default"
+        );
+        assert_eq!(
+            super::gemini_vision_client(&gemini, "other").unwrap().model,
+            "other"
+        );
     }
 
     #[test]
@@ -416,12 +566,20 @@ mod tests {
         use super::unavailable;
         use crate::error::AppError;
         assert!(unavailable(&AppError::RateLimited(20)));
-        assert!(unavailable(&AppError::Provider("Провайдер временно недоступен (HTTP 503)".into())));
-        assert!(unavailable(&AppError::Provider("Провайдер отклонил API-ключ. Проверьте ключ".into())));
-        assert!(unavailable(&AppError::Provider("Дневной лимит Jarvis Cloud исчерпан.".into())));
+        assert!(unavailable(&AppError::Provider(
+            "Провайдер временно недоступен (HTTP 503)".into()
+        )));
+        assert!(unavailable(&AppError::Provider(
+            "Провайдер отклонил API-ключ. Проверьте ключ".into()
+        )));
+        assert!(unavailable(&AppError::Provider(
+            "Дневной лимит Jarvis Cloud исчерпан.".into()
+        )));
         assert!(unavailable(&AppError::Network("reset".into())));
         assert!(!unavailable(&AppError::Cancelled));
-        assert!(!unavailable(&AppError::Provider("Модель «x» не поддерживает вызов инструментов".into())));
+        assert!(!unavailable(&AppError::Provider(
+            "Модель «x» не поддерживает вызов инструментов".into()
+        )));
     }
 
     #[test]
@@ -434,9 +592,21 @@ mod tests {
 
     #[test]
     fn origins() {
-        assert_eq!(origin_of("https://api.deepseek.com/v1"), "https://api.deepseek.com");
-        assert_eq!(origin_of("https://API.deepseek.com/v1/"), "https://api.deepseek.com");
-        assert_eq!(origin_of("http://localhost:11434/v1"), "http://localhost:11434");
-        assert_ne!(origin_of("https://api.openai.com/v1"), origin_of("https://api.deepseek.com/v1"));
+        assert_eq!(
+            origin_of("https://api.deepseek.com/v1"),
+            "https://api.deepseek.com"
+        );
+        assert_eq!(
+            origin_of("https://API.deepseek.com/v1/"),
+            "https://api.deepseek.com"
+        );
+        assert_eq!(
+            origin_of("http://localhost:11434/v1"),
+            "http://localhost:11434"
+        );
+        assert_ne!(
+            origin_of("https://api.openai.com/v1"),
+            origin_of("https://api.deepseek.com/v1")
+        );
     }
 }

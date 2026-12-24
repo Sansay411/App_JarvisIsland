@@ -50,8 +50,15 @@ fn at(d: NaiveDate, h: u32, m: u32) -> NaiveDateTime {
 /// Up to the next quarter hour.
 fn ceil_quarter(t: NaiveDateTime) -> NaiveDateTime {
     let extra = (15 - t.minute() % 15) % 15;
-    let t = t.with_second(0).and_then(|t| t.with_nanosecond(0)).unwrap_or(t);
-    if extra == 0 { t } else { t + Duration::minutes(extra as i64) }
+    let t = t
+        .with_second(0)
+        .and_then(|t| t.with_nanosecond(0))
+        .unwrap_or(t);
+    if extra == 0 {
+        t
+    } else {
+        t + Duration::minutes(extra as i64)
+    }
 }
 
 /// Free time of the day between 07:00 and 22:30, minus the busy spans.
@@ -76,7 +83,9 @@ pub fn free_slots(ctx: &DayContext) -> Vec<Slot> {
     if start < end {
         out.push((start, end));
     }
-    out.into_iter().filter(|(s, e)| *e - *s >= Duration::minutes(15)).collect()
+    out.into_iter()
+        .filter(|(s, e)| *e - *s >= Duration::minutes(15))
+        .collect()
 }
 
 /// Take `len` minutes from the first slot that fits inside `[from, to)`.
@@ -116,23 +125,61 @@ pub fn heuristic(ctx: &DayContext) -> Vec<Suggestion> {
     let has = |t: &str| ctx.tracks.iter().any(|x| x == t);
     let mut want: Vec<(String, i64, &str, NaiveDateTime, NaiveDateTime, &str)> = Vec::new();
     if has("projects") {
-        let name = ctx.project.clone().unwrap_or_else(|| "главный проект".into());
-        want.push((format!("Глубокая работа: {name}"), 90, "project", work_s, at(d, 13, 0), "Утром голова свежая — самое трудное сейчас."));
+        let name = ctx
+            .project
+            .clone()
+            .unwrap_or_else(|| "главный проект".into());
+        want.push((
+            format!("Глубокая работа: {name}"),
+            90,
+            "project",
+            work_s,
+            at(d, 13, 0),
+            "Утром голова свежая — самое трудное сейчас.",
+        ));
     }
     if has("code") {
-        want.push(("Программирование: практика".into(), 45, "study", work_s, work_e, "Новый навык закрепляется руками, а не роликами."));
+        want.push((
+            "Программирование: практика".into(),
+            45,
+            "study",
+            work_s,
+            work_e,
+            "Новый навык закрепляется руками, а не роликами.",
+        ));
     }
     if has("english") {
-        want.push(("Английский: 20 минут".into(), 20, "study", at(d, 12, 0), at(d, 21, 0), "Короткий ежедневный повтор держит слова в памяти."));
+        want.push((
+            "Английский: 20 минут".into(),
+            20,
+            "study",
+            at(d, 12, 0),
+            at(d, 21, 0),
+            "Короткий ежедневный повтор держит слова в памяти.",
+        ));
     }
     if has("body") {
-        want.push(("Тренировка".into(), 45, "sport", at(d, 17, 0), at(d, 21, 0), "Вечерняя нагрузка снимает накопленную за день усталость."));
+        want.push((
+            "Тренировка".into(),
+            45,
+            "sport",
+            at(d, 17, 0),
+            at(d, 21, 0),
+            "Вечерняя нагрузка снимает накопленную за день усталость.",
+        ));
     }
     let mut out = Vec::new();
     for (title, len, cat, from, to, why) in want {
-        let block = place(&mut slots, len, from, to).or_else(|| place(&mut slots, len, at(d, 7, 0), at(d, 22, 30)));
+        let block = place(&mut slots, len, from, to)
+            .or_else(|| place(&mut slots, len, at(d, 7, 0), at(d, 22, 30)));
         if let Some((s, e)) = block {
-            out.push(Suggestion { title, start: fmt(s), end: fmt(e), category: cat.into(), why: why.into() });
+            out.push(Suggestion {
+                title,
+                start: fmt(s),
+                end: fmt(e),
+                category: cat.into(),
+                why: why.into(),
+            });
         }
     }
     out.sort_by(|a, b| a.start.cmp(&b.start));
@@ -145,8 +192,15 @@ pub fn validate(ctx: &DayContext, raw: Vec<Suggestion>) -> Vec<Suggestion> {
     let mut taken: Vec<Slot> = Vec::new();
     let mut out = Vec::new();
     for mut s in raw {
-        let (Some(When::At(a)), Some(When::At(b))) = (parse_when(&s.start), parse_when(&s.end)) else { continue };
-        if a.date() != ctx.date || b <= a || b - a < Duration::minutes(10) || b - a > Duration::hours(4) {
+        let (Some(When::At(a)), Some(When::At(b))) = (parse_when(&s.start), parse_when(&s.end))
+        else {
+            continue;
+        };
+        if a.date() != ctx.date
+            || b <= a
+            || b - a < Duration::minutes(10)
+            || b - a > Duration::hours(4)
+        {
             continue;
         }
         let inside = free.iter().any(|(fs, fe)| a >= *fs && b <= *fe);
@@ -175,7 +229,8 @@ fn json_in(text: &str) -> Option<Value> {
 }
 
 fn hm(s: &str, fallback: (u32, u32)) -> NaiveTime {
-    NaiveTime::parse_from_str(s.trim(), "%H:%M").unwrap_or_else(|_| NaiveTime::from_hms_opt(fallback.0, fallback.1, 0).expect("valid"))
+    NaiveTime::parse_from_str(s.trim(), "%H:%M")
+        .unwrap_or_else(|_| NaiveTime::from_hms_opt(fallback.0, fallback.1, 0).expect("valid"))
 }
 
 pub fn context(planner: &Planner, date: NaiveDate, now: NaiveDateTime) -> AppResult<DayContext> {
@@ -193,11 +248,19 @@ pub fn context(planner: &Planner, date: NaiveDate, now: NaiveDateTime) -> AppRes
         .agent
         .project_roots
         .iter()
-        .filter_map(|p| std::path::Path::new(p.trim()).file_name().map(|n| n.to_string_lossy().to_string()))
+        .filter_map(|p| {
+            std::path::Path::new(p.trim())
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+        })
         .find(|n| !n.is_empty());
     Ok(DayContext {
         date,
-        not_before: if date == now.date() { now } else { at(date, 0, 0) },
+        not_before: if date == now.date() {
+            now
+        } else {
+            at(date, 0, 0)
+        },
         busy,
         work_start: hm(&settings.planner.work_start, (9, 0)),
         work_end: hm(&settings.planner.work_end, (18, 0)),
@@ -209,7 +272,13 @@ pub fn context(planner: &Planner, date: NaiveDate, now: NaiveDateTime) -> AppRes
 
 /// Propose blocks for `date`: the model's plan when it answers, the fixed
 /// plan otherwise. `wishes`: what the user said they want from the day.
-pub async fn suggest(app: &AppHandle, planner: &Planner, date: NaiveDate, now: NaiveDateTime, wishes: Option<&str>) -> AppResult<Vec<Suggestion>> {
+pub async fn suggest(
+    app: &AppHandle,
+    planner: &Planner,
+    date: NaiveDate,
+    now: NaiveDateTime,
+    wishes: Option<&str>,
+) -> AppResult<Vec<Suggestion>> {
     let mut ctx = context(planner, date, now)?;
     if let Some(hub) = app.try_state::<std::sync::Arc<crate::hub::Hub>>() {
         let day = date.format("%Y-%m-%d").to_string();
@@ -228,12 +297,22 @@ pub async fn suggest(app: &AppHandle, planner: &Planner, date: NaiveDate, now: N
     let Ok(client) = crate::ai::client_from_settings(&settings, &state.store) else {
         return Ok(fallback);
     };
-    let free: Vec<String> = free_slots(&ctx).iter().map(|(a, b)| format!("{}–{}", a.format("%H:%M"), b.format("%H:%M"))).collect();
+    let free: Vec<String> = free_slots(&ctx)
+        .iter()
+        .map(|(a, b)| format!("{}–{}", a.format("%H:%M"), b.format("%H:%M")))
+        .collect();
     let busy: Vec<String> = planner
         .day(date)?
         .iter()
         .filter(|e| !e.all_day)
-        .map(|e| format!("{}–{} {}", &e.start[11..], e.end.get(11..).unwrap_or(""), e.title))
+        .map(|e| {
+            format!(
+                "{}–{} {}",
+                &e.start[11..],
+                e.end.get(11..).unwrap_or(""),
+                e.title
+            )
+        })
         .collect();
     let tracks: Vec<&str> = ctx
         .tracks
@@ -273,9 +352,17 @@ pub async fn suggest(app: &AppHandle, planner: &Planner, date: NaiveDate, now: N
         ChatMessage::text(Role::User, prompt),
     ];
     let cancel = CancellationToken::new();
-    let reply = tokio::time::timeout(std::time::Duration::from_secs(40), client.complete(&msgs, &[], &cancel, Some(900), |_| {})).await;
-    let Ok(Ok(done)) = reply else { return Ok(fallback) };
-    let Some(v) = json_in(&done.message.joined_text()) else { return Ok(fallback) };
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(40),
+        client.complete(&msgs, &[], &cancel, Some(900), |_| {}),
+    )
+    .await;
+    let Ok(Ok(done)) = reply else {
+        return Ok(fallback);
+    };
+    let Some(v) = json_in(&done.message.joined_text()) else {
+        return Ok(fallback);
+    };
     let raw: Vec<Suggestion> = v
         .get("blocks")
         .and_then(Value::as_array)
@@ -289,8 +376,16 @@ pub async fn suggest(app: &AppHandle, planner: &Planner, date: NaiveDate, now: N
                         title: b.get("title")?.as_str()?.to_string(),
                         start: format!("{date}T{}", s.trim()),
                         end: format!("{date}T{}", e.trim()),
-                        category: b.get("category").and_then(Value::as_str).unwrap_or("personal").to_string(),
-                        why: b.get("why").and_then(Value::as_str).unwrap_or("").to_string(),
+                        category: b
+                            .get("category")
+                            .and_then(Value::as_str)
+                            .unwrap_or("personal")
+                            .to_string(),
+                        why: b
+                            .get("why")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
                     })
                 })
                 .collect()
@@ -315,11 +410,15 @@ pub struct Block {
 /// Which of the agent's blocks may go into the calendar as they are: on one
 /// day, between ten minutes and six hours, clear of the timed events already
 /// there (`busy`) and of each other. The rest come back with the reason.
-pub fn check_blocks(blocks: Vec<Block>, busy: impl Fn(NaiveDate) -> Vec<Slot>) -> (Vec<Block>, Vec<(Block, &'static str)>) {
+pub fn check_blocks(
+    blocks: Vec<Block>,
+    busy: impl Fn(NaiveDate) -> Vec<Slot>,
+) -> (Vec<Block>, Vec<(Block, &'static str)>) {
     let mut ok: Vec<(Block, Slot)> = Vec::new();
     let mut bad = Vec::new();
     for b in blocks {
-        let (Some(When::At(a)), Some(When::At(e))) = (parse_when(&b.start), parse_when(&b.end)) else {
+        let (Some(When::At(a)), Some(When::At(e))) = (parse_when(&b.start), parse_when(&b.end))
+        else {
             bad.push((b, "время ожидается как ГГГГ-ММ-ДДTЧЧ:ММ"));
             continue;
         };
@@ -361,7 +460,15 @@ pub fn busy_of(planner: &Planner, date: NaiveDate) -> Vec<Slot> {
 
 pub fn weekday_ru(d: NaiveDate) -> &'static str {
     use chrono::Datelike;
-    ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"][d.weekday().num_days_from_monday() as usize]
+    [
+        "понедельник",
+        "вторник",
+        "среда",
+        "четверг",
+        "пятница",
+        "суббота",
+        "воскресенье",
+    ][d.weekday().num_days_from_monday() as usize]
 }
 
 #[cfg(test)]
@@ -379,7 +486,12 @@ mod tests {
             busy: busy.iter().map(|(a, b)| (t(a), t(b))).collect(),
             work_start: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
             work_end: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
-            tracks: vec!["code".into(), "english".into(), "body".into(), "projects".into()],
+            tracks: vec![
+                "code".into(),
+                "english".into(),
+                "body".into(),
+                "projects".into(),
+            ],
             project: Some("jarvis-island".into()),
             tasks: vec![],
         }
@@ -387,7 +499,13 @@ mod tests {
 
     #[test]
     fn free_time_skips_busy_spans_and_the_past() {
-        let c = ctx(&[("2026-11-23T10:00", "2026-11-23T11:00"), ("2026-11-23T10:30", "2026-11-23T12:00")], "2026-11-23T08:07");
+        let c = ctx(
+            &[
+                ("2026-11-23T10:00", "2026-11-23T11:00"),
+                ("2026-11-23T10:30", "2026-11-23T12:00"),
+            ],
+            "2026-11-23T08:07",
+        );
         let free = free_slots(&c);
         assert_eq!(free[0], (t("2026-11-23T08:15"), t("2026-11-23T10:00")));
         assert_eq!(free[1], (t("2026-11-23T12:00"), t("2026-11-23T22:30")));
@@ -395,11 +513,20 @@ mod tests {
 
     #[test]
     fn heuristic_plan_fits_around_events() {
-        let c = ctx(&[("2026-11-23T09:00", "2026-11-23T10:00"), ("2026-11-23T17:00", "2026-11-23T18:00")], "2026-11-23T07:00");
+        let c = ctx(
+            &[
+                ("2026-11-23T09:00", "2026-11-23T10:00"),
+                ("2026-11-23T17:00", "2026-11-23T18:00"),
+            ],
+            "2026-11-23T07:00",
+        );
         let plan = heuristic(&c);
         assert_eq!(plan.len(), 4);
         assert_eq!(plan[0].title, "Глубокая работа: jarvis-island");
-        assert_eq!((plan[0].start.as_str(), plan[0].end.as_str()), ("2026-11-23T10:00", "2026-11-23T11:30"));
+        assert_eq!(
+            (plan[0].start.as_str(), plan[0].end.as_str()),
+            ("2026-11-23T10:00", "2026-11-23T11:30")
+        );
         let sport = plan.iter().find(|s| s.category == "sport").unwrap();
         assert_eq!(sport.start, "2026-11-23T18:00");
         // Nothing overlaps the user's events or each other.
@@ -424,7 +551,13 @@ mod tests {
     #[test]
     fn agent_blocks_go_in_only_when_they_fit() {
         let busy = |_: NaiveDate| vec![(t("2026-11-23T10:00"), t("2026-11-23T11:00"))];
-        let b = |title: &str, a: &str, e: &str| Block { title: title.into(), start: a.into(), end: e.into(), category: None, notes: None };
+        let b = |title: &str, a: &str, e: &str| Block {
+            title: title.into(),
+            start: a.into(),
+            end: e.into(),
+            category: None,
+            notes: None,
+        };
         let (ok, bad) = check_blocks(
             vec![
                 b("Зал", "2026-11-23T19:00", "2026-11-23T20:00"),
@@ -436,20 +569,37 @@ mod tests {
             ],
             busy,
         );
-        assert_eq!(ok.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), ["Отчёт", "Зал"]);
+        assert_eq!(
+            ok.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(),
+            ["Отчёт", "Зал"]
+        );
         assert_eq!(bad.len(), 4);
         assert_eq!(bad[0].1, "пересекается с событием в календаре");
     }
 
     #[test]
     fn model_blocks_are_checked() {
-        let c = ctx(&[("2026-11-23T10:00", "2026-11-23T11:00")], "2026-11-23T07:00");
-        let s = |title: &str, a: &str, b: &str, cat: &str| Suggestion { title: title.into(), start: a.into(), end: b.into(), category: cat.into(), why: String::new() };
+        let c = ctx(
+            &[("2026-11-23T10:00", "2026-11-23T11:00")],
+            "2026-11-23T07:00",
+        );
+        let s = |title: &str, a: &str, b: &str, cat: &str| Suggestion {
+            title: title.into(),
+            start: a.into(),
+            end: b.into(),
+            category: cat.into(),
+            why: String::new(),
+        };
         let ok = validate(
             &c,
             vec![
                 s("Работа", "2026-11-23T08:00", "2026-11-23T09:30", "project"),
-                s("Поверх встречи", "2026-11-23T10:30", "2026-11-23T11:30", "work"),
+                s(
+                    "Поверх встречи",
+                    "2026-11-23T10:30",
+                    "2026-11-23T11:30",
+                    "work",
+                ),
                 s("Внахлёст", "2026-11-23T09:00", "2026-11-23T09:45", "study"),
                 s("Зал", "2026-11-23T18:00", "2026-11-23T19:00", "fitness"),
                 s("Завтра", "2026-11-24T08:00", "2026-11-24T09:00", "work"),
@@ -458,6 +608,9 @@ mod tests {
         assert_eq!(ok.len(), 2);
         assert_eq!(ok[0].title, "Работа");
         assert_eq!(ok[1].category, "personal");
-        assert_eq!(json_in("```json\n{\"blocks\":[]}\n```").unwrap()["blocks"], serde_json::json!([]));
+        assert_eq!(
+            json_in("```json\n{\"blocks\":[]}\n```").unwrap()["blocks"],
+            serde_json::json!([])
+        );
     }
 }

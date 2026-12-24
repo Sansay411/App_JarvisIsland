@@ -78,7 +78,14 @@ impl Updates {
 
     /// Ask GitHub whether a newer version is out; announce it if so.
     pub async fn check(&self, app: &AppHandle) -> AppResult<Option<UpdateInfo>> {
-        let update = app.updater_builder().timeout(CHECK_TIMEOUT).build().map_err(err)?.check().await.map_err(err)?;
+        let update = app
+            .updater_builder()
+            .timeout(CHECK_TIMEOUT)
+            .build()
+            .map_err(err)?
+            .check()
+            .await
+            .map_err(err)?;
         *self.checked_at.lock() = Some(chrono::Utc::now().timestamp_millis());
         let info = update.map(|u| UpdateInfo {
             version: u.version.clone(),
@@ -112,22 +119,39 @@ impl Updates {
     async fn install_inner(&self, app: &AppHandle) -> AppResult<()> {
         let update = tokio::time::timeout(
             CHECK_TIMEOUT,
-            app.updater_builder().timeout(DOWNLOAD_TIMEOUT).build().map_err(err)?.check(),
-        ).await.map_err(err)?.map_err(err)?.ok_or_else(|| AppError::not_found("Уже установлена последняя версия"))?;
+            app.updater_builder()
+                .timeout(DOWNLOAD_TIMEOUT)
+                .build()
+                .map_err(err)?
+                .check(),
+        )
+        .await
+        .map_err(err)?
+        .map_err(err)?
+        .ok_or_else(|| AppError::not_found("Уже установлена последняя версия"))?;
         tracing::info!(version = %update.version, "installing update");
         let progress = app.clone();
         let mut downloaded: u64 = 0;
-        let install = async { update
-            .download_and_install(
-                move |chunk, total| {
-                    downloaded += chunk as u64;
-                    let _ = progress.emit(EVT_PROGRESS, serde_json::json!({ "downloaded": downloaded, "total": total }));
-                },
-                || tracing::info!("update downloaded, installing"),
-            )
-            .await
-            .map_err(err) };
-        finish_install(install, || app.state::<std::sync::Arc<crate::voice::VoiceManager>>().stop()).await?;
+        let install = async {
+            update
+                .download_and_install(
+                    move |chunk, total| {
+                        downloaded += chunk as u64;
+                        let _ = progress.emit(
+                            EVT_PROGRESS,
+                            serde_json::json!({ "downloaded": downloaded, "total": total }),
+                        );
+                    },
+                    || tracing::info!("update downloaded, installing"),
+                )
+                .await
+                .map_err(err)
+        };
+        finish_install(install, || {
+            app.state::<std::sync::Arc<crate::voice::VoiceManager>>()
+                .stop()
+        })
+        .await?;
         app.restart();
     }
 }
@@ -142,10 +166,13 @@ mod tests {
         let result = finish_install(
             std::future::ready(Err(AppError::Network("Нет соединения".into()))),
             || stopped = true,
-        ).await;
+        )
+        .await;
         assert!(matches!(result, Err(AppError::Network(_))));
         assert!(!stopped);
-        finish_install(std::future::ready(Ok(())), || stopped = true).await.unwrap();
+        finish_install(std::future::ready(Ok(())), || stopped = true)
+            .await
+            .unwrap();
         assert!(stopped);
     }
 }

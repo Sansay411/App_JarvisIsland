@@ -8,16 +8,34 @@ use serde_json::Value;
 
 /// Paired Bluetooth devices with their batteries. Blocking (~1 s).
 pub fn devices() -> AppResult<Vec<BtDevice>> {
-    let out = native::execute("/usr/sbin/system_profiler", &["SPBluetoothDataType", "-json", "-detailLevel", "basic"], None)?;
+    let out = native::execute(
+        "/usr/sbin/system_profiler",
+        &["SPBluetoothDataType", "-json", "-detailLevel", "basic"],
+        None,
+    )?;
     parse(&out)
 }
 
 fn percent(v: Option<&Value>) -> Option<u8> {
-    v?.as_str()?.trim().trim_end_matches('%').trim().parse::<u8>().ok().filter(|p| *p <= 100)
+    v?.as_str()?
+        .trim()
+        .trim_end_matches('%')
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|p| *p <= 100)
 }
 
 fn hex(v: Option<&Value>) -> u16 {
-    v.and_then(Value::as_str).and_then(|s| u16::from_str_radix(s.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()).unwrap_or(0)
+    v.and_then(Value::as_str)
+        .and_then(|s| {
+            u16::from_str_radix(
+                s.trim().trim_start_matches("0x").trim_start_matches("0X"),
+                16,
+            )
+            .ok()
+        })
+        .unwrap_or(0)
 }
 
 fn kind_from_minor(minor: &str, vid: u16, pid: u16) -> &'static str {
@@ -35,27 +53,46 @@ fn kind_from_minor(minor: &str, vid: u16, pid: u16) -> &'static str {
 }
 
 fn part(level: Option<u8>) -> Option<BtPart> {
-    level.map(|l| BtPart { level: Some(l), ..Default::default() })
+    level.map(|l| BtPart {
+        level: Some(l),
+        ..Default::default()
+    })
 }
 
 fn parse(json: &str) -> AppResult<Vec<BtDevice>> {
-    let root: Value = serde_json::from_str(json).map_err(|_| AppError::platform("Некорректный ответ system_profiler"))?;
+    let root: Value = serde_json::from_str(json)
+        .map_err(|_| AppError::platform("Некорректный ответ system_profiler"))?;
     let mut out = Vec::new();
     for controller in root["SPBluetoothDataType"].as_array().into_iter().flatten() {
         for (key, connected) in [("device_connected", true), ("device_not_connected", false)] {
             for entry in controller[key].as_array().into_iter().flatten() {
-                let Some(map) = entry.as_object() else { continue };
+                let Some(map) = entry.as_object() else {
+                    continue;
+                };
                 for (name, d) in map {
-                    let (vid, pid) = (hex(d.get("device_vendorID")), hex(d.get("device_productID")));
-                    let address = d.get("device_address").and_then(Value::as_str).unwrap_or(name);
+                    let (vid, pid) = (
+                        hex(d.get("device_vendorID")),
+                        hex(d.get("device_productID")),
+                    );
+                    let address = d
+                        .get("device_address")
+                        .and_then(Value::as_str)
+                        .unwrap_or(name);
                     let left = percent(d.get("device_batteryLevelLeft"));
                     let right = percent(d.get("device_batteryLevelRight"));
                     let case = percent(d.get("device_batteryLevelCase"));
-                    let main = percent(d.get("device_batteryLevelMain")).or(percent(d.get("device_batteryLevel")));
+                    let main = percent(d.get("device_batteryLevelMain"))
+                        .or(percent(d.get("device_batteryLevel")));
                     out.push(BtDevice {
                         id: address.to_ascii_lowercase(),
                         name: name.clone(),
-                        kind: kind_from_minor(d.get("device_minorType").and_then(Value::as_str).unwrap_or(""), vid, pid),
+                        kind: kind_from_minor(
+                            d.get("device_minorType")
+                                .and_then(Value::as_str)
+                                .unwrap_or(""),
+                            vid,
+                            pid,
+                        ),
                         connected,
                         battery: main.or_else(|| [left, right].into_iter().flatten().min()),
                         left: part(left),

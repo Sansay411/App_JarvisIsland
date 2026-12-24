@@ -17,7 +17,9 @@ use crate::ai::types::{ChatMessage, Completion, Role, StreamDelta, ToolSpec};
 use crate::ai::OpenAiCompatible;
 use crate::store::settings::Settings;
 use crate::store::Memory;
-use crate::tools::{builtin_specs, compact_offline_spec, compact_online_spec, COMPACT_OFFLINE_TOOLS};
+use crate::tools::{
+    builtin_specs, compact_offline_spec, compact_online_spec, COMPACT_OFFLINE_TOOLS,
+};
 use crate::voice::phrases::{speakable, PhraseSplitter};
 
 /// Rough token estimate (~3.5 UTF-8 bytes per token for mixed EN/RU + JSON).
@@ -62,14 +64,18 @@ fn track3_bench_local() {
     let mem_20: Vec<Memory> = (0..20)
         .map(|i| Memory {
             id: i + 1,
-            text: format!("Пользователь работает над проектом Jarvis #{i} и предпочитает короткие ответы"),
+            text: format!(
+                "Пользователь работает над проектом Jarvis #{i} и предпочитает короткие ответы"
+            ),
             created_at: "2026-12-01".into(),
         })
         .collect();
     let mem_120: Vec<Memory> = (0..120)
         .map(|i| Memory {
             id: i + 1,
-            text: format!("Пользователь работает над проектом Jarvis #{i} и предпочитает короткие ответы"),
+            text: format!(
+                "Пользователь работает над проектом Jarvis #{i} и предпочитает короткие ответы"
+            ),
             created_at: "2026-12-01".into(),
         })
         .collect();
@@ -127,17 +133,64 @@ fn track3_bench_local() {
     let compact_tools_bytes = specs_json_bytes(&compact_specs);
 
     println!("\n=== TRACK 3 LOCAL BENCHMARK ===");
-    println!("Built-in tools count: {} (compact offline: {})", all_specs.len(), compact_specs.len());
-    println!("System prompt (full, 0 mem):   {} B (~{} tok)", sys_full_0.len(), est_tokens(sys_full_0.len()));
-    println!("System prompt (full, 20 mem):  {} B (~{} tok)", sys_full_20.len(), est_tokens(sys_full_20.len()));
-    println!("System prompt (full, 120 mem): {} B (~{} tok)", sys_full_120.len(), est_tokens(sys_full_120.len()));
-    println!("System prompt (compact, 20m):  {} B (~{} tok)", sys_compact.len(), est_tokens(sys_compact.len()));
-    println!("System prompt (knowledge):     {} B (~{} tok)", sys_knowledge.len(), est_tokens(sys_knowledge.len()));
-    println!("System prompt (knowledge, 12 recent mem): {} B (~{} tok)", sys_knowledge_12.len(), est_tokens(sys_knowledge_12.len()));
-    println!("System prompt (smalltalk):     {} B (~{} tok)", sys_smalltalk.len(), est_tokens(sys_smalltalk.len()));
-    println!("Tool schemas (raw all {}):     {} B (~{} tok)", all_specs.len(), full_tools_bytes, est_tokens(full_tools_bytes));
-    println!("Tool schemas (online compact {}): {} B (~{} tok)", online_compact_specs.len(), online_compact_bytes, est_tokens(online_compact_bytes));
-    println!("Tool schemas (offline compact {}): {} B (~{} tok)", compact_specs.len(), compact_tools_bytes, est_tokens(compact_tools_bytes));
+    println!(
+        "Built-in tools count: {} (compact offline: {})",
+        all_specs.len(),
+        compact_specs.len()
+    );
+    println!(
+        "System prompt (full, 0 mem):   {} B (~{} tok)",
+        sys_full_0.len(),
+        est_tokens(sys_full_0.len())
+    );
+    println!(
+        "System prompt (full, 20 mem):  {} B (~{} tok)",
+        sys_full_20.len(),
+        est_tokens(sys_full_20.len())
+    );
+    println!(
+        "System prompt (full, 120 mem): {} B (~{} tok)",
+        sys_full_120.len(),
+        est_tokens(sys_full_120.len())
+    );
+    println!(
+        "System prompt (compact, 20m):  {} B (~{} tok)",
+        sys_compact.len(),
+        est_tokens(sys_compact.len())
+    );
+    println!(
+        "System prompt (knowledge):     {} B (~{} tok)",
+        sys_knowledge.len(),
+        est_tokens(sys_knowledge.len())
+    );
+    println!(
+        "System prompt (knowledge, 12 recent mem): {} B (~{} tok)",
+        sys_knowledge_12.len(),
+        est_tokens(sys_knowledge_12.len())
+    );
+    println!(
+        "System prompt (smalltalk):     {} B (~{} tok)",
+        sys_smalltalk.len(),
+        est_tokens(sys_smalltalk.len())
+    );
+    println!(
+        "Tool schemas (raw all {}):     {} B (~{} tok)",
+        all_specs.len(),
+        full_tools_bytes,
+        est_tokens(full_tools_bytes)
+    );
+    println!(
+        "Tool schemas (online compact {}): {} B (~{} tok)",
+        online_compact_specs.len(),
+        online_compact_bytes,
+        est_tokens(online_compact_bytes)
+    );
+    println!(
+        "Tool schemas (offline compact {}): {} B (~{} tok)",
+        compact_specs.len(),
+        compact_tools_bytes,
+        est_tokens(compact_tools_bytes)
+    );
     println!(
         "Total fixed overhead (online compact, 20 mem + all tools): {} B (~{} tok)",
         sys_full_20.len() + online_compact_bytes,
@@ -160,7 +213,10 @@ fn track3_bench_local() {
         ("question", "что такое квантовая запутанность?"),
         ("question", "объясни разницу между REST и GraphQL"),
         ("question", "как сварить гречку?"),
-        ("multi_step", "найди PDF в загрузках и поставь таймер на 5 минут"),
+        (
+            "multi_step",
+            "найди PDF в загрузках и поставь таймер на 5 минут",
+        ),
         ("multi_step", "открой браузер и проверь погоду"),
     ];
 
@@ -202,7 +258,10 @@ fn track3_bench_local() {
     for _ in 0..RUNS {
         black_box(fast::command(black_box("громкость 30")));
     }
-    println!("Setup fast::command mean ({RUNS} iterations): {:.2} us", elapsed(t0));
+    println!(
+        "Setup fast::command mean ({RUNS} iterations): {:.2} us",
+        elapsed(t0)
+    );
 
     let t0 = Instant::now();
     for _ in 0..RUNS {
@@ -214,7 +273,11 @@ fn track3_bench_local() {
         black_box(quality_full_prompt(&settings, &mem_20, &names));
         black_box(specs);
     }
-    println!("Setup full prompt + {} compact schemas mean ({RUNS} iterations, no IO): {:.2} us", all_specs.len(), elapsed(t0));
+    println!(
+        "Setup full prompt + {} compact schemas mean ({RUNS} iterations, no IO): {:.2} us",
+        all_specs.len(),
+        elapsed(t0)
+    );
 
     // Commas at 18 and 30, followed by a space (one more streamed char).
     let sample = "Важнейшие новости, всё готово, можно идти.";
@@ -222,17 +285,27 @@ fn track3_bench_local() {
     let t0 = Instant::now();
     for _ in 0..RUNS {
         let mut splitter = PhraseSplitter::default();
-        first_flush = sample.char_indices().enumerate().find_map(|(i, (pos, ch))| {
-            let delta = &sample[pos..pos + ch.len_utf8()];
-            (!black_box(splitter.push(delta)).is_empty()).then_some(i + 1)
-        });
+        first_flush = sample
+            .char_indices()
+            .enumerate()
+            .find_map(|(i, (pos, ch))| {
+                let delta = &sample[pos..pos + ch.len_utf8()];
+                (!black_box(splitter.push(delta)).is_empty()).then_some(i + 1)
+            });
     }
     println!("TTS PhraseSplitter first-clause flush: {first_flush:?} streamed chars vs 31 at old threshold 24 (same fixture); {:.2} us mean ({RUNS} iterations; no audio)", elapsed(t0));
 }
 
 fn quality_full_prompt(settings: &Settings, memories: &[Memory], tools: &[&str]) -> String {
     prompt::system_prompt(&PromptInputs {
-        settings, memories, lessons: &[], skills: &[], tools, home: None, voice: false, compact: false,
+        settings,
+        memories,
+        lessons: &[],
+        skills: &[],
+        tools,
+        home: None,
+        voice: false,
+        compact: false,
     })
 }
 
@@ -249,15 +322,22 @@ async fn quality_request(
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(90),
         client.complete(messages, tools, &cancel, Some(max_out), |delta| {
-            if matches!(delta, StreamDelta::ToolCallStarted { .. }) || matches!(delta, StreamDelta::Text(ref t) if !t.is_empty()) {
+            if matches!(delta, StreamDelta::ToolCallStarted { .. })
+                || matches!(delta, StreamDelta::Text(ref t) if !t.is_empty())
+            {
                 first.get_or_insert(start.elapsed().as_millis());
             }
         }),
-    ).await.unwrap_or_else(|e| panic!("{id}: {e}")).unwrap_or_else(|e| panic!("{id}: {e}"));
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{id}: {e}"))
+    .unwrap_or_else(|e| panic!("{id}: {e}"));
     println!(
         "{id} ttft_ms={first:?} total_ms={} prompt_tokens={:?} completion_tokens={:?} finish={:?}",
-        start.elapsed().as_millis(), result.usage.as_ref().map(|u| u.prompt_tokens),
-        result.usage.as_ref().map(|u| u.completion_tokens), result.finish_reason
+        start.elapsed().as_millis(),
+        result.usage.as_ref().map(|u| u.prompt_tokens),
+        result.usage.as_ref().map(|u| u.completion_tokens),
+        result.finish_reason
     );
     result
 }
@@ -270,22 +350,40 @@ fn russian_reply(text: &str) -> bool {
 #[ignore]
 async fn track3_quality_eval_ollama() {
     let client = OpenAiCompatible::new(
-        "http://127.0.0.1:11434/v1".into(), Some("ollama".into()), "qwen2.5:3b".into(), false, 0.2,
+        "http://127.0.0.1:11434/v1".into(),
+        Some("ollama".into()),
+        "qwen2.5:3b".into(),
+        false,
+        0.2,
     );
     let mut settings = Settings::default();
     settings.persona.user_name = "Артём".into();
     settings.persona.address = "ty".into();
     let memories: Vec<_> = [
-        "Живёт в Алматы", "Любит сырники на завтрак", "Вчера просил подготовить отчёт по релизу",
+        "Живёт в Алматы",
+        "Любит сырники на завтрак",
+        "Вчера просил подготовить отчёт по релизу",
         "Работает над проектом Jarvis на Rust",
-    ].into_iter().enumerate().map(|(i, text)| Memory {
-        id: (i + 1) as i64, text: text.into(), created_at: String::new(),
-    }).collect();
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, text)| Memory {
+        id: (i + 1) as i64,
+        text: text.into(),
+        created_at: String::new(),
+    })
+    .collect();
     let tool_cases = [
         ("Установи громкость на 30 процентов", "system_volume"),
-        ("Поставь яркость экрана на 60 процентов", "display_brightness"),
+        (
+            "Поставь яркость экрана на 60 процентов",
+            "display_brightness",
+        ),
         ("Открой калькулятор", "app_launch"),
-        ("Напомни через десять минут позвонить маме", "reminder_create"),
+        (
+            "Напомни через десять минут позвонить маме",
+            "reminder_create",
+        ),
         ("Перечисли открытые окна", "windows_list"),
         ("Прочитай буфер обмена", "clipboard_read"),
         ("Найди PDF в папке Загрузки", "files_search"),
@@ -295,7 +393,10 @@ async fn track3_quality_eval_ollama() {
     ];
     // Same ToolSpecs as Registry; do not dispatch any calls to the desktop.
     let mut raw = builtin_specs();
-    raw.retain(|s| tool_cases.iter().any(|(_, name)| *name == s.name) || matches!(s.name.as_str(), "file_read" | "memory_forget"));
+    raw.retain(|s| {
+        tool_cases.iter().any(|(_, name)| *name == s.name)
+            || matches!(s.name.as_str(), "file_read" | "memory_forget")
+    });
     raw.sort_by(|a, b| a.name.cmp(&b.name));
     let names: Vec<_> = raw.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names.len(), 12);
@@ -303,25 +404,56 @@ async fn track3_quality_eval_ollama() {
     for spec in &mut compact {
         compact_online_spec(spec);
     }
-    println!("Tools: {} raw_bytes={} compact_bytes={}", raw.len(), specs_json_bytes(&raw), specs_json_bytes(&compact));
-    quality_request(&client, "warmup", &[ChatMessage::text(Role::User, "Ответь одним словом: привет.")], &[], 16).await;
+    println!(
+        "Tools: {} raw_bytes={} compact_bytes={}",
+        raw.len(),
+        specs_json_bytes(&raw),
+        specs_json_bytes(&compact)
+    );
+    quality_request(
+        &client,
+        "warmup",
+        &[ChatMessage::text(
+            Role::User,
+            "Ответь одним словом: привет.",
+        )],
+        &[],
+        16,
+    )
+    .await;
     let full = quality_full_prompt(&settings, &memories, &names);
     let knowledge = prompt::knowledge_system_prompt(&settings, &memories, false);
     let mut tool_score = [0; 2];
     for (i, (question, expected)) in tool_cases.iter().enumerate() {
-        let messages = [ChatMessage::text(Role::System, full.clone()), ChatMessage::text(Role::User, *question)];
+        let messages = [
+            ChatMessage::text(Role::System, full.clone()),
+            ChatMessage::text(Role::User, *question),
+        ];
         for variant in [i % 2, 1 - i % 2] {
-            let (label, specs) = if variant == 0 { ("raw", &raw) } else { ("compact", &compact) };
+            let (label, specs) = if variant == 0 {
+                ("raw", &raw)
+            } else {
+                ("compact", &compact)
+            };
             let id = format!("tool.{}.{}", i + 1, label);
             let result = quality_request(&client, &id, &messages, specs, 256).await;
             let calls = &result.message.tool_calls;
             let correct = calls.len() == 1 && calls[0].name == *expected;
             tool_score[variant] += usize::from(correct);
             let actual: Vec<_> = calls.iter().map(|c| (&c.name, &c.arguments)).collect();
-            println!("{id} expected={expected} actual={actual:?} correct={correct} text={:?}", result.message.joined_text());
+            println!(
+                "{id} expected={expected} actual={actual:?} correct={correct} text={:?}",
+                result.message.joined_text()
+            );
         }
     }
-    println!("Tool selection: raw={}/{} compact={}/{}", tool_score[0], tool_cases.len(), tool_score[1], tool_cases.len());
+    println!(
+        "Tool selection: raw={}/{} compact={}/{}",
+        tool_score[0],
+        tool_cases.len(),
+        tool_score[1],
+        tool_cases.len()
+    );
 
     let facts: &[(&str, &[&str])] = &[
         ("что такое рекурсия", &["сам"]),
@@ -338,13 +470,26 @@ async fn track3_quality_eval_ollama() {
         ("что я люблю на завтрак", &["сырник"]),
         ("объясни мой проект", &["jarvis", "rust"]),
     ];
-    for (group, cases, system, route) in [("knowledge", facts, &knowledge, true), ("memory", personal, &full, false)] {
+    for (group, cases, system, route) in [
+        ("knowledge", facts, &knowledge, true),
+        ("memory", personal, &full, false),
+    ] {
         let mut scored = 0;
         for (i, (question, required)) in cases.iter().enumerate() {
             let id = format!("{group}.{}", i + 1);
-            assert_eq!(fast::is_pure_knowledge_question(question), route, "{id}: {question}");
-            let messages = [ChatMessage::text(Role::System, system.clone()), ChatMessage::text(Role::User, *question)];
-            let answer = quality_request(&client, &id, &messages, &[], 256).await.message.joined_text();
+            assert_eq!(
+                fast::is_pure_knowledge_question(question),
+                route,
+                "{id}: {question}"
+            );
+            let messages = [
+                ChatMessage::text(Role::System, system.clone()),
+                ChatMessage::text(Role::User, *question),
+            ];
+            let answer = quality_request(&client, &id, &messages, &[], 256)
+                .await
+                .message
+                .joined_text();
             let norm = answer.to_lowercase().replace('ё', "е");
             let correct = required.iter().all(|word| norm.contains(word))
                 && (required.contains(&"good morning") || russian_reply(&answer));
@@ -362,15 +507,28 @@ async fn track3_quality_eval_ollama() {
         (Role::Assistant, "У значения есть один владелец. Когда владелец выходит из области видимости, значение освобождается. При перемещении меняется владелец."),
     ];
     for (i, question) in [
-        "а можешь объяснить ещё проще?", "приведи один короткий пример",
-        "что происходит при выходе владельца из области видимости?", "что значит «перемещении» здесь?",
-    ].into_iter().enumerate() {
+        "а можешь объяснить ещё проще?",
+        "приведи один короткий пример",
+        "что происходит при выходе владельца из области видимости?",
+        "что значит «перемещении» здесь?",
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let id = format!("history.{}", i + 1);
         let mut messages = vec![ChatMessage::text(Role::System, knowledge.clone())];
-        messages.extend(history.iter().map(|(role, text)| ChatMessage::text(*role, *text)));
+        messages.extend(
+            history
+                .iter()
+                .map(|(role, text)| ChatMessage::text(*role, *text)),
+        );
         messages.push(ChatMessage::text(Role::User, question));
         let result = quality_request(&client, &id, &messages, &[], 256).await;
-        println!("{id} route={} (knowledge history tested directly) {:?}", fast::is_pure_knowledge_question(question), result.message.joined_text());
+        println!(
+            "{id} route={} (knowledge history tested directly) {:?}",
+            fast::is_pure_knowledge_question(question),
+            result.message.joined_text()
+        );
     }
 
     let fixtures = [
@@ -389,18 +547,38 @@ async fn track3_quality_eval_ollama() {
         "Покупка стоит 500₽. Озвучь цену.",
         "Что такое рекурсия? Ответь голосом, коротко.",
         "Почему ночью холоднее, чем днём? Объясни как в разговоре.",
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let id = format!("voice.{}", i + 1);
-        let messages = [ChatMessage::text(Role::System, system.clone()), ChatMessage::text(Role::User, question)];
-        let raw = quality_request(&client, &id, &messages, &[], 256).await.message.joined_text();
+        let messages = [
+            ChatMessage::text(Role::System, system.clone()),
+            ChatMessage::text(Role::User, question),
+        ];
+        let raw = quality_request(&client, &id, &messages, &[], 256)
+            .await
+            .message
+            .joined_text();
         let spoken = speakable(&raw);
-        let count = spoken.split(['.', '!', '?', '…']).filter(|s| !s.trim().is_empty()).count();
-        let clean = !["**", "`", "#", "- ", "%", "°C", "°С", "₽"].iter().any(|marker| spoken.contains(marker));
+        let count = spoken
+            .split(['.', '!', '?', '…'])
+            .filter(|s| !s.trim().is_empty())
+            .count();
+        let clean = !["**", "`", "#", "- ", "%", "°C", "°С", "₽"]
+            .iter()
+            .any(|marker| spoken.contains(marker));
         let correct = russian_reply(&spoken) && clean && (1..=3).contains(&count);
         voice_score += usize::from(correct);
-        println!("{id} clean={clean} sentences={count} passed={correct} raw={raw:?} spoken={spoken:?}");
+        println!(
+            "{id} clean={clean} sentences={count} passed={correct} raw={raw:?} spoken={spoken:?}"
+        );
     }
-    println!("Voice clean + short + Russian: {voice_score}/5, unit normalization fixtures: {}/{}", fixtures.len(), fixtures.len());
+    println!(
+        "Voice clean + short + Russian: {voice_score}/5, unit normalization fixtures: {}/{}",
+        fixtures.len(),
+        fixtures.len()
+    );
 }
 
 #[tokio::test]
@@ -434,7 +612,13 @@ async fn track3_bench_cloud() {
     // 1. Full prompt + all tools on a knowledge question (voice)
     let msgs_full = vec![
         ChatMessage::text(Role::System, sys_full),
-        ChatMessage::text(Role::User, format!("Что такое квантовая запутанность? Объясни кратко.\n\n{}", prompt::voice_note())),
+        ChatMessage::text(
+            Role::User,
+            format!(
+                "Что такое квантовая запутанность? Объясни кратко.\n\n{}",
+                prompt::voice_note()
+            ),
+        ),
     ];
     let t0 = Instant::now();
     let mut ttft_ms = None;
@@ -457,8 +641,14 @@ async fn track3_bench_cloud() {
 
     // 2. Knowledge prompt with 0 tools on the same question
     let msgs_light = vec![
-        ChatMessage::text(Role::System, prompt::knowledge_system_prompt(&settings, &[], true)),
-        ChatMessage::text(Role::User, "Что такое квантовая запутанность? Объясни кратко."),
+        ChatMessage::text(
+            Role::System,
+            prompt::knowledge_system_prompt(&settings, &[], true),
+        ),
+        ChatMessage::text(
+            Role::User,
+            "Что такое квантовая запутанность? Объясни кратко.",
+        ),
     ];
     let t1 = Instant::now();
     let mut ttft_light = None;

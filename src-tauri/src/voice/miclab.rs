@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
 use super::audio::{self, AudioIo, MicCapture};
-use super::conditioner::{self, Conditioner, ConditionerConfig, GainMode, MicTestInput, MicTestResult, NoiseSuppression};
+use super::conditioner::{
+    self, Conditioner, ConditionerConfig, GainMode, MicTestInput, MicTestResult, NoiseSuppression,
+};
 use super::{models, VoiceManager};
 use crate::error::{AppError, AppResult};
 
@@ -159,7 +161,10 @@ impl MicLab {
             return;
         }
         let cfg = params.config();
-        if let Some(w) = slot.as_mut().filter(|w| !w.done.load(Ordering::Acquire) && w.device == params.device) {
+        if let Some(w) = slot
+            .as_mut()
+            .filter(|w| !w.done.load(Ordering::Acquire) && w.device == params.device)
+        {
             let mut d = w.deadline.lock();
             *d = (*d).max(Instant::now() + KEEPALIVE);
             drop(d);
@@ -175,30 +180,49 @@ impl MicLab {
         let deadline = Arc::new(Mutex::new(Instant::now() + KEEPALIVE));
         let done = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
-        let (me, dl, dn, er, device) = (Arc::clone(vm), deadline.clone(), done.clone(), error.clone(), params.device.clone());
-        let spawned = std::thread::Builder::new().name("mic-lab".into()).spawn(move || {
-            let mut test = None;
-            if let Err(e) = run(&me, &device, cfg, &rx, &dl, &mut test) {
-                tracing::warn!("mic meter: {e}");
-                meter_error(&me, &device, &e);
-                // Before the reply and the queue go away: the test reads it.
-                *er.lock() = Some(e.to_string());
-                if let Some(t) = test.take() {
-                    let _ = t.reply.send(Err(e));
+        let (me, dl, dn, er, device) = (
+            Arc::clone(vm),
+            deadline.clone(),
+            done.clone(),
+            error.clone(),
+            params.device.clone(),
+        );
+        let spawned = std::thread::Builder::new()
+            .name("mic-lab".into())
+            .spawn(move || {
+                let mut test = None;
+                if let Err(e) = run(&me, &device, cfg, &rx, &dl, &mut test) {
+                    tracing::warn!("mic meter: {e}");
+                    meter_error(&me, &device, &e);
+                    // Before the reply and the queue go away: the test reads it.
+                    *er.lock() = Some(e.to_string());
+                    if let Some(t) = test.take() {
+                        let _ = t.reply.send(Err(e));
+                    }
                 }
-            }
-            dn.store(true, Ordering::Release);
-            drop(rx);
-        });
+                dn.store(true, Ordering::Release);
+                drop(rx);
+            });
         if let Err(e) = spawned {
             tracing::warn!("mic meter thread: {e}");
             return;
         }
-        *slot = Some(Worker { device: params.device.clone(), config: cfg, ctl: tx, deadline, done, error });
+        *slot = Some(Worker {
+            device: params.device.clone(),
+            config: cfg,
+            ctl: tx,
+            deadline,
+            done,
+            error,
+        });
     }
 
     /// The guided test: silence, then «Джарвис, какая сегодня погода».
-    pub async fn test(&self, vm: &Arc<VoiceManager>, params: &MicParams) -> AppResult<MicTestResult> {
+    pub async fn test(
+        &self,
+        vm: &Arc<VoiceManager>,
+        params: &MicParams,
+    ) -> AppResult<MicTestResult> {
         if self.testing.swap(true, Ordering::AcqRel) {
             return Err(AppError::invalid("Проверка микрофона уже идёт"));
         }
@@ -212,16 +236,28 @@ impl MicLab {
         let _reset = Reset(&self.testing, &vm.mic_test);
         let res = self.record_and_judge(vm, params).await;
         let phase = if res.is_ok() { "done" } else { "error" };
-        let _ = vm.app.emit(EVT_MIC_TEST, TestEvent { phase, progress: 1.0 });
+        let _ = vm.app.emit(
+            EVT_MIC_TEST,
+            TestEvent {
+                phase,
+                progress: 1.0,
+            },
+        );
         res
     }
 
-    async fn record_and_judge(&self, vm: &Arc<VoiceManager>, params: &MicParams) -> AppResult<MicTestResult> {
+    async fn record_and_judge(
+        &self,
+        vm: &Arc<VoiceManager>,
+        params: &MicParams,
+    ) -> AppResult<MicTestResult> {
         self.monitor(vm, true, params);
         let (tx, rx) = tokio::sync::oneshot::channel();
         let error = {
             let slot = self.worker.lock();
-            let w = slot.as_ref().ok_or_else(|| AppError::platform("Не удалось открыть микрофон"))?;
+            let w = slot
+                .as_ref()
+                .ok_or_else(|| AppError::platform("Не удалось открыть микрофон"))?;
             // Long enough for the whole test even if Settings stops pinging.
             let mut d = w.deadline.lock();
             *d = (*d).max(Instant::now() + Duration::from_secs(20));
@@ -231,13 +267,26 @@ impl MicLab {
         };
         vm.mic_test.store(true, Ordering::Release);
         // The worker gave up (dropping the reply): say why.
-        let failed = || AppError::platform(error.lock().clone().unwrap_or_else(|| "Микрофон перестал отвечать".into()));
+        let failed = || {
+            AppError::platform(
+                error
+                    .lock()
+                    .clone()
+                    .unwrap_or_else(|| "Микрофон перестал отвечать".into()),
+            )
+        };
         let rec = tokio::time::timeout(Duration::from_secs(25), rx)
             .await
             .map_err(|_| AppError::Timeout("Микрофон не прислал звук за время проверки".into()))?
             .map_err(|_| failed())??;
         vm.mic_test.store(false, Ordering::Release);
-        let _ = vm.app.emit(EVT_MIC_TEST, TestEvent { phase: "analyzing", progress: 0.0 });
+        let _ = vm.app.emit(
+            EVT_MIC_TEST,
+            TestEvent {
+                phase: "analyzing",
+                progress: 0.0,
+            },
+        );
 
         let asr = Some(models::preferred_stt_asset()).filter(|a| a.installed());
         let stt_available = asr.is_some();
@@ -282,10 +331,17 @@ impl MicLab {
         // «Авто»: start from the measured gain right away and next time.
         if cfg.gain == GainMode::Auto && result.severity != "error" {
             let mut gains = vm.mic_gains();
-            if conditioner::update_learned_gain(&mut gains, &result.device_name, result.applied_gain_db) {
+            if conditioner::update_learned_gain(
+                &mut gains,
+                &result.device_name,
+                result.applied_gain_db,
+            ) {
                 vm.save_mic_gains(&gains);
             }
-            if let Some(a) = vm.mic_audio().filter(|a| a.input_device == result.device_name) {
+            if let Some(a) = vm
+                .mic_audio()
+                .filter(|a| a.input_device == result.device_name)
+            {
                 a.set_conditioner_gain(result.applied_gain_db);
             }
         }
@@ -296,7 +352,14 @@ impl MicLab {
 fn meter_error(vm: &VoiceManager, device: &str, e: &AppError) {
     let _ = vm.app.emit(
         EVT_MIC_METER,
-        MeterEvent { db: -90.0, floor_db: -90.0, gain_db: 0.0, speech: false, device: device.to_string(), error: Some(e.to_string()) },
+        MeterEvent {
+            db: -90.0,
+            floor_db: -90.0,
+            gain_db: 0.0,
+            speech: false,
+            device: device.to_string(),
+            error: Some(e.to_string()),
+        },
     );
 }
 
@@ -336,8 +399,19 @@ fn run(
                         speech_pcm: Vec::with_capacity((SPEECH_S * 16_000.0) as usize + 1024),
                         gain_db: cond.gain_db(),
                     };
-                    let _ = vm.app.emit(EVT_MIC_TEST, TestEvent { phase: "silence", progress: 0.0 });
-                    *test = Some(TestRun { reply, heard: 0.0, rec, last_event: Instant::now() });
+                    let _ = vm.app.emit(
+                        EVT_MIC_TEST,
+                        TestEvent {
+                            phase: "silence",
+                            progress: 0.0,
+                        },
+                    );
+                    *test = Some(TestRun {
+                        reply,
+                        heard: 0.0,
+                        rec,
+                        last_event: Instant::now(),
+                    });
                 }
             }
         }
@@ -349,7 +423,8 @@ fn run(
                 last_audio = Instant::now();
                 if r != rate {
                     rate = r;
-                    cond = Conditioner::new(r, cfg, conditioner::start_gain_for(cfg, &gains, &name));
+                    cond =
+                        Conditioner::new(r, cfg, conditioner::start_gain_for(cfg, &gains, &name));
                 }
                 vad_16k.clear();
                 stt_16k.clear();
@@ -369,13 +444,24 @@ fn run(
                         } else {
                             t.rec.speech_raw.push(tel.raw_db);
                             t.rec.speech_post.push(post_db);
-                            let src = if cond.dual_stream() && stt_16k.len() == vad_16k.len() { &stt_16k } else { &vad_16k };
+                            let src = if cond.dual_stream() && stt_16k.len() == vad_16k.len() {
+                                &stt_16k
+                            } else {
+                                &vad_16k
+                            };
                             t.rec.speech_pcm.extend_from_slice(src);
-                            t.rec.raw_peak = mono.iter().fold(t.rec.raw_peak, |m, s| m.max(s.abs()));
+                            t.rec.raw_peak =
+                                mono.iter().fold(t.rec.raw_peak, |m, s| m.max(s.abs()));
                         }
                     }
                     if in_silence && t.heard >= SILENCE_S {
-                        let _ = vm.app.emit(EVT_MIC_TEST, TestEvent { phase: "speech", progress: 0.0 });
+                        let _ = vm.app.emit(
+                            EVT_MIC_TEST,
+                            TestEvent {
+                                phase: "speech",
+                                progress: 0.0,
+                            },
+                        );
                         t.last_event = Instant::now();
                     } else if t.last_event.elapsed() >= Duration::from_millis(100) {
                         let (phase, progress) = if t.heard < SILENCE_S {
@@ -383,7 +469,13 @@ fn run(
                         } else {
                             ("speech", (t.heard - SILENCE_S) / SPEECH_S)
                         };
-                        let _ = vm.app.emit(EVT_MIC_TEST, TestEvent { phase, progress: progress.min(1.0) });
+                        let _ = vm.app.emit(
+                            EVT_MIC_TEST,
+                            TestEvent {
+                                phase,
+                                progress: progress.min(1.0),
+                            },
+                        );
                         t.last_event = Instant::now();
                     }
                     if t.heard >= SILENCE_S + SPEECH_S {
@@ -421,7 +513,14 @@ fn run(
             let db = conditioner::rms_to_db((energy / samples as f32).sqrt());
             let _ = vm.app.emit(
                 EVT_MIC_METER,
-                MeterEvent { db, floor_db: tel.post_floor_db, gain_db: tel.gain_db, speech, device: name.clone(), error: None },
+                MeterEvent {
+                    db,
+                    floor_db: tel.post_floor_db,
+                    gain_db: tel.gain_db,
+                    speech,
+                    device: name.clone(),
+                    error: None,
+                },
             );
             (energy, samples, speech) = (0.0, 0, false);
             last_meter = Instant::now();
@@ -435,8 +534,17 @@ mod tests {
 
     #[test]
     fn mic_params_map_to_conditioner_config() {
-        let p: MicParams = serde_json::from_str(r#"{"device":"","gainMode":"manual","gainDb":40,"noise":"strong"}"#).unwrap();
-        assert_eq!(p.config(), ConditionerConfig { gain: GainMode::Manual(conditioner::MAX_GAIN_DB), noise: NoiseSuppression::Strong });
+        let p: MicParams = serde_json::from_str(
+            r#"{"device":"","gainMode":"manual","gainDb":40,"noise":"strong"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            p.config(),
+            ConditionerConfig {
+                gain: GainMode::Manual(conditioner::MAX_GAIN_DB),
+                noise: NoiseSuppression::Strong
+            }
+        );
         let p: MicParams = serde_json::from_str("{}").unwrap();
         assert_eq!(p.config(), ConditionerConfig::default());
     }

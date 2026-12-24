@@ -20,9 +20,12 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows::Win32::System::SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::SystemInformation::{
+    GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
 use windows::Win32::System::Threading::{
-    GetCurrentProcessId, GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    GetCurrentProcessId, GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_VM_READ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow};
 
@@ -69,7 +72,11 @@ async fn mission_plan(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         .enumerate()
         .filter(|(_, s)| !s.title.trim().is_empty())
         .map(|(idx, s)| PlanStep {
-            id: if s.id.trim().is_empty() { format!("step-{}", idx + 1) } else { s.id.trim().to_string() },
+            id: if s.id.trim().is_empty() {
+                format!("step-{}", idx + 1)
+            } else {
+                s.id.trim().to_string()
+            },
             title: s.title.trim().to_string(),
             status: normalize_plan_status(&s.status).to_string(),
         })
@@ -170,7 +177,11 @@ async fn tasks_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         "toggle" => {
             let tid = resolve_task_id(&hub, a.id.as_deref(), a.title.as_deref())?;
             let item = hub.task_toggle(&tid)?;
-            let verb = if item.completed { "выполнена" } else { "возвращена в работу" };
+            let verb = if item.completed {
+                "выполнена"
+            } else {
+                "возвращена в работу"
+            };
             Ok(ToolOutput::ok(
                 format!("Задача «{}» {verb}", item.title),
                 json!({ "task": item, "verified": true }),
@@ -179,9 +190,14 @@ async fn tasks_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         "delete" | "remove" => {
             let tid = resolve_task_id(&hub, a.id.as_deref(), a.title.as_deref())?;
             hub.task_remove(&tid)?;
-            Ok(ToolOutput::ok("Задача удалена", json!({ "id": tid, "deleted": true })))
+            Ok(ToolOutput::ok(
+                "Задача удалена",
+                json!({ "id": tid, "deleted": true }),
+            ))
         }
-        other => Err(AppError::invalid(format!("Неизвестное действие tasks_manage: {other}"))),
+        other => Err(AppError::invalid(format!(
+            "Неизвестное действие tasks_manage: {other}"
+        ))),
     }
 }
 
@@ -233,7 +249,11 @@ async fn focus_session(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 cur
             };
             Ok(ToolOutput::ok(
-                if st.active { "Сессия фокуса поставлена на паузу" } else { "Нет активной сессии фокуса" },
+                if st.active {
+                    "Сессия фокуса поставлена на паузу"
+                } else {
+                    "Нет активной сессии фокуса"
+                },
                 serde_json::to_value(st)?,
             ))
         }
@@ -245,7 +265,11 @@ async fn focus_session(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 cur
             };
             Ok(ToolOutput::ok(
-                if st.active { "Сессия фокуса продолжена" } else { "Нет активной сессии фокуса" },
+                if st.active {
+                    "Сессия фокуса продолжена"
+                } else {
+                    "Нет активной сессии фокуса"
+                },
                 serde_json::to_value(st)?,
             ))
         }
@@ -261,9 +285,14 @@ async fn focus_session(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         }
         "cancel" | "stop" => {
             let st = hub.focus_cancel()?;
-            Ok(ToolOutput::ok("Сессия фокуса остановлена", serde_json::to_value(st)?))
+            Ok(ToolOutput::ok(
+                "Сессия фокуса остановлена",
+                serde_json::to_value(st)?,
+            ))
         }
-        other => Err(AppError::invalid(format!("Неизвестное действие focus_session: {other}"))),
+        other => Err(AppError::invalid(format!(
+            "Неизвестное действие focus_session: {other}"
+        ))),
     }
 }
 
@@ -292,7 +321,10 @@ fn restore_clipboard_snapshot(snap: &Snapshot) {
             }
         }
     } else {
-        let _ = clipboard::restore(&ClipboardContent { text: None, files: Vec::new() });
+        let _ = clipboard::restore(&ClipboardContent {
+            text: None,
+            files: Vec::new(),
+        });
     }
 }
 
@@ -307,11 +339,15 @@ async fn selection_grab(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
         // back to the user's previous foreground window so Ctrl+C reaches their app.
         let mut switched_from_island = false;
         let mut target_win = winmgr::foreground_window();
-        if target_win.as_ref().is_none_or(|w| w.hwnd == island_hwnd || w.pid == own_pid) {
+        if target_win
+            .as_ref()
+            .is_none_or(|w| w.hwnd == island_hwnd || w.pid == own_pid)
+        {
             let _ = island.end_input(true);
             switched_from_island = true;
             std::thread::sleep(Duration::from_millis(35));
-            target_win = winmgr::foreground_window().filter(|w| w.hwnd != island_hwnd && w.pid != own_pid);
+            target_win =
+                winmgr::foreground_window().filter(|w| w.hwnd != island_hwnd && w.pid != own_pid);
             if target_win.is_none() {
                 if let Some(prev) = history.recent().into_iter().find(|e| e.hwnd != island_hwnd) {
                     target_win = winmgr::focus(prev.hwnd).ok();
@@ -365,11 +401,17 @@ async fn selection_grab(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
             let _ = island.begin_input();
         }
 
-        match grabbed.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        match grabbed
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+        {
             Some(text) => {
                 let chars = text.chars().count();
                 Ok(ToolOutput::ok(
-                    format!("Выделенный текст прочитан ({chars} симв.) из «{}»", win.title),
+                    format!(
+                        "Выделенный текст прочитан ({chars} симв.) из «{}»",
+                        win.title
+                    ),
                     json!({
                         "text": text,
                         "chars": chars,
@@ -684,8 +726,16 @@ fn round1(v: f64) -> f64 {
 pub fn collect_system_diagnostics() -> AppResult<SystemDiagnosticsReport> {
     // 1. CPU sample over 150ms via GetSystemTimes.
     let cpu_percent = unsafe {
-        let (mut idle1, mut kern1, mut user1) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-        let (mut idle2, mut kern2, mut user2) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let (mut idle1, mut kern1, mut user1) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        let (mut idle2, mut kern2, mut user2) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
         if GetSystemTimes(Some(&mut idle1), Some(&mut kern1), Some(&mut user1)).is_ok() {
             std::thread::sleep(Duration::from_millis(150));
             if GetSystemTimes(Some(&mut idle2), Some(&mut kern2), Some(&mut user2)).is_ok() {
@@ -694,7 +744,10 @@ pub fn collect_system_diagnostics() -> AppResult<SystemDiagnosticsReport> {
                 let user = filetime_u64(user2).saturating_sub(filetime_u64(user1));
                 let total = kern.saturating_add(user);
                 if total > 0 {
-                    round1(((total.saturating_sub(idle)) as f64 * 100.0 / total as f64).clamp(0.0, 100.0))
+                    round1(
+                        ((total.saturating_sub(idle)) as f64 * 100.0 / total as f64)
+                            .clamp(0.0, 100.0),
+                    )
                 } else {
                     0.0
                 }
@@ -724,7 +777,15 @@ pub fn collect_system_diagnostics() -> AppResult<SystemDiagnosticsReport> {
     let (disk_c_free_gb, disk_c_total_gb, disk_c_used_percent) = unsafe {
         let mut free_avail = 0u64;
         let mut total_bytes = 0u64;
-        if GetDiskFreeSpaceExW(w!("C:\\"), Some(&mut free_avail), Some(&mut total_bytes), None).is_ok() && total_bytes > 0 {
+        if GetDiskFreeSpaceExW(
+            w!("C:\\"),
+            Some(&mut free_avail),
+            Some(&mut total_bytes),
+            None,
+        )
+        .is_ok()
+            && total_bytes > 0
+        {
             let gib = 1024.0 * 1024.0 * 1024.0;
             let free = free_avail as f64 / gib;
             let total = total_bytes as f64 / gib;
@@ -745,7 +806,8 @@ pub fn collect_system_diagnostics() -> AppResult<SystemDiagnosticsReport> {
                 1 => Some(true),
                 _ => None,
             };
-            let pct = (!no_battery && sps.BatteryLifePercent <= 100).then_some(sps.BatteryLifePercent);
+            let pct =
+                (!no_battery && sps.BatteryLifePercent <= 100).then_some(sps.BatteryLifePercent);
             (!no_battery, pct, ac)
         } else {
             (false, None, None)
@@ -791,14 +853,20 @@ fn sample_top_processes(limit: usize) -> Vec<ProcessMemEntry> {
                 if pid > 4 {
                     let name = from_wide(&pe.szExeFile);
                     if !name.is_empty() {
-                        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, pid)
-                            .or_else(|_| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid));
+                        let handle = OpenProcess(
+                            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+                            false,
+                            pid,
+                        )
+                        .or_else(|_| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid));
                         if let Ok(h) = handle {
                             let mut pmc = PROCESS_MEMORY_COUNTERS {
                                 cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
                                 ..Default::default()
                             };
-                            if GetProcessMemoryInfo(h, &mut pmc, pmc.cb).is_ok() && pmc.WorkingSetSize > 0 {
+                            if GetProcessMemoryInfo(h, &mut pmc, pmc.cb).is_ok()
+                                && pmc.WorkingSetSize > 0
+                            {
                                 let ws = pmc.WorkingSetSize as u64;
                                 let key = name.to_lowercase();
                                 let entry = agg.entry(key).or_insert((name, pid, 0, 0));
@@ -825,7 +893,11 @@ fn sample_top_processes(limit: usize) -> Vec<ProcessMemEntry> {
             memory_mb: round1(bytes as f64 / (1024.0 * 1024.0)),
         })
         .collect();
-    list.sort_by(|a, b| b.memory_mb.partial_cmp(&a.memory_mb).unwrap_or(std::cmp::Ordering::Equal));
+    list.sort_by(|a, b| {
+        b.memory_mb
+            .partial_cmp(&a.memory_mb)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     list.truncate(limit);
     list
 }
@@ -839,7 +911,11 @@ async fn system_diagnostics(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput
     };
     let summary = format!(
         "CPU {:.0}%, RAM {}% ({:.1}/{:.1} ГБ), свободно на C: {:.1} ГБ{bat}",
-        report.cpu_percent, report.ram_percent, report.ram_used_gb, report.ram_total_gb, report.disk_c_free_gb
+        report.cpu_percent,
+        report.ram_percent,
+        report.ram_used_gb,
+        report.ram_total_gb,
+        report.disk_c_free_gb
     );
     Ok(ToolOutput::ok(summary, serde_json::to_value(report)?))
 }
@@ -863,12 +939,19 @@ async fn speak_aloud(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: SpeakAloudArgs = parse(args)?;
     let clean = a.text.trim().to_string();
     if clean.is_empty() {
-        return Err(AppError::invalid("Текст для озвучивания не может быть пустым"));
+        return Err(AppError::invalid(
+            "Текст для озвучивания не может быть пустым",
+        ));
     }
     // Compact offline mode must stay local even if a malformed/recovered
     // model still emits the optional cloud voice argument.
     let compact_offline = crate::store::settings::is_compact_offline_model(
-        &ctx.app.state::<crate::state::AppState>().store.settings().provider.model,
+        &ctx.app
+            .state::<crate::state::AppState>()
+            .store
+            .settings()
+            .provider
+            .model,
     );
     let voice = if compact_offline { None } else { a.voice };
     hub::request_tts(&ctx.app, &clean, voice, a.rate, a.interrupt);
@@ -1060,7 +1143,8 @@ mod tests {
         for t in &list {
             assert_eq!(t.schema["type"], "object");
             assert_eq!(t.schema["additionalProperties"], false);
-            let sample = json!({ "action": "tile_pair", "steps": [], "title": "Тест", "minutes": 25 });
+            let sample =
+                json!({ "action": "tile_pair", "steps": [], "title": "Тест", "minutes": 25 });
             assert!(!(t.title)(&sample).is_empty());
         }
         let wl = list.iter().find(|t| t.name == "window_layout").unwrap();
@@ -1068,7 +1152,10 @@ mod tests {
         let mp = list.iter().find(|t| t.name == "mission_plan").unwrap();
         assert_eq!((mp.risk)(&json!({})), Risk::Low);
         assert!(mp.parallel_safe);
-        let sd = list.iter().find(|t| t.name == "system_diagnostics").unwrap();
+        let sd = list
+            .iter()
+            .find(|t| t.name == "system_diagnostics")
+            .unwrap();
         assert_eq!((sd.risk)(&json!({})), Risk::Low);
         assert!(sd.parallel_safe);
     }
@@ -1077,7 +1164,11 @@ mod tests {
     fn plan_event_serializes_exact_camel_case_shape() {
         let ev = AgentEvent::PlanUpdated {
             turn_id: "turn-42".into(),
-            steps: vec![PlanStep { id: "1".into(), title: "Проверить систему".into(), status: "running".into() }],
+            steps: vec![PlanStep {
+                id: "1".into(),
+                title: "Проверить систему".into(),
+                status: "running".into(),
+            }],
         };
         let v = serde_json::to_value(&ev).unwrap();
         assert_eq!(v["type"], "plan_updated");
@@ -1104,8 +1195,14 @@ mod tests {
         assert!(diag.ram_total_gb > 0.5, "RAM total should be positive");
         assert!(diag.ram_percent <= 100);
         assert!((0.0..=100.0).contains(&diag.cpu_percent));
-        assert!(diag.disk_c_total_gb > 1.0, "C: drive total should be positive");
-        assert!(!diag.top_processes.is_empty(), "Should enumerate running processes");
+        assert!(
+            diag.disk_c_total_gb > 1.0,
+            "C: drive total should be positive"
+        );
+        assert!(
+            !diag.top_processes.is_empty(),
+            "Should enumerate running processes"
+        );
         assert!(diag.top_processes.len() <= 5);
     }
 }

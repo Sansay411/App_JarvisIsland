@@ -16,12 +16,85 @@ pub struct SkillMatch {
 }
 
 const RU_SUFFIXES: &[&str] = &[
-    "иями", "ями", "ами", "овать", "евать", "иться", "ться", "ение", "ание", "ство", "ого", "его",
-    "ому", "ему", "ыми", "ими", "или", "али", "яли", "ели", "ила", "ала", "яла", "ела", "ило",
-    "ало", "яло", "ело", "ать", "ять", "еть", "ить", "ыть", "уть", "ий", "ый", "ой", "ая", "яя",
-    "ое", "ее", "ые", "ие", "ов", "ев", "ей", "ом", "ем", "ам", "ям", "ах", "ях", "ть", "ти", "ся",
-    "сь", "ил", "ал", "ял", "ел", "ла", "ло", "ли", "ет", "ит", "ут", "ют", "ат", "ят", "им", "у",
-    "ю", "а", "я", "о", "е", "ы", "и", "ь",
+    "иями",
+    "ями",
+    "ами",
+    "овать",
+    "евать",
+    "иться",
+    "ться",
+    "ение",
+    "ание",
+    "ство",
+    "ого",
+    "его",
+    "ому",
+    "ему",
+    "ыми",
+    "ими",
+    "или",
+    "али",
+    "яли",
+    "ели",
+    "ила",
+    "ала",
+    "яла",
+    "ела",
+    "ило",
+    "ало",
+    "яло",
+    "ело",
+    "ать",
+    "ять",
+    "еть",
+    "ить",
+    "ыть",
+    "уть",
+    "ий",
+    "ый",
+    "ой",
+    "ая",
+    "яя",
+    "ое",
+    "ее",
+    "ые",
+    "ие",
+    "ов",
+    "ев",
+    "ей",
+    "ом",
+    "ем",
+    "ам",
+    "ям",
+    "ах",
+    "ях",
+    "ть",
+    "ти",
+    "ся",
+    "сь",
+    "ил",
+    "ал",
+    "ял",
+    "ел",
+    "ла",
+    "ло",
+    "ли",
+    "ет",
+    "ит",
+    "ут",
+    "ют",
+    "ат",
+    "ят",
+    "им",
+    "у",
+    "ю",
+    "а",
+    "я",
+    "о",
+    "е",
+    "ы",
+    "и",
+    "ь",
 ];
 
 const EN_SUFFIXES: &[&str] = &["ing", "ied", "ed", "es", "s"];
@@ -92,9 +165,9 @@ fn token_hit(needle: &str, haystack: &[String], exact_pts: u32, prefix_pts: u32)
         return exact_pts;
     }
     if needle.chars().count() >= 4
-        && haystack
-            .iter()
-            .any(|t| t.starts_with(needle) || (t.chars().count() >= 4 && needle.starts_with(t.as_str())))
+        && haystack.iter().any(|t| {
+            t.starts_with(needle) || (t.chars().count() >= 4 && needle.starts_with(t.as_str()))
+        })
     {
         return prefix_pts;
     }
@@ -171,7 +244,10 @@ pub fn find_skills(skills: &[Skill], query: &str, limit: usize) -> Vec<SkillMatc
     ranked
         .into_iter()
         .take(limit)
-        .map(|(score, s)| SkillMatch { summary: SkillSummary::from(s), score })
+        .map(|(score, s)| SkillMatch {
+            summary: SkillSummary::from(s),
+            score,
+        })
         .collect()
 }
 
@@ -206,10 +282,34 @@ mod tests {
     #[test]
     fn ranks_name_above_description_above_body_and_skips_disabled() {
         let skills = vec![
-            sample("body-only", "Общая заметка", "Разные дела", "Иногда нужна выгрузка отчёта в Excel.", true),
-            sample("desc-hit", "Еженедельная рутина", "Выгрузка отчёта по продажам", "Открыть браузер.", true),
-            sample("name-hit", "Выгрузка отчёта", "Быстрый экспорт данных", "Шаг 1.", true),
-            sample("disabled", "Выгрузка отчёта", "Отключённый навык", "Шаг 1.", false),
+            sample(
+                "body-only",
+                "Общая заметка",
+                "Разные дела",
+                "Иногда нужна выгрузка отчёта в Excel.",
+                true,
+            ),
+            sample(
+                "desc-hit",
+                "Еженедельная рутина",
+                "Выгрузка отчёта по продажам",
+                "Открыть браузер.",
+                true,
+            ),
+            sample(
+                "name-hit",
+                "Выгрузка отчёта",
+                "Быстрый экспорт данных",
+                "Шаг 1.",
+                true,
+            ),
+            sample(
+                "disabled",
+                "Выгрузка отчёта",
+                "Отключённый навык",
+                "Шаг 1.",
+                false,
+            ),
         ];
         let found = find_skills(&skills, "выгрузить отчеты", 5);
         let slugs: Vec<&str> = found.iter().map(|m| m.summary.slug.as_str()).collect();
@@ -220,7 +320,13 @@ mod tests {
 
     #[test]
     fn empty_or_unrelated_query_returns_nothing() {
-        let skills = vec![sample("git-release", "Релиз в Git", "Сборка тега", "cargo test", true)];
+        let skills = vec![sample(
+            "git-release",
+            "Релиз в Git",
+            "Сборка тега",
+            "cargo test",
+            true,
+        )];
         assert!(find_skills(&skills, "   ", 5).is_empty());
         assert!(find_skills(&skills, "приготовить борщ", 5).is_empty());
     }

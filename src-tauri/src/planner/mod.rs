@@ -73,7 +73,10 @@ pub const CATEGORIES: &[(&str, &str, &str)] = &[
 ];
 
 pub fn color_id(name: &str) -> Option<u8> {
-    COLORS.iter().find(|(n, _, _)| *n == name).map(|(_, _, id)| *id)
+    COLORS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, _, id)| *id)
 }
 
 pub fn color_by_id(id: u8) -> Option<&'static str> {
@@ -81,11 +84,19 @@ pub fn color_by_id(id: u8) -> Option<&'static str> {
 }
 
 pub fn category_color(category: &str) -> &'static str {
-    CATEGORIES.iter().find(|(id, _, _)| *id == category).map(|(_, _, c)| *c).unwrap_or("peacock")
+    CATEGORIES
+        .iter()
+        .find(|(id, _, _)| *id == category)
+        .map(|(_, _, c)| *c)
+        .unwrap_or("peacock")
 }
 
 pub fn category_label(category: &str) -> &'static str {
-    CATEGORIES.iter().find(|(id, _, _)| *id == category).map(|(_, l, _)| *l).unwrap_or("Личное")
+    CATEGORIES
+        .iter()
+        .find(|(id, _, _)| *id == category)
+        .map(|(_, l, _)| *l)
+        .unwrap_or("Личное")
 }
 
 fn normalize_category(c: Option<&str>) -> String {
@@ -188,18 +199,31 @@ pub fn parse_when(s: &str) -> Option<When> {
     }
     let s = s.replacen(' ', "T", 1);
     let head = s.get(..16)?;
-    NaiveDateTime::parse_from_str(head, "%Y-%m-%dT%H:%M").ok().map(When::At)
+    NaiveDateTime::parse_from_str(head, "%Y-%m-%dT%H:%M")
+        .ok()
+        .map(When::At)
 }
 
 /// Bring a start/end pair into shape: all-day ends are exclusive dates after
 /// the start; timed events last at least 15 minutes (default 1 hour).
-pub fn normalize_span(start: &str, end: Option<&str>, all_day: bool) -> AppResult<(String, String)> {
-    let bad = || AppError::invalid(format!("Некорректное время «{start}» (ожидается ГГГГ-ММ-ДДTЧЧ:ММ)"));
+pub fn normalize_span(
+    start: &str,
+    end: Option<&str>,
+    all_day: bool,
+) -> AppResult<(String, String)> {
+    let bad = || {
+        AppError::invalid(format!(
+            "Некорректное время «{start}» (ожидается ГГГГ-ММ-ДДTЧЧ:ММ)"
+        ))
+    };
     let s = parse_when(start).ok_or_else(bad)?;
     let e = end.and_then(parse_when);
     if all_day {
         let sd = s.date();
-        let ed = e.map(When::date).filter(|d| *d > sd).unwrap_or(sd + Duration::days(1));
+        let ed = e
+            .map(When::date)
+            .filter(|d| *d > sd)
+            .unwrap_or(sd + Duration::days(1));
         return Ok((When::Day(sd).format(), When::Day(ed).format()));
     }
     let st = match s {
@@ -269,11 +293,19 @@ pub struct Planner {
 
 impl Planner {
     pub fn new(app: AppHandle, store: Arc<Store>) -> Arc<Self> {
-        Arc::new(Planner { app: Some(app), store, google: google::Google::default() })
+        Arc::new(Planner {
+            app: Some(app),
+            store,
+            google: google::Google::default(),
+        })
     }
 
     pub fn new_headless(store: Arc<Store>) -> Arc<Self> {
-        Arc::new(Planner { app: None, store, google: google::Google::default() })
+        Arc::new(Planner {
+            app: None,
+            store,
+            google: google::Google::default(),
+        })
     }
 
     pub fn store(&self) -> &Arc<Store> {
@@ -308,7 +340,10 @@ impl Planner {
     /// The events of one day, all-day first.
     pub fn day(&self, date: NaiveDate) -> AppResult<Vec<CalEvent>> {
         let next = date + Duration::days(1);
-        let mut v = self.list(&date.format("%Y-%m-%d").to_string(), &next.format("%Y-%m-%d").to_string())?;
+        let mut v = self.list(
+            &date.format("%Y-%m-%d").to_string(),
+            &next.format("%Y-%m-%d").to_string(),
+        )?;
         v.sort_by(|a, b| b.all_day.cmp(&a.all_day).then(a.start.cmp(&b.start)));
         Ok(v)
     }
@@ -316,14 +351,24 @@ impl Planner {
     /// Timed events running at `now` (local wall time).
     pub fn current(&self, now: NaiveDateTime) -> AppResult<Vec<CalEvent>> {
         let at = When::At(now).format();
-        Ok(self.day(now.date())?.into_iter().filter(|e| !e.all_day && e.start <= at && e.end > at).collect())
+        Ok(self
+            .day(now.date())?
+            .into_iter()
+            .filter(|e| !e.all_day && e.start <= at && e.end > at)
+            .collect())
     }
 
     pub fn get(&self, id: &str) -> AppResult<CalEvent> {
         self.store
             .with_conn(|conn| {
                 Ok(conn
-                    .query_row(&format!("SELECT {COLUMNS} FROM planner_events WHERE id = ?1 AND deleted = 0"), params![id], row_event)
+                    .query_row(
+                        &format!(
+                            "SELECT {COLUMNS} FROM planner_events WHERE id = ?1 AND deleted = 0"
+                        ),
+                        params![id],
+                        row_event,
+                    )
                     .optional()?)
             })?
             .ok_or_else(|| AppError::not_found("Событие не найдено"))
@@ -332,12 +377,23 @@ impl Planner {
     /// Create an event (a series of them when `repeat` is set).
     pub fn create(&self, input: EventInput) -> AppResult<Vec<CalEvent>> {
         let title = input.title.trim().to_string();
-        let title = if title.is_empty() { "(Без названия)".to_string() } else { title };
-        let all_day = input.all_day.unwrap_or_else(|| input.start.trim().len() == 10);
+        let title = if title.is_empty() {
+            "(Без названия)".to_string()
+        } else {
+            title
+        };
+        let all_day = input
+            .all_day
+            .unwrap_or_else(|| input.start.trim().len() == 10);
         let (start, end) = normalize_span(&input.start, input.end.as_deref(), all_day)?;
         let category = normalize_category(input.category.as_deref());
         let color = normalize_color(input.color.as_deref());
-        let repeat = input.repeat.as_deref().unwrap_or("none").trim().to_lowercase();
+        let repeat = input
+            .repeat
+            .as_deref()
+            .unwrap_or("none")
+            .trim()
+            .to_lowercase();
         let first = parse_when(&start).map(When::date).expect("normalized");
         let dates = occurrences(first, &repeat);
         let series = (dates.len() > 1).then(|| uuid::Uuid::new_v4().to_string());
@@ -373,11 +429,27 @@ impl Planner {
             (all_day == cur.all_day).then(|| cur.end.clone())
         });
         let (start, end) = normalize_span(&start, end.as_deref(), all_day)?;
-        let title = patch.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or(cur.title);
-        let notes = patch.notes.map(|n| n.trim().to_string()).unwrap_or(cur.notes);
-        let location = patch.location.map(|l| l.trim().to_string()).unwrap_or(cur.location);
-        let color = patch.color.map(|c| normalize_color(Some(&c))).unwrap_or(cur.color);
-        let category = patch.category.map(|c| normalize_category(Some(&c))).unwrap_or(cur.category);
+        let title = patch
+            .title
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(cur.title);
+        let notes = patch
+            .notes
+            .map(|n| n.trim().to_string())
+            .unwrap_or(cur.notes);
+        let location = patch
+            .location
+            .map(|l| l.trim().to_string())
+            .unwrap_or(cur.location);
+        let color = patch
+            .color
+            .map(|c| normalize_color(Some(&c)))
+            .unwrap_or(cur.color);
+        let category = patch
+            .category
+            .map(|c| normalize_category(Some(&c)))
+            .unwrap_or(cur.category);
         let done = patch.done.unwrap_or(cur.done);
         self.store.with_conn(|conn| {
             conn.execute(
@@ -437,29 +509,66 @@ mod tests {
     }
 
     fn input(title: &str, start: &str, end: Option<&str>) -> EventInput {
-        EventInput { title: title.into(), start: start.into(), end: end.map(Into::into), ..Default::default() }
+        EventInput {
+            title: title.into(),
+            start: start.into(),
+            end: end.map(Into::into),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn spans_are_normalized() {
-        assert_eq!(normalize_span("2026-11-23T15:00", Some("2026-11-23T16:30"), false).unwrap(), ("2026-11-23T15:00".into(), "2026-11-23T16:30".into()));
+        assert_eq!(
+            normalize_span("2026-11-23T15:00", Some("2026-11-23T16:30"), false).unwrap(),
+            ("2026-11-23T15:00".into(), "2026-11-23T16:30".into())
+        );
         // No end, or an end before the start: one hour.
-        assert_eq!(normalize_span("2026-11-23 15:00", None, false).unwrap().1, "2026-11-23T16:00");
-        assert_eq!(normalize_span("2026-11-23T15:00", Some("2026-11-23T14:00"), false).unwrap().1, "2026-11-23T16:00");
+        assert_eq!(
+            normalize_span("2026-11-23 15:00", None, false).unwrap().1,
+            "2026-11-23T16:00"
+        );
+        assert_eq!(
+            normalize_span("2026-11-23T15:00", Some("2026-11-23T14:00"), false)
+                .unwrap()
+                .1,
+            "2026-11-23T16:00"
+        );
         // Too short: 15 minutes.
-        assert_eq!(normalize_span("2026-11-23T15:00", Some("2026-11-23T15:05"), false).unwrap().1, "2026-11-23T15:15");
+        assert_eq!(
+            normalize_span("2026-11-23T15:00", Some("2026-11-23T15:05"), false)
+                .unwrap()
+                .1,
+            "2026-11-23T15:15"
+        );
         // Seconds are dropped; midnight crossing works.
-        assert_eq!(normalize_span("2026-11-23T23:30:00", Some("2026-11-24T00:30"), false).unwrap(), ("2026-11-23T23:30".into(), "2026-11-24T00:30".into()));
+        assert_eq!(
+            normalize_span("2026-11-23T23:30:00", Some("2026-11-24T00:30"), false).unwrap(),
+            ("2026-11-23T23:30".into(), "2026-11-24T00:30".into())
+        );
         // All-day: exclusive end, at least one day.
-        assert_eq!(normalize_span("2026-11-23", None, true).unwrap(), ("2026-11-23".into(), "2026-11-24".into()));
-        assert_eq!(normalize_span("2026-11-23T10:00", Some("2026-11-26"), true).unwrap(), ("2026-11-23".into(), "2026-11-26".into()));
+        assert_eq!(
+            normalize_span("2026-11-23", None, true).unwrap(),
+            ("2026-11-23".into(), "2026-11-24".into())
+        );
+        assert_eq!(
+            normalize_span("2026-11-23T10:00", Some("2026-11-26"), true).unwrap(),
+            ("2026-11-23".into(), "2026-11-26".into())
+        );
         assert!(normalize_span("завтра", None, false).is_err());
     }
 
     #[test]
     fn create_list_update_delete() {
         let p = planner();
-        let ev = p.create(input("Созвон", "2026-11-23T15:00", Some("2026-11-23T16:00"))).unwrap().remove(0);
+        let ev = p
+            .create(input(
+                "Созвон",
+                "2026-11-23T15:00",
+                Some("2026-11-23T16:00"),
+            ))
+            .unwrap()
+            .remove(0);
         assert_eq!(ev.category, "personal");
         assert!(!ev.all_day);
         // Range overlap: the event is on the 23rd only.
@@ -468,18 +577,45 @@ mod tests {
         assert_eq!(p.list("2026-11-16", "2026-11-23").unwrap().len(), 0);
 
         let moved = p
-            .update(&ev.id, EventPatch { start: Some("2026-11-24T10:00".into()), end: Some("2026-11-24T11:30".into()), color: Some("tomato".into()), ..Default::default() })
+            .update(
+                &ev.id,
+                EventPatch {
+                    start: Some("2026-11-24T10:00".into()),
+                    end: Some("2026-11-24T11:30".into()),
+                    color: Some("tomato".into()),
+                    ..Default::default()
+                },
+            )
             .unwrap();
         assert_eq!(moved.start, "2026-11-24T10:00");
         assert_eq!(moved.end, "2026-11-24T11:30");
         assert_eq!(moved.color, "tomato");
         // Unknown colours fall back to the calendar's.
-        let plain = p.update(&ev.id, EventPatch { color: Some("rainbow".into()), ..Default::default() }).unwrap();
+        let plain = p
+            .update(
+                &ev.id,
+                EventPatch {
+                    color: Some("rainbow".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(plain.color, "");
 
         // To all-day and back keeps the date.
-        let day = p.update(&ev.id, EventPatch { all_day: Some(true), ..Default::default() }).unwrap();
-        assert_eq!((day.start.as_str(), day.end.as_str()), ("2026-11-24", "2026-11-25"));
+        let day = p
+            .update(
+                &ev.id,
+                EventPatch {
+                    all_day: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            (day.start.as_str(), day.end.as_str()),
+            ("2026-11-24", "2026-11-25")
+        );
 
         assert_eq!(p.delete(&ev.id, false).unwrap(), 1);
         assert!(p.get(&ev.id).is_err());
@@ -488,10 +624,18 @@ mod tests {
     #[test]
     fn multi_day_all_day_events_cover_each_day() {
         let p = planner();
-        p.create(EventInput { title: "Отпуск".into(), start: "2026-11-23".into(), end: Some("2026-11-26".into()), all_day: Some(true), ..Default::default() })
-            .unwrap();
+        p.create(EventInput {
+            title: "Отпуск".into(),
+            start: "2026-11-23".into(),
+            end: Some("2026-11-26".into()),
+            all_day: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
         for d in ["2026-11-23", "2026-11-24", "2026-11-25"] {
-            let next = (NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap() + Duration::days(1)).format("%Y-%m-%d").to_string();
+            let next = (NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap() + Duration::days(1))
+                .format("%Y-%m-%d")
+                .to_string();
             assert_eq!(p.list(d, &next).unwrap().len(), 1, "{d}");
         }
         assert_eq!(p.list("2026-11-26", "2026-11-27").unwrap().len(), 0);
@@ -501,23 +645,48 @@ mod tests {
     fn series_repeat_and_delete_following() {
         let p = planner();
         // 2026-11-23 is a Monday.
-        let weekdays = p.create(EventInput { repeat: Some("weekdays".into()), ..input("Английский", "2026-11-23T08:00", Some("2026-11-23T08:20")) }).unwrap();
+        let weekdays = p
+            .create(EventInput {
+                repeat: Some("weekdays".into()),
+                ..input("Английский", "2026-11-23T08:00", Some("2026-11-23T08:20"))
+            })
+            .unwrap();
         assert_eq!(weekdays.len(), 30);
-        assert!(weekdays.iter().all(|e| !e.start.starts_with("2026-11-28") && !e.start.starts_with("2026-11-29")));
+        assert!(weekdays
+            .iter()
+            .all(|e| !e.start.starts_with("2026-11-28") && !e.start.starts_with("2026-11-29")));
         assert_eq!(weekdays[5].start, "2026-11-30T08:00");
-        let weekly = p.create(EventInput { repeat: Some("weekly".into()), category: Some("sport".into()), ..input("Зал", "2026-11-25T18:00", Some("2026-11-25T19:00")) }).unwrap();
+        let weekly = p
+            .create(EventInput {
+                repeat: Some("weekly".into()),
+                category: Some("sport".into()),
+                ..input("Зал", "2026-11-25T18:00", Some("2026-11-25T19:00"))
+            })
+            .unwrap();
         assert_eq!(weekly.len(), 12);
         assert_eq!(weekly[1].start, "2026-12-02T18:00");
         assert_eq!(weekly[0].category, "sport");
         // Deleting the 4th and everything after leaves three.
         assert_eq!(p.delete(&weekly[3].id, true).unwrap(), 9);
-        assert_eq!(p.list("2026-11-01", "2027-03-01").unwrap().iter().filter(|e| e.title == "Зал").count(), 3);
+        assert_eq!(
+            p.list("2026-11-01", "2027-03-01")
+                .unwrap()
+                .iter()
+                .filter(|e| e.title == "Зал")
+                .count(),
+            3
+        );
     }
 
     #[test]
     fn current_events_are_found() {
         let p = planner();
-        p.create(input("Глубокая работа", "2026-11-23T09:00", Some("2026-11-23T11:00"))).unwrap();
+        p.create(input(
+            "Глубокая работа",
+            "2026-11-23T09:00",
+            Some("2026-11-23T11:00"),
+        ))
+        .unwrap();
         let at = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").unwrap();
         assert_eq!(p.current(at("2026-11-23T10:15")).unwrap().len(), 1);
         assert_eq!(p.current(at("2026-11-23T11:00")).unwrap().len(), 0);

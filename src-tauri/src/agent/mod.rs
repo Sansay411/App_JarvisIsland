@@ -6,12 +6,12 @@
 //! `max_steps`) → Report (final text written by the model from verified
 //! results — never assumed before the model says the request is done).
 
-pub mod events;
-mod loop_guard;
-pub(crate) mod prompt;
-pub(crate) mod fast;
 #[cfg(test)]
 mod bench;
+pub mod events;
+pub(crate) mod fast;
+mod loop_guard;
+pub(crate) mod prompt;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -30,7 +30,10 @@ use crate::ai::{self, OpenAiCompatible};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::store::settings::Settings;
-use crate::tools::{compact_offline_spec, compact_online_spec, Registry, Risk, ToolCtx, ToolOutput, ToolVision, COMPACT_OFFLINE_TOOLS};
+use crate::tools::{
+    compact_offline_spec, compact_online_spec, Registry, Risk, ToolCtx, ToolOutput, ToolVision,
+    COMPACT_OFFLINE_TOOLS,
+};
 use events::{AgentEvent, EVT_AGENT};
 
 /// Messages of history sent to the model (older ones stay in SQLite).
@@ -49,7 +52,11 @@ struct CallBatch {
 }
 
 impl CallBatch {
-    fn record(&mut self, wave: impl IntoIterator<Item = (ToolCall, AppResult<ToolOutput>)>, cancel: &CancellationToken) {
+    fn record(
+        &mut self,
+        wave: impl IntoIterator<Item = (ToolCall, AppResult<ToolOutput>)>,
+        cancel: &CancellationToken,
+    ) {
         for (call, result) in wave {
             if matches!(result, Err(AppError::Cancelled)) {
                 self.cancelled = true;
@@ -105,9 +112,18 @@ fn compact_completed_turn(history: &mut [ChatMessage], from: usize) {
     for msg in &mut history[start..] {
         if msg.has_images() {
             msg.parts.retain(|p| matches!(p, Part::Text { .. }));
-            let has_text = msg.parts.iter().any(|p| matches!(p, Part::Text { text } if !text.trim().is_empty()));
-            let marker = if has_text { " [изображение опущено]" } else { " [изображение]" };
-            msg.parts.push(Part::Text { text: marker.into() });
+            let has_text = msg
+                .parts
+                .iter()
+                .any(|p| matches!(p, Part::Text { text } if !text.trim().is_empty()));
+            let marker = if has_text {
+                " [изображение опущено]"
+            } else {
+                " [изображение]"
+            };
+            msg.parts.push(Part::Text {
+                text: marker.into(),
+            });
         }
         if msg.role == Role::Tool {
             let text = msg.joined_text();
@@ -123,9 +139,13 @@ fn compact_completed_turn(history: &mut [ChatMessage], from: usize) {
                             compact["error"] = Value::String(truncate_chars(err, 180));
                         }
                     }
-                    msg.parts = vec![Part::Text { text: compact.to_string() }];
+                    msg.parts = vec![Part::Text {
+                        text: compact.to_string(),
+                    }];
                 } else {
-                    msg.parts = vec![Part::Text { text: truncate_chars(&text, 240) }];
+                    msg.parts = vec![Part::Text {
+                        text: truncate_chars(&text, 240),
+                    }];
                 }
             }
         }
@@ -176,10 +196,17 @@ impl ApprovalScope {
         if tool != "file_read" {
             return Ok(Self::Tool(tool.to_string()));
         }
-        let requested = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())
+        let requested = args
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
             .ok_or_else(|| AppError::invalid("Укажите путь для чтения"))?;
         let path = std::fs::canonicalize(requested)?;
-        let extension = Path::new(requested).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned();
+        let extension = Path::new(requested)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_owned();
         args["path"] = serde_json::to_value(&path)?;
         args["_requested_extension"] = Value::String(extension);
         Ok(Self::FileRead(path))
@@ -311,7 +338,10 @@ fn is_silent(text: &str) -> bool {
 const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
 
 fn ext_of(p: &str) -> String {
-    Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+    Path::new(p)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
 /// Which high-risk tool calls still require confirmation in «Полное управление».
@@ -319,8 +349,16 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
     // An MCP tool is high only when its server calls it destructive. Sending
     // a file to Telegram leaves the computer, so it is always asked about.
     // Installing a remote skill requires reviewing its preview every time.
-    matches!(tool, "input_key" | "input_click" | "ui_act" | "shell_run" | "connect_service" | "skill_install" | "open_target")
-        || tool.starts_with(crate::mcp::PREFIX)
+    matches!(
+        tool,
+        "input_key"
+            | "input_click"
+            | "ui_act"
+            | "shell_run"
+            | "connect_service"
+            | "skill_install"
+            | "open_target"
+    ) || tool.starts_with(crate::mcp::PREFIX)
         || (tool == "file_action" && args.get("action").and_then(Value::as_str) == Some("telegram"))
 }
 
@@ -334,7 +372,11 @@ fn trim_history(h: &mut Vec<ChatMessage>) {
     }
 }
 
-fn build_user_message(text: &str, attachments: &[String], area: Option<&crate::area::PendingArea>) -> ChatMessage {
+fn build_user_message(
+    text: &str,
+    attachments: &[String],
+    area: Option<&crate::area::PendingArea>,
+) -> ChatMessage {
     let mut body = text.to_string();
     if !attachments.is_empty() {
         body.push_str("\n\n[Прикреплённые файлы — можно читать без подтверждения: ");
@@ -355,7 +397,9 @@ fn build_user_message(text: &str, attachments: &[String], area: Option<&crate::a
     }
     let mut parts = vec![Part::Text { text: body }];
     if let Some(a) = area {
-        parts.push(Part::Image { data_url: a.data_url.clone() });
+        parts.push(Part::Image {
+            data_url: a.data_url.clone(),
+        });
     }
     for a in attachments {
         if IMAGE_EXTS.contains(&ext_of(a).as_str()) {
@@ -366,13 +410,20 @@ fn build_user_message(text: &str, attachments: &[String], area: Option<&crate::a
             }
         }
     }
-    ChatMessage { role: Role::User, parts, tool_calls: vec![], tool_call_id: None }
+    ChatMessage {
+        role: Role::User,
+        parts,
+        tool_calls: vec![],
+        tool_call_id: None,
+    }
 }
 
 fn strip_area_marker(text: &str) -> String {
-    if let Some(idx) = text.find("\n\n[Прикреплена выделенная область экрана ") {
+    if let Some(idx) = text.find("\n\n[Прикреплена выделенная область экрана ")
+    {
         text[..idx].to_string()
-    } else if text.starts_with("[Прикреплена выделенная область экрана ") {
+    } else if text.starts_with("[Прикреплена выделенная область экрана ")
+    {
         "Выделенная область экрана".to_string()
     } else {
         text.to_string()
@@ -389,13 +440,18 @@ fn truncate_chars(s: &str, max: usize) -> String {
 
 fn external_tool_output(name: &str, out: ToolOutput) -> String {
     const LIMIT: usize = 6000;
-    let ToolOutput { ok, summary, data, .. } = out;
+    let ToolOutput {
+        ok, summary, data, ..
+    } = out;
     let full = json!({ "ok": ok, "summary": summary, "data": data }).to_string();
     if full.chars().count() <= LIMIT {
         return full;
     }
     let mut truncated = json!({ "ok": ok, "summary": truncate_chars(&summary, 500), "data": null, "truncated": true });
-    if let Some(hits) = (name == "brain_search").then(|| data["hits"].as_array()).flatten() {
+    if let Some(hits) = (name == "brain_search")
+        .then(|| data["hits"].as_array())
+        .flatten()
+    {
         truncated["data"] = json!({ "hits": [] });
         let mut remaining = LIMIT.saturating_sub(truncated.to_string().chars().count());
         let mut kept = Vec::new();
@@ -415,14 +471,18 @@ fn external_tool_output(name: &str, out: ToolOutput) -> String {
 fn parse_tool_arguments(raw: &str) -> AppResult<Value> {
     match serde_json::from_str(raw) {
         Ok(value @ Value::Object(_)) => Ok(value),
-        _ => Err(AppError::invalid("Аргументы инструмента должны быть объектом JSON")),
+        _ => Err(AppError::invalid(
+            "Аргументы инструмента должны быть объектом JSON",
+        )),
     }
 }
 
 impl Agent {
     pub fn new(app: AppHandle, registry: Arc<Registry>) -> Arc<Self> {
         let store = &app.state::<AppState>().store;
-        let conversation_id = store.latest_conversation().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let conversation_id = store
+            .latest_conversation()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         Arc::new(Agent {
             app,
             registry,
@@ -447,7 +507,10 @@ impl Agent {
     }
 
     pub(crate) fn fallback_notice(&self, provider: &str) {
-        self.emit(AgentEvent::Notice { text: format!("Переключаюсь на {provider}."), tone: "warn" });
+        self.emit(AgentEvent::Notice {
+            text: format!("Переключаюсь на {provider}."),
+            tone: "warn",
+        });
     }
 
     pub(crate) fn text_only_voice_notice(&self) {
@@ -458,13 +521,21 @@ impl Agent {
     }
 
     fn warn_once(&self, base_url: &str, model: &str, text: String) {
-        let key = (base_url.trim().trim_end_matches('/').to_lowercase(), model.trim().to_string());
+        let key = (
+            base_url.trim().trim_end_matches('/').to_lowercase(),
+            model.trim().to_string(),
+        );
         if self.inner.lock().warned_models.insert(key) {
             self.emit(AgentEvent::Notice { text, tone: "warn" });
         }
     }
 
-    async fn probe_local_model(&self, preset: &str, base_url: &str, model: &str) -> Option<ai::probe::ModelProbe> {
+    async fn probe_local_model(
+        &self,
+        preset: &str,
+        base_url: &str,
+        model: &str,
+    ) -> Option<ai::probe::ModelProbe> {
         if !crate::store::settings::is_local_or_custom(preset) {
             return None;
         }
@@ -477,8 +548,19 @@ impl Agent {
         // Never hold a turn up for long: a slow or absent server is found out
         // by the request itself.
         let state = self.state();
-        let probe = ai::probe::probe_model(&state, &self.registry, preset, base_url, model, false, false);
-        tokio::time::timeout(std::time::Duration::from_secs(3), probe).await.ok()?.ok()
+        let probe = ai::probe::probe_model(
+            &state,
+            &self.registry,
+            preset,
+            base_url,
+            model,
+            false,
+            false,
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(3), probe)
+            .await
+            .ok()?
+            .ok()
     }
 
     fn emit(&self, ev: AgentEvent) {
@@ -493,7 +575,12 @@ impl Agent {
         let s = self.state().store.settings();
         let preset = crate::store::settings::preset(&s.provider.preset);
         match ai::client_from_settings(&s, &self.state().store) {
-            Ok(c) => AgentStatus { configured: true, provider: preset.label.into(), model: c.model, problem: None },
+            Ok(c) => AgentStatus {
+                configured: true,
+                provider: preset.label.into(),
+                model: c.model,
+                problem: None,
+            },
             Err(e) => AgentStatus {
                 configured: false,
                 provider: preset.label.into(),
@@ -537,15 +624,32 @@ impl Agent {
                 match m.message.role {
                     Role::User if !text.starts_with("[tool-image]") => {
                         let clean = strip_area_marker(&text);
-                        Some(HistoryItem { role: "user", text: clean, tool_title: None, tool_ok: None, card: None, created_at: m.created_at })
+                        Some(HistoryItem {
+                            role: "user",
+                            text: clean,
+                            tool_title: None,
+                            tool_ok: None,
+                            card: None,
+                            created_at: m.created_at,
+                        })
                     }
-                    Role::Assistant if !text.trim().is_empty() => {
-                        Some(HistoryItem { role: "assistant", text, tool_title: None, tool_ok: None, card: None, created_at: m.created_at })
-                    }
+                    Role::Assistant if !text.trim().is_empty() => Some(HistoryItem {
+                        role: "assistant",
+                        text,
+                        tool_title: None,
+                        tool_ok: None,
+                        card: None,
+                        created_at: m.created_at,
+                    }),
                     Role::Tool => {
                         let summary = serde_json::from_str::<Value>(&text)
                             .ok()
-                            .and_then(|v| v.get("summary").or_else(|| v.get("error")).and_then(Value::as_str).map(str::to_string))
+                            .and_then(|v| {
+                                v.get("summary")
+                                    .or_else(|| v.get("error"))
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                            })
                             .unwrap_or_default();
                         let card = m
                             .message
@@ -554,7 +658,14 @@ impl Agent {
                             .filter(|_| m.tool_ok == Some(true))
                             .and_then(|id| card_args.get(id))
                             .and_then(|args| crate::cards::card_json(args));
-                        Some(HistoryItem { role: "tool", text: summary, tool_title: m.tool_title, tool_ok: m.tool_ok, card, created_at: m.created_at })
+                        Some(HistoryItem {
+                            role: "tool",
+                            text: summary,
+                            tool_title: m.tool_title,
+                            tool_ok: m.tool_ok,
+                            card,
+                            created_at: m.created_at,
+                        })
                     }
                     _ => None,
                 }
@@ -609,12 +720,24 @@ impl Agent {
             }
         }
         self.ensure_loaded();
-        let (conv, persist) = (self.inner.lock().conversation_id.clone(), self.state().store.settings().privacy.store_history);
+        let (conv, persist) = (
+            self.inner.lock().conversation_id.clone(),
+            self.state().store.settings().privacy.store_history,
+        );
         if persist {
             let _ = self.state().store.create_conversation(&conv);
         }
-        self.push_history(&conv, ChatMessage::text(Role::Assistant, text.clone()), None, None, persist);
-        self.emit(AgentEvent::Report { text, tone: if ok { "ok" } else { "error" } });
+        self.push_history(
+            &conv,
+            ChatMessage::text(Role::Assistant, text.clone()),
+            None,
+            None,
+            persist,
+        );
+        self.emit(AgentEvent::Report {
+            text,
+            tone: if ok { "ok" } else { "error" },
+        });
     }
 
     pub fn tool_specs(&self) -> Vec<crate::ai::types::ToolSpec> {
@@ -623,7 +746,14 @@ impl Agent {
 
     /// Record a voice-conversation line in the current conversation.
     pub fn record_voice(&self, role: &str, text: &str) {
-        let msg = ChatMessage::text(if role == "user" { Role::User } else { Role::Assistant }, text.to_string());
+        let msg = ChatMessage::text(
+            if role == "user" {
+                Role::User
+            } else {
+                Role::Assistant
+            },
+            text.to_string(),
+        );
         {
             let mut i = self.inner.lock();
             if i.active.is_some() {
@@ -643,13 +773,31 @@ impl Agent {
     /// Run a full agent turn for a task and wait for its verified final answer
     /// (used by the voice session for multi-step work).
     pub async fn delegate(self: &Arc<Self>, task: String) -> AppResult<String> {
-        self.delegate_cancellable(task, CancellationToken::new()).await
+        self.delegate_cancellable(task, CancellationToken::new())
+            .await
     }
 
-    pub async fn delegate_cancellable(self: &Arc<Self>, task: String, cancel: CancellationToken) -> AppResult<String> {
+    pub async fn delegate_cancellable(
+        self: &Arc<Self>,
+        task: String,
+        cancel: CancellationToken,
+    ) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
-        self.start_turn_with_settings(task, Vec::new(), Some(tx), true, None, None, Heard::Addressed, true, self.state().store.settings(), None, cancel)?;
-        rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
+        self.start_turn_with_settings(
+            task,
+            Vec::new(),
+            Some(tx),
+            true,
+            None,
+            None,
+            Heard::Addressed,
+            true,
+            self.state().store.settings(),
+            None,
+            cancel,
+        )?;
+        rx.await
+            .map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
     /// A spoken request from the local voice pipeline: a normal turn (shown in
@@ -657,14 +805,33 @@ impl Agent {
     /// `deltas` for speech as it is generated. Resolves with the final answer.
     /// `heard`: how sure the pipeline is that the words were for JARVIS; when
     /// unsure, the reply may be `SILENT`.
-    pub async fn voice_turn(self: &Arc<Self>, text: String, deltas: mpsc::UnboundedSender<String>, heard: Heard, gemini_fallback: bool) -> AppResult<String> {
+    pub async fn voice_turn(
+        self: &Arc<Self>,
+        text: String,
+        deltas: mpsc::UnboundedSender<String>,
+        heard: Heard,
+        gemini_fallback: bool,
+    ) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
         let mut settings = self.state().store.settings();
         if gemini_fallback {
             ai::use_auto_provider(&mut settings);
         }
-        self.start_turn_with_settings(text, Vec::new(), Some(tx), true, Some(deltas), None, heard, true, settings, None, CancellationToken::new())?;
-        rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
+        self.start_turn_with_settings(
+            text,
+            Vec::new(),
+            Some(tx),
+            true,
+            Some(deltas),
+            None,
+            heard,
+            true,
+            settings,
+            None,
+            CancellationToken::new(),
+        )?;
+        rx.await
+            .map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
     /// A request from the user's own Telegram chat: a normal text turn whose
@@ -672,8 +839,18 @@ impl Agent {
     /// something waits for a confirmation on this computer.
     pub async fn remote_turn(self: &Arc<Self>, text: String) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
-        self.start_turn(text, Vec::new(), Some(tx), false, None, Some(false), Heard::Addressed, false)?;
-        rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
+        self.start_turn(
+            text,
+            Vec::new(),
+            Some(tx),
+            false,
+            None,
+            Some(false),
+            Heard::Addressed,
+            false,
+        )?;
+        rx.await
+            .map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
     pub fn is_busy(&self) -> bool {
@@ -683,7 +860,12 @@ impl Agent {
     /// Execute one tool call on behalf of the realtime voice model with the
     /// same risk policy, confirmations and audit as text turns. Returns the
     /// JSON result the model reads.
-    pub async fn run_tool_external(&self, name: &str, arguments: &str, cancel: CancellationToken) -> String {
+    pub async fn run_tool_external(
+        &self,
+        name: &str,
+        arguments: &str,
+        cancel: CancellationToken,
+    ) -> String {
         let settings = self.state().store.settings();
         let turn = Turn {
             id: format!("voice-{}", uuid::Uuid::new_v4().simple()),
@@ -695,17 +877,33 @@ impl Agent {
             deltas: None,
             heard: Heard::Addressed,
         };
-        let call = ToolCall { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), arguments: arguments.to_string(), extra: None };
+        let call = ToolCall {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+            extra: None,
+        };
         let mut args = match parse_tool_arguments(arguments) {
             Ok(v) => v,
-            Err(e) => return json!({ "ok": false, "error": format!("invalid JSON arguments: {e}") }).to_string(),
+            Err(e) => {
+                return json!({ "ok": false, "error": format!("invalid JSON arguments: {e}") })
+                    .to_string()
+            }
         };
         let scope = ApprovalScope::prepare(name, &mut args);
         let risk = match self.registry.describe(name, &args) {
-            Some(t) => self.effective_risk(&turn, &scope, &t.name, t.risk, &args).await,
-            None => return json!({ "ok": false, "error": format!("unknown tool {name}") }).to_string(),
+            Some(t) => {
+                self.effective_risk(&turn, &scope, &t.name, t.risk, &args)
+                    .await
+            }
+            None => {
+                return json!({ "ok": false, "error": format!("unknown tool {name}") }).to_string()
+            }
         };
-        match self.execute_one(&turn, &call, args, scope, risk, None).await {
+        match self
+            .execute_one(&turn, &call, args, scope, risk, None)
+            .await
+        {
             Ok(out) => external_tool_output(name, out),
             Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
         }
@@ -736,27 +934,74 @@ impl Agent {
         }
     }
 
-    pub fn send(self: &Arc<Self>, text: String, attachments: Vec<String>, turn_id: Option<uuid::Uuid>) -> AppResult<SendResult> {
-        self.start_turn_with_settings(text, attachments, None, false, None, None, Heard::Addressed, true, self.state().store.settings(), turn_id, CancellationToken::new())
+    pub fn send(
+        self: &Arc<Self>,
+        text: String,
+        attachments: Vec<String>,
+        turn_id: Option<uuid::Uuid>,
+    ) -> AppResult<SendResult> {
+        self.start_turn_with_settings(
+            text,
+            attachments,
+            None,
+            false,
+            None,
+            None,
+            Heard::Addressed,
+            true,
+            self.state().store.settings(),
+            turn_id,
+            CancellationToken::new(),
+        )
     }
 
     pub(crate) fn continue_voice_in_text(self: &Arc<Self>, text: String) -> AppResult<SendResult> {
         let mut settings = self.state().store.settings();
         ai::use_auto_provider(&mut settings);
-        self.start_turn_with_settings(text, Vec::new(), None, false, None, None, Heard::Addressed, true, settings, None, CancellationToken::new())
+        self.start_turn_with_settings(
+            text,
+            Vec::new(),
+            None,
+            false,
+            None,
+            None,
+            Heard::Addressed,
+            true,
+            settings,
+            None,
+            CancellationToken::new(),
+        )
     }
 
     /// A request from another program (`jarvis.exe --ask`). Anyone on this
     /// computer can start one, so full control does not apply: every action
     /// that changes something is confirmed as if it were off.
     pub fn send_external(self: &Arc<Self>, text: String) -> AppResult<SendResult> {
-        self.start_turn(text, Vec::new(), None, false, None, Some(false), Heard::Addressed, false)
+        self.start_turn(
+            text,
+            Vec::new(),
+            None,
+            false,
+            None,
+            Some(false),
+            Heard::Addressed,
+            false,
+        )
     }
 
     /// Launch an autonomous playbook/routine explicitly chosen by the user in JARVIS.
     /// Irreversible / external actions remain guarded by `still_confirmed`.
     pub fn send_routine(self: &Arc<Self>, text: String, autonomy: bool) -> AppResult<SendResult> {
-        self.start_turn(text, Vec::new(), None, false, None, if autonomy { Some(true) } else { None }, Heard::Addressed, false)
+        self.start_turn(
+            text,
+            Vec::new(),
+            None,
+            false,
+            None,
+            if autonomy { Some(true) } else { None },
+            Heard::Addressed,
+            false,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -771,7 +1016,19 @@ impl Agent {
         heard: Heard,
         consume_area: bool,
     ) -> AppResult<SendResult> {
-        self.start_turn_with_settings(text, attachments, waiter, voice, deltas, autonomy_override, heard, consume_area, self.state().store.settings(), None, CancellationToken::new())
+        self.start_turn_with_settings(
+            text,
+            attachments,
+            waiter,
+            voice,
+            deltas,
+            autonomy_override,
+            heard,
+            consume_area,
+            self.state().store.settings(),
+            None,
+            CancellationToken::new(),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -794,7 +1051,9 @@ impl Agent {
         }
         let mut text = text.trim().to_string();
         let area_mgr = self.app.try_state::<Arc<crate::area::AreaManager>>();
-        let has_pending_area = consume_area && !heard.may_be_silent() && area_mgr.as_ref().is_some_and(|m| m.has_pending());
+        let has_pending_area = consume_area
+            && !heard.may_be_silent()
+            && area_mgr.as_ref().is_some_and(|m| m.has_pending());
         if text.is_empty() {
             if has_pending_area {
                 text = "Посмотри на выделенную область экрана и помоги.".to_string();
@@ -829,7 +1088,9 @@ impl Agent {
                         m.set_pending(a);
                     }
                 }
-                return Err(AppError::invalid("Джарвис уже выполняет задачу — дождитесь или остановите её"));
+                return Err(AppError::invalid(
+                    "Джарвис уже выполняет задачу — дождитесь или остановите её",
+                ));
             }
             let t = Turn {
                 id: turn_id.unwrap_or_else(uuid::Uuid::new_v4).to_string(),
@@ -841,13 +1102,19 @@ impl Agent {
                 deltas,
                 heard,
             };
-            i.active = Some(ActiveTurn { turn_id: t.id.clone(), cancel: t.cancel.clone() });
+            i.active = Some(ActiveTurn {
+                turn_id: t.id.clone(),
+                cancel: t.cancel.clone(),
+            });
             if let Some(w) = waiter {
                 i.waiters.insert(t.id.clone(), w);
             }
             (t, i.conversation_id.clone())
         };
-        let result = SendResult { turn_id: turn.id.clone(), conversation_id: conversation_id.clone() };
+        let result = SendResult {
+            turn_id: turn.id.clone(),
+            conversation_id: conversation_id.clone(),
+        };
 
         let agent = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
@@ -856,7 +1123,12 @@ impl Agent {
         Ok(result)
     }
 
-    fn user_message(&self, text: &str, attachments: &[String], area: Option<&crate::area::PendingArea>) -> ChatMessage {
+    fn user_message(
+        &self,
+        text: &str,
+        attachments: &[String],
+        area: Option<&crate::area::PendingArea>,
+    ) -> ChatMessage {
         build_user_message(text, attachments, area)
     }
 
@@ -866,14 +1138,23 @@ impl Agent {
     /// everything before it — system prompt and history — stays the same
     /// prefix from step to step and turn to turn, and the provider's cache
     /// reads it instead of the model.
-    fn context(&self, system: String, turn_context: &str, compact_offline: bool) -> Vec<ChatMessage> {
+    fn context(
+        &self,
+        system: String,
+        turn_context: &str,
+        compact_offline: bool,
+    ) -> Vec<ChatMessage> {
         let i = self.inner.lock();
         let h = &i.history;
         // The window moves in blocks: shifting by one message every turn
         // would change the prefix and defeat the cache each time. Small
         // offline models keep a shorter window so a few tool results cannot
         // evict the instructions from their 16k context.
-        let (window, block) = if compact_offline { (16, 8) } else { (HISTORY_WINDOW, HISTORY_BLOCK) };
+        let (window, block) = if compact_offline {
+            (16, 8)
+        } else {
+            (HISTORY_WINDOW, HISTORY_BLOCK)
+        };
         let mut start = h.len().saturating_sub(window) / block * block;
         while start < h.len() && h[start].role != Role::User {
             start += 1;
@@ -894,19 +1175,33 @@ impl Agent {
             if m.has_images() && !keep_tail.contains(&idx) {
                 let mut m = m.clone();
                 m.parts.retain(|p| matches!(p, Part::Text { .. }));
-                m.parts.push(Part::Text { text: " [изображение опущено]".into() });
+                m.parts.push(Part::Text {
+                    text: " [изображение опущено]".into(),
+                });
                 out.push(m);
             } else {
                 out.push(m.clone());
             }
         }
-        if let Some(request) = out.iter_mut().rposition(|m| m.role == Role::User && !m.joined_text().starts_with("[tool-image]")) {
-            out[request].parts.push(Part::Text { text: format!("\n\n{turn_context}") });
+        if let Some(request) = out
+            .iter_mut()
+            .rposition(|m| m.role == Role::User && !m.joined_text().starts_with("[tool-image]"))
+        {
+            out[request].parts.push(Part::Text {
+                text: format!("\n\n{turn_context}"),
+            });
         }
         answer_dangling_calls(out)
     }
 
-    fn push_history(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
+    fn push_history(
+        &self,
+        conversation_id: &str,
+        msg: ChatMessage,
+        tool_title: Option<&str>,
+        tool_ok: Option<bool>,
+        persist: bool,
+    ) {
         if persist {
             let store = &self.state().store;
             // The ambient request goes to disk just before its first answer.
@@ -928,18 +1223,32 @@ impl Agent {
         let mut i = self.inner.lock();
         // Keep up to the two newest images (e.g. a circled area + follow-up screen).
         if msg.has_images() {
-            let img_idxs: Vec<usize> = i.history.iter().enumerate().filter(|(_, m)| m.has_images()).map(|(idx, _)| idx).collect();
+            let img_idxs: Vec<usize> = i
+                .history
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.has_images())
+                .map(|(idx, _)| idx)
+                .collect();
             for idx in img_idxs.into_iter().rev().skip(1) {
                 let m = &mut i.history[idx];
                 m.parts.retain(|p| matches!(p, Part::Text { .. }));
-                m.parts.push(Part::Text { text: " [изображение опущено]".into() });
+                m.parts.push(Part::Text {
+                    text: " [изображение опущено]".into(),
+                });
             }
         }
         i.history.push(msg);
         trim_history(&mut i.history);
     }
 
-    async fn run_turn(self: Arc<Self>, turn: Turn, conversation_id: String, text: String, client: OpenAiCompatible) {
+    async fn run_turn(
+        self: Arc<Self>,
+        turn: Turn,
+        conversation_id: String,
+        text: String,
+        client: OpenAiCompatible,
+    ) {
         let started = Instant::now();
         self.emit(AgentEvent::TurnStarted {
             turn_id: turn.id.clone(),
@@ -958,14 +1267,17 @@ impl Agent {
         let user = self.user_message(&text, &turn.attachments, turn.area.as_ref());
         if turn.heard.may_be_silent() {
             // Kept in memory for the model; on disk only if it answers.
-            self.inner.lock().deferred_user = persist.then(|| (conversation_id.clone(), user.clone()));
+            self.inner.lock().deferred_user =
+                persist.then(|| (conversation_id.clone(), user.clone()));
             self.push_history(&conversation_id, user, None, None, false);
         } else {
             self.push_history(&conversation_id, user, None, None, persist);
         }
 
         let mut steps = 0u32;
-        let outcome = self.turn_loop(&turn, &conversation_id, &client, &mut steps).await;
+        let outcome = self
+            .turn_loop(&turn, &conversation_id, &client, &mut steps)
+            .await;
         let ignored = matches!(outcome, Ok(true));
         if ignored {
             // Not meant for JARVIS: forget the words as if never heard.
@@ -998,22 +1310,44 @@ impl Agent {
             // Record that the requested actions did not happen.
             let unanswered: Vec<ToolCall> = {
                 let i = self.inner.lock();
-                match i.history.iter().rposition(|m| m.role == Role::Assistant && !m.tool_calls.is_empty()) {
+                match i
+                    .history
+                    .iter()
+                    .rposition(|m| m.role == Role::Assistant && !m.tool_calls.is_empty())
+                {
                     Some(pos) => {
-                        let done: HashSet<&str> = i.history[pos + 1..].iter().filter_map(|m| m.tool_call_id.as_deref()).collect();
-                        i.history[pos].tool_calls.iter().filter(|c| !done.contains(c.id.as_str())).cloned().collect()
+                        let done: HashSet<&str> = i.history[pos + 1..]
+                            .iter()
+                            .filter_map(|m| m.tool_call_id.as_deref())
+                            .collect();
+                        i.history[pos]
+                            .tool_calls
+                            .iter()
+                            .filter(|c| !done.contains(c.id.as_str()))
+                            .cloned()
+                            .collect()
                     }
                     None => Vec::new(),
                 }
             };
             for call in unanswered {
                 let title = self.title_for(&call);
-                self.push_history(&conversation_id, ChatMessage::tool_result(&call.id, NOT_EXECUTED), Some(&title), Some(false), persist);
+                self.push_history(
+                    &conversation_id,
+                    ChatMessage::tool_result(&call.id, NOT_EXECUTED),
+                    Some(&title),
+                    Some(false),
+                    persist,
+                );
             }
         }
         let final_text = {
             let i = self.inner.lock();
-            i.history.iter().rev().find(|m| m.role == Role::Assistant && !m.joined_text().trim().is_empty()).map(ChatMessage::joined_text)
+            i.history
+                .iter()
+                .rev()
+                .find(|m| m.role == Role::Assistant && !m.joined_text().trim().is_empty())
+                .map(ChatMessage::joined_text)
         };
         let (pending, pending_msgs, waiter) = {
             let mut i = self.inner.lock();
@@ -1021,13 +1355,19 @@ impl Agent {
                 let turn_start = i
                     .history
                     .iter()
-                    .rposition(|m| m.role == Role::User && !m.joined_text().starts_with("[tool-image]"))
+                    .rposition(|m| {
+                        m.role == Role::User && !m.joined_text().starts_with("[tool-image]")
+                    })
                     .unwrap_or(0);
                 compact_completed_turn(&mut i.history, turn_start);
             }
             i.active = None;
             i.confirms.clear();
-            (std::mem::take(&mut i.pending_reports), std::mem::take(&mut i.pending_messages), i.waiters.remove(&turn.id))
+            (
+                std::mem::take(&mut i.pending_reports),
+                std::mem::take(&mut i.pending_messages),
+                i.waiters.remove(&turn.id),
+            )
         };
         if let Some(w) = waiter {
             let _ = w.send(match &outcome {
@@ -1036,7 +1376,11 @@ impl Agent {
                 Err(e) => Err(AppError::internal(e.to_string())),
             });
         }
-        self.emit(AgentEvent::TurnFinished { turn_id: turn.id.clone(), status, error });
+        self.emit(AgentEvent::TurnFinished {
+            turn_id: turn.id.clone(),
+            status,
+            error,
+        });
         for m in pending_msgs {
             self.push_history(&conversation_id, m, None, None, persist);
         }
@@ -1060,16 +1404,35 @@ impl Agent {
             .try_state::<Arc<crate::planner::Planner>>()
             .and_then(|p| p.day(now.date()).ok())
             .unwrap_or_default();
-        let reminders = self.app.try_state::<Arc<crate::reminders::Reminders>>().map(|r| r.list()).unwrap_or_default();
-        let _ = store.kv_set(crate::brief::KV_LAST, &crate::brief::brief_day(now).format("%Y-%m-%d").to_string());
+        let reminders = self
+            .app
+            .try_state::<Arc<crate::reminders::Reminders>>()
+            .map(|r| r.list())
+            .unwrap_or_default();
+        let _ = store.kv_set(
+            crate::brief::KV_LAST,
+            &crate::brief::brief_day(now).format("%Y-%m-%d").to_string(),
+        );
         Some(crate::brief::block(now, &events, &reminders))
     }
 
     /// `Ok(true)`: an ambient turn the model judged not meant for JARVIS.
-    async fn turn_loop(&self, turn: &Turn, conversation_id: &str, client: &OpenAiCompatible, steps: &mut u32) -> AppResult<bool> {
+    async fn turn_loop(
+        &self,
+        turn: &Turn,
+        conversation_id: &str,
+        client: &OpenAiCompatible,
+        steps: &mut u32,
+    ) -> AppResult<bool> {
         let persist = turn.settings.privacy.store_history;
         let compact_offline = crate::store::settings::is_compact_offline_model(&client.model);
-        let request = self.inner.lock().history.last().map(ChatMessage::joined_text).unwrap_or_default();
+        let request = self
+            .inner
+            .lock()
+            .history
+            .last()
+            .map(ChatMessage::joined_text)
+            .unwrap_or_default();
         let mut failed: Vec<(String, Value)> = Vec::new();
         // Fast-path & pure-knowledge routing run BEFORE local-model probing,
         // DB context queries, and tool schema assembly so zero-token commands
@@ -1082,9 +1445,20 @@ impl Agent {
                 } else {
                     "В офлайн-режиме я не могу проверить интернет. Для свежих данных включи онлайн-режим.".to_string()
                 };
-                if let Some(tx) = turn.deltas.as_ref() { let _ = tx.send(answer.clone()); }
-                self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                if let Some(tx) = turn.deltas.as_ref() {
+                    let _ = tx.send(answer.clone());
+                }
+                self.emit(AgentEvent::TextDelta {
+                    turn_id: turn.id.clone(),
+                    text: answer.clone(),
+                });
+                self.push_history(
+                    conversation_id,
+                    ChatMessage::text(Role::Assistant, answer),
+                    None,
+                    None,
+                    persist,
+                );
                 return Ok(false);
             }
             if let Some(cmd) = fast::command(&text) {
@@ -1093,27 +1467,54 @@ impl Agent {
                         if let Some(tx) = &turn.deltas {
                             let _ = tx.send(answer.clone());
                         }
-                        self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                        self.emit(AgentEvent::TextDelta {
+                            turn_id: turn.id.clone(),
+                            text: answer.clone(),
+                        });
+                        self.push_history(
+                            conversation_id,
+                            ChatMessage::text(Role::Assistant, answer),
+                            None,
+                            None,
+                            persist,
+                        );
                         return Ok(false);
                     }
                     fast::Fast::SmallTalk(emote) if !turn.heard.may_be_silent() => {
-                        let _ = self.app.emit_to(crate::platform::island::LABEL, "island:emote", emote);
+                        let _ =
+                            self.app
+                                .emit_to(crate::platform::island::LABEL, "island:emote", emote);
                         if compact_offline {
                             let answer = fast::small_talk_answer(&text, emote);
-                            if let Some(tx) = turn.deltas.as_ref() { let _ = tx.send(answer.clone()); }
-                            self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                            self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                            if let Some(tx) = turn.deltas.as_ref() {
+                                let _ = tx.send(answer.clone());
+                            }
+                            self.emit(AgentEvent::TextDelta {
+                                turn_id: turn.id.clone(),
+                                text: answer.clone(),
+                            });
+                            self.push_history(
+                                conversation_id,
+                                ChatMessage::text(Role::Assistant, answer),
+                                None,
+                                None,
+                                persist,
+                            );
                             return Ok(false);
                         }
-                        return self.run_smalltalk_turn(turn, conversation_id, client, steps).await;
+                        return self
+                            .run_smalltalk_turn(turn, conversation_id, client, steps)
+                            .await;
                     }
                     fast::Fast::Call(call) => {
                         *steps += 1;
                         let mut req_msg = ChatMessage::text(Role::Assistant, "");
                         req_msg.tool_calls.push(call.clone());
                         self.push_history(conversation_id, req_msg, None, None, persist);
-                        self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "acting" });
+                        self.emit(AgentEvent::Phase {
+                            turn_id: turn.id.clone(),
+                            phase: "acting",
+                        });
                         let batch = self.execute_calls(turn, &[call], None).await;
                         if !batch.cancelled {
                             self.learn_from(turn, &text, &mut failed, &batch.results);
@@ -1125,24 +1526,51 @@ impl Agent {
                                 Err(AppError::Cancelled) => return Err(AppError::Cancelled),
                                 Err(e) => ToolOutput::fail(e.to_string(), json!({})),
                             };
-                            let body = json!({"ok":output.ok,"summary":output.summary,"data":output.data});
-                            self.push_history(conversation_id, ChatMessage::tool_result(&call.id, body.to_string()), Some(&title), Some(output.ok), persist);
+                            let body =
+                                json!({"ok":output.ok,"summary":output.summary,"data":output.data});
+                            self.push_history(
+                                conversation_id,
+                                ChatMessage::tool_result(&call.id, body.to_string()),
+                                Some(&title),
+                                Some(output.ok),
+                                persist,
+                            );
                             if batch.cancelled || turn.cancel.is_cancelled() {
                                 return Err(AppError::Cancelled);
                             }
                             let answer = if output.ok {
-                                Some(fast::answer(&call.name, &call.arguments, &output.summary, &output.data))
+                                Some(fast::answer(
+                                    &call.name,
+                                    &call.arguments,
+                                    &output.summary,
+                                    &output.data,
+                                ))
                             } else if call.name == "media_control" {
                                 Some(fast::media_failure(&output.data))
                             } else {
                                 None
                             };
                             if let Some(answer) = answer {
-                                let action = serde_json::from_str::<Value>(&call.arguments).ok().and_then(|a| a.get("action")?.as_str().map(str::to_string));
-                                let quiet = output.ok && call.name == "media_control" && action.as_deref() != Some("status");
-                                if let Some(tx) = turn.deltas.as_ref().filter(|_| !quiet) { let _ = tx.send(answer.clone()); }
-                                self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                                let action = serde_json::from_str::<Value>(&call.arguments)
+                                    .ok()
+                                    .and_then(|a| a.get("action")?.as_str().map(str::to_string));
+                                let quiet = output.ok
+                                    && call.name == "media_control"
+                                    && action.as_deref() != Some("status");
+                                if let Some(tx) = turn.deltas.as_ref().filter(|_| !quiet) {
+                                    let _ = tx.send(answer.clone());
+                                }
+                                self.emit(AgentEvent::TextDelta {
+                                    turn_id: turn.id.clone(),
+                                    text: answer.clone(),
+                                });
+                                self.push_history(
+                                    conversation_id,
+                                    ChatMessage::text(Role::Assistant, answer),
+                                    None,
+                                    None,
+                                    persist,
+                                );
                                 return Ok(false);
                             }
                         }
@@ -1153,7 +1581,9 @@ impl Agent {
                     _ => {}
                 }
             } else if !turn.heard.may_be_silent() && fast::is_pure_knowledge_question(&text) {
-                return self.run_knowledge_turn(turn, conversation_id, client, steps).await;
+                return self
+                    .run_knowledge_turn(turn, conversation_id, client, steps)
+                    .await;
             }
         }
         // Backups take over a step when the main model is unavailable; the
@@ -1162,7 +1592,9 @@ impl Agent {
         let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
         let mut on_backup = false;
         let mut specs = self.registry.specs();
-        if !client.supports_web() { specs.retain(|s| !matches!(s.name.as_str(), "web_search" | "web_fetch")); }
+        if !client.supports_web() {
+            specs.retain(|s| !matches!(s.name.as_str(), "web_search" | "web_fetch"));
+        }
         if crate::brain::root(&turn.settings).is_none() {
             specs.retain(|s| !s.name.starts_with("brain_"));
         }
@@ -1177,10 +1609,19 @@ impl Agent {
             }
         }
         let local_probe = self
-            .probe_local_model(&turn.settings.provider.preset, &client.base_url, &client.model)
+            .probe_local_model(
+                &turn.settings.provider.preset,
+                &client.base_url,
+                &client.model,
+            )
             .await;
         if let Some(p) = &local_probe {
-            if let Some(ctx) = p.context.loaded.or(p.context.model_max).filter(|&c| c < p.context.needed) {
+            if let Some(ctx) = p
+                .context
+                .loaded
+                .or(p.context.model_max)
+                .filter(|&c| c < p.context.needed)
+            {
                 let have_k = (ctx as f64 / 1000.0).round() as u64;
                 let need_k = (p.context.needed as f64 / 1000.0).round() as u64;
                 let fix = p
@@ -1192,7 +1633,10 @@ impl Agent {
                 self.warn_once(
                     &client.base_url,
                     &client.model,
-                    format!("Контекст модели «{}» (~{have_k}k) меньше нужных ~{need_k}k. {fix}", client.model),
+                    format!(
+                        "Контекст модели «{}» (~{have_k}k) меньше нужных ~{need_k}k. {fix}",
+                        client.model
+                    ),
                 );
             }
             if p.tools == ai::probe::Capability::No {
@@ -1206,27 +1650,48 @@ impl Agent {
         }
         let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         // Gathered once: the same text on every step keeps the cache warm.
-        let home = self.app.try_state::<Arc<crate::mcp::Hub>>().and_then(|h| h.home());
+        let home = self
+            .app
+            .try_state::<Arc<crate::mcp::Hub>>()
+            .and_then(|h| h.home());
         let mut extra = String::new();
         if turn.settings.agent.self_learning {
-            if let Some(line) = crate::learn::habits::summary(&self.state().store, chrono::Local::now()) {
+            if let Some(line) =
+                crate::learn::habits::summary(&self.state().store, chrono::Local::now())
+            {
                 extra.push_str(&line);
             }
         }
-        if let Some(line) = home.as_ref().and_then(|h| crate::mcp::home::now_block(h, chrono::Utc::now())) {
+        if let Some(line) = home
+            .as_ref()
+            .and_then(|h| crate::mcp::home::now_block(h, chrono::Utc::now()))
+        {
             extra.push_str(&line);
         }
         if let Some(line) = self.morning_brief(turn) {
             extra.push_str(&line);
         }
-        let turn_context = prompt::turn_context(&turn.settings, &self.state().history, turn.heard, &extra, turn.voice);
-        let skills_index = self.app.state::<Arc<crate::skills::SkillStore>>().index_entries();
+        let turn_context = prompt::turn_context(
+            &turn.settings,
+            &self.state().history,
+            turn.heard,
+            &extra,
+            turn.voice,
+        );
+        let skills_index = self
+            .app
+            .state::<Arc<crate::skills::SkillStore>>()
+            .index_entries();
         let vision_model = ai::vision_model(&turn.settings);
         let max_steps = turn.settings.agent.max_steps.max(1);
         let system = {
             let st = self.state();
             let memories = st.store.memories().unwrap_or_default();
-            let lessons = if turn.settings.agent.self_learning { crate::learn::cached() } else { Vec::new() };
+            let lessons = if turn.settings.agent.self_learning {
+                crate::learn::cached()
+            } else {
+                Vec::new()
+            };
             let mut system = prompt::system_prompt(&prompt::PromptInputs {
                 settings: &turn.settings,
                 memories: &memories,
@@ -1257,7 +1722,10 @@ impl Agent {
             }
             let wrapping_up = *steps >= max_steps || stuck;
             *steps += 1;
-            self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "thinking" });
+            self.emit(AgentEvent::Phase {
+                turn_id: turn.id.clone(),
+                phase: "thinking",
+            });
 
             let mut messages = self.context(system.clone(), &turn_context, compact_offline);
             if stuck {
@@ -1273,7 +1741,12 @@ impl Agent {
             }
             let has_images = messages.iter().any(ChatMessage::has_images);
             let use_vision = !vision_model.is_empty() && has_images;
-            if has_images && !use_vision && local_probe.as_ref().is_some_and(|p| p.vision == ai::probe::Capability::No) {
+            if has_images
+                && !use_vision
+                && local_probe
+                    .as_ref()
+                    .is_some_and(|p| p.vision == ai::probe::Capability::No)
+            {
                 let hint = format!(
                     "Модель «{}» не видит изображения, поэтому я не могу разобрать экран или картинку. Выберите модель с картинками (например Qwen-VL) или укажите её в Настройках → «Модель» → «Модель для экрана».",
                     client.model
@@ -1281,18 +1754,35 @@ impl Agent {
                 if let Some(tx) = &turn.deltas {
                     let _ = tx.send(hint.clone());
                 }
-                self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: hint.clone() });
-                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist);
+                self.emit(AgentEvent::TextDelta {
+                    turn_id: turn.id.clone(),
+                    text: hint.clone(),
+                });
+                self.push_history(
+                    conversation_id,
+                    ChatMessage::text(Role::Assistant, hint),
+                    None,
+                    None,
+                    persist,
+                );
                 return Ok(false);
             }
             let vision_no_tools = if use_vision && !on_backup {
-                self.probe_local_model(&turn.settings.provider.preset, &client.base_url, vision_model)
-                    .await
-                    .is_some_and(|p| p.tools == ai::probe::Capability::No)
+                self.probe_local_model(
+                    &turn.settings.provider.preset,
+                    &client.base_url,
+                    vision_model,
+                )
+                .await
+                .is_some_and(|p| p.tools == ai::probe::Capability::No)
             } else {
                 false
             };
-            let active_specs: &[crate::ai::types::ToolSpec] = if wrapping_up || vision_no_tools { &[] } else { &specs };
+            let active_specs: &[crate::ai::types::ToolSpec] = if wrapping_up || vision_no_tools {
+                &[]
+            } else {
+                &specs
+            };
             let max_out = if compact_offline {
                 Some(512)
             } else if wrapping_up {
@@ -1303,64 +1793,115 @@ impl Agent {
                 Some(2560)
             };
             let completion = loop {
-                let model = if use_vision && !on_backup { client.with_model(vision_model) } else { client.clone() };
+                let model = if use_vision && !on_backup {
+                    client.with_model(vision_model)
+                } else {
+                    client.clone()
+                };
                 let turn_id = turn.id.clone();
                 let app = self.app.clone();
                 let deltas = turn.deltas.clone();
                 // Only the first answer of an ambient turn may be silence.
-                let mut gate = (turn.heard.may_be_silent() && *steps == 1).then(SilenceGate::default);
+                let mut gate =
+                    (turn.heard.may_be_silent() && *steps == 1).then(SilenceGate::default);
                 let produced = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let produced_in = produced.clone();
                 let res = model
-                    .complete(&messages, active_specs, &turn.cancel, max_out, move |d| match d {
-                        StreamDelta::Text(t) => {
-                            produced_in.store(true, std::sync::atomic::Ordering::Relaxed);
-                            let t = match gate.as_mut() {
-                                Some(g) => g.push(&t),
-                                None => t,
-                            };
-                            if t.is_empty() {
-                                return;
+                    .complete(
+                        &messages,
+                        active_specs,
+                        &turn.cancel,
+                        max_out,
+                        move |d| match d {
+                            StreamDelta::Text(t) => {
+                                produced_in.store(true, std::sync::atomic::Ordering::Relaxed);
+                                let t = match gate.as_mut() {
+                                    Some(g) => g.push(&t),
+                                    None => t,
+                                };
+                                if t.is_empty() {
+                                    return;
+                                }
+                                if let Some(tx) = &deltas {
+                                    let _ = tx.send(t.clone());
+                                }
+                                let _ = app.emit(
+                                    EVT_AGENT,
+                                    AgentEvent::TextDelta {
+                                        turn_id: turn_id.clone(),
+                                        text: t,
+                                    },
+                                );
                             }
-                            if let Some(tx) = &deltas {
-                                let _ = tx.send(t.clone());
+                            StreamDelta::Waiting(seconds) => {
+                                let _ = app.emit(
+                                    EVT_AGENT,
+                                    AgentEvent::Waiting {
+                                        turn_id: turn_id.clone(),
+                                        seconds,
+                                    },
+                                );
                             }
-                            let _ = app.emit(EVT_AGENT, AgentEvent::TextDelta { turn_id: turn_id.clone(), text: t });
-                        }
-                        StreamDelta::Waiting(seconds) => {
-                            let _ = app.emit(EVT_AGENT, AgentEvent::Waiting { turn_id: turn_id.clone(), seconds });
-                        }
-                        StreamDelta::ToolCallStarted { .. } => produced_in.store(true, std::sync::atomic::Ordering::Relaxed),
-                    })
+                            StreamDelta::ToolCallStarted { .. } => {
+                                produced_in.store(true, std::sync::atomic::Ordering::Relaxed)
+                            }
+                        },
+                    )
                     .await;
                 match res {
                     Ok(c) => break c,
-                    Err(AppError::Unsupported(_)) if has_images && has_explanation_crop
-                        && !ai::gemini::is_gemini_url(&model.base_url) =>
+                    Err(AppError::Unsupported(_))
+                        if has_images
+                            && has_explanation_crop
+                            && !ai::gemini::is_gemini_url(&model.base_url) =>
                     {
                         let hint = crate::tools::screen::EXPLANATION_VISION_HINT;
                         if let Some(tx) = &turn.deltas {
                             let _ = tx.send(hint.into());
                         }
-                        self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: hint.into() });
-                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist);
+                        self.emit(AgentEvent::TextDelta {
+                            turn_id: turn.id.clone(),
+                            text: hint.into(),
+                        });
+                        self.push_history(
+                            conversation_id,
+                            ChatMessage::text(Role::Assistant, hint),
+                            None,
+                            None,
+                            persist,
+                        );
                         return Ok(false);
                     }
-                    Err(e) if ai::can_fallback(&turn.settings, &model, &e) && !produced.load(std::sync::atomic::Ordering::Relaxed) && !turn.cancel.is_cancelled() => {
-                        let queue = backups.get_or_insert_with(|| ai::fallback_clients(&turn.settings, &self.state().store, &client).into_iter());
-                        let Some((label, next)) = queue.next() else { return Err(e) };
+                    Err(e)
+                        if ai::can_fallback(&turn.settings, &model, &e)
+                            && !produced.load(std::sync::atomic::Ordering::Relaxed)
+                            && !turn.cancel.is_cancelled() =>
+                    {
+                        let queue = backups.get_or_insert_with(|| {
+                            ai::fallback_clients(&turn.settings, &self.state().store, &client)
+                                .into_iter()
+                        });
+                        let Some((label, next)) = queue.next() else {
+                            return Err(e);
+                        };
                         tracing::warn!(from = %model.model, to = %next.model, "model failed, switching to backup: {e}");
                         self.fallback_notice(&label);
                         client = next;
                         on_backup = true;
                     }
-                    Err(AppError::Provider(msg)) if has_images && msg.to_lowercase().contains("vision") || has_images && msg.to_lowercase().contains("image") => {
+                    Err(AppError::Provider(msg))
+                        if has_images && msg.to_lowercase().contains("vision")
+                            || has_images && msg.to_lowercase().contains("image") =>
+                    {
                         return Err(AppError::Provider(format!(
                             "Модель «{}» не принимает изображения. Выберите модель с картинками или заполните поле «Модель для экрана» в Настройках → «Модель».",
                             model.model
                         )));
                     }
-                    Err(AppError::Provider(msg)) if !active_specs.is_empty() && msg.to_lowercase().contains("does not support tools") => {
+                    Err(AppError::Provider(msg))
+                        if !active_specs.is_empty()
+                            && msg.to_lowercase().contains("does not support tools") =>
+                    {
                         return Err(AppError::Provider(format!(
                             "Модель «{}» не поддерживает вызов инструментов — выберите модель с поддержкой tools в Настройках → «Модель».",
                             model.model
@@ -1373,7 +1914,11 @@ impl Agent {
             let original_calls = msg.tool_calls.clone();
             let mut calls = original_calls.clone();
             retain_offered_calls(&mut calls, active_specs);
-            if turn.heard.may_be_silent() && *steps == 1 && original_calls.is_empty() && is_silent(&msg.joined_text()) {
+            if turn.heard.may_be_silent()
+                && *steps == 1
+                && original_calls.is_empty()
+                && is_silent(&msg.joined_text())
+            {
                 tracing::info!(turn = %turn.id, "ambient words judged not meant for JARVIS");
                 return Ok(true);
             }
@@ -1386,17 +1931,28 @@ impl Agent {
             if original_calls.is_empty() {
                 return Ok(false);
             }
-            self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "acting" });
+            self.emit(AgentEvent::Phase {
+                turn_id: turn.id.clone(),
+                phase: "acting",
+            });
 
-            let vision = if let Some(gemini) = ai::gemini_vision_client(&client, if on_backup { "" } else { vision_model }) {
+            let vision = if let Some(gemini) =
+                ai::gemini_vision_client(&client, if on_backup { "" } else { vision_model })
+            {
                 Some(ToolVision::Gemini(Box::new(gemini)))
             } else if !on_backup && calls.iter().any(|call| call.name == "screen_capture") {
                 let no_vision = if vision_model.is_empty() {
-                    local_probe.as_ref().is_some_and(|p| p.vision == ai::probe::Capability::No)
-                } else {
-                    self.probe_local_model(&turn.settings.provider.preset, &client.base_url, vision_model)
-                        .await
+                    local_probe
+                        .as_ref()
                         .is_some_and(|p| p.vision == ai::probe::Capability::No)
+                } else {
+                    self.probe_local_model(
+                        &turn.settings.provider.preset,
+                        &client.base_url,
+                        vision_model,
+                    )
+                    .await
+                    .is_some_and(|p| p.vision == ai::probe::Capability::No)
                 };
                 no_vision.then_some(ToolVision::Unsupported)
             } else {
@@ -1404,7 +1960,8 @@ impl Agent {
             };
             let batch = self.execute_calls(turn, &calls, vision.as_ref()).await;
             let cancelled = batch.cancelled || turn.cancel.is_cancelled();
-            let mut valid_by_id: HashMap<String, (ToolCall, AppResult<ToolOutput>)> = batch.results
+            let mut valid_by_id: HashMap<String, (ToolCall, AppResult<ToolOutput>)> = batch
+                .results
                 .into_iter()
                 .map(|(call, result)| (call.id.clone(), (call, result)))
                 .collect();
@@ -1414,15 +1971,17 @@ impl Agent {
             let results: Vec<(ToolCall, AppResult<ToolOutput>)> = original_calls
                 .iter()
                 .filter_map(|call| {
-                    valid_by_id.remove(&call.id).or_else(|| (!cancelled).then(|| {
-                        (
-                            call.clone(),
-                            Err(AppError::invalid(format!(
-                                "Инструмент «{}» недоступен в этом режиме или на этом шаге",
-                                call.name
-                            ))),
-                        )
-                    }))
+                    valid_by_id.remove(&call.id).or_else(|| {
+                        (!cancelled).then(|| {
+                            (
+                                call.clone(),
+                                Err(AppError::invalid(format!(
+                                    "Инструмент «{}» недоступен в этом режиме или на этом шаге",
+                                    call.name
+                                ))),
+                            )
+                        })
+                    })
                 })
                 .collect();
             if !cancelled {
@@ -1444,25 +2003,40 @@ impl Agent {
                 } else {
                     last_failed = None;
                 }
-                let loop_note = (repeat_count >= 3 || same_fail)
-                    .then_some("Повторный одинаковый вызов: смени подход, параметры или инструмент.");
+                let loop_note = (repeat_count >= 3 || same_fail).then_some(
+                    "Повторный одинаковый вызов: смени подход, параметры или инструмент.",
+                );
                 let (content, title, ok) = match res {
                     Ok(out) => {
                         if !out.images.is_empty()
                             && call.name == "screen_capture"
-                            && serde_json::from_str::<Value>(&call.arguments).is_ok_and(|args| args["explanation_question"].is_string())
+                            && serde_json::from_str::<Value>(&call.arguments)
+                                .is_ok_and(|args| args["explanation_question"].is_string())
                         {
                             has_explanation_crop = true;
                         }
                         images.extend(out.images.iter().cloned().map(|u| (call.name.clone(), u)));
-                        let mut body = json!({ "ok": out.ok, "summary": out.summary, "data": out.data });
+                        let mut body =
+                            json!({ "ok": out.ok, "summary": out.summary, "data": out.data });
                         if let Some(note) = loop_note {
                             body["loop_warning"] = json!(note);
                         }
-                        (truncate_chars(&body.to_string(), if compact_offline { 4_000 } else { MAX_TOOL_RESULT }), self.title_for(call), out.ok)
+                        (
+                            truncate_chars(
+                                &body.to_string(),
+                                if compact_offline {
+                                    4_000
+                                } else {
+                                    MAX_TOOL_RESULT
+                                },
+                            ),
+                            self.title_for(call),
+                            out.ok,
+                        )
                     }
                     Err(e) => {
-                        let mut body = json!({ "ok": false, "error": e.to_string(), "code": e.code() });
+                        let mut body =
+                            json!({ "ok": false, "error": e.to_string(), "code": e.code() });
                         if let Some(note) = loop_note {
                             body["loop_warning"] = json!(note);
                         }
@@ -1470,25 +2044,44 @@ impl Agent {
                     }
                 };
                 step_results.push((call.name.clone(), call.arguments.clone(), content.clone()));
-                self.push_history(conversation_id, ChatMessage::tool_result(&call.id, content), Some(&title), Some(ok), persist);
+                self.push_history(
+                    conversation_id,
+                    ChatMessage::tool_result(&call.id, content),
+                    Some(&title),
+                    Some(ok),
+                    persist,
+                );
             }
             if cancelled || turn.cancel.is_cancelled() {
                 return Err(AppError::Cancelled);
             }
-            if guard.step(step_results.iter().map(|(n, a, r)| (n.as_str(), a.as_str(), r.as_str()))) {
+            if guard.step(
+                step_results
+                    .iter()
+                    .map(|(n, a, r)| (n.as_str(), a.as_str(), r.as_str())),
+            ) {
                 tracing::warn!(turn = %turn.id, "same calls keep returning the same results, winding the turn up");
                 stuck = true;
             }
 
             if !images.is_empty() {
-                let mut parts = vec![Part::Text { text: "[tool-image] Изображения, полученные инструментами на этом шаге:".into() }];
+                let mut parts = vec![Part::Text {
+                    text: "[tool-image] Изображения, полученные инструментами на этом шаге:".into(),
+                }];
                 for (tool, url) in images {
-                    parts.push(Part::Text { text: format!("\n{tool}:") });
+                    parts.push(Part::Text {
+                        text: format!("\n{tool}:"),
+                    });
                     parts.push(Part::Image { data_url: url });
                 }
                 self.push_history(
                     conversation_id,
-                    ChatMessage { role: Role::User, parts, tool_calls: vec![], tool_call_id: None },
+                    ChatMessage {
+                        role: Role::User,
+                        parts,
+                        tool_calls: vec![],
+                        tool_call_id: None,
+                    },
                     None,
                     None,
                     persist,
@@ -1510,7 +2103,10 @@ impl Agent {
         steps: &mut u32,
     ) -> AppResult<bool> {
         *steps += 1;
-        self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "thinking" });
+        self.emit(AgentEvent::Phase {
+            turn_id: turn.id.clone(),
+            phase: "thinking",
+        });
 
         let mut tail: Vec<ChatMessage> = {
             let i = self.inner.lock();
@@ -1518,8 +2114,13 @@ impl Agent {
                 .iter()
                 .rev()
                 .filter(|m| match m.role {
-                    Role::User => !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty(),
-                    Role::Assistant => m.tool_calls.is_empty() && !m.joined_text().trim().is_empty(),
+                    Role::User => {
+                        !m.joined_text().starts_with("[tool-image]")
+                            && !m.joined_text().trim().is_empty()
+                    }
+                    Role::Assistant => {
+                        m.tool_calls.is_empty() && !m.joined_text().trim().is_empty()
+                    }
                     _ => false,
                 })
                 .take(6)
@@ -1532,7 +2133,10 @@ impl Agent {
         }
         let memories = self.state().store.memories().unwrap_or_default();
         let mut messages = Vec::with_capacity(tail.len() + 1);
-        messages.push(ChatMessage::text(Role::System, prompt::knowledge_system_prompt(&turn.settings, &memories, turn.voice)));
+        messages.push(ChatMessage::text(
+            Role::System,
+            prompt::knowledge_system_prompt(&turn.settings, &memories, turn.voice),
+        ));
         messages.extend(tail);
 
         let max_out = if turn.voice { Some(512) } else { Some(1536) };
@@ -1553,19 +2157,40 @@ impl Agent {
                         if let Some(tx) = &deltas {
                             let _ = tx.send(t.clone());
                         }
-                        let _ = app.emit(EVT_AGENT, AgentEvent::TextDelta { turn_id: turn_id.clone(), text: t });
+                        let _ = app.emit(
+                            EVT_AGENT,
+                            AgentEvent::TextDelta {
+                                turn_id: turn_id.clone(),
+                                text: t,
+                            },
+                        );
                     }
                     StreamDelta::Waiting(seconds) => {
-                        let _ = app.emit(EVT_AGENT, AgentEvent::Waiting { turn_id: turn_id.clone(), seconds });
+                        let _ = app.emit(
+                            EVT_AGENT,
+                            AgentEvent::Waiting {
+                                turn_id: turn_id.clone(),
+                                seconds,
+                            },
+                        );
                     }
                     StreamDelta::ToolCallStarted { .. } => {}
                 })
                 .await;
             match result {
                 Ok(completion) => break completion,
-                Err(error) if !produced && !turn.cancel.is_cancelled() && ai::can_fallback(&turn.settings, &active, &error) => {
-                    let queue = backups.get_or_insert_with(|| ai::fallback_clients(&turn.settings, &self.state().store, client).into_iter());
-                    let Some((label, next)) = queue.next() else { return Err(error) };
+                Err(error)
+                    if !produced
+                        && !turn.cancel.is_cancelled()
+                        && ai::can_fallback(&turn.settings, &active, &error) =>
+                {
+                    let queue = backups.get_or_insert_with(|| {
+                        ai::fallback_clients(&turn.settings, &self.state().store, client)
+                            .into_iter()
+                    });
+                    let Some((label, next)) = queue.next() else {
+                        return Err(error);
+                    };
                     tracing::warn!(from = %active.model, to = %next.model, "knowledge model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
                     active = next;
@@ -1574,7 +2199,13 @@ impl Agent {
             }
         };
 
-        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history);
+        self.push_history(
+            conversation_id,
+            completion.message,
+            None,
+            None,
+            turn.settings.privacy.store_history,
+        );
         Ok(false)
     }
 
@@ -1588,7 +2219,10 @@ impl Agent {
         steps: &mut u32,
     ) -> AppResult<bool> {
         *steps += 1;
-        self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "thinking" });
+        self.emit(AgentEvent::Phase {
+            turn_id: turn.id.clone(),
+            phase: "thinking",
+        });
 
         let mut tail: Vec<ChatMessage> = {
             let i = self.inner.lock();
@@ -1596,8 +2230,13 @@ impl Agent {
                 .iter()
                 .rev()
                 .filter(|m| match m.role {
-                    Role::User => !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty(),
-                    Role::Assistant => m.tool_calls.is_empty() && !m.joined_text().trim().is_empty(),
+                    Role::User => {
+                        !m.joined_text().starts_with("[tool-image]")
+                            && !m.joined_text().trim().is_empty()
+                    }
+                    Role::Assistant => {
+                        m.tool_calls.is_empty() && !m.joined_text().trim().is_empty()
+                    }
                     _ => false,
                 })
                 .take(6)
@@ -1610,10 +2249,15 @@ impl Agent {
         }
         if let Some(last) = tail.last_mut().filter(|m| m.role == Role::User) {
             let now = chrono::Local::now().format("%H:%M");
-            last.parts = vec![Part::Text { text: format!("{}\n\n[Время: {now}]", last.joined_text()) }];
+            last.parts = vec![Part::Text {
+                text: format!("{}\n\n[Время: {now}]", last.joined_text()),
+            }];
         }
         let mut messages = Vec::with_capacity(tail.len() + 1);
-        messages.push(ChatMessage::text(Role::System, prompt::smalltalk_system_prompt(&turn.settings, turn.voice)));
+        messages.push(ChatMessage::text(
+            Role::System,
+            prompt::smalltalk_system_prompt(&turn.settings, turn.voice),
+        ));
         messages.extend(tail);
 
         let mut backups = None;
@@ -1623,28 +2267,50 @@ impl Agent {
             let app = self.app.clone();
             let deltas = turn.deltas.clone();
             let mut produced = false;
-            let result = active.complete(&messages, &[], &turn.cancel, Some(220), |d| match d {
-                StreamDelta::Text(t) => {
-                    if t.is_empty() {
-                        return;
+            let result = active
+                .complete(&messages, &[], &turn.cancel, Some(220), |d| match d {
+                    StreamDelta::Text(t) => {
+                        if t.is_empty() {
+                            return;
+                        }
+                        produced = true;
+                        if let Some(tx) = &deltas {
+                            let _ = tx.send(t.clone());
+                        }
+                        let _ = app.emit(
+                            EVT_AGENT,
+                            AgentEvent::TextDelta {
+                                turn_id: turn_id.clone(),
+                                text: t,
+                            },
+                        );
                     }
-                    produced = true;
-                    if let Some(tx) = &deltas {
-                        let _ = tx.send(t.clone());
+                    StreamDelta::Waiting(seconds) => {
+                        let _ = app.emit(
+                            EVT_AGENT,
+                            AgentEvent::Waiting {
+                                turn_id: turn_id.clone(),
+                                seconds,
+                            },
+                        );
                     }
-                    let _ = app.emit(EVT_AGENT, AgentEvent::TextDelta { turn_id: turn_id.clone(), text: t });
-                }
-                StreamDelta::Waiting(seconds) => {
-                    let _ = app.emit(EVT_AGENT, AgentEvent::Waiting { turn_id: turn_id.clone(), seconds });
-                }
-                StreamDelta::ToolCallStarted { .. } => {}
-            })
-            .await;
+                    StreamDelta::ToolCallStarted { .. } => {}
+                })
+                .await;
             match result {
                 Ok(completion) => break completion,
-                Err(error) if !produced && !turn.cancel.is_cancelled() && ai::can_fallback(&turn.settings, &active, &error) => {
-                    let queue = backups.get_or_insert_with(|| ai::fallback_clients(&turn.settings, &self.state().store, client).into_iter());
-                    let Some((label, next)) = queue.next() else { return Err(error) };
+                Err(error)
+                    if !produced
+                        && !turn.cancel.is_cancelled()
+                        && ai::can_fallback(&turn.settings, &active, &error) =>
+                {
+                    let queue = backups.get_or_insert_with(|| {
+                        ai::fallback_clients(&turn.settings, &self.state().store, client)
+                            .into_iter()
+                    });
+                    let Some((label, next)) = queue.next() else {
+                        return Err(error);
+                    };
                     tracing::warn!(from = %active.model, to = %next.model, "smalltalk model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
                     active = next;
@@ -1653,20 +2319,35 @@ impl Agent {
             }
         };
 
-        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history);
+        self.push_history(
+            conversation_id,
+            completion.message,
+            None,
+            None,
+            turn.settings.privacy.store_history,
+        );
         Ok(false)
     }
 
     fn title_for(&self, call: &ToolCall) -> String {
         let args: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
-        self.registry.describe(&call.name, &args).map(|t| t.title).unwrap_or_else(|| call.name.clone())
+        self.registry
+            .describe(&call.name, &args)
+            .map(|t| t.title)
+            .unwrap_or_else(|| call.name.clone())
     }
 
     /// After a step: log what the user does (habits) and learn an alias from
     /// a failed call that then worked with another name. `failed` holds the
     /// failures of earlier steps; parallel calls of one step never teach
     /// each other.
-    fn learn_from(&self, turn: &Turn, request: &str, failed: &mut Vec<(String, Value)>, results: &[(ToolCall, AppResult<ToolOutput>)]) {
+    fn learn_from(
+        &self,
+        turn: &Turn,
+        request: &str,
+        failed: &mut Vec<(String, Value)>,
+        results: &[(ToolCall, AppResult<ToolOutput>)],
+    ) {
         if !turn.settings.agent.self_learning {
             return;
         }
@@ -1678,15 +2359,38 @@ impl Agent {
             match res {
                 Ok(out) if out.ok => {
                     crate::learn::habits::record(&store, &call.name, &args, chrono::Local::now());
-                    let Some((scope, from, to)) = crate::learn::infer_alias(failed, &call.name, &args, request) else { continue };
-                    if crate::learn::save(&store, crate::learn::Kind::Alias, &from, &to, &scope, "", "auto").is_ok() {
+                    let Some((scope, from, to)) =
+                        crate::learn::infer_alias(failed, &call.name, &args, request)
+                    else {
+                        continue;
+                    };
+                    if crate::learn::save(
+                        &store,
+                        crate::learn::Kind::Alias,
+                        &from,
+                        &to,
+                        &scope,
+                        "",
+                        "auto",
+                    )
+                    .is_ok()
+                    {
                         tracing::info!(tool = %call.name, "alias learned from a retry");
                         learned = true;
                     }
-                    failed.retain(|(t, a)| !(t == &call.name && a.as_object().is_some_and(|o| o.values().any(|v| v.as_str().map(str::trim) == Some(from.as_str())))));
+                    failed.retain(|(t, a)| {
+                        !(t == &call.name
+                            && a.as_object().is_some_and(|o| {
+                                o.values()
+                                    .any(|v| v.as_str().map(str::trim) == Some(from.as_str()))
+                            }))
+                    });
                 }
                 Ok(out) if out.data.get("declined").is_some() => {}
-                Ok(_) | Err(AppError::NotFound(_)) | Err(AppError::Platform(_)) | Err(AppError::Provider(_)) => fresh.push((call.name.clone(), args)),
+                Ok(_)
+                | Err(AppError::NotFound(_))
+                | Err(AppError::Platform(_))
+                | Err(AppError::Provider(_)) => fresh.push((call.name.clone(), args)),
                 Err(_) => {}
             }
         }
@@ -1697,7 +2401,14 @@ impl Agent {
     }
 
     /// Policy adjustments on top of a tool's own risk assessment.
-    async fn effective_risk(&self, turn: &Turn, scope: &AppResult<ApprovalScope>, name: &str, base: Risk, args: &Value) -> Risk {
+    async fn effective_risk(
+        &self,
+        turn: &Turn,
+        scope: &AppResult<ApprovalScope>,
+        name: &str,
+        base: Risk,
+        args: &Value,
+    ) -> Risk {
         match name {
             "file_read" => {
                 // Compare resolved paths, so `attached\..\other` and junctions
@@ -1710,14 +2421,21 @@ impl Agent {
                     .iter()
                     .filter_map(|a| std::fs::canonicalize(a).ok())
                     .any(|a| p == &a || (a.is_dir() && p.starts_with(&a)));
-                if attached { Risk::Low } else { base }
+                if attached {
+                    Risk::Low
+                } else {
+                    base
+                }
             }
             "clipboard_read" if turn.settings.privacy.allow_clipboard_read => Risk::Low,
             // Reading the history is reading the clipboard; pasting types into
             // a window, so it stays confirmed.
             "clipboard_history"
                 if turn.settings.privacy.allow_clipboard_read
-                    && matches!(args.get("action").and_then(Value::as_str).unwrap_or("list"), "list" | "get") =>
+                    && matches!(
+                        args.get("action").and_then(Value::as_str).unwrap_or("list"),
+                        "list" | "get"
+                    ) =>
             {
                 Risk::Low
             }
@@ -1725,8 +2443,13 @@ impl Agent {
             // always confirmed, with the window (chat) shown. Live use: a voice
             // note for «Избранное» was typed and sent with no question asked.
             "input_key" => {
-                let submits = crate::tools::screen::is_submit_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
-                if submits && crate::platform::winmgr::foreground_window().is_some_and(|w| crate::tools::screen::is_messaging_window(&w)) {
+                let submits = crate::tools::screen::is_submit_key(
+                    args.get("keys").and_then(Value::as_str).unwrap_or(""),
+                );
+                if submits
+                    && crate::platform::winmgr::foreground_window()
+                        .is_some_and(|w| crate::tools::screen::is_messaging_window(&w))
+                {
                     Risk::High
                 } else {
                     base
@@ -1742,7 +2465,12 @@ impl Agent {
                 }
                 let pt = crate::tools::screen::click_point(args);
                 let names = match pt {
-                    Some((x, y)) => crate::platform::blocking(move || Ok(crate::platform::uia::names_at_point(x, y))).await.ok().flatten(),
+                    Some((x, y)) => crate::platform::blocking(move || {
+                        Ok(crate::platform::uia::names_at_point(x, y))
+                    })
+                    .await
+                    .ok()
+                    .flatten(),
                     None => None,
                 };
                 match names {
@@ -1759,7 +2487,12 @@ impl Agent {
                 if let Some(e) = args.get("element_id").and_then(Value::as_u64) {
                     actions.push((e, args.get("action").and_then(Value::as_str).unwrap_or("")));
                 }
-                for s in args.get("steps").and_then(Value::as_array).into_iter().flatten() {
+                for s in args
+                    .get("steps")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
                     if let Some(e) = s.get("element_id").and_then(Value::as_u64) {
                         actions.push((e, s.get("action").and_then(Value::as_str).unwrap_or("")));
                     }
@@ -1767,15 +2500,25 @@ impl Agent {
                 let sensitive = actions.iter().any(|(e, act)| {
                     *act != "focus"
                         && *act != "scroll_into_view"
-                        && crate::platform::uia::element_name(snapshot, *e as usize).is_some_and(|n| crate::tools::sensitive_text(&n))
+                        && crate::platform::uia::element_name(snapshot, *e as usize)
+                            .is_some_and(|n| crate::tools::sensitive_text(&n))
                 });
-                if sensitive { Risk::High } else { base }
+                if sensitive {
+                    Risk::High
+                } else {
+                    base
+                }
             }
             _ => base,
         }
     }
 
-    async fn execute_calls(&self, turn: &Turn, calls: &[ToolCall], vision: Option<&ToolVision>) -> CallBatch {
+    async fn execute_calls(
+        &self,
+        turn: &Turn,
+        calls: &[ToolCall],
+        vision: Option<&ToolVision>,
+    ) -> CallBatch {
         // Parse and assess everything first.
         let mut prepared = Vec::new();
         for call in calls {
@@ -1784,7 +2527,11 @@ impl Agent {
             // The user's own word for a target that once failed and then
             // worked under its real name goes straight to the real name.
             if turn.settings.agent.self_learning {
-                if let Some((fixed, used)) = args.as_ref().ok().and_then(|a| crate::learn::rewrite_alias(&call.name, a)) {
+                if let Some((fixed, used)) = args
+                    .as_ref()
+                    .ok()
+                    .and_then(|a| crate::learn::rewrite_alias(&call.name, a))
+                {
                     tracing::info!(tool = %call.name, "learned alias applied");
                     let store = self.state().store.clone();
                     for id in used {
@@ -1795,12 +2542,18 @@ impl Agent {
                 }
             }
             let args = args.map(|mut a| {
-                    let scope = ApprovalScope::prepare(&call.name, &mut a);
-                    (a, scope)
-                });
-            let tool = args.as_ref().ok().and_then(|(a, _)| self.registry.describe(&call.name, a));
+                let scope = ApprovalScope::prepare(&call.name, &mut a);
+                (a, scope)
+            });
+            let tool = args
+                .as_ref()
+                .ok()
+                .and_then(|(a, _)| self.registry.describe(&call.name, a));
             let (risk, parallel) = match (&tool, &args) {
-                (Some(t), Ok((a, scope))) => (self.effective_risk(turn, scope, &t.name, t.risk, a).await, t.parallel_safe),
+                (Some(t), Ok((a, scope))) => (
+                    self.effective_risk(turn, scope, &t.name, t.risk, a).await,
+                    t.parallel_safe,
+                ),
                 _ => (Risk::Low, false),
             };
             prepared.push((call, args, risk, parallel));
@@ -1810,10 +2563,15 @@ impl Agent {
         let mut batch = CallBatch::default();
         let mut iter = prepared.into_iter().peekable();
         while iter.peek().is_some() && !batch.cancelled && !turn.cancel.is_cancelled() {
-            let can_parallel = iter.peek().is_some_and(|(_, a, r, p)| a.is_ok() && *p && *r == Risk::Low);
+            let can_parallel = iter
+                .peek()
+                .is_some_and(|(_, a, r, p)| a.is_ok() && *p && *r == Risk::Low);
             if can_parallel {
                 let mut wave = Vec::new();
-                while iter.peek().is_some_and(|(_, a, r, p)| a.is_ok() && *p && *r == Risk::Low) {
+                while iter
+                    .peek()
+                    .is_some_and(|(_, a, r, p)| a.is_ok() && *p && *r == Risk::Low)
+                {
                     wave.push(iter.next().unwrap());
                 }
                 if wave.len() == 1 {
@@ -1842,7 +2600,14 @@ impl Agent {
         batch
     }
 
-    async fn ask_confirmation(&self, turn: &Turn, call: &ToolCall, title: &str, risk: Risk, args: &Value) -> AppResult<bool> {
+    async fn ask_confirmation(
+        &self,
+        turn: &Turn,
+        call: &ToolCall,
+        title: &str,
+        risk: Risk,
+        args: &Value,
+    ) -> AppResult<bool> {
         let mut title = title.to_string();
         let mut details = match args.get("command").and_then(Value::as_str) {
             Some(cmd) => cmd.to_string(),
@@ -1852,12 +2617,24 @@ impl Agent {
         // messenger its title is the chat — the recipient).
         if call.name.starts_with("input_") {
             if let Some(w) = crate::platform::winmgr::foreground_window() {
-                let sends = crate::tools::screen::is_messaging_window(&w) && (call.name == "input_key" || call.name == "input_sequence");
+                let sends = crate::tools::screen::is_messaging_window(&w)
+                    && (call.name == "input_key" || call.name == "input_sequence");
                 if sends {
-                    title = format!("Отправить сообщение — {}", w.process.trim_end_matches(".exe"));
+                    title = format!(
+                        "Отправить сообщение — {}",
+                        w.process.trim_end_matches(".exe")
+                    );
                 }
-                let what = if sends { "Отправит сообщение в окне" } else { "Окно" };
-                details = format!("{what}: «{}» ({})\n{details}", w.title.trim_start_matches('‎'), w.process);
+                let what = if sends {
+                    "Отправит сообщение в окне"
+                } else {
+                    "Окно"
+                };
+                details = format!(
+                    "{what}: «{}» ({})\n{details}",
+                    w.title.trim_start_matches('‎'),
+                    w.process
+                );
             }
         }
         if call.name == "connect_service" {
@@ -1867,8 +2644,18 @@ impl Agent {
         }
         // A file sent to Telegram may come from the attachments or the island
         // rather than the arguments: list the files that will really leave.
-        if call.name == "file_action" && args.get("action").and_then(Value::as_str) == Some("telegram") {
-            let mut paths: Vec<String> = args.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        if call.name == "file_action"
+            && args.get("action").and_then(Value::as_str) == Some("telegram")
+        {
+            let mut paths: Vec<String> = args
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
             if paths.is_empty() {
                 paths = turn.attachments.iter().cloned().collect();
             }
@@ -1904,7 +2691,11 @@ impl Agent {
             );
         }
         if call.name == "skill_delete" {
-            let name = args.get("name").and_then(Value::as_str).unwrap_or("").trim();
+            let name = args
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
             if !name.is_empty() {
                 title = format!("Удалить навык «{name}»");
                 details = format!("Удалить сохранённый навык «{name}» с диска.");
@@ -1919,7 +2710,11 @@ impl Agent {
             tool: call.name.clone(),
             title,
             risk: risk.as_str(),
-            details: if call.name == "file_read" { args["path"].to_string() } else { truncate_chars(&details, 2000) },
+            details: if call.name == "file_read" {
+                args["path"].to_string()
+            } else {
+                truncate_chars(&details, 2000)
+            },
         });
         let approved = tokio::select! {
             biased;
@@ -1930,12 +2725,24 @@ impl Agent {
         approved
     }
 
-    async fn execute_one(&self, turn: &Turn, call: &ToolCall, args: Value, scope: AppResult<ApprovalScope>, risk: Risk, vision: Option<&ToolVision>) -> AppResult<ToolOutput> {
+    async fn execute_one(
+        &self,
+        turn: &Turn,
+        call: &ToolCall,
+        args: Value,
+        scope: AppResult<ApprovalScope>,
+        risk: Risk,
+        vision: Option<&ToolVision>,
+    ) -> AppResult<ToolOutput> {
         if turn.cancel.is_cancelled() {
             return Err(AppError::Cancelled);
         }
         let Some(tool) = self.registry.describe(&call.name, &args) else {
-            return Err(AppError::not_found(format!("Инструмента «{}» нет. Доступные: {}", call.name, self.registry.names().join(", "))));
+            return Err(AppError::not_found(format!(
+                "Инструмента «{}» нет. Доступные: {}",
+                call.name,
+                self.registry.names().join(", ")
+            )));
         };
         let title = tool.title.clone();
         let store = self.state().store.clone();
@@ -1944,7 +2751,11 @@ impl Agent {
         let full = turn.settings.agent.full_control;
         let needs_confirm = match risk {
             Risk::High => !full || still_confirmed(&tool.name, &args),
-            Risk::Moderate => !full && turn.settings.agent.confirm_moderate && !ApprovalScope::is_approved(&scope, &self.inner.lock().approvals),
+            Risk::Moderate => {
+                !full
+                    && turn.settings.agent.confirm_moderate
+                    && !ApprovalScope::is_approved(&scope, &self.inner.lock().approvals)
+            }
             Risk::Low => false,
         };
         if needs_confirm {
@@ -1962,7 +2773,14 @@ impl Agent {
                 }
                 result => result?,
             };
-            store.audit(Some(&turn.id), &tool.name, risk.as_str(), &args_text, if approved { "approved" } else { "declined" }, None);
+            store.audit(
+                Some(&turn.id),
+                &tool.name,
+                risk.as_str(),
+                &args_text,
+                if approved { "approved" } else { "declined" },
+                None,
+            );
             if !approved {
                 self.emit(AgentEvent::ToolFinished {
                     turn_id: turn.id.clone(),
@@ -1972,7 +2790,10 @@ impl Agent {
                     error: None,
                     card: None,
                 });
-                return Ok(ToolOutput::fail("Пользователь отклонил это действие — не повторяй его без новой просьбы", json!({ "declined": true })));
+                return Ok(ToolOutput::fail(
+                    "Пользователь отклонил это действие — не повторяй его без новой просьбы",
+                    json!({ "declined": true }),
+                ));
             }
         }
         let resolution = scope.map(|scope| {
@@ -2000,14 +2821,21 @@ impl Agent {
             progress: Arc::new(move |line: &str| {
                 let _ = app.emit(
                     EVT_AGENT,
-                    AgentEvent::ToolProgress { turn_id: turn_id.clone(), call_id: call_id.clone(), line: truncate_chars(line, 400) },
+                    AgentEvent::ToolProgress {
+                        turn_id: turn_id.clone(),
+                        call_id: call_id.clone(),
+                        line: truncate_chars(line, 400),
+                    },
                 );
             }),
         };
         let started = Instant::now();
         // Spoken turns are already read aloud by the voice pipeline; avoid double playback.
         let res = if turn.voice && call.name == "speak_aloud" {
-            Ok(ToolOutput::ok("Голосовой ответ уже озвучивается — просто напиши текст.", json!({})))
+            Ok(ToolOutput::ok(
+                "Голосовой ответ уже озвучивается — просто напиши текст.",
+                json!({}),
+            ))
         } else {
             match resolution {
                 Ok(()) => self.registry.run(&call.name, ctx, args).await,
@@ -2022,17 +2850,42 @@ impl Agent {
             Err(e) => (false, String::new(), Some(e.to_string())),
         };
         if risk >= Risk::Moderate {
-            store.audit(Some(&turn.id), &tool.name, risk.as_str(), &args_text, "executed", Some(if ok { &summary } else { error.as_deref().unwrap_or(&summary) }));
+            store.audit(
+                Some(&turn.id),
+                &tool.name,
+                risk.as_str(),
+                &args_text,
+                "executed",
+                Some(if ok {
+                    &summary
+                } else {
+                    error.as_deref().unwrap_or(&summary)
+                }),
+            );
         }
-        let card = if call.name == "explain_card" && ok { crate::cards::card_json(&call.arguments) } else { None };
-        self.emit(AgentEvent::ToolFinished { turn_id: turn.id.clone(), call_id: call.id.clone(), ok, summary, error, card });
+        let card = if call.name == "explain_card" && ok {
+            crate::cards::card_json(&call.arguments)
+        } else {
+            None
+        };
+        self.emit(AgentEvent::ToolFinished {
+            turn_id: turn.id.clone(),
+            call_id: call.id.clone(),
+            ok,
+            summary,
+            error,
+            card,
+        });
         res
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{answer_dangling_calls, external_tool_output, parse_tool_arguments, retain_offered_calls, still_confirmed, truncate_chars, AppError, ApprovalScope, CallBatch, NOT_EXECUTED};
+    use super::{
+        answer_dangling_calls, external_tool_output, parse_tool_arguments, retain_offered_calls,
+        still_confirmed, truncate_chars, AppError, ApprovalScope, CallBatch, NOT_EXECUTED,
+    };
     use crate::ai::types::{ChatMessage, Role, ToolCall, ToolSpec};
     use crate::tools::ToolOutput;
     use serde_json::{json, Value};
@@ -2040,19 +2893,32 @@ mod tests {
 
     #[test]
     fn cancelled_tool_batch_keeps_completed_results_from_both_waves() {
-        let call = |id: &str| ToolCall { id: id.into(), name: "tool".into(), arguments: "{}".into(), extra: None };
+        let call = |id: &str| ToolCall {
+            id: id.into(),
+            name: "tool".into(),
+            arguments: "{}".into(),
+            extra: None,
+        };
         let cancel = CancellationToken::new();
         let mut batch = CallBatch::default();
-        batch.record([(call("first"), Ok(ToolOutput::ok("Done", json!({}))))], &cancel);
+        batch.record(
+            [(call("first"), Ok(ToolOutput::ok("Done", json!({}))))],
+            &cancel,
+        );
         cancel.cancel();
-        batch.record([
-            (call("interrupted"), Err(AppError::Cancelled)),
-            (call("completed"), Ok(ToolOutput::ok("Done", json!({})))),
-        ], &cancel);
+        batch.record(
+            [
+                (call("interrupted"), Err(AppError::Cancelled)),
+                (call("completed"), Ok(ToolOutput::ok("Done", json!({})))),
+            ],
+            &cancel,
+        );
 
         assert!(batch.cancelled);
         let mut assistant = ChatMessage::text(Role::Assistant, "");
-        assistant.tool_calls = ["first", "interrupted", "completed", "unstarted"].map(call).into();
+        assistant.tool_calls = ["first", "interrupted", "completed", "unstarted"]
+            .map(call)
+            .into();
         let mut history = vec![assistant];
         history.extend(batch.results.into_iter().map(|(call, result)| {
             ChatMessage::tool_result(&call.id, json!({"ok": result.unwrap().ok}).to_string())
@@ -2070,18 +2936,37 @@ mod tests {
 
     #[test]
     fn unoffered_valid_tool_calls_are_never_executed() {
-        let specs = vec![ToolSpec { name: "system_volume".into(), description: String::new(), parameters: serde_json::json!({}) }];
-        let call = |name: &str| ToolCall { id: name.into(), name: name.into(), arguments: "{}".into(), extra: None };
-        let mut calls = vec![call("system_volume"), call("web_search"), call("memory_save")];
+        let specs = vec![ToolSpec {
+            name: "system_volume".into(),
+            description: String::new(),
+            parameters: serde_json::json!({}),
+        }];
+        let call = |name: &str| ToolCall {
+            id: name.into(),
+            name: name.into(),
+            arguments: "{}".into(),
+            extra: None,
+        };
+        let mut calls = vec![
+            call("system_volume"),
+            call("web_search"),
+            call("memory_save"),
+        ];
         retain_offered_calls(&mut calls, &specs);
-        assert_eq!(calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["system_volume"]);
+        assert_eq!(
+            calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["system_volume"]
+        );
         retain_offered_calls(&mut calls, &[]);
         assert!(calls.is_empty());
     }
 
     #[test]
     fn high_risk_open_target_stays_confirmed_in_full_control() {
-        assert!(still_confirmed("open_target", &serde_json::json!({"target": "C:\\tools\\setup.exe"})));
+        assert!(still_confirmed(
+            "open_target",
+            &serde_json::json!({"target": "C:\\tools\\setup.exe"})
+        ));
     }
 
     #[test]
@@ -2090,9 +2975,14 @@ mod tests {
         let file = root.join("Cargo.toml");
         let mut args = serde_json::json!({ "path": file });
         let approved = ApprovalScope::prepare("file_read", &mut args).unwrap();
-        assert_eq!(args["path"], serde_json::json!(file.canonicalize().unwrap()));
+        assert_eq!(
+            args["path"],
+            serde_json::json!(file.canonicalize().unwrap())
+        );
         let approvals = std::collections::HashSet::from([approved]);
-        let scope_for = |path| ApprovalScope::prepare("file_read", &mut serde_json::json!({ "path": path })).unwrap();
+        let scope_for = |path| {
+            ApprovalScope::prepare("file_read", &mut serde_json::json!({ "path": path })).unwrap()
+        };
 
         assert!(approvals.contains(&scope_for(root.join("src").join("..").join("Cargo.toml"))));
         assert!(!approvals.contains(&scope_for(root.join("Cargo.lock"))));
@@ -2101,7 +2991,11 @@ mod tests {
     #[test]
     fn unresolved_file_read_does_not_have_cached_approval() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let approved = ApprovalScope::prepare("file_read", &mut serde_json::json!({ "path": root.join("Cargo.toml") })).unwrap();
+        let approved = ApprovalScope::prepare(
+            "file_read",
+            &mut serde_json::json!({ "path": root.join("Cargo.toml") }),
+        )
+        .unwrap();
         let approvals = std::collections::HashSet::from([approved]);
         let mut args = serde_json::json!({ "path": root.join("Cargo.toml").join("missing") });
         let requested = args.clone();
@@ -2126,14 +3020,22 @@ mod tests {
         let canonical = target.canonicalize().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(prepared.unwrap(), ApprovalScope::FileRead(canonical.clone()));
+        assert_eq!(
+            prepared.unwrap(),
+            ApprovalScope::FileRead(canonical.clone())
+        );
         assert_eq!(args["path"], serde_json::json!(canonical));
         assert_eq!(args["_requested_extension"], "PNG");
     }
 
     #[test]
     fn calls_without_results_are_answered_not_executed() {
-        let call = |id: &str| ToolCall { id: id.into(), name: "input_key".into(), arguments: "{}".into(), extra: None };
+        let call = |id: &str| ToolCall {
+            id: id.into(),
+            name: "input_key".into(),
+            arguments: "{}".into(),
+            extra: None,
+        };
         let mut asked = ChatMessage::text(Role::Assistant, "");
         asked.tool_calls = vec![call("a"), call("b")];
         let msgs = vec![
@@ -2163,25 +3065,44 @@ mod tests {
         for raw in ["", "{", "null", "[]", "42", r#""{}""#, r#""текст""#] {
             assert!(parse_tool_arguments(raw).is_err());
         }
-        assert_eq!(parse_tool_arguments(r#"{"title":"Привет"}"#).unwrap(), json!({"title": "Привет"}));
+        assert_eq!(
+            parse_tool_arguments(r#"{"title":"Привет"}"#).unwrap(),
+            json!({"title": "Привет"})
+        );
     }
 
     #[test]
     fn external_tool_output_keeps_json_when_the_result_is_large() {
         let short = external_tool_output("test", ToolOutput::ok("Готово", json!({ "count": 1 })));
-        assert_eq!(serde_json::from_str::<Value>(&short).unwrap(), json!({ "ok": true, "summary": "Готово", "data": { "count": 1 } }));
-        let long = external_tool_output("test", ToolOutput::fail("Не удалось", json!({ "details": "текст".repeat(2000) })));
-        assert_eq!(serde_json::from_str::<Value>(&long).unwrap(), json!({ "ok": false, "summary": "Не удалось", "data": null, "truncated": true }));
+        assert_eq!(
+            serde_json::from_str::<Value>(&short).unwrap(),
+            json!({ "ok": true, "summary": "Готово", "data": { "count": 1 } })
+        );
+        let long = external_tool_output(
+            "test",
+            ToolOutput::fail("Не удалось", json!({ "details": "текст".repeat(2000) })),
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&long).unwrap(),
+            json!({ "ok": false, "summary": "Не удалось", "data": null, "truncated": true })
+        );
     }
 
     #[test]
     fn truncated_note_search_keeps_as_many_ranked_hits_as_fit() {
-        let hits: Vec<Value> = (0..8).map(|i| json!({
-            "path": format!("заметки/заметка-{i}.md"),
-            "lines": vec![format!("1: {}", r#"«строка» "цитата""#.repeat(11)); 4],
-        })).collect();
+        let hits: Vec<Value> = (0..8)
+            .map(|i| {
+                json!({
+                    "path": format!("заметки/заметка-{i}.md"),
+                    "lines": vec![format!("1: {}", r#"«строка» "цитата""#.repeat(11)); 4],
+                })
+            })
+            .collect();
         let summary = "Нашёл в заметках: 8";
-        let encoded = external_tool_output("brain_search", ToolOutput::ok(summary, json!({ "hits": hits })));
+        let encoded = external_tool_output(
+            "brain_search",
+            ToolOutput::ok(summary, json!({ "hits": hits })),
+        );
         assert!(encoded.chars().count() <= 6000);
         let parsed: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(parsed["summary"], summary);
@@ -2200,7 +3121,12 @@ mod tests {
             thumb_data_url: "data:image/jpeg;base64,BBBB".into(),
             width: 640,
             height: 320,
-            screen_rect: crate::platform::display::Rect { x: 10, y: 20, width: 640, height: 320 },
+            screen_rect: crate::platform::display::Rect {
+                x: 10,
+                y: 20,
+                width: 640,
+                height: 320,
+            },
             source: crate::area::AreaSource::Picker,
             window_title: Some("VS Code".into()),
             created_at: std::time::Instant::now(),

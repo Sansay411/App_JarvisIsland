@@ -31,12 +31,19 @@ static REGISTERING: Mutex<()> = Mutex::new(());
 /// The message of a `jarvis_limit` refusal.
 pub fn limit_message(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
-    (v.pointer("/error/code")?.as_str()? == "jarvis_limit")
-        .then(|| v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("Дневной лимит Jarvis Cloud исчерпан.").to_string())
+    (v.pointer("/error/code")?.as_str()? == "jarvis_limit").then(|| {
+        v.pointer("/error/message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("Дневной лимит Jarvis Cloud исчерпан.")
+            .to_string()
+    })
 }
 
 fn register() -> AppResult<String> {
-    let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).user_agent(UA).build()?;
+    let http = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .user_agent(UA)
+        .build()?;
     let res = http
         .post(format!("{BASE}/v1/register"))
         .send()
@@ -44,9 +51,14 @@ fn register() -> AppResult<String> {
     let status = res.status();
     let body = res.text().unwrap_or_default();
     if !status.is_success() {
-        return Err(AppError::Provider(
-            limit_message(&body).unwrap_or_else(|| format!("Jarvis Cloud временно не выдал токен устройства (HTTP {})", status.as_u16())),
-        ));
+        return Err(AppError::Provider(limit_message(&body).unwrap_or_else(
+            || {
+                format!(
+                    "Jarvis Cloud временно не выдал токен устройства (HTTP {})",
+                    status.as_u16()
+                )
+            },
+        )));
     }
     let v: serde_json::Value = serde_json::from_str(&body)?;
     v["token"]
@@ -66,11 +78,17 @@ pub fn token_blocking() -> AppResult<String> {
     if let Some(t) = TOKEN.lock().clone() {
         return Ok(t);
     }
-    if let Some(t) = secrets::get(secrets::CLOUD_TOKEN).ok().flatten().filter(|t| t.starts_with("j1.")) {
+    if let Some(t) = secrets::get(secrets::CLOUD_TOKEN)
+        .ok()
+        .flatten()
+        .filter(|t| t.starts_with("j1."))
+    {
         *TOKEN.lock() = Some(t.clone());
         return Ok(t);
     }
-    let t = std::thread::spawn(register).join().map_err(|_| AppError::internal("Jarvis Cloud: регистрация упала"))??;
+    let t = std::thread::spawn(register)
+        .join()
+        .map_err(|_| AppError::internal("Jarvis Cloud: регистрация упала"))??;
     if let Err(e) = secrets::set(secrets::CLOUD_TOKEN, &t) {
         tracing::warn!("cloud token kept in memory only: {e}");
     }
@@ -83,7 +101,9 @@ pub async fn token() -> AppResult<String> {
     if let Some(t) = TOKEN.lock().clone() {
         return Ok(t);
     }
-    tokio::task::spawn_blocking(token_blocking).await.map_err(|e| AppError::internal(e.to_string()))?
+    tokio::task::spawn_blocking(token_blocking)
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))?
 }
 
 /// The server refused the token: get a new one on the next request.
@@ -105,7 +125,9 @@ pub fn stt_available() -> bool {
 
 /// 16 kHz mono float samples as LINEAR16 little-endian bytes.
 pub fn pcm16(pcm: &[f32]) -> Vec<u8> {
-    pcm.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect()
+    pcm.iter()
+        .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+        .collect()
 }
 
 /// Shortest and longest audio the Worker takes (0.1 s, 30 s at 16 kHz).
@@ -144,15 +166,23 @@ pub fn recognize(pcm: &[f32]) -> AppResult<String> {
         200 => {}
         401 => {
             forget_token();
-            return Err(AppError::Provider("Jarvis Cloud не принял токен устройства".into()));
+            return Err(AppError::Provider(
+                "Jarvis Cloud не принял токен устройства".into(),
+            ));
         }
         429 => {
-            stt_off_for(Duration::from_secs(if limit_message(&body).is_some() { 1800 } else { 60 }));
+            stt_off_for(Duration::from_secs(if limit_message(&body).is_some() {
+                1800
+            } else {
+                60
+            }));
             return Err(AppError::RateLimited(60));
         }
         s => {
             stt_off_for(Duration::from_secs(600));
-            return Err(AppError::Provider(format!("Распознавание Jarvis Cloud: HTTP {s}")));
+            return Err(AppError::Provider(format!(
+                "Распознавание Jarvis Cloud: HTTP {s}"
+            )));
         }
     }
     let v: serde_json::Value = serde_json::from_str(&body)?;
@@ -169,7 +199,10 @@ static STT_LATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 /// model at once. The cloud text wins when it arrives within
 /// [`STT_DEADLINE`] and has words; unambiguous local fast/stop commands win
 /// immediately without waiting on the network.
-pub fn transcribe_request(pcm: &[f32], local: impl FnOnce() -> AppResult<Transcript>) -> AppResult<Transcript> {
+pub fn transcribe_request(
+    pcm: &[f32],
+    local: impl FnOnce() -> AppResult<Transcript>,
+) -> AppResult<Transcript> {
     if !stt_available() || !(STT_MIN..=STT_MAX).contains(&pcm.len()) {
         return local();
     }
@@ -189,7 +222,11 @@ pub fn transcribe_request(pcm: &[f32], local: impl FnOnce() -> AppResult<Transcr
         Ok(Ok(text)) if stt::is_meaningful(&text) => {
             STT_LATE.store(0, std::sync::atomic::Ordering::Relaxed);
             let ms = started.elapsed().as_millis() as u64;
-            tracing::info!(ms, local_ms = mine.as_ref().map(|t| t.ms).ok(), "speech recognised by SpeechKit");
+            tracing::info!(
+                ms,
+                local_ms = mine.as_ref().map(|t| t.ms).ok(),
+                "speech recognised by SpeechKit"
+            );
             Ok(Transcript { text, ms })
         }
         Ok(Err(e)) => {
@@ -219,14 +256,19 @@ mod tests {
         assert!(is_cloud(API));
         assert!(is_cloud("https://JARVIS-cloud.credo-x5.workers.dev/v1/"));
         assert!(!is_cloud("https://api.deepseek.com/v1"));
-        assert!(!is_cloud("https://jarvis-cloud.credo-x5.workers.dev.evil.com/v1"));
+        assert!(!is_cloud(
+            "https://jarvis-cloud.credo-x5.workers.dev.evil.com/v1"
+        ));
     }
 
     #[test]
     fn only_limit_refusals_carry_their_message() {
         let body = r#"{"error":{"message":"Дневной лимит","code":"jarvis_limit"}}"#;
         assert_eq!(limit_message(body).as_deref(), Some("Дневной лимит"));
-        assert_eq!(limit_message(r#"{"error":{"message":"x","code":"jarvis_error"}}"#), None);
+        assert_eq!(
+            limit_message(r#"{"error":{"message":"x","code":"jarvis_error"}}"#),
+            None
+        );
         assert_eq!(limit_message("<html>"), None);
     }
 
@@ -237,9 +279,22 @@ mod tests {
 
     #[test]
     fn short_or_long_audio_stays_local() {
-        let local = || Ok(Transcript { text: "локально".into(), ms: 1 });
-        assert_eq!(transcribe_request(&[0.0; 100], local).unwrap().text, "локально");
-        assert_eq!(transcribe_request(&vec![0.0; STT_MAX + 1], local).unwrap().text, "локально");
+        let local = || {
+            Ok(Transcript {
+                text: "локально".into(),
+                ms: 1,
+            })
+        };
+        assert_eq!(
+            transcribe_request(&[0.0; 100], local).unwrap().text,
+            "локально"
+        );
+        assert_eq!(
+            transcribe_request(&vec![0.0; STT_MAX + 1], local)
+                .unwrap()
+                .text,
+            "локально"
+        );
     }
 
     /// Live: registers this PC (token in the credential store), then one
@@ -249,13 +304,27 @@ mod tests {
     fn live_cloud_chat() {
         use crate::ai::types::{ChatMessage, Role};
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let client = crate::ai::OpenAiCompatible::new(API.into(), None, "deepseek-flash".into(), false, 0.3);
+        let client =
+            crate::ai::OpenAiCompatible::new(API.into(), None, "deepseek-flash".into(), false, 0.3);
         assert!(client.supports_web());
         let cancel = tokio_util::sync::CancellationToken::new();
-        let msgs = [ChatMessage::text(Role::User, "Ответь одним словом: столица Казахстана?")];
-        let done = rt.block_on(client.complete(&msgs, &[], &cancel, Some(20), |_| {})).expect("chat");
-        println!("reply={:?} usage={:?}", done.message.joined_text(), done.usage);
-        let found = rt.block_on(client.deepseek_tool("search", serde_json::json!({"query":"Astana weather"}), &cancel));
+        let msgs = [ChatMessage::text(
+            Role::User,
+            "Ответь одним словом: столица Казахстана?",
+        )];
+        let done = rt
+            .block_on(client.complete(&msgs, &[], &cancel, Some(20), |_| {}))
+            .expect("chat");
+        println!(
+            "reply={:?} usage={:?}",
+            done.message.joined_text(),
+            done.usage
+        );
+        let found = rt.block_on(client.deepseek_tool(
+            "search",
+            serde_json::json!({"query":"Astana weather"}),
+            &cancel,
+        ));
         println!("search ok={}", found.is_ok());
     }
 

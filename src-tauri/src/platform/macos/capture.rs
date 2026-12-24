@@ -80,7 +80,10 @@ pub fn encode_thumbnail(frame: &Frame, max_side: u32) -> AppResult<String> {
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 75)
         .encode_image(&rgb)
         .map_err(|e| AppError::internal(format!("JPEG: {e}")))?;
-    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+    Ok(format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+    ))
 }
 
 pub fn window_frame(hwnd: HWND) -> AppResult<Rect> {

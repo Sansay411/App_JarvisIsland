@@ -10,21 +10,75 @@
 /// Spellings of the name the recogniser produces, lower-case, «ё» as «е».
 /// GigaAM test (7 voices): «Джарвис» 6×, once in Latin «Javis».
 const NAMES: &[&str] = &[
-    "джарвис", "джарвиз", "джарвиса", "джарвису", "джарвисом", "джарвисе", "джарви", "джарвес", "джервис", "джарбис",
-    "джарес", "джарис", "джар", "джарр", "жарвис", "чарвис", "джавис", "джарвиш", "jarvis", "javis", "jarvi", "jarviz",
+    "джарвис",
+    "джарвиз",
+    "джарвиса",
+    "джарвису",
+    "джарвисом",
+    "джарвисе",
+    "джарви",
+    "джарвес",
+    "джервис",
+    "джарбис",
+    "джарес",
+    "джарис",
+    "джар",
+    "джарр",
+    "жарвис",
+    "чарвис",
+    "джавис",
+    "джарвиш",
+    "jarvis",
+    "javis",
+    "jarvi",
+    "jarviz",
     // Heard live: «Спасибо, Жервис», «Дарвис, стоп», «Джанс.» (2026-11-21).
-    "жервис", "дарвис", "джервиз", "жарвиз", "дарвиз", "джарвас", "жервиз", "джанс",
+    "жервис",
+    "дарвис",
+    "джервиз",
+    "жарвиз",
+    "дарвиз",
+    "джарвас",
+    "жервиз",
+    "джанс",
     // Heard live: «Jarves. Пауза.», «…что ещё в Жарвесе?» (2026-11-21/23).
-    "jarves", "жарвес", "жарвеса", "жарвесе",
+    "jarves",
+    "жарвес",
+    "жарвеса",
+    "жарвесе",
 ];
 
 /// Words that may come before the name: «эй, Джарвис», «окей, Джар».
 pub(super) const LEADS: &[&str] = &[
-    "эй", "окей", "ок", "хей", "слушай", "привет", "здравствуй", "здравствуйте", "алло", "ну", "а", "так", "о", "йо", "хай",
+    "эй",
+    "окей",
+    "ок",
+    "хей",
+    "слушай",
+    "привет",
+    "здравствуй",
+    "здравствуйте",
+    "алло",
+    "ну",
+    "а",
+    "так",
+    "о",
+    "йо",
+    "хай",
 ];
 
 /// Hello words: a call with one of them is greeted back, not answered «Слушаю».
-const GREETINGS: &[&str] = &["привет", "приветик", "здравствуй", "здравствуйте", "хай", "салют", "здорово", "hello", "hi"];
+const GREETINGS: &[&str] = &[
+    "привет",
+    "приветик",
+    "здравствуй",
+    "здравствуйте",
+    "хай",
+    "салют",
+    "здорово",
+    "hello",
+    "hi",
+];
 
 /// The phrase says hello.
 pub fn greets(text: &str) -> bool {
@@ -55,7 +109,10 @@ fn words(text: &str) -> Vec<String> {
     for w in raw {
         if let Some(prev) = out.last_mut() {
             let joined = format!("{prev}{w}");
-            if prev.chars().count() <= 4 && (matches!(joined.as_str(), "джарвис" | "джарвиз" | "джарвиса") || sounds_like_name(&joined)) {
+            if prev.chars().count() <= 4
+                && (matches!(joined.as_str(), "джарвис" | "джарвиз" | "джарвиса")
+                    || sounds_like_name(&joined))
+            {
                 *prev = joined;
                 continue;
             }
@@ -71,7 +128,18 @@ fn words(text: &str) -> Vec<String> {
 pub(super) const SHORT: &[&str] = &["жар", "дар", "чар", "джал", "жал", "джа", "дарв", "жарв"];
 
 /// Words that sound like the name but are not it.
-const NOT_NAMES: &[&str] = &["сервис", "сервиз", "дарвин", "харви", "марвин", "чарли", "жарить", "жаркий", "нарвись", "нарвис"];
+const NOT_NAMES: &[&str] = &[
+    "сервис",
+    "сервиз",
+    "дарвин",
+    "харви",
+    "марвин",
+    "чарли",
+    "жарить",
+    "жаркий",
+    "нарвись",
+    "нарвис",
+];
 
 fn levenshtein(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
@@ -80,7 +148,9 @@ fn levenshtein(a: &str, b: &str) -> usize {
     for (i, ca) in a.iter().enumerate() {
         let mut cur = vec![i + 1; b.len() + 1];
         for (j, cb) in b.iter().enumerate() {
-            cur[j + 1] = (prev[j] + usize::from(ca != cb)).min(prev[j + 1] + 1).min(cur[j] + 1);
+            cur[j + 1] = (prev[j] + usize::from(ca != cb))
+                .min(prev[j + 1] + 1)
+                .min(cur[j] + 1);
         }
         prev = cur;
     }
@@ -95,7 +165,11 @@ fn sounds_like_name(w: &str) -> bool {
         return false;
     }
     // A soft sign the recogniser adds («Ярвись») is no sound of its own.
-    let c = w.replace("дж", "ж").replace('ч', "ж").replace('з', "с").replace(['ь', 'ъ'], "");
+    let c = w
+        .replace("дж", "ж")
+        .replace('ч', "ж")
+        .replace('з', "с")
+        .replace(['ь', 'ъ'], "");
     // Two letters off is loose: the sound must still hold «рв» or begin like
     // the name — «Ларис!» (to a Лариса) and «Парис» are not JARVIS.
     (c.starts_with('ж') || c.contains("рв")) && levenshtein(&c, "жарвис") <= 2
@@ -123,7 +197,9 @@ fn short_name_alone(text: &str, w: &str) -> bool {
         return false;
     }
     let lower = text.to_lowercase().replace('ё', "е");
-    let Some(at) = lower.find(w) else { return false };
+    let Some(at) = lower.find(w) else {
+        return false;
+    };
     let after = lower[at + w.len()..].chars().next();
     after.is_none_or(|c| !c.is_alphabetic() && !c.is_whitespace())
 }
@@ -133,7 +209,10 @@ fn short_name_alone(text: &str, w: &str) -> bool {
 pub(super) fn spans(text: &str) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     let mut start: Option<usize> = None;
-    for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
         match (c.is_alphabetic(), start) {
             (true, None) => start = Some(i),
             (false, Some(s)) => {
@@ -152,8 +231,13 @@ pub(super) fn spans(text: &str) -> Vec<(usize, String)> {
 /// Cut-off forms («Дар», «Жар») are ordinary words here and do not count.
 pub fn from_name(text: &str, within: usize) -> Option<&str> {
     let w = spans(text);
-    let at = w.iter().take(within + 1).position(|(_, word)| is_name(word))?;
-    let follows = w[at + 1..].iter().any(|(_, word)| !is_name(word) && !LEADS.contains(&word.as_str()));
+    let at = w
+        .iter()
+        .take(within + 1)
+        .position(|(_, word)| is_name(word))?;
+    let follows = w[at + 1..]
+        .iter()
+        .any(|(_, word)| !is_name(word) && !LEADS.contains(&word.as_str()));
     follows.then(|| &text[w[at].0..])
 }
 
@@ -163,12 +247,21 @@ pub fn addressed(text: &str) -> Option<Addressed> {
         return None;
     }
     let named = |word: &str| is_name(word) || short_name_alone(text, word);
-    let first = w.iter().take(4).position(|word| !LEADS.contains(&word.as_str()))
+    let first = w
+        .iter()
+        .take(4)
+        .position(|word| !LEADS.contains(&word.as_str()))
         .filter(|at| named(&w[*at]));
     let last = (w.len() <= MAX_WORDS_NAME_LAST && named(&w[w.len() - 1])).then(|| w.len() - 1);
     let at = first.or(last)?;
-    let rest = w.iter().enumerate().filter(|(i, word)| *i != at && !named(word) && !LEADS.contains(&word.as_str())).count();
-    Some(Addressed { only_name: rest == 0 })
+    let rest = w
+        .iter()
+        .enumerate()
+        .filter(|(i, word)| *i != at && !named(word) && !LEADS.contains(&word.as_str()))
+        .count();
+    Some(Addressed {
+        only_name: rest == 0,
+    })
 }
 
 #[cfg(test)]
@@ -190,21 +283,36 @@ mod tests {
     #[test]
     fn name_at_the_start_wakes() {
         assert_eq!(addressed("Джарвис!"), Some(Addressed { only_name: true }));
-        assert_eq!(addressed("Эй, Джарвис"), Some(Addressed { only_name: true }));
-        assert_eq!(addressed("Джарвис, открой браузер."), Some(Addressed { only_name: false }));
-        assert_eq!(addressed("Джар, сделай потише"), Some(Addressed { only_name: false }));
+        assert_eq!(
+            addressed("Эй, Джарвис"),
+            Some(Addressed { only_name: true })
+        );
+        assert_eq!(
+            addressed("Джарвис, открой браузер."),
+            Some(Addressed { only_name: false })
+        );
+        assert_eq!(
+            addressed("Джар, сделай потише"),
+            Some(Addressed { only_name: false })
+        );
         assert!(yes("Окей, Джарвис, какая погода?"));
         assert!(yes("Привет, Джарвис."));
         assert!(yes("Джарвиз, ты тут?"));
         assert_eq!(addressed("Эйджарвис."), Some(Addressed { only_name: true }));
         assert_eq!(addressed("Javis"), Some(Addressed { only_name: true }));
-        assert_eq!(addressed("Джар Вис, открой почту."), Some(Addressed { only_name: false }));
+        assert_eq!(
+            addressed("Джар Вис, открой почту."),
+            Some(Addressed { only_name: false })
+        );
         assert_eq!(addressed("Джа рвис!"), Some(Addressed { only_name: true }));
     }
 
     #[test]
     fn short_lead_chains_and_recognition_variants_wake_but_mentions_do_not() {
-        assert_eq!(addressed("А ну, Джарвис!"), Some(Addressed { only_name:true }));
+        assert_eq!(
+            addressed("А ну, Джарвис!"),
+            Some(Addressed { only_name: true })
+        );
         assert!(yes("Эй, слушай, Джарес, какая громкость?"));
         assert!(yes("Джарис, ты здесь?"));
         assert!(!yes("Я рассказал, что Джарес помогает мне работать"));
@@ -213,9 +321,14 @@ mod tests {
 
     #[test]
     fn name_at_the_end_of_a_short_phrase_wakes() {
-        assert_eq!(addressed("Спасибо, Джарвис."), Some(Addressed { only_name: false }));
+        assert_eq!(
+            addressed("Спасибо, Джарвис."),
+            Some(Addressed { only_name: false })
+        );
         assert!(yes("Открой браузер, Джарвис"));
-        assert!(!yes("Вчера я долго смотрел интервью, где говорили про Джарвис"));
+        assert!(!yes(
+            "Вчера я долго смотрел интервью, где говорили про Джарвис"
+        ));
     }
 
     #[test]
@@ -231,14 +344,44 @@ mod tests {
 
     #[test]
     fn cut_and_misheard_names_wake() {
-        for t in ["Дар.", "Эрвис.", "Джал, открой браузер", "Жар!", "Джервиз, сколько времени?", "Дарвис, включи музыку", "Жарвиса", "Чарвис, пауза", "Эй, джа рвис", "Джарви, громче", "Джарвисом", "Ярвис, привет", "Ярвись дальше.", "Иди нахрен, Жарвюс.", "А-а, Джарли, что ты умеешь?", "Джанс.", "Джанс, пауза"] {
+        for t in [
+            "Дар.",
+            "Эрвис.",
+            "Джал, открой браузер",
+            "Жар!",
+            "Джервиз, сколько времени?",
+            "Дарвис, включи музыку",
+            "Жарвиса",
+            "Чарвис, пауза",
+            "Эй, джа рвис",
+            "Джарви, громче",
+            "Джарвисом",
+            "Ярвис, привет",
+            "Ярвись дальше.",
+            "Иди нахрен, Жарвюс.",
+            "А-а, Джарли, что ты умеешь?",
+            "Джанс.",
+            "Джанс, пауза",
+        ] {
             assert!(yes(t), "must wake: {t}");
         }
     }
 
     #[test]
     fn similar_ordinary_words_do_not() {
-        for t in ["Сервис не работает", "Жарко сегодня", "Дар речи пропал", "Чарли, иди сюда", "Жарить картошку", "Ларис, иди сюда", "Парис!", "Нарвись!", "Включи джаз", "Это джаз.", "Есть шанс."] {
+        for t in [
+            "Сервис не работает",
+            "Жарко сегодня",
+            "Дар речи пропал",
+            "Чарли, иди сюда",
+            "Жарить картошку",
+            "Ларис, иди сюда",
+            "Парис!",
+            "Нарвись!",
+            "Включи джаз",
+            "Это джаз.",
+            "Есть шанс.",
+        ] {
             assert!(!yes(t), "must not wake: {t}");
         }
     }
@@ -247,13 +390,22 @@ mod tests {
     fn command_is_taken_from_the_name_on_when_chatter_comes_first() {
         // Heard live 2026-11-01 while watching a film with company.
         let live = "Он сказал сначала... А Джарвис, открывай Ведьму. Будем смотреть Ведьму.";
-        assert_eq!(from_name(live, 5), Some("Джарвис, открывай Ведьму. Будем смотреть Ведьму."));
-        assert_eq!(from_name("Алло, Джарвис. Открывай ведьму", 4), Some("Джарвис. Открывай ведьму"));
+        assert_eq!(
+            from_name(live, 5),
+            Some("Джарвис, открывай Ведьму. Будем смотреть Ведьму.")
+        );
+        assert_eq!(
+            from_name("Алло, Джарвис. Открывай ведьму", 4),
+            Some("Джарвис. Открывай ведьму")
+        );
         // The name alone, or only greetings after it, is not a command.
         assert_eq!(from_name("Ну вот, Джарвис", 4), None);
         assert_eq!(from_name("Ну вот, Джарвис, эй", 4), None);
         // A name too deep in the remark is a mention, not a call.
-        assert_eq!(from_name("Мы вчера смотрели фильм где Джарвис помогает Тони", 4), None);
+        assert_eq!(
+            from_name("Мы вчера смотрели фильм где Джарвис помогает Тони", 4),
+            None
+        );
         // Ordinary words that merely sound like a cut name.
         assert_eq!(from_name("Жар у меня уже спал", 4), None);
         assert_eq!(from_name("", 4), None);
@@ -263,7 +415,10 @@ mod tests {
     fn word_spans_point_into_the_original_text() {
         let t = "Эй, Джарвис! Ёлка";
         let w = spans(t);
-        assert_eq!(w.iter().map(|(_, x)| x.as_str()).collect::<Vec<_>>(), ["эй", "джарвис", "елка"]);
+        assert_eq!(
+            w.iter().map(|(_, x)| x.as_str()).collect::<Vec<_>>(),
+            ["эй", "джарвис", "елка"]
+        );
         assert_eq!(&t[w[1].0..w[1].0 + "Джарвис".len()], "Джарвис");
         assert_eq!(&t[w[2].0..], "Ёлка");
     }

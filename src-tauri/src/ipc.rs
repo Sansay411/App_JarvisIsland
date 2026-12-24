@@ -69,7 +69,9 @@ pub async fn update_install(app: tauri::AppHandle) -> AppResult<()> {
 // ---------- bluetooth ----------
 
 #[tauri::command]
-pub fn bluetooth_devices(bt: State<'_, std::sync::Arc<crate::bluetooth::Bluetooth>>) -> Vec<crate::bluetooth::BtView> {
+pub fn bluetooth_devices(
+    bt: State<'_, std::sync::Arc<crate::bluetooth::Bluetooth>>,
+) -> Vec<crate::bluetooth::BtView> {
     bt.snapshot()
 }
 
@@ -104,7 +106,10 @@ pub async fn brightness_list() -> AppResult<Vec<brightness::DisplayBrightness>> 
 }
 
 #[tauri::command]
-pub async fn brightness_set(percent: u8, target: Option<String>) -> AppResult<Vec<brightness::DisplayBrightness>> {
+pub async fn brightness_set(
+    percent: u8,
+    target: Option<String>,
+) -> AppResult<Vec<brightness::DisplayBrightness>> {
     platform::blocking(move || brightness::set(percent, target.as_deref())).await
 }
 
@@ -148,7 +153,10 @@ pub async fn window_focus(hwnd: i64) -> AppResult<winmgr::WindowInfo> {
 }
 
 #[tauri::command]
-pub async fn apps_search(state: State<'_, AppState>, query: String) -> AppResult<Vec<apps::AppEntry>> {
+pub async fn apps_search(
+    state: State<'_, AppState>,
+    query: String,
+) -> AppResult<Vec<apps::AppEntry>> {
     let index = state.apps.clone();
     platform::blocking(move || index.search(&query, 8)).await
 }
@@ -184,7 +192,10 @@ pub struct Diagnostics {
 #[tauri::command]
 pub async fn diagnostics_get(state: State<'_, AppState>) -> AppResult<Diagnostics> {
     // Sample the pointer tracker rate over half a second.
-    let ticks = state.island.tracker_ticks.load(std::sync::atomic::Ordering::Relaxed);
+    let ticks = state
+        .island
+        .tracker_ticks
+        .load(std::sync::atomic::Ordering::Relaxed);
     let t0 = Instant::now();
     tokio::time::sleep(Duration::from_millis(500)).await;
     let tracker_hz = state.island.tracker_rate(t0, ticks);
@@ -199,12 +210,17 @@ pub async fn diagnostics_get(state: State<'_, AppState>) -> AppResult<Diagnostic
 // ---------- background jobs ----------
 
 #[tauri::command]
-pub fn jobs_list(jobs: State<'_, std::sync::Arc<crate::jobs::JobManager>>) -> Vec<crate::jobs::JobView> {
+pub fn jobs_list(
+    jobs: State<'_, std::sync::Arc<crate::jobs::JobManager>>,
+) -> Vec<crate::jobs::JobView> {
     jobs.list()
 }
 
 #[tauri::command]
-pub fn job_cancel(jobs: State<'_, std::sync::Arc<crate::jobs::JobManager>>, id: String) -> AppResult<()> {
+pub fn job_cancel(
+    jobs: State<'_, std::sync::Arc<crate::jobs::JobManager>>,
+    id: String,
+) -> AppResult<()> {
     jobs.cancel(&id)
 }
 
@@ -218,7 +234,9 @@ pub struct VoiceStatus {
 }
 
 #[tauri::command]
-pub async fn voice_toggle(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) -> AppResult<bool> {
+pub async fn voice_toggle(
+    voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>,
+) -> AppResult<bool> {
     let voice = voice.inner().clone();
     crate::platform::blocking(move || voice.toggle()).await
 }
@@ -230,13 +248,20 @@ pub fn voice_stop(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) 
 
 #[tauri::command]
 pub fn voice_status(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) -> VoiceStatus {
-    VoiceStatus { state: voice.state(), metrics: voice.metrics.lock().clone() }
+    VoiceStatus {
+        state: voice.state(),
+        metrics: voice.metrics.lock().clone(),
+    }
 }
 
 /// Settings → Голос: keep the processed microphone meter running (`on`,
 /// repeated every couple of seconds) or let it stop.
 #[tauri::command]
-pub fn voice_mic_monitor(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>, on: bool, mic: crate::voice::miclab::MicParams) {
+pub fn voice_mic_monitor(
+    voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>,
+    on: bool,
+    mic: crate::voice::miclab::MicParams,
+) {
     voice.mic_lab.monitor(&voice, on, &mic);
 }
 
@@ -263,12 +288,17 @@ pub fn stt_models() -> Vec<crate::voice::models::AssetInfo> {
 }
 
 #[tauri::command]
-pub fn stt_download(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>, id: String) -> AppResult<()> {
+pub fn stt_download(
+    voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>,
+    id: String,
+) -> AppResult<()> {
     voice.download_model(&id)
 }
 
 #[tauri::command]
-pub fn stt_download_offline_pack(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) -> AppResult<()> {
+pub fn stt_download_offline_pack(
+    voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>,
+) -> AppResult<()> {
     voice.download_offline_pack()
 }
 
@@ -285,7 +315,12 @@ pub async fn tts_voices() -> AppResult<Vec<crate::voice::tts::TtsVoice>> {
 /// Speak a sample phrase with `voice` (Settings → Voice → «Прослушать»);
 /// returns a WAV data URL the settings page plays itself.
 #[tauri::command]
-pub async fn tts_preview(state: State<'_, AppState>, voice: String, rate: f32, text: Option<String>) -> AppResult<String> {
+pub async fn tts_preview(
+    state: State<'_, AppState>,
+    voice: String,
+    rate: f32,
+    text: Option<String>,
+) -> AppResult<String> {
     use base64::Engine;
     let settings = state.store.settings();
     let voice = crate::voice::tts::voice_for_model(&voice, settings.local_speech_only());

@@ -21,7 +21,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::{category_color, color_by_id, color_id, parse_when, today, CalEvent, Planner, When, EVT_CHANGED};
+use super::{
+    category_color, color_by_id, color_id, parse_when, today, CalEvent, Planner, When, EVT_CHANGED,
+};
 use crate::error::{AppError, AppResult};
 use crate::store::secrets;
 
@@ -58,7 +60,20 @@ struct RunState {
     connect: Option<CancellationToken>,
 }
 
-type LocalEventRow = (String, String, i64, String, String, String, String, String, i64, String, String, i64);
+type LocalEventRow = (
+    String,
+    String,
+    i64,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    String,
+    i64,
+);
 
 #[derive(Default)]
 pub struct Google {
@@ -92,7 +107,13 @@ fn form(pairs: &[(&str, &str)]) -> String {
 }
 
 fn client_id(planner: &Planner) -> String {
-    planner.store().settings().planner.google_client_id.trim().to_string()
+    planner
+        .store()
+        .settings()
+        .planner
+        .google_client_id
+        .trim()
+        .to_string()
 }
 
 pub fn connected(planner: &Planner) -> bool {
@@ -108,7 +129,10 @@ pub fn status(planner: &Planner) -> SyncStatus {
         has_secret: secrets::exists(secrets::GOOGLE_CLIENT_SECRET),
         syncing: st.syncing,
         connecting: st.connect.is_some(),
-        last_sync: planner.store().kv_get(KV_LAST_SYNC).filter(|s| !s.is_empty()),
+        last_sync: planner
+            .store()
+            .kv_get(KV_LAST_SYNC)
+            .filter(|s| !s.is_empty()),
         error: st.error.clone(),
     }
 }
@@ -122,7 +146,11 @@ fn emit_status(planner: &Planner) {
 // ---------- sign-in ----------
 
 fn page(ok: bool, text: &str) -> String {
-    let title = if ok { "Готово" } else { "Не получилось" };
+    let title = if ok {
+        "Готово"
+    } else {
+        "Не получилось"
+    };
     format!(
         "<!doctype html><html lang=\"ru\"><meta charset=\"utf-8\"><title>Джарвис — {title}</title>\
 <style>body{{margin:0;height:100vh;display:grid;place-items:center;background:#f3f4f6;color:#16161a;\
@@ -166,9 +194,21 @@ async fn wait_for_code(listener: tokio::net::TcpListener, state: &str) -> AppRes
             respond(&mut sock, "400 Bad Request", "").await;
             continue;
         };
-        let get = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.to_string());
+        let get = |k: &str| {
+            url.query_pairs()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.to_string())
+        };
         if let Some(err) = get("error") {
-            respond(&mut sock, "200 OK", &page(false, "Доступ к календарю не выдан. Вернитесь в Джарвис и попробуйте ещё раз.")).await;
+            respond(
+                &mut sock,
+                "200 OK",
+                &page(
+                    false,
+                    "Доступ к календарю не выдан. Вернитесь в Джарвис и попробуйте ещё раз.",
+                ),
+            )
+            .await;
             return Err(AppError::PermissionDenied(if err == "access_denied" {
                 "Вы отказали Джарвису в доступе к календарю".into()
             } else {
@@ -180,10 +220,25 @@ async fn wait_for_code(listener: tokio::net::TcpListener, state: &str) -> AppRes
             continue;
         };
         if get("state").as_deref() != Some(state) {
-            respond(&mut sock, "400 Bad Request", &page(false, "Ответ не от того входа. Начните подключение заново.")).await;
-            return Err(AppError::PermissionDenied("Ответ Google не совпал с запросом входа".into()));
+            respond(
+                &mut sock,
+                "400 Bad Request",
+                &page(false, "Ответ не от того входа. Начните подключение заново."),
+            )
+            .await;
+            return Err(AppError::PermissionDenied(
+                "Ответ Google не совпал с запросом входа".into(),
+            ));
         }
-        respond(&mut sock, "200 OK", &page(true, "Джарвис подключён к Google Календарю. Эту вкладку можно закрыть.")).await;
+        respond(
+            &mut sock,
+            "200 OK",
+            &page(
+                true,
+                "Джарвис подключён к Google Календарю. Эту вкладку можно закрыть.",
+            ),
+        )
+        .await;
         return Ok(code);
     }
 }
@@ -191,15 +246,25 @@ async fn wait_for_code(listener: tokio::net::TcpListener, state: &str) -> AppRes
 /// The `email` claim of an ID token (shown in settings; not verified).
 fn email_from_id_token(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
-    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
     let v: Value = serde_json::from_slice(&raw).ok()?;
     v.get("email").and_then(Value::as_str).map(str::to_string)
 }
 
 /// Sign in through the browser. Replaces any sign-in already waiting.
-pub async fn connect(planner: &Arc<Planner>, client_id_in: String, client_secret_in: String) -> AppResult<SyncStatus> {
+pub async fn connect(
+    planner: &Arc<Planner>,
+    client_id_in: String,
+    client_secret_in: String,
+) -> AppResult<SyncStatus> {
     let id = client_id_in.trim().to_string();
-    let id = if id.is_empty() { client_id(planner) } else { id };
+    let id = if id.is_empty() {
+        client_id(planner)
+    } else {
+        id
+    };
     if !id.ends_with(".apps.googleusercontent.com") {
         return Err(AppError::invalid("Client ID выглядит как «…apps.googleusercontent.com» — скопируйте его из Google Cloud Console"));
     }
@@ -247,11 +312,21 @@ pub async fn connect(planner: &Arc<Planner>, client_id_in: String, client_secret
     Ok(status(planner))
 }
 
-async fn sign_in(planner: &Arc<Planner>, id: &str, secret: &str, cancel: &CancellationToken) -> AppResult<()> {
+async fn sign_in(
+    planner: &Arc<Planner>,
+    id: &str,
+    secret: &str,
+    cancel: &CancellationToken,
+) -> AppResult<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let redirect = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
-    let verifier = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let verifier = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(Sha256::digest(verifier.as_bytes()));
     let state = uuid::Uuid::new_v4().simple().to_string();
     let url = url::Url::parse_with_params(
         AUTH_URL,
@@ -269,7 +344,8 @@ async fn sign_in(planner: &Arc<Planner>, id: &str, secret: &str, cancel: &Cancel
     )
     .map_err(|e| AppError::internal(format!("Адрес входа: {e}")))?;
     let target = url.to_string();
-    crate::platform::blocking(move || crate::platform::apps::shell_open(&target, None, None)).await?;
+    crate::platform::blocking(move || crate::platform::apps::shell_open(&target, None, None))
+        .await?;
 
     let code = tokio::select! {
         _ = cancel.cancelled() => return Err(AppError::Cancelled),
@@ -295,7 +371,11 @@ async fn sign_in(planner: &Arc<Planner>, id: &str, secret: &str, cancel: &Cancel
     let ok = res.status().is_success();
     let v: Value = res.json().await.unwrap_or(Value::Null);
     if !ok {
-        let why = v.get("error_description").or_else(|| v.get("error")).and_then(Value::as_str).unwrap_or("неизвестная ошибка");
+        let why = v
+            .get("error_description")
+            .or_else(|| v.get("error"))
+            .and_then(Value::as_str)
+            .unwrap_or("неизвестная ошибка");
         return Err(AppError::Provider(format!("Google не выдал доступ: {why}")));
     }
     let refresh = v
@@ -303,10 +383,18 @@ async fn sign_in(planner: &Arc<Planner>, id: &str, secret: &str, cancel: &Cancel
         .and_then(Value::as_str)
         .ok_or_else(|| AppError::Provider("Google не прислал ключ обновления — удалите доступ Джарвиса в аккаунте Google и подключите заново".into()))?;
     secrets::set(secrets::GOOGLE_REFRESH_TOKEN, refresh)?;
-    if let (Some(tok), Some(exp)) = (v.get("access_token").and_then(Value::as_str), v.get("expires_in").and_then(Value::as_u64)) {
-        *planner.google.access.lock() = Some((tok.to_string(), Instant::now() + Duration::from_secs(exp)));
+    if let (Some(tok), Some(exp)) = (
+        v.get("access_token").and_then(Value::as_str),
+        v.get("expires_in").and_then(Value::as_u64),
+    ) {
+        *planner.google.access.lock() =
+            Some((tok.to_string(), Instant::now() + Duration::from_secs(exp)));
     }
-    let email = v.get("id_token").and_then(Value::as_str).and_then(email_from_id_token).unwrap_or_default();
+    let email = v
+        .get("id_token")
+        .and_then(Value::as_str)
+        .and_then(email_from_id_token)
+        .unwrap_or_default();
     let before = planner.store().kv_get(KV_ACCOUNT).unwrap_or_default();
     if !before.is_empty() && !email.is_empty() && before != email {
         forget_account(planner)?;
@@ -358,7 +446,8 @@ async fn access_token(planner: &Planner) -> AppResult<String> {
             return Ok(tok);
         }
     }
-    let refresh = secrets::get(secrets::GOOGLE_REFRESH_TOKEN)?.ok_or_else(|| AppError::invalid("Google Календарь не подключён"))?;
+    let refresh = secrets::get(secrets::GOOGLE_REFRESH_TOKEN)?
+        .ok_or_else(|| AppError::invalid("Google Календарь не подключён"))?;
     let secret = secrets::get(secrets::GOOGLE_CLIENT_SECRET)?.unwrap_or_default();
     let id = client_id(planner);
     let res = http()
@@ -382,10 +471,17 @@ async fn access_token(planner: &Planner) -> AppResult<String> {
             let _ = secrets::delete(secrets::GOOGLE_REFRESH_TOKEN);
             return Err(AppError::PermissionDenied("Google отозвал доступ. Подключите календарь заново (в режиме «Testing» доступ живёт 7 дней).".into()));
         }
-        let why = v.get("error_description").and_then(Value::as_str).unwrap_or(err);
+        let why = v
+            .get("error_description")
+            .and_then(Value::as_str)
+            .unwrap_or(err);
         return Err(AppError::Provider(format!("Google: {why}")));
     }
-    let tok = v.get("access_token").and_then(Value::as_str).ok_or_else(|| AppError::Provider("Google не прислал ключ доступа".into()))?.to_string();
+    let tok = v
+        .get("access_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| AppError::Provider("Google не прислал ключ доступа".into()))?
+        .to_string();
     let exp = v.get("expires_in").and_then(Value::as_u64).unwrap_or(3600);
     *planner.google.access.lock() = Some((tok.clone(), Instant::now() + Duration::from_secs(exp)));
     Ok(tok)
@@ -404,9 +500,17 @@ fn events_url(calendar: &str, event: Option<&str>) -> url::Url {
     u
 }
 
-async fn call(planner: &Planner, method: reqwest::Method, url: url::Url, body: Option<&Value>) -> AppResult<(u16, Value)> {
+async fn call(
+    planner: &Planner,
+    method: reqwest::Method,
+    url: url::Url,
+    body: Option<&Value>,
+) -> AppResult<(u16, Value)> {
     let token = access_token(planner).await?;
-    let mut req = http().request(method, url).bearer_auth(token).timeout(Duration::from_secs(30));
+    let mut req = http()
+        .request(method, url)
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(30));
     if let Some(b) = body {
         req = req.json(b);
     }
@@ -417,13 +521,18 @@ async fn call(planner: &Planner, method: reqwest::Method, url: url::Url, body: O
         *planner.google.access.lock() = None;
     }
     if code == 429 || code >= 500 {
-        return Err(AppError::Network(format!("Google Календарь временно недоступен ({code})")));
+        return Err(AppError::Network(format!(
+            "Google Календарь временно недоступен ({code})"
+        )));
     }
     Ok((code, v))
 }
 
 fn api_error(code: u16, v: &Value) -> AppError {
-    let msg = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("ошибка");
+    let msg = v
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .unwrap_or("ошибка");
     if code == 403 && msg.to_lowercase().contains("has not been used") {
         return AppError::Provider("В вашем проекте Google Cloud не включён Google Calendar API — включите его и повторите".into());
     }
@@ -432,7 +541,10 @@ fn api_error(code: u16, v: &Value) -> AppError {
 
 fn rfc3339(local: &str) -> Option<String> {
     match parse_when(local)? {
-        When::At(t) => Local.from_local_datetime(&t).earliest().map(|d| d.to_rfc3339()),
+        When::At(t) => Local
+            .from_local_datetime(&t)
+            .earliest()
+            .map(|d| d.to_rfc3339()),
         When::Day(_) => None,
     }
 }
@@ -442,7 +554,10 @@ pub fn to_google(e: &CalEvent) -> Value {
     let (start, end) = if e.all_day {
         (json!({ "date": e.start }), json!({ "date": e.end }))
     } else {
-        (json!({ "dateTime": rfc3339(&e.start) }), json!({ "dateTime": rfc3339(&e.end) }))
+        (
+            json!({ "dateTime": rfc3339(&e.start) }),
+            json!({ "dateTime": rfc3339(&e.end) }),
+        )
     };
     let mut v = json!({
         "summary": e.title,
@@ -453,7 +568,11 @@ pub fn to_google(e: &CalEvent) -> Value {
         "extendedProperties": { "private": { "jarvisCategory": e.category, "jarvisDone": if e.done { "1" } else { "0" } } },
     });
     // Events born in Google keep the calendar's colour unless recoloured.
-    let color = if e.color.is_empty() && e.category != "google" { category_color(&e.category) } else { e.color.as_str() };
+    let color = if e.color.is_empty() && e.category != "google" {
+        category_color(&e.category)
+    } else {
+        e.color.as_str()
+    };
     if let Some(id) = color_id(color) {
         v["colorId"] = json!(id.to_string());
     }
@@ -506,10 +625,15 @@ pub struct Remote {
 
 fn local_when(t: &GTime) -> Option<(String, bool)> {
     if let Some(d) = &t.date {
-        return NaiveDate::parse_from_str(d, "%Y-%m-%d").ok().map(|d| (When::Day(d).format(), true));
+        return NaiveDate::parse_from_str(d, "%Y-%m-%d")
+            .ok()
+            .map(|d| (When::Day(d).format(), true));
     }
     let dt = DateTime::parse_from_rfc3339(t.date_time.as_deref()?).ok()?;
-    Some((When::At(dt.with_timezone(&Local).naive_local()).format(), false))
+    Some((
+        When::At(dt.with_timezone(&Local).naive_local()).format(),
+        false,
+    ))
 }
 
 pub fn from_google(g: &GEvent) -> Option<Remote> {
@@ -524,10 +648,24 @@ pub fn from_google(g: &GEvent) -> Option<Remote> {
         .filter(|c| super::CATEGORIES.iter().any(|(id, _, _)| id == c))
         .cloned()
         .unwrap_or_else(|| "google".into());
-    let color = g.color_id.as_deref().and_then(|c| c.parse::<u8>().ok()).and_then(color_by_id).unwrap_or("");
+    let color = g
+        .color_id
+        .as_deref()
+        .and_then(|c| c.parse::<u8>().ok())
+        .and_then(color_by_id)
+        .unwrap_or("");
     // Our own category colour comes back as an explicit colorId: keep it implicit.
-    let color = if color == category_color(&category) { "" } else { color };
-    let title = g.summary.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "(Без названия)".into());
+    let color = if color == category_color(&category) {
+        ""
+    } else {
+        color
+    };
+    let title = g
+        .summary
+        .clone()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "(Без названия)".into());
     Some(Remote {
         google_id: g.id.clone(),
         title,
@@ -538,13 +676,21 @@ pub fn from_google(g: &GEvent) -> Option<Remote> {
         all_day,
         color: color.to_string(),
         category,
-        done: private.and_then(|p| p.get("jarvisDone")).is_some_and(|d| d == "1"),
+        done: private
+            .and_then(|p| p.get("jarvisDone"))
+            .is_some_and(|d| d == "1"),
         recurring: g.recurring_event_id.is_some(),
     })
 }
 
 fn calendar_id(planner: &Planner) -> String {
-    let c = planner.store().settings().planner.google_calendar_id.trim().to_string();
+    let c = planner
+        .store()
+        .settings()
+        .planner
+        .google_calendar_id
+        .trim()
+        .to_string();
     if c.is_empty() {
         "primary".into()
     } else {
@@ -554,7 +700,10 @@ fn calendar_id(planner: &Planner) -> String {
 
 fn local_rows(planner: &Planner, filter: &str) -> AppResult<Vec<(CalEvent, String)>> {
     planner.store().with_conn(|conn| {
-        let mut stmt = conn.prepare(&format!("SELECT {}, sync_state FROM planner_events WHERE {filter}", super::COLUMNS))?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {}, sync_state FROM planner_events WHERE {filter}",
+            super::COLUMNS
+        ))?;
         let rows = stmt.query_map([], |r| Ok((super::row_event(r)?, r.get::<_, String>(14)?)))?;
         Ok(rows.filter_map(Result::ok).collect())
     })
@@ -576,7 +725,9 @@ pub async fn sync(planner: &Arc<Planner>) -> AppResult<SyncStatus> {
     }
     match &res {
         Ok(changed) => {
-            let _ = planner.store().kv_set(KV_LAST_SYNC, &chrono::Utc::now().to_rfc3339());
+            let _ = planner
+                .store()
+                .kv_set(KV_LAST_SYNC, &chrono::Utc::now().to_rfc3339());
             if *changed > 0 {
                 if let Some(app) = planner.app() {
                     let _ = app.emit(EVT_CHANGED, ());
@@ -594,11 +745,22 @@ async fn sync_inner(planner: &Arc<Planner>) -> AppResult<usize> {
     let mut changed = 0;
 
     // 1. Deletions.
-    for (e, _) in local_rows(planner, "deleted = 1 AND sync_state = 'delete' AND google_id IS NOT NULL")? {
+    for (e, _) in local_rows(
+        planner,
+        "deleted = 1 AND sync_state = 'delete' AND google_id IS NOT NULL",
+    )? {
         let gid = e.google_id.clone().unwrap_or_default();
-        let (code, v) = call(planner, reqwest::Method::DELETE, events_url(&cal, Some(&gid)), None).await?;
+        let (code, v) = call(
+            planner,
+            reqwest::Method::DELETE,
+            events_url(&cal, Some(&gid)),
+            None,
+        )
+        .await?;
         if code < 300 || code == 404 || code == 410 {
-            planner.store().with_conn(|c| Ok(c.execute("DELETE FROM planner_events WHERE id = ?1", params![e.id])?))?;
+            planner.store().with_conn(|c| {
+                Ok(c.execute("DELETE FROM planner_events WHERE id = ?1", params![e.id])?)
+            })?;
         } else {
             return Err(api_error(code, &v));
         }
@@ -608,9 +770,18 @@ async fn sync_inner(planner: &Arc<Planner>) -> AppResult<usize> {
     for (e, _) in local_rows(planner, "deleted = 0 AND google_id IS NULL")? {
         insert_remote(planner, &cal, &e).await?;
     }
-    for (e, _) in local_rows(planner, "deleted = 0 AND sync_state = 'push' AND google_id IS NOT NULL")? {
+    for (e, _) in local_rows(
+        planner,
+        "deleted = 0 AND sync_state = 'push' AND google_id IS NOT NULL",
+    )? {
         let gid = e.google_id.clone().unwrap_or_default();
-        let (code, v) = call(planner, reqwest::Method::PATCH, events_url(&cal, Some(&gid)), Some(&to_google(&e))).await?;
+        let (code, v) = call(
+            planner,
+            reqwest::Method::PATCH,
+            events_url(&cal, Some(&gid)),
+            Some(&to_google(&e)),
+        )
+        .await?;
         match code {
             200..=299 => {
                 planner.store().with_conn(|c| Ok(c.execute("UPDATE planner_events SET sync_state = '' WHERE id = ?1 AND updated_at = ?2", params![e.id, e.updated_at])?))?;
@@ -623,7 +794,13 @@ async fn sync_inner(planner: &Arc<Planner>) -> AppResult<usize> {
     // 4. Pull the window.
     let from = today() - CDur::days(BACK_DAYS);
     let to = today() + CDur::days(AHEAD_DAYS);
-    let day_start = |d: NaiveDate| Local.from_local_datetime(&d.and_hms_opt(0, 0, 0).expect("midnight")).earliest().map(|t| t.to_rfc3339()).unwrap_or_default();
+    let day_start = |d: NaiveDate| {
+        Local
+            .from_local_datetime(&d.and_hms_opt(0, 0, 0).expect("midnight"))
+            .earliest()
+            .map(|t| t.to_rfc3339())
+            .unwrap_or_default()
+    };
     let mut remote = Vec::new();
     let mut page: Option<String> = None;
     loop {
@@ -642,23 +819,43 @@ async fn sync_inner(planner: &Arc<Planner>) -> AppResult<usize> {
         if code >= 300 {
             return Err(api_error(code, &v));
         }
-        let items: Vec<GEvent> = serde_json::from_value(v.get("items").cloned().unwrap_or(json!([]))).unwrap_or_default();
+        let items: Vec<GEvent> =
+            serde_json::from_value(v.get("items").cloned().unwrap_or(json!([])))
+                .unwrap_or_default();
         remote.extend(items.iter().filter_map(from_google));
-        page = v.get("nextPageToken").and_then(Value::as_str).map(str::to_string);
+        page = v
+            .get("nextPageToken")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         if page.is_none() || remote.len() > 20_000 {
             break;
         }
     }
-    changed += apply_remote(planner, &remote, &from.format("%Y-%m-%d").to_string(), &to.format("%Y-%m-%d").to_string())?;
+    changed += apply_remote(
+        planner,
+        &remote,
+        &from.format("%Y-%m-%d").to_string(),
+        &to.format("%Y-%m-%d").to_string(),
+    )?;
     Ok(changed)
 }
 
 async fn insert_remote(planner: &Planner, cal: &str, e: &CalEvent) -> AppResult<()> {
-    let (code, v) = call(planner, reqwest::Method::POST, events_url(cal, None), Some(&to_google(e))).await?;
+    let (code, v) = call(
+        planner,
+        reqwest::Method::POST,
+        events_url(cal, None),
+        Some(&to_google(e)),
+    )
+    .await?;
     if code >= 300 {
         return Err(api_error(code, &v));
     }
-    let gid = v.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let gid = v
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     // Edited while the upload ran: send that edit next time.
     planner.store().with_conn(|c| {
         Ok(c.execute(
@@ -670,7 +867,12 @@ async fn insert_remote(planner: &Planner, cal: &str, e: &CalEvent) -> AppResult<
 }
 
 /// Mirror Google's events into SQLite; local rows with unsent changes win.
-pub fn apply_remote(planner: &Planner, remote: &[Remote], from: &str, to: &str) -> AppResult<usize> {
+pub fn apply_remote(
+    planner: &Planner,
+    remote: &[Remote],
+    from: &str,
+    to: &str,
+) -> AppResult<usize> {
     let now = chrono::Utc::now().to_rfc3339();
     planner.store().with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
@@ -771,7 +973,11 @@ mod tests {
         assert!(!timed.all_day && timed.recurring);
         assert_eq!(timed.color, "tomato");
         assert_eq!(timed.category, "google");
-        let expect = DateTime::parse_from_rfc3339("2026-11-23T10:00:00Z").unwrap().with_timezone(&Local).format("%Y-%m-%dT%H:%M").to_string();
+        let expect = DateTime::parse_from_rfc3339("2026-11-23T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Local)
+            .format("%Y-%m-%dT%H:%M")
+            .to_string();
         assert_eq!(timed.start, expect);
 
         let day = from_google(&gevent(json!({
@@ -780,26 +986,59 @@ mod tests {
         })))
         .unwrap();
         assert!(day.all_day && day.done);
-        assert_eq!((day.start.as_str(), day.end.as_str()), ("2026-11-24", "2026-11-25"));
+        assert_eq!(
+            (day.start.as_str(), day.end.as_str()),
+            ("2026-11-24", "2026-11-25")
+        );
         assert_eq!(day.category, "sport");
         // basil is sport's own colour: stored as «the calendar's».
         assert_eq!(day.color, "");
         assert_eq!(day.title, "(Без названия)");
 
-        assert!(from_google(&gevent(json!({ "id": "x", "status": "cancelled", "start": {}, "end": {} }))).is_none());
+        assert!(from_google(&gevent(
+            json!({ "id": "x", "status": "cancelled", "start": {}, "end": {} })
+        ))
+        .is_none());
     }
 
     #[test]
     fn our_events_go_up_with_colour_and_category() {
         let p = planner();
-        let e = p.create(EventInput { title: "Зал".into(), start: "2026-11-25T18:00".into(), end: Some("2026-11-25T19:00".into()), category: Some("sport".into()), ..Default::default() }).unwrap().remove(0);
+        let e = p
+            .create(EventInput {
+                title: "Зал".into(),
+                start: "2026-11-25T18:00".into(),
+                end: Some("2026-11-25T19:00".into()),
+                category: Some("sport".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .remove(0);
         let g = to_google(&e);
         assert_eq!(g["summary"], "Зал");
         assert_eq!(g["colorId"], "10");
-        assert_eq!(g["extendedProperties"]["private"]["jarvisCategory"], "sport");
+        assert_eq!(
+            g["extendedProperties"]["private"]["jarvisCategory"],
+            "sport"
+        );
         let start = g["start"]["dateTime"].as_str().unwrap();
-        assert_eq!(DateTime::parse_from_rfc3339(start).unwrap().with_timezone(&Local).format("%Y-%m-%dT%H:%M").to_string(), "2026-11-25T18:00");
-        let all = p.create(EventInput { title: "Выходной".into(), start: "2026-11-28".into(), all_day: Some(true), ..Default::default() }).unwrap().remove(0);
+        assert_eq!(
+            DateTime::parse_from_rfc3339(start)
+                .unwrap()
+                .with_timezone(&Local)
+                .format("%Y-%m-%dT%H:%M")
+                .to_string(),
+            "2026-11-25T18:00"
+        );
+        let all = p
+            .create(EventInput {
+                title: "Выходной".into(),
+                start: "2026-11-28".into(),
+                all_day: Some(true),
+                ..Default::default()
+            })
+            .unwrap()
+            .remove(0);
         let g = to_google(&all);
         assert_eq!(g["start"]["date"], "2026-11-28");
         assert_eq!(g["end"]["date"], "2026-11-29");
@@ -823,15 +1062,31 @@ mod tests {
         };
         let r1 = remote("g1", "Встреча", "2026-11-23T10:00");
         let r2 = remote("g2", "Обед", "2026-11-24T10:00");
-        assert_eq!(apply_remote(&p, &[r1.clone(), r2.clone()], "2026-11-01", "2026-12-31").unwrap(), 2);
+        assert_eq!(
+            apply_remote(&p, &[r1.clone(), r2.clone()], "2026-11-01", "2026-12-31").unwrap(),
+            2
+        );
         assert_eq!(p.list("2026-11-23", "2026-11-25").unwrap().len(), 2);
         // Same again: nothing changes.
-        assert_eq!(apply_remote(&p, &[r1.clone(), r2.clone()], "2026-11-01", "2026-12-31").unwrap(), 0);
+        assert_eq!(
+            apply_remote(&p, &[r1.clone(), r2.clone()], "2026-11-01", "2026-12-31").unwrap(),
+            0
+        );
 
         // Edited here, not yet pushed: Google's older copy does not overwrite it.
         let local = p.list("2026-11-23", "2026-11-24").unwrap().remove(0);
-        p.update(&local.id, EventPatch { title: Some("Встреча с Аней".into()), ..Default::default() }).unwrap();
-        let renamed = Remote { title: "Встреча (Google)".into(), ..r1.clone() };
+        p.update(
+            &local.id,
+            EventPatch {
+                title: Some("Встреча с Аней".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let renamed = Remote {
+            title: "Встреча (Google)".into(),
+            ..r1.clone()
+        };
         apply_remote(&p, &[renamed, r2.clone()], "2026-11-01", "2026-12-31").unwrap();
         assert_eq!(p.get(&local.id).unwrap().title, "Встреча с Аней");
 
@@ -847,33 +1102,53 @@ mod tests {
     #[test]
     fn deleting_a_synced_event_waits_for_google() {
         let p = planner();
-        apply_remote(&p, &[Remote {
-            google_id: "g9".into(),
-            title: "Синк".into(),
-            notes: String::new(),
-            location: String::new(),
-            start: "2026-11-23T10:00".into(),
-            end: "2026-11-23T11:00".into(),
-            all_day: false,
-            color: String::new(),
-            category: "google".into(),
-            done: false,
-            recurring: false,
-        }], "2026-11-01", "2026-12-31")
+        apply_remote(
+            &p,
+            &[Remote {
+                google_id: "g9".into(),
+                title: "Синк".into(),
+                notes: String::new(),
+                location: String::new(),
+                start: "2026-11-23T10:00".into(),
+                end: "2026-11-23T11:00".into(),
+                all_day: false,
+                color: String::new(),
+                category: "google".into(),
+                done: false,
+                recurring: false,
+            }],
+            "2026-11-01",
+            "2026-12-31",
+        )
         .unwrap();
         let e = p.list("2026-11-23", "2026-11-24").unwrap().remove(0);
         p.delete(&e.id, false).unwrap();
         // Hidden at once, kept for the remote delete.
         assert!(p.list("2026-11-23", "2026-11-24").unwrap().is_empty());
-        assert_eq!(local_rows(&p, "deleted = 1 AND sync_state = 'delete'").unwrap().len(), 1);
+        assert_eq!(
+            local_rows(&p, "deleted = 1 AND sync_state = 'delete'")
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
     fn urls_and_tokens() {
-        assert_eq!(events_url("primary", None).as_str(), "https://www.googleapis.com/calendar/v3/calendars/primary/events");
-        assert_eq!(events_url("me@gmail.com", Some("a_b")).as_str(), "https://www.googleapis.com/calendar/v3/calendars/me@gmail.com/events/a_b");
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"email":"me@gmail.com"}"#);
-        assert_eq!(email_from_id_token(&format!("h.{payload}.s")).as_deref(), Some("me@gmail.com"));
+        assert_eq!(
+            events_url("primary", None).as_str(),
+            "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+        );
+        assert_eq!(
+            events_url("me@gmail.com", Some("a_b")).as_str(),
+            "https://www.googleapis.com/calendar/v3/calendars/me@gmail.com/events/a_b"
+        );
+        let payload =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"email":"me@gmail.com"}"#);
+        assert_eq!(
+            email_from_id_token(&format!("h.{payload}.s")).as_deref(),
+            Some("me@gmail.com")
+        );
         assert_eq!(form(&[("a", "1 2"), ("b", "ä")]), "a=1+2&b=%C3%A4");
     }
 }

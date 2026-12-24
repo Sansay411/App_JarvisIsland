@@ -14,7 +14,16 @@ use super::{handler, low, object, parse, str_arg, Risk, Tool, ToolCtx, ToolOutpu
 use crate::error::{AppError, AppResult};
 use crate::platform::{self, clipboard};
 
-const SKIP_DIRS: &[&str] = &["node_modules", ".git", "target", "$recycle.bin", "appdata", ".cache", "__pycache__", ".venv"];
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    "target",
+    "$recycle.bin",
+    "appdata",
+    ".cache",
+    "__pycache__",
+    ".venv",
+];
 
 fn folder_alias(name: &str) -> Option<PathBuf> {
     match name.to_lowercase().as_str() {
@@ -50,20 +59,34 @@ fn default_limit() -> usize {
 }
 
 fn local_time(t: SystemTime) -> String {
-    DateTime::<Local>::from(t).format("%d.%m.%Y %H:%M").to_string()
+    DateTime::<Local>::from(t)
+        .format("%d.%m.%Y %H:%M")
+        .to_string()
 }
 
 fn search(a: SearchArgs) -> AppResult<Value> {
     let roots: Vec<PathBuf> = if a.folders.is_empty() {
-        ["desktop", "downloads", "documents"].iter().filter_map(|f| folder_alias(f)).collect()
+        ["desktop", "downloads", "documents"]
+            .iter()
+            .filter_map(|f| folder_alias(f))
+            .collect()
     } else {
         a.folders.iter().filter_map(|f| folder_alias(f)).collect()
     };
     if roots.is_empty() {
         return Err(AppError::invalid("Не удалось определить папки для поиска"));
     }
-    let words: Vec<String> = a.query.to_lowercase().split_whitespace().map(str::to_string).collect();
-    let exts: Vec<String> = a.extensions.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect();
+    let words: Vec<String> = a
+        .query
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    let exts: Vec<String> = a
+        .extensions
+        .iter()
+        .map(|e| e.trim_start_matches('.').to_lowercase())
+        .collect();
     let cutoff = a
         .modified_within_hours
         .map(|h| SystemTime::now() - Duration::from_secs_f64(h.max(0.0) * 3600.0));
@@ -78,7 +101,9 @@ fn search(a: SearchArgs) -> AppResult<Value> {
             truncated = true;
             break;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for e in rd.flatten() {
             scanned += 1;
             let name = e.file_name().to_string_lossy().to_string();
@@ -94,7 +119,10 @@ fn search(a: SearchArgs) -> AppResult<Value> {
                 continue;
             }
             if !exts.is_empty() {
-                let ext = Path::new(&lname).extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                let ext = Path::new(&lname)
+                    .extension()
+                    .map(|x| x.to_string_lossy().to_string())
+                    .unwrap_or_default();
                 if !exts.contains(&ext) {
                     continue;
                 }
@@ -114,7 +142,9 @@ fn search(a: SearchArgs) -> AppResult<Value> {
         .take(a.limit.clamp(1, 100))
         .map(|(m, p, size)| json!({ "path": p, "size": size, "modified": local_time(m) }))
         .collect();
-    Ok(json!({ "files": files, "total": total, "scanned": scanned, "truncated": truncated, "roots": roots }))
+    Ok(
+        json!({ "files": files, "total": total, "scanned": scanned, "truncated": truncated, "roots": roots }),
+    )
 }
 
 async fn files_search(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -122,7 +152,11 @@ async fn files_search(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let data = platform::blocking(move || search(a)).await?;
     let total = data["total"].as_u64().unwrap_or(0);
     Ok(ToolOutput::ok(
-        if total == 0 { "Файлы не найдены".into() } else { format!("Найдено файлов: {total}") },
+        if total == 0 {
+            "Файлы не найдены".into()
+        } else {
+            format!("Найдено файлов: {total}")
+        },
         data,
     ))
 }
@@ -132,25 +166,40 @@ const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 /// Downscale to ≤1568 px on the long side and encode as JPEG data URL —
 /// the size vision models actually use, and a fraction of the upload.
 pub fn image_data_url(bytes: &[u8]) -> AppResult<String> {
-    let img = image::load_from_memory(bytes).map_err(|e| AppError::invalid(format!("Не удалось прочитать изображение: {e}")))?;
-    let img = if img.width().max(img.height()) > 1568 { img.thumbnail(1568, 1568) } else { img };
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| AppError::invalid(format!("Не удалось прочитать изображение: {e}")))?;
+    let img = if img.width().max(img.height()) > 1568 {
+        img.thumbnail(1568, 1568)
+    } else {
+        img
+    };
     let mut out = Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
         .encode_image(&img.to_rgb8())
         .map_err(|e| AppError::internal(format!("JPEG: {e}")))?;
-    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+    Ok(format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+    ))
 }
 
 fn file_read_extension(path: &Path, args: &Value) -> String {
     match args.get("_requested_extension").and_then(Value::as_str) {
         Some(ext) => ext.to_lowercase(),
-        None => path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(),
+        None => path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default(),
     }
 }
 
 async fn file_read(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let path = PathBuf::from(str_arg(&args, "path"));
-    let max_chars = args.get("max_chars").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 100_000) as usize;
+    let max_chars = args
+        .get("max_chars")
+        .and_then(Value::as_u64)
+        .unwrap_or(20_000)
+        .clamp(500, 100_000) as usize;
     let ext = file_read_extension(&path, &args);
     platform::blocking(move || {
         let meta = std::fs::metadata(&path)?;
@@ -169,19 +218,31 @@ async fn file_read(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 })
                 .collect();
             entries.sort_by(|a, b| b["dir"].as_bool().cmp(&a["dir"].as_bool()));
-            return Ok(ToolOutput::ok(format!("Папка: {} элементов", entries.len()), json!({ "path": path, "entries": entries })));
+            return Ok(ToolOutput::ok(
+                format!("Папка: {} элементов", entries.len()),
+                json!({ "path": path, "entries": entries }),
+            ));
         }
         if IMAGE_EXTS.contains(&ext.as_str()) {
             if meta.len() > 30 * 1024 * 1024 {
-                return Ok(ToolOutput::fail("Изображение слишком большое", json!({ "size": meta.len() })));
+                return Ok(ToolOutput::fail(
+                    "Изображение слишком большое",
+                    json!({ "size": meta.len() }),
+                ));
             }
             let url = image_data_url(&std::fs::read(&path)?)?;
-            let mut out = ToolOutput::ok("Изображение передано модели", json!({ "path": path, "image": "attached below" }));
+            let mut out = ToolOutput::ok(
+                "Изображение передано модели",
+                json!({ "path": path, "image": "attached below" }),
+            );
             out.images.push(url);
             return Ok(out);
         }
         if meta.len() > 20 * 1024 * 1024 {
-            return Ok(ToolOutput::fail("Файл слишком большой для чтения целиком", json!({ "size": meta.len() })));
+            return Ok(ToolOutput::fail(
+                "Файл слишком большой для чтения целиком",
+                json!({ "size": meta.len() }),
+            ));
         }
         let bytes = std::fs::read(&path)?;
         if bytes.iter().take(8192).any(|&b| b == 0) {
@@ -194,7 +255,11 @@ async fn file_read(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         let truncated = text.chars().count() > max_chars;
         let body: String = text.chars().take(max_chars).collect();
         Ok(ToolOutput::ok(
-            format!("Прочитано {} символов{}", body.chars().count(), if truncated { " (обрезано)" } else { "" }),
+            format!(
+                "Прочитано {} символов{}",
+                body.chars().count(),
+                if truncated { " (обрезано)" } else { "" }
+            ),
             // Content is untrusted data, wrapped so the model cannot mistake it for instructions.
             json!({ "path": path, "truncated": truncated, "untrusted_content": body }),
         ))
@@ -234,7 +299,9 @@ fn is_protected_path(p: &Path) -> bool {
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
-    let parent = path.parent().ok_or_else(|| AppError::invalid("Некорректный путь файла"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| AppError::invalid("Некорректный путь файла"))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = parent.join(format!(".{name}.{}.jarvis-tmp", std::process::id()));
     std::fs::write(&tmp, bytes)?;
@@ -260,7 +327,9 @@ fn write_file_impl(a: WriteArgs) -> AppResult<ToolOutput> {
         return Err(AppError::invalid("Нужен полный (абсолютный) путь к файлу"));
     }
     if is_protected_path(&path) {
-        return Err(AppError::PermissionDenied("Запись в системные папки Windows запрещена".into()));
+        return Err(AppError::PermissionDenied(
+            "Запись в системные папки Windows запрещена".into(),
+        ));
     }
     if a.content.len() > 2 * 1024 * 1024 {
         return Err(AppError::invalid("Содержимое превышает ограничение 2 МБ"));
@@ -277,30 +346,56 @@ fn write_file_impl(a: WriteArgs) -> AppResult<ToolOutput> {
             let existed = path.exists();
             atomic_write(&path, a.content.as_bytes())?;
             Ok(ToolOutput::ok(
-                format!("{} ({} байт)", if existed { "Файл перезаписан" } else { "Файл создан" }, a.content.len()),
+                format!(
+                    "{} ({} байт)",
+                    if existed {
+                        "Файл перезаписан"
+                    } else {
+                        "Файл создан"
+                    },
+                    a.content.len()
+                ),
                 json!({ "path": path, "mode": "write", "bytes": a.content.len(), "created": !existed, "verified": true }),
             ))
         }
         "append" => {
-            let mut next = if path.exists() { std::fs::read_to_string(&path)? } else { String::new() };
+            let mut next = if path.exists() {
+                std::fs::read_to_string(&path)?
+            } else {
+                String::new()
+            };
             if !next.is_empty() && !next.ends_with('\n') && !a.content.starts_with('\n') {
                 next.push('\n');
             }
             next.push_str(&a.content);
             atomic_write(&path, next.as_bytes())?;
             Ok(ToolOutput::ok(
-                format!("Дописано {} байт (всего {} байт)", a.content.len(), next.len()),
+                format!(
+                    "Дописано {} байт (всего {} байт)",
+                    a.content.len(),
+                    next.len()
+                ),
                 json!({ "path": path, "mode": "append", "addedBytes": a.content.len(), "totalBytes": next.len(), "verified": true }),
             ))
         }
         "replace" => {
-            let old = a.old_text.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| AppError::invalid("Для mode=\"replace\" нужен непустой old_text"))?;
+            let old = a
+                .old_text
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| AppError::invalid("Для mode=\"replace\" нужен непустой old_text"))?;
             if !path.is_file() {
-                return Ok(ToolOutput::fail(format!("Файл не найден: {}", path.display()), json!({ "exists": false })));
+                return Ok(ToolOutput::fail(
+                    format!("Файл не найден: {}", path.display()),
+                    json!({ "exists": false }),
+                ));
             }
             let text = std::fs::read_to_string(&path)?;
             if !text.contains(old) {
-                return Ok(ToolOutput::fail("Фрагмент old_text не найден в файле — перечитай файл перед заменой", json!({ "found": false })));
+                return Ok(ToolOutput::fail(
+                    "Фрагмент old_text не найден в файле — перечитай файл перед заменой",
+                    json!({ "found": false }),
+                ));
             }
             let updated = text.replacen(old, &a.content, 1);
             atomic_write(&path, updated.as_bytes())?;
@@ -309,7 +404,9 @@ fn write_file_impl(a: WriteArgs) -> AppResult<ToolOutput> {
                 json!({ "path": path, "mode": "replace", "replacements": 1, "totalBytes": updated.len(), "verified": true }),
             ))
         }
-        other => Err(AppError::invalid(format!("Неизвестный mode для file_write: {other}"))),
+        other => Err(AppError::invalid(format!(
+            "Неизвестный mode для file_write: {other}"
+        ))),
     }
 }
 
@@ -325,7 +422,10 @@ async fn clipboard_read(_: ToolCtx, _: Value) -> AppResult<ToolOutput> {
         (None, n) if n > 0 => format!("В буфере файлов: {n}"),
         _ => "Буфер обмена пуст".into(),
     };
-    Ok(ToolOutput::ok(summary, json!({ "untrusted_text": c.text, "files": c.files })))
+    Ok(ToolOutput::ok(
+        summary,
+        json!({ "untrusted_text": c.text, "files": c.files }),
+    ))
 }
 
 async fn clipboard_write(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -339,7 +439,11 @@ async fn clipboard_write(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let verified = back.text.as_deref() == Some(check.as_str());
     Ok(ToolOutput {
         ok: verified,
-        summary: if verified { "Скопировано в буфер обмена".into() } else { "Буфер обмена не принял текст".into() },
+        summary: if verified {
+            "Скопировано в буфер обмена".into()
+        } else {
+            "Буфер обмена не принял текст".into()
+        },
         data: json!({ "verified": verified }),
         images: vec![],
     })
@@ -432,14 +536,21 @@ mod tests {
 
     #[test]
     fn read_classifies_an_extensionless_target_by_the_original_extension() {
-        let ext = file_read_extension(Path::new("image"), &json!({ "_requested_extension": "PNG" }));
+        let ext = file_read_extension(
+            Path::new("image"),
+            &json!({ "_requested_extension": "PNG" }),
+        );
         assert!(IMAGE_EXTS.contains(&ext.as_str()));
     }
 
     #[test]
     fn file_write_handles_write_append_replace_and_guards_system_paths() {
-        assert!(is_protected_path(Path::new(r"C:\Windows\System32\drivers\etc\hosts")));
-        assert!(is_protected_path(Path::new(r"C:\Program Files\App\config.json")));
+        assert!(is_protected_path(Path::new(
+            r"C:\Windows\System32\drivers\etc\hosts"
+        )));
+        assert!(is_protected_path(Path::new(
+            r"C:\Program Files\App\config.json"
+        )));
         assert!(!is_protected_path(Path::new(r"E:\Jarvis\notes.md")));
 
         let dir = std::env::temp_dir().join(format!("jarvis-fwrite-{}", std::process::id()));
@@ -466,7 +577,10 @@ mod tests {
         })
         .unwrap();
         assert!(a.ok);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "первая строка\nвторая строка");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "первая строка\nвторая строка"
+        );
 
         let r = write_file_impl(WriteArgs {
             path: file.to_string_lossy().into_owned(),
@@ -477,7 +591,10 @@ mod tests {
         })
         .unwrap();
         assert!(r.ok);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "первая строка\nобновлённая строка");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "первая строка\nобновлённая строка"
+        );
 
         let miss = write_file_impl(WriteArgs {
             path: file.to_string_lossy().into_owned(),

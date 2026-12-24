@@ -152,14 +152,21 @@ impl Default for ProviderSettings {
             model: p.default_model.into(),
             vision_model: String::new(),
             temperature: 0.3,
-            fallbacks: vec![FallbackModel { preset: "jarvis-cloud".into(), model: "deepseek-flash".into() }],
+            fallbacks: vec![FallbackModel {
+                preset: "jarvis-cloud".into(),
+                model: "deepseek-flash".into(),
+            }],
         }
     }
 }
 
 impl ProviderSettings {
     pub fn effective_base_url(&self) -> String {
-        let url = if self.base_url.trim().is_empty() { preset(&self.preset).base_url } else { self.base_url.trim() };
+        let url = if self.base_url.trim().is_empty() {
+            preset(&self.preset).base_url
+        } else {
+            self.base_url.trim()
+        };
         url.trim_end_matches('/').to_string()
     }
 }
@@ -281,7 +288,10 @@ impl Default for ClipboardSettings {
             max_items: 100,
             keep_days: 7,
             skip_secrets: true,
-            ignored_apps: crate::clips::privacy::DEFAULT_IGNORED_APPS.iter().map(|s| s.to_string()).collect(),
+            ignored_apps: crate::clips::privacy::DEFAULT_IGNORED_APPS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
         }
     }
 }
@@ -298,7 +308,11 @@ pub struct PrivacySettings {
 
 impl Default for PrivacySettings {
     fn default() -> Self {
-        PrivacySettings { store_history: true, allow_screen: true, allow_clipboard_read: false }
+        PrivacySettings {
+            store_history: true,
+            allow_screen: true,
+            allow_clipboard_read: false,
+        }
     }
 }
 
@@ -370,7 +384,12 @@ pub const STYLES: [&str; 5] = ["witty", "sarcastic", "playful", "warm", "concise
 
 impl Default for PersonaSettings {
     fn default() -> Self {
-        PersonaSettings { user_name: String::new(), address: "ty".into(), style: "witty".into(), humor: 65 }
+        PersonaSettings {
+            user_name: String::new(),
+            address: "ty".into(),
+            style: "witty".into(),
+            humor: 65,
+        }
     }
 }
 
@@ -392,7 +411,9 @@ impl PersonaSettings {
 }
 
 /// Looks of JARVIS's eyes the UI knows; the first one is the default.
-pub const SKINS: [&str; 8] = ["amber", "pixel", "silk", "mochi", "synapse", "eclipse", "mercury", "plasma"];
+pub const SKINS: [&str; 8] = [
+    "amber", "pixel", "silk", "mochi", "synapse", "eclipse", "mercury", "plasma",
+];
 
 /// Visual look of JARVIS's eyes and matching island accent (Settings → Характер).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -404,7 +425,9 @@ pub struct AppearanceSettings {
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
-        AppearanceSettings { skin: SKINS[0].into() }
+        AppearanceSettings {
+            skin: SKINS[0].into(),
+        }
     }
 }
 
@@ -462,12 +485,48 @@ impl Default for PlannerSettings {
 
 /// Words that make a YouTube video «learning» rather than distraction.
 pub const LEARNING_WORDS: &[&str] = &[
-    "урок", "курс", "лекци", "обучени", "разбор", "туториал", "для начинающих", "как сделать",
-    "tutorial", "course", "lecture", "lesson", "learn", "explained", "how to", "crash course",
-    "программирован", "programming", "coding", "rust", "javascript", "typescript", "python", "react",
-    "алгоритм", "algorithm", "leetcode", "system design", "собеседован", "interview",
-    "english", "английск", "grammar", "грамматик", "vocabulary", "ielts", "toefl",
-    "тренировк", "workout", "упражнени", "растяжк", "stretching",
+    "урок",
+    "курс",
+    "лекци",
+    "обучени",
+    "разбор",
+    "туториал",
+    "для начинающих",
+    "как сделать",
+    "tutorial",
+    "course",
+    "lecture",
+    "lesson",
+    "learn",
+    "explained",
+    "how to",
+    "crash course",
+    "программирован",
+    "programming",
+    "coding",
+    "rust",
+    "javascript",
+    "typescript",
+    "python",
+    "react",
+    "алгоритм",
+    "algorithm",
+    "leetcode",
+    "system design",
+    "собеседован",
+    "interview",
+    "english",
+    "английск",
+    "grammar",
+    "грамматик",
+    "vocabulary",
+    "ielts",
+    "toefl",
+    "тренировк",
+    "workout",
+    "упражнени",
+    "растяжк",
+    "stretching",
 ];
 
 /// The mentor (Settings → Наставник): short videos are limited, growth is
@@ -507,7 +566,10 @@ impl Default for MentorSettings {
             earn: true,
             strict_focus: true,
             speak: true,
-            tracks: ["code", "english", "mind", "body", "projects"].iter().map(|s| s.to_string()).collect(),
+            tracks: ["code", "english", "mind", "body", "projects"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             learning_words: LEARNING_WORDS.iter().map(|s| s.to_string()).collect(),
             night_from: String::new(),
             night_to: String::new(),
@@ -603,19 +665,25 @@ impl Settings {
                 self.provider.fallbacks.clear();
                 self.voice.engine = "local".into();
                 self.voice.cloud_stt = true;
-                if self.voice.tts_voice.is_empty() || (crate::voice::tts::is_cloud_voice(&self.voice.tts_voice)
-                    && !self.voice.tts_voice.starts_with("edge:"))
+                if self.voice.tts_voice.is_empty()
+                    || (crate::voice::tts::is_cloud_voice(&self.voice.tts_voice)
+                        && !self.voice.tts_voice.starts_with("edge:"))
                 {
                     self.voice.tts_voice = "edge:ru-RU-DmitryNeural".into();
                 }
             }
             "own" => {
-                self.provider.fallbacks.retain(|fb| fb.preset != "jarvis-cloud" && fb.preset != "auto");
+                self.provider
+                    .fallbacks
+                    .retain(|fb| fb.preset != "jarvis-cloud" && fb.preset != "auto");
                 self.voice.cloud_stt = false;
                 if self.voice.engine != "gemini-live" {
                     self.voice.engine = "local".into();
                 }
-                if self.voice.tts_voice.is_empty() || self.voice.tts_voice.starts_with("edge:") || self.voice.tts_voice.starts_with("yandex:") {
+                if self.voice.tts_voice.is_empty()
+                    || self.voice.tts_voice.starts_with("edge:")
+                    || self.voice.tts_voice.starts_with("yandex:")
+                {
                     self.voice.tts_voice = "local:auto".into();
                 }
             }
@@ -623,7 +691,9 @@ impl Settings {
                 self.provider.fallbacks.clear();
                 self.voice.engine = "local".into();
                 self.voice.cloud_stt = false;
-                if self.voice.tts_voice.is_empty() || crate::voice::tts::is_cloud_voice(&self.voice.tts_voice) {
+                if self.voice.tts_voice.is_empty()
+                    || crate::voice::tts::is_cloud_voice(&self.voice.tts_voice)
+                {
                     self.voice.tts_voice = "local:auto".into();
                 }
             }

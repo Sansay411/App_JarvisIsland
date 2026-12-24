@@ -21,12 +21,14 @@ use tokio_util::sync::CancellationToken;
 use super::audio::{AudioIo, MicChunk, SPEAKER_RATE};
 use super::conditioner::{self, ConditionerConfig};
 use super::intent::{self, is_stop, Intent};
-use super::phrases::PhraseSplitter;
 use super::models;
+use super::phrases::PhraseSplitter;
 use super::stt::{self, Recognizer, Transcript};
 use super::tts::CachedSpeaker;
 use super::vad::{Vad, VadEvent};
-use super::{Ctl, LevelEvent, TranscriptEvent, VoiceManager, VoiceState, EVT_LEVEL, EVT_TRANSCRIPT};
+use super::{
+    Ctl, LevelEvent, TranscriptEvent, VoiceManager, VoiceState, EVT_LEVEL, EVT_TRANSCRIPT,
+};
 use crate::agent::{Agent, Heard};
 use crate::error::{AppError, AppResult};
 use crate::store::settings::VoiceSettings;
@@ -52,7 +54,10 @@ pub struct SttEngine {
 /// The recognised words with this user's known mishearings fixed
 /// (`learn` kind=hearing), before the name, the intent or the model see them.
 fn fixed(res: AppResult<Transcript>) -> AppResult<Transcript> {
-    res.map(|t| Transcript { text: crate::learn::fix_hearing(&t.text), ..t })
+    res.map(|t| Transcript {
+        text: crate::learn::fix_hearing(&t.text),
+        ..t
+    })
 }
 
 /// Free the model after this long without a voice session.
@@ -72,11 +77,17 @@ impl SttEngine {
         self.ensure(path)?;
         *self.last_used.lock() = Some(Instant::now());
         let g = self.loaded.lock();
-        g.as_ref().ok_or_else(|| AppError::internal("model not loaded"))?.transcribe(pcm)
+        g.as_ref()
+            .ok_or_else(|| AppError::internal("model not loaded"))?
+            .transcribe(pcm)
     }
 
     pub fn unload_if_idle(&self) {
-        let idle = self.last_used.lock().map(|t| t.elapsed() >= UNLOAD_AFTER).unwrap_or(true);
+        let idle = self
+            .last_used
+            .lock()
+            .map(|t| t.elapsed() >= UNLOAD_AFTER)
+            .unwrap_or(true);
         if idle && self.loaded.lock().take().is_some() {
             tracing::info!("speech recogniser unloaded after idle");
         }
@@ -89,7 +100,9 @@ impl SttEngine {
 /// speech pauses between sentences longer than the end-of-utterance silence.
 const CONTINUATION_GAP: Duration = Duration::from_millis(1300);
 
-fn continues_thought(gap:Duration,awaiting_first_audio:bool)->bool { awaiting_first_audio && gap<CONTINUATION_GAP }
+fn continues_thought(gap: Duration, awaiting_first_audio: bool) -> bool {
+    awaiting_first_audio && gap < CONTINUATION_GAP
+}
 
 /// An utterance whose words have not changed for this long has ended, even
 /// if background sound keeps the detector open.
@@ -131,7 +144,9 @@ enum LostName {
 
 fn after_lost_name(text: &str) -> LostName {
     let w = super::wake::spans(text);
-    let Some((_, first)) = w.first() else { return LostName::NotACall };
+    let Some((_, first)) = w.first() else {
+        return LostName::NotACall;
+    };
     if !super::wake::near_name(first) {
         return LostName::NotACall;
     }
@@ -143,7 +158,12 @@ fn after_lost_name(text: &str) -> LostName {
 
 /// What JARVIS says when called by name alone.
 fn acknowledgement(vy: bool) -> String {
-    if vy { "Слушаю вас." } else { "Слушаю." }.into()
+    if vy {
+        "Слушаю вас."
+    } else {
+        "Слушаю."
+    }
+    .into()
 }
 
 /// The answer to a call by name: a greeting is greeted back (instantly, no
@@ -151,7 +171,12 @@ fn acknowledgement(vy: bool) -> String {
 /// on 2026-11-18 while the user kept saying hello.
 fn answer_call(text: &str, vy: bool) -> String {
     if super::wake::greets(text) {
-        if vy { "Здравствуйте! Чем могу помочь?" } else { "Привет! Чем помочь?" }.into()
+        if vy {
+            "Здравствуйте! Чем могу помочь?"
+        } else {
+            "Привет! Чем помочь?"
+        }
+        .into()
     } else {
         acknowledgement(vy)
     }
@@ -166,7 +191,18 @@ const FILLER_AFTER: Duration = Duration::from_millis(1500);
 
 /// Words that cut JARVIS off without its name (when no task is running —
 /// see `intent::classify` for what counts while one is).
-const INTERRUPT_WORDS: &[&str] = &["подожди", "погоди", "постой", "секунду", "нет", "не", "отмена", "тише", "замолчи", "wait"];
+const INTERRUPT_WORDS: &[&str] = &[
+    "подожди",
+    "погоди",
+    "постой",
+    "секунду",
+    "нет",
+    "не",
+    "отмена",
+    "тише",
+    "замолчи",
+    "wait",
+];
 
 /// Speech heard while JARVIS talks. Through speakers the microphone also
 /// hears JARVIS itself («Слушаю вас.» came back as a «command»), so only the
@@ -176,10 +212,19 @@ fn is_reply_interruption(text: &str, continues: bool, headphones: bool) -> bool 
     if !stt::is_meaningful(text) {
         return false;
     }
-    if headphones || continues || is_stop(text) || super::wake::addressed(text).is_some() || super::intent::interrupts_reply(text) {
+    if headphones
+        || continues
+        || is_stop(text)
+        || super::wake::addressed(text).is_some()
+        || super::intent::interrupts_reply(text)
+    {
         return true;
     }
-    let first: String = text.to_lowercase().chars().take_while(|c| c.is_alphabetic()).collect();
+    let first: String = text
+        .to_lowercase()
+        .chars()
+        .take_while(|c| c.is_alphabetic())
+        .collect();
     INTERRUPT_WORDS.contains(&first.as_str())
 }
 
@@ -190,7 +235,13 @@ const HOLD_MAX: Duration = Duration::from_secs(8);
 
 /// Most of the recognised words are JARVIS's own recent lines.
 fn is_echo(heard: &str, said: &VecDeque<String>) -> bool {
-    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 2).map(str::to_string).collect::<Vec<_>>();
+    let words = |t: &str| {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() > 2)
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
     let heard = words(heard);
     if heard.is_empty() {
         return false;
@@ -207,7 +258,13 @@ const REPEAT_WINDOW: Duration = Duration::from_secs(5);
 /// `heard` is the running request again (the request may carry a
 /// «[Пользователь перебил …]» note in front, so the end is compared).
 fn same_words(heard: &str, request: &str) -> bool {
-    let norm = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let norm = |t: &str| {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let (h, r) = (norm(heard), norm(request));
     !h.is_empty() && (h == r || r.ends_with(&format!(" {h}")))
 }
@@ -215,12 +272,19 @@ fn same_words(heard: &str, request: &str) -> bool {
 /// The answer asks the user something back, so the microphone stays open for
 /// the reply. Anything else closes the exchange.
 fn asks_back(answer: &str) -> bool {
-    answer.trim_end().trim_end_matches([')', '»', '"']).ends_with('?')
+    answer
+        .trim_end()
+        .trim_end_matches([')', '»', '"'])
+        .ends_with('?')
 }
 
 fn short(t: &str, max: usize) -> String {
     let t = t.trim();
-    if t.chars().count() <= max { t.to_string() } else { format!("{}…", t.chars().take(max).collect::<String>()) }
+    if t.chars().count() <= max {
+        t.to_string()
+    } else {
+        format!("{}…", t.chars().take(max).collect::<String>())
+    }
 }
 
 /// Silence after a conversation ended without the name listener: the
@@ -348,7 +412,7 @@ struct Pipeline {
     reply: String,
     spoken_any: bool,
     speech_gen: u64,
-    synth_generation:Arc<std::sync::atomic::AtomicU64>,
+    synth_generation: Arc<std::sync::atomic::AtomicU64>,
     queued_phrases: usize,
     speech_end_at: Option<Instant>,
     first_audio_pending: bool,
@@ -389,7 +453,14 @@ struct Pipeline {
 
 impl Pipeline {
     fn emit_transcript(&self, role: &'static str, text: &str, is_final: bool) {
-        let _ = self.vm.app.emit(EVT_TRANSCRIPT, TranscriptEvent { role, text: text.to_string(), is_final });
+        let _ = self.vm.app.emit(
+            EVT_TRANSCRIPT,
+            TranscriptEvent {
+                role,
+                text: text.to_string(),
+                is_final,
+            },
+        );
     }
 
     /// A line that is not the answer (filler, progress): queued like speech,
@@ -420,7 +491,11 @@ impl Pipeline {
     fn release(&mut self, why: &str) {
         if let Some((_, since)) = self.held.take() {
             self.audio.set_paused(false);
-            tracing::info!(ms = since.elapsed().as_millis() as u64, why, "barge-in: held reply resumed");
+            tracing::info!(
+                ms = since.elapsed().as_millis() as u64,
+                why,
+                "barge-in: held reply resumed"
+            );
         }
     }
 
@@ -445,7 +520,11 @@ impl Pipeline {
     /// Music under the user's voice is what the microphone hears instead of
     /// the command: turn playing apps down for the conversation.
     fn duck(&mut self) {
-        if !self.duck_media || self.ducking || !self.ducked.is_empty() || !crate::platform::media::is_playing() {
+        if !self.duck_media
+            || self.ducking
+            || !self.ducked.is_empty()
+            || !crate::platform::media::is_playing()
+        {
             return;
         }
         self.ducking = true;
@@ -464,7 +543,9 @@ impl Pipeline {
         }
         let store = self.vm.app.state::<crate::state::AppState>().store.clone();
         tauri::async_runtime::spawn(async move {
-            match crate::platform::blocking(move || crate::platform::audio::unduck(&list, false)).await {
+            match crate::platform::blocking(move || crate::platform::audio::unduck(&list, false))
+                .await
+            {
                 Ok(()) => {
                     let _ = store.kv_set(DUCK_KEY, "[]");
                 }
@@ -531,7 +612,10 @@ impl Pipeline {
             .vm
             .app
             .try_state::<Arc<crate::area::AreaManager>>()
-            .is_some_and(|a| a.pending_age().is_some_and(|age| age < Duration::from_secs(300)));
+            .is_some_and(|a| {
+                a.pending_age()
+                    .is_some_and(|age| age < Duration::from_secs(300))
+            });
         has_area || self.invite_until.is_some_and(|t| Instant::now() < t)
     }
 
@@ -549,7 +633,8 @@ impl Pipeline {
         self.filler_at = None;
         self.audio.clear_playback();
         self.speech_gen += 1;
-        self.synth_generation.store(self.speech_gen,std::sync::atomic::Ordering::Release);
+        self.synth_generation
+            .store(self.speech_gen, std::sync::atomic::Ordering::Release);
         self.queued_phrases = 0;
         self.playback_pending = false;
     }
@@ -574,7 +659,8 @@ impl Pipeline {
         }
         // A player command that works is its own answer (see the agent's
         // fast path): only a failure or «что играет» is spoken.
-        self.quiet_reply = action.is_some_and(|a| a != "status") || std::mem::take(&mut self.quiet_next);
+        self.quiet_reply =
+            action.is_some_and(|a| a != "status") || std::mem::take(&mut self.quiet_next);
         // Words that may be the room's get no «одну секунду»: that alone
         // would be an answer to them.
         self.filler_at = (!heard.may_be_silent()).then(|| Instant::now() + FILLER_AFTER);
@@ -603,10 +689,20 @@ impl Pipeline {
     /// `opened_by_it`: this very phrase called JARVIS.
     fn stop_all(&mut self, opened_by_it: bool) {
         let agent = self.vm.app.state::<Arc<Agent>>().inner().clone();
-        let own = agent.is_busy() || self.turn_active || self.audio.is_playing() || self.queued_phrases > 0 || self.held.is_some();
-        let after_media = self.last_media_at.is_some_and(|t| t.elapsed() < MEDIA_CHAIN);
+        let own = agent.is_busy()
+            || self.turn_active
+            || self.audio.is_playing()
+            || self.queued_phrases > 0
+            || self.held.is_some();
+        let after_media = self
+            .last_media_at
+            .is_some_and(|t| t.elapsed() < MEDIA_CHAIN);
         if !own && (opened_by_it || after_media) && crate::platform::media::is_playing() {
-            tracing::info!(opened_by_it, after_media, "stop word with nothing of JARVIS's own going on: pausing the music");
+            tracing::info!(
+                opened_by_it,
+                after_media,
+                "stop word with nothing of JARVIS's own going on: pausing the music"
+            );
             self.hush();
             self.start_turn("Пауза.".into(), Heard::Addressed);
             self.sleep_after_reply = true;
@@ -636,9 +732,16 @@ impl Pipeline {
             agent.cancel();
         }
         self.pending_request = None;
-        tracing::info!(silent = reply.is_empty(), "voice: conversation closed by the user");
+        tracing::info!(
+            silent = reply.is_empty(),
+            "voice: conversation closed by the user"
+        );
         if reply.is_empty() {
-            if self.wake_enabled { self.sleep() } else { self.rest() }
+            if self.wake_enabled {
+                self.sleep()
+            } else {
+                self.rest()
+            }
         } else {
             self.say(reply.to_string());
             self.sleep_after_reply = true;
@@ -678,7 +781,10 @@ impl Pipeline {
         let text = if crate::agent::fast::command(&text).is_some() {
             text
         } else if self.turn_active {
-            format!("[Пользователь перебил выполнение просьбы «{}»] {text}", short(&self.turn_text, 120))
+            format!(
+                "[Пользователь перебил выполнение просьбы «{}»] {text}",
+                short(&self.turn_text, 120)
+            )
         } else if speaking {
             format!("[Пользователь перебил твой голосовой ответ] {text}")
         } else {
@@ -694,7 +800,9 @@ impl Pipeline {
             agent.cancel();
         } else if agent.is_busy() {
             if !heard.may_be_silent() {
-                self.say("Сейчас я выполняю задачу из чата. Скажите ещё раз, когда я закончу.".into());
+                self.say(
+                    "Сейчас я выполняю задачу из чата. Скажите ещё раз, когда я закончу.".into(),
+                );
             }
         } else {
             self.start_turn(text, heard);
@@ -719,7 +827,13 @@ impl Pipeline {
             self.pending_request = Some((format!("{} {}", self.turn_text, text), merged));
             self.cancelled_turn = Some(self.turn_seq);
             agent.cancel();
-        } else if continues && !self.turn_active && !self.turn_text.is_empty() && self.turn_finished.is_some_and(|t| t.elapsed() < Duration::from_secs(6)) {
+        } else if continues
+            && !self.turn_active
+            && !self.turn_text.is_empty()
+            && self
+                .turn_finished
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(6))
+        {
             // The answer came while the user was still talking, and their
             // speech cut it off: ask again with the whole thought.
             tracing::info!("phrase merged with the just-answered one");
@@ -733,7 +847,9 @@ impl Pipeline {
             self.take_over(text, heard);
         } else if agent.is_busy() {
             if !heard.may_be_silent() {
-                self.say("Сейчас я выполняю задачу из чата. Скажите ещё раз, когда я закончу.".into());
+                self.say(
+                    "Сейчас я выполняю задачу из чата. Скажите ещё раз, когда я закончу.".into(),
+                );
             }
         } else {
             self.start_turn(text, heard);
@@ -747,7 +863,10 @@ impl Pipeline {
             VoiceState::Hearing
         } else if self.audio.is_playing() {
             VoiceState::Speaking
-        } else if self.transcribing > 0 || (self.turn_active && self.ambient_line.is_none()) || self.queued_phrases > 0 {
+        } else if self.transcribing > 0
+            || (self.turn_active && self.ambient_line.is_none())
+            || self.queued_phrases > 0
+        {
             VoiceState::Thinking
         } else {
             VoiceState::Listening
@@ -773,9 +892,14 @@ impl VoiceManager {
         dormant: bool,
         fallback: Option<Option<String>>,
     ) -> AppResult<()> {
-        let (asr, silero) = (models::preferred_stt_asset(), models::asset("silero-vad").expect("catalog"));
+        let (asr, silero) = (
+            models::preferred_stt_asset(),
+            models::asset("silero-vad").expect("catalog"),
+        );
         if !asr.installed() || !silero.installed() {
-            return Err(AppError::invalid("Модель распознавания речи не скачана — откройте Настройки → Голос"));
+            return Err(AppError::invalid(
+                "Модель распознавания речи не скачана — откройте Настройки → Голос",
+            ));
         }
         let model_path = asr.path();
         let mut vad = Vad::new(&silero.path())?;
@@ -797,63 +921,99 @@ impl VoiceManager {
         let engine = self.stt.clone();
         let p = model_path.clone();
         let preload = tokio::task::spawn_blocking(move || {
-            if dormant { crate::platform::in_background(|| engine.ensure(&p)) } else { engine.ensure(&p) }
+            if dormant {
+                crate::platform::in_background(|| engine.ensure(&p))
+            } else {
+                engine.ensure(&p)
+            }
         });
 
-        let (voice, rate) = (super::tts::voice_for_model(&cfg.tts_voice, settings.local_speech_only()), cfg.tts_rate);
-        let speech=self.speech.clone();
+        let (voice, rate) = (
+            super::tts::voice_for_model(&cfg.tts_voice, settings.local_speech_only()),
+            cfg.tts_rate,
+        );
+        let speech = self.speech.clone();
         let speaker = tokio::task::spawn_blocking(move || {
-            session_speaker(if dormant { crate::platform::in_background(|| speech.get(&voice,rate)) } else { speech.get(&voice,rate) })
+            session_speaker(if dormant {
+                crate::platform::in_background(|| speech.get(&voice, rate))
+            } else {
+                speech.get(&voice, rate)
+            })
         })
         .await
         .map_err(|e| AppError::internal(e.to_string()))??;
-        let (input,output)=(cfg.input_device.clone(),cfg.output_device.clone());
+        let (input, output) = (cfg.input_device.clone(), cfg.output_device.clone());
         let cond_cfg = ConditionerConfig::from_voice_settings(&cfg);
         let gains = self.mic_gains();
-        let opening=tokio::task::spawn_blocking(move || AudioIo::start(&input,&output,cond_cfg,gains));
+        let opening =
+            tokio::task::spawn_blocking(move || AudioIo::start(&input, &output, cond_cfg, gains));
         let (audio, mut mic) = tokio::select! {
             _=cancel.cancelled()=>return Err(AppError::Cancelled),
             res=opening=>res.map_err(|e|AppError::internal(e.to_string()))??,
         };
-        self.listener_failures.store(0, std::sync::atomic::Ordering::Relaxed);
-        self.mic_failures.store(0, std::sync::atomic::Ordering::Relaxed);
+        self.listener_failures
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        self.mic_failures
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         self.set_mic_audio(&audio);
         // Levels a previous run turned down and never put back (it crashed or
         // was killed): restore them by app name.
-        if let Some(saved) = store.kv_get(DUCK_KEY).and_then(|j| serde_json::from_str::<Vec<crate::platform::audio::Ducked>>(&j).ok()).filter(|l| !l.is_empty()) {
-            tracing::info!(apps = saved.len(), "voice: restoring app volumes left turned down");
+        if let Some(saved) = store
+            .kv_get(DUCK_KEY)
+            .and_then(|j| serde_json::from_str::<Vec<crate::platform::audio::Ducked>>(&j).ok())
+            .filter(|l| !l.is_empty())
+        {
+            tracing::info!(
+                apps = saved.len(),
+                "voice: restoring app volumes left turned down"
+            );
             let st = store.clone();
             tauri::async_runtime::spawn(async move {
-                if crate::platform::blocking(move || crate::platform::audio::unduck(&saved, true)).await.is_ok() {
+                if crate::platform::blocking(move || crate::platform::audio::unduck(&saved, true))
+                    .await
+                    .is_ok()
+                {
                     let _ = st.kv_set(DUCK_KEY, "[]");
                 }
             });
         }
-        let initial = if dormant { VoiceState::Dormant } else { VoiceState::Listening };
-        self.set_state(initial, None, Some((&audio.input_device, &audio.output_device)));
+        let initial = if dormant {
+            VoiceState::Dormant
+        } else {
+            VoiceState::Listening
+        };
+        self.set_state(
+            initial,
+            None,
+            Some((&audio.input_device, &audio.output_device)),
+        );
         tracing::info!(voice = ?speaker.as_ref().map(|sp| sp.speaker.name()), dormant, "local voice session started");
         let address_vy = store.settings().persona.address == "vy";
         if let Some(ready_speaker) = speaker.clone() {
             tokio::task::spawn_blocking(move || {
-                let _=ready_speaker.synthesize(&acknowledgement(address_vy));
-                let _=ready_speaker.synthesize(&answer_call("привет", address_vy));
-                for f in FILLERS { let _=ready_speaker.synthesize(f); }
+                let _ = ready_speaker.synthesize(&acknowledgement(address_vy));
+                let _ = ready_speaker.synthesize(&answer_call("привет", address_vy));
+                for f in FILLERS {
+                    let _ = ready_speaker.synthesize(f);
+                }
             });
         }
 
         let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<Ev>();
         // Phrases are synthesised one at a time, in order.
         let (synth_tx, mut synth_rx) = mpsc::unbounded_channel::<(u64, String)>();
-        let synth_generation=Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let synth_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let live_speaker = Arc::new(parking_lot::Mutex::new(speaker));
         let speaker_revision = Arc::new(std::sync::atomic::AtomicU64::new(0));
         {
             let ev_tx = ev_tx.clone();
             let live_speaker = live_speaker.clone();
-            let generation=synth_generation.clone();
+            let generation = synth_generation.clone();
             tauri::async_runtime::spawn(async move {
                 while let Some((gen, phrase)) = synth_rx.recv().await {
-                    if gen!=generation.load(std::sync::atomic::Ordering::Acquire) { continue; }
+                    if gen != generation.load(std::sync::atomic::Ordering::Acquire) {
+                        continue;
+                    }
                     let Some(sp) = live_speaker.lock().clone() else {
                         let _ = ev_tx.send(Ev::Audio(gen, Ok(Vec::new())));
                         continue;
@@ -869,7 +1029,14 @@ impl VoiceManager {
                             chunks.send(Ev::AudioChunk(gen, pcm.to_vec())).is_ok()
                         })
                         // A breath after each sentence, longer after «?» and «…».
-                        .map(|()| vec![0; super::ru_speech::pause_after_ms(&phrase) as usize * SPEAKER_RATE as usize / 1000])
+                        .map(|()| {
+                            vec![
+                                0;
+                                super::ru_speech::pause_after_ms(&phrase) as usize
+                                    * SPEAKER_RATE as usize
+                                    / 1000
+                            ]
+                        })
                     })
                     .await
                     .unwrap_or_else(|e| Err(AppError::internal(e.to_string())));
@@ -921,8 +1088,14 @@ impl VoiceManager {
             speech_end_at: None,
             first_audio_pending: false,
             shown: initial,
-            utterance_seq:0,preview_job:None,hearing_since:None,progress_job:None,progress_text:None,consumed_seq:None,ended_seq:0,
-            playback_pending:false,
+            utterance_seq: 0,
+            preview_job: None,
+            hearing_since: None,
+            progress_job: None,
+            progress_text: None,
+            consumed_seq: None,
+            ended_seq: 0,
+            playback_pending: false,
             filler_at: None,
             turn_started: None,
             ack_gen: None,
@@ -936,8 +1109,8 @@ impl VoiceManager {
         }
         let mut level_tick = tokio::time::interval(Duration::from_millis(33));
         let mut dormant_ticks: u8 = 0;
-        let mut last_mic=Instant::now();
-        let mut stale_seen=0;
+        let mut last_mic = Instant::now();
+        let mut stale_seen = 0;
         let mut utt_levels = UttLevels::default();
         let mut mic_testing = false;
         // A voice user is not looking at the screen: say it aloud when an
@@ -1649,31 +1822,55 @@ mod tests {
 
     #[test]
     fn unsupported_synthesis_does_not_prevent_microphone_startup() {
-        assert!(matches!(session_speaker(Err(AppError::unsupported("platform TTS unavailable"))), Ok(None)));
-        assert!(matches!(session_speaker(Err(AppError::internal("speaker load failed"))), Err(AppError::Internal(_))));
+        assert!(matches!(
+            session_speaker(Err(AppError::unsupported("platform TTS unavailable"))),
+            Ok(None)
+        ));
+        assert!(matches!(
+            session_speaker(Err(AppError::internal("speaker load failed"))),
+            Err(AppError::Internal(_))
+        ));
     }
 
     #[test]
     fn background_speech_cannot_interrupt_but_stop_name_and_continuation_can() {
-        for text in ["", "Хм.", "Слушаю вас.", "Сегодня хорошая погода."] {
-            assert!(!is_reply_interruption(text, false, false), "unaddressed background interrupted: {text}");
+        for text in ["", "Хм.", "Слушаю вас.", "Сегодня хорошая погода."]
+        {
+            assert!(
+                !is_reply_interruption(text, false, false),
+                "unaddressed background interrupted: {text}"
+            );
         }
-        for text in ["Стоп!", "Джарвис, подожди.", "Эй, Джар, какая громкость?"] {
-            assert!(is_reply_interruption(text, false, false), "explicit interruption ignored: {text}");
+        for text in ["Стоп!", "Джарвис, подожди.", "Эй, Джар, какая громкость?"]
+        {
+            assert!(
+                is_reply_interruption(text, false, false),
+                "explicit interruption ignored: {text}"
+            );
         }
         assert!(is_reply_interruption("и яркость", true, false));
         assert!(!is_reply_interruption("", true, false));
         assert!(is_reply_interruption("Подожди, не то.", false, false));
         // Headphones: no echo, plain words interrupt; sounds still do not.
-        assert!(is_reply_interruption("Сегодня хорошая погода.", false, true));
+        assert!(is_reply_interruption(
+            "Сегодня хорошая погода.",
+            false,
+            true
+        ));
         assert!(!is_reply_interruption("Хм.", false, true));
     }
 
     #[test]
     fn a_name_the_final_decode_mangled_is_still_a_call_and_a_wrong_cue_is_none() {
         assert_eq!(after_lost_name("Джас."), LostName::Call);
-        assert_eq!(after_lost_name("Джас. Включи музыку."), LostName::Command("Джарвис, Включи музыку.".into()));
-        assert_eq!(after_lost_name("Жаз, дальше"), LostName::Command("Джарвис, дальше".into()));
+        assert_eq!(
+            after_lost_name("Джас. Включи музыку."),
+            LostName::Command("Джарвис, Включи музыку.".into())
+        );
+        assert_eq!(
+            after_lost_name("Жаз, дальше"),
+            LostName::Command("Джарвис, дальше".into())
+        );
         // The cue misheard «Дар…» in «Дарья»: no call.
         assert_eq!(after_lost_name("Дарья, привет."), LostName::NotACall);
         assert_eq!(after_lost_name("Включи музыку."), LostName::NotACall);
@@ -1682,10 +1879,19 @@ mod tests {
 
     #[test]
     fn a_second_decode_of_the_running_request_is_recognised() {
-        assert!(same_words("Красавчик, от души, брат!", "Красавчик от души брат."));
-        assert!(same_words("закрой тикток", "[Пользователь перебил твой голосовой ответ] Закрой ТикТок."));
+        assert!(same_words(
+            "Красавчик, от души, брат!",
+            "Красавчик от души брат."
+        ));
+        assert!(same_words(
+            "закрой тикток",
+            "[Пользователь перебил твой голосовой ответ] Закрой ТикТок."
+        ));
         assert!(!same_words("закрой тикток", "открой тикток"));
-        assert!(!same_words("тикток", "[Пользователь перебил] открой тикток и ютуб"));
+        assert!(!same_words(
+            "тикток",
+            "[Пользователь перебил] открой тикток и ютуб"
+        ));
         assert!(!same_words("", "что угодно"));
     }
 
@@ -1701,18 +1907,29 @@ mod tests {
 
     #[test]
     fn only_a_question_back_keeps_the_microphone_open_after_an_answer() {
-        for a in ["Включил.", "Сделал потише — тридцать процентов.", "Играет «Про любовь» — Земфира", "", "Готово!"] {
+        for a in [
+            "Включил.",
+            "Сделал потише — тридцать процентов.",
+            "Играет «Про любовь» — Земфира",
+            "",
+            "Готово!",
+        ] {
             assert!(!asks_back(a), "{a}");
         }
-        for a in ["Какую папку открыть?", "Отправить Маше?  ", "Ты про «Ведьму»?»", "Ты про «Ведьму?»"] {
+        for a in [
+            "Какую папку открыть?",
+            "Отправить Маше?  ",
+            "Ты про «Ведьму»?»",
+            "Ты про «Ведьму?»",
+        ] {
             assert!(asks_back(a), "{a}");
         }
     }
 
     #[test]
     fn a_new_command_after_a_spoken_answer_is_not_replayed_with_the_previous_action() {
-        assert!(continues_thought(Duration::from_millis(500),true));
-        assert!(!continues_thought(Duration::from_millis(500),false));
-        assert!(!continues_thought(Duration::from_secs(3),true));
+        assert!(continues_thought(Duration::from_millis(500), true));
+        assert!(!continues_thought(Duration::from_millis(500), false));
+        assert!(!continues_thought(Duration::from_secs(3), true));
     }
 }
