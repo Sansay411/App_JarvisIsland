@@ -18,8 +18,17 @@ pub fn tts_speak(
     voice: Option<String>,
     rate: Option<f32>,
     interrupt: Option<bool>,
+    output_device: Option<String>,
+    local_only: Option<bool>,
 ) -> AppResult<TtsSpeakOutcome> {
-    voice_mgr.speak(text, voice, rate, interrupt.unwrap_or(true))
+    voice_mgr.speak_with_options(
+        text,
+        voice,
+        rate,
+        interrupt.unwrap_or(true),
+        output_device,
+        local_only,
+    )
 }
 
 #[tauri::command]
