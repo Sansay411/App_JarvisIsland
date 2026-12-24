@@ -290,6 +290,23 @@ function enemy(c: ChessColor): ChessColor {
   return c === "w" ? "b" : "w";
 }
 
+const PAWN_CAPTURE_DC: readonly number[] = [-1, 1];
+const PROMOTION_KINDS: readonly PieceKind[] = ["q", "r", "b", "n"];
+const KNIGHT_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+  [1, -2], [1, 2], [2, -1], [2, 1],
+];
+const ORTHO_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0], [1, 0], [0, -1], [0, 1],
+];
+const DIAG_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1], [-1, 1], [1, -1], [1, 1],
+];
+const QUEEN_DIRS: ReadonlyArray<readonly [number, number]> = [
+  ...DIAG_DIRS,
+  ...ORTHO_DIRS,
+];
+
 export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by: ChessColor): boolean {
   const r = Math.floor(sq / 8);
   const c = sq % 8;
@@ -297,7 +314,7 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
   // Pawn attacks
   const pr = by === "w" ? r + 1 : r - 1;
   if (pr >= 0 && pr < 8) {
-    for (const dc of [-1, 1]) {
+    for (const dc of PAWN_CAPTURE_DC) {
       const pc = c + dc;
       if (pc >= 0 && pc < 8) {
         const p = board[pr * 8 + pc];
@@ -307,11 +324,7 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
   }
 
   // Knight attacks
-  const kSteps: Array<[number, number]> = [
-    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-    [1, -2], [1, 2], [2, -1], [2, 1],
-  ];
-  for (const [dr, dc] of kSteps) {
+  for (const [dr, dc] of KNIGHT_STEPS) {
     const nr = r + dr;
     const nc = c + dc;
     if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
@@ -334,8 +347,7 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
   }
 
   // Orthogonal rays (Rook / Queen)
-  const ortho: Array<[number, number]> = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-  for (const [dr, dc] of ortho) {
+  for (const [dr, dc] of ORTHO_DIRS) {
     let nr = r + dr;
     let nc = c + dc;
     while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
@@ -350,8 +362,7 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
   }
 
   // Diagonal rays (Bishop / Queen)
-  const diag: Array<[number, number]> = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
-  for (const [dr, dc] of diag) {
+  for (const [dr, dc] of DIAG_DIRS) {
     let nr = r + dr;
     let nc = c + dc;
     while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
@@ -427,7 +438,7 @@ function pseudoMoves(
         const fwd = r1 * 8 + c;
         if (!board[fwd]) {
           if (r1 === promoRow) {
-            for (const pr of ["q", "r", "b", "n"] as PieceKind[]) {
+            for (const pr of PROMOTION_KINDS) {
               moves.push({ from: sq, to: fwd, promotion: pr });
             }
           } else {
@@ -438,14 +449,14 @@ function pseudoMoves(
             }
           }
         }
-        for (const dc of [-1, 1]) {
+        for (const dc of PAWN_CAPTURE_DC) {
           const nc = c + dc;
           if (nc < 0 || nc >= 8) continue;
           const diag = r1 * 8 + nc;
           const target = board[diag];
           if (target && target.color === opp) {
             if (r1 === promoRow) {
-              for (const pr of ["q", "r", "b", "n"] as PieceKind[]) {
+              for (const pr of PROMOTION_KINDS) {
                 moves.push({ from: sq, to: diag, promotion: pr });
               }
             } else {
@@ -457,11 +468,7 @@ function pseudoMoves(
         }
       }
     } else if (p.kind === "n") {
-      const steps: Array<[number, number]> = [
-        [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-        [1, -2], [1, 2], [2, -1], [2, 1],
-      ];
-      for (const [dr, dc] of steps) {
+      for (const [dr, dc] of KNIGHT_STEPS) {
         const nr = r + dr;
         const nc = c + dc;
         if (nr < 0 || nr >= 8 || nc < 0 || nc >= 8) continue;
@@ -511,12 +518,12 @@ function pseudoMoves(
         }
       }
     } else {
-      const dirs: Array<[number, number]> =
+      const dirs =
         p.kind === "b"
-          ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+          ? DIAG_DIRS
           : p.kind === "r"
-            ? [[-1, 0], [1, 0], [0, -1], [0, 1]]
-            : [[-1, -1], [-1, 1], [1, -1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]];
+            ? ORTHO_DIRS
+            : QUEEN_DIRS;
       for (const [dr, dc] of dirs) {
         let nr = r + dr;
         let nc = c + dc;
@@ -769,6 +776,31 @@ function moveScore(board: Array<ChessPiece | null>, m: ChessMove): number {
 interface SearchCtx {
   deadline: number;
   nodes: number;
+  aborted: boolean;
+  canAbort: boolean;
+}
+
+function nextCastlingRights(castling: CastlingRights, m: ChessMove): CastlingRights {
+  return {
+    wk: castling.wk && m.from !== 60 && m.from !== 63 && m.to !== 63,
+    wq: castling.wq && m.from !== 60 && m.from !== 56 && m.to !== 56,
+    bk: castling.bk && m.from !== 4 && m.from !== 7 && m.to !== 7,
+    bq: castling.bq && m.from !== 4 && m.from !== 0 && m.to !== 0,
+  };
+}
+
+function hasLegalMove(
+  board: Array<ChessPiece | null>,
+  turn: ChessColor,
+  castling: CastlingRights,
+  ep: number | null,
+): boolean {
+  const raw = pseudoMoves(board, turn, castling, ep);
+  for (const m of raw) {
+    const nextBoard = applyBoardOnly(board, m, turn);
+    if (!inCheckBoard(nextBoard, turn)) return true;
+  }
+  return false;
 }
 
 function quiesce(
@@ -785,7 +817,11 @@ function quiesce(
   const standPat = evaluateChess(board) * (turn === "w" ? 1 : -1);
   if (standPat >= beta) return beta;
   if (standPat > alpha) alpha = standPat;
-  if (qDepth <= 0 || performance.now() > ctx.deadline) return standPat;
+  if (qDepth <= 0 || ctx.aborted) return standPat;
+  if (ctx.canAbort && (ctx.nodes & 63) === 0 && performance.now() > ctx.deadline) {
+    ctx.aborted = true;
+    return standPat;
+  }
 
   const caps = pseudoMoves(board, turn, castling, ep)
     .filter((m) => board[m.to] !== null || m.enPassant || m.promotion)
@@ -795,6 +831,7 @@ function quiesce(
     const nb = applyBoardOnly(board, m, turn);
     if (inCheckBoard(nb, turn)) continue;
     const score = -quiesce(nb, enemy(turn), castling, null, -beta, -alpha, qDepth - 1, ctx);
+    if (ctx.aborted) return alpha;
     if (score >= beta) return beta;
     if (score > alpha) alpha = score;
   }
@@ -812,43 +849,46 @@ function negamax(
   ply: number,
   ctx: SearchCtx,
 ): number {
+  if (ctx.aborted) return 0;
   ctx.nodes++;
   if (depth <= 0) {
     return quiesce(board, turn, castling, ep, alpha, beta, 3, ctx);
   }
-  if ((ctx.nodes & 255) === 0 && performance.now() > ctx.deadline) {
-    return evaluateChess(board) * (turn === "w" ? 1 : -1);
+  if (ctx.canAbort && (ctx.nodes & 255) === 0 && performance.now() > ctx.deadline) {
+    ctx.aborted = true;
+    return 0;
   }
 
   const pseudo = pseudoMoves(board, turn, castling, ep);
-  const legal: Array<{ m: ChessMove; nb: Array<ChessPiece | null>; order: number }> = [];
+  pseudo.sort((a, b) => moveScore(board, b) - moveScore(board, a));
+
+  let legalCount = 0;
   for (const m of pseudo) {
     const nb = applyBoardOnly(board, m, turn);
-    if (!inCheckBoard(nb, turn)) {
-      legal.push({ m, nb, order: moveScore(board, m) });
-    }
+    if (inCheckBoard(nb, turn)) continue;
+    legalCount++;
+    const nextEp = board[m.from]?.kind === "p" && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : null;
+    const nextCast = nextCastlingRights(castling, m);
+    const score = -negamax(nb, enemy(turn), nextCast, nextEp, depth - 1, -beta, -alpha, ply + 1, ctx);
+    if (ctx.aborted) return 0;
+    if (score >= beta) return beta;
+    if (score > alpha) alpha = score;
   }
 
-  if (legal.length === 0) {
+  if (legalCount === 0) {
     if (inCheckBoard(board, turn)) return -30000 + ply;
     return 0;
   }
 
-  legal.sort((a, b) => b.order - a.order);
-
-  for (const { m, nb } of legal) {
-    const nextEp = board[m.from]?.kind === "p" && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : null;
-    const nextCast: CastlingRights = {
-      wk: castling.wk && m.from !== 60 && m.from !== 63 && m.to !== 63,
-      wq: castling.wq && m.from !== 60 && m.from !== 56 && m.to !== 56,
-      bk: castling.bk && m.from !== 4 && m.from !== 7 && m.to !== 7,
-      bq: castling.bq && m.from !== 4 && m.from !== 0 && m.to !== 0,
-    };
-    const score = -negamax(nb, enemy(turn), nextCast, nextEp, depth - 1, -beta, -alpha, ply + 1, ctx);
-    if (score >= beta) return beta;
-    if (score > alpha) alpha = score;
-  }
   return alpha;
+}
+
+interface RootEntry {
+  m: ChessMove;
+  board: Array<ChessPiece | null>;
+  castling: CastlingRights;
+  ep: number | null;
+  isDraw: boolean;
 }
 
 export function chooseChessMove(st: ChessState, difficulty: Difficulty): ChessMove | null {
@@ -869,40 +909,97 @@ export function chooseChessMove(st: ChessState, difficulty: Difficulty): ChessMo
 
   const maxDepth = difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4;
   const budgetMs = difficulty === "easy" ? 90 : difficulty === "medium" ? 220 : 420;
-  const ctx: SearchCtx = { deadline: performance.now() + budgetMs, nodes: 0 };
+  const ctx: SearchCtx = { deadline: performance.now() + budgetMs, nodes: 0, aborted: false, canAbort: false };
 
   const ordered = moves
     .slice()
     .sort((a, b) => moveScore(st.board, b) - moveScore(st.board, a));
 
-  let bestMove = ordered[0]!;
+  // Precompute lightweight root transitions once and exit immediately on mate-in-1
+  const nextTurn = enemy(st.turn);
+  let rootEntries: RootEntry[] = [];
+  for (const m of ordered) {
+    const piece = st.board[m.from];
+    const nextBoard = applyBoardOnly(st.board, m, st.turn);
+    const nextCast = nextCastlingRights(st.castling, m);
+    const nextEp = piece?.kind === "p" && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : null;
+
+    let isDraw = false;
+    if (!hasLegalMove(nextBoard, nextTurn, nextCast, nextEp)) {
+      if (inCheckBoard(nextBoard, nextTurn)) {
+        return m;
+      }
+      isDraw = true;
+    } else {
+      const isCapture = Boolean(m.enPassant || st.board[m.to]);
+      const nextHalfmove = piece?.kind === "p" || isCapture ? 0 : st.halfmove + 1;
+      if (
+        nextHalfmove >= 100 ||
+        insufficientMaterial(nextBoard) ||
+        (nextHalfmove > 0 && (st.posCounts[posKey(nextBoard, nextTurn, nextCast, nextEp)] ?? 0) >= 2)
+      ) {
+        isDraw = true;
+      }
+    }
+
+    rootEntries.push({ m, board: nextBoard, castling: nextCast, ep: nextEp, isDraw });
+  }
+
+  let bestMove = rootEntries[0]!.m;
   const scored: Array<{ m: ChessMove; score: number }> = [];
 
   for (let d = 1; d <= maxDepth; d++) {
     if (d > 1 && performance.now() > ctx.deadline) break;
-    let curBest = ordered[0]!;
-    let curBestScore = -Infinity;
-    const passScores: Array<{ m: ChessMove; score: number }> = [];
+    ctx.aborted = false;
+    ctx.canAbort = d > 1;
 
-    for (const m of ordered) {
-      const next = applyChessMove(st, m);
+    let curBestScore = -40000;
+    const top3: number[] = [];
+    const passResults: Array<{ entry: RootEntry; score: number }> = [];
+
+    for (const entry of rootEntries) {
+      if (ctx.canAbort && performance.now() > ctx.deadline) {
+        ctx.aborted = true;
+        break;
+      }
+
       let s: number;
-      if (next.status === "checkmate") {
-        s = 30000;
-      } else if (next.status !== "playing") {
+      if (entry.isDraw) {
         s = 0;
       } else {
-        s = -negamax(next.board, next.turn, next.castling, next.ep, d - 1, -40000, 40000, 1, ctx);
+        let rootAlpha = -40000;
+        if (difficulty === "hard") {
+          rootAlpha = curBestScore;
+        } else if (difficulty === "medium") {
+          rootAlpha = curBestScore > -39900 ? Math.max(-40000, curBestScore - 25) : -40000;
+        } else if (top3.length >= 3) {
+          rootAlpha = Math.max(-40000, top3[2]! - 1);
+        }
+        s = -negamax(entry.board, nextTurn, entry.castling, entry.ep, d - 1, -40000, -rootAlpha, 1, ctx);
+        if (ctx.aborted) break;
       }
-      passScores.push({ m, score: s });
+
+      passResults.push({ entry, score: s });
       if (s > curBestScore) {
         curBestScore = s;
-        curBest = m;
+      }
+      if (difficulty === "easy") {
+        if (top3.length < 3 || s > top3[2]!) {
+          top3.push(s);
+          top3.sort((a, b) => b - a);
+          if (top3.length > 3) top3.length = 3;
+        }
       }
     }
-    bestMove = curBest;
-    scored.splice(0, scored.length, ...passScores);
-    scored.sort((a, b) => b.score - a.score);
+
+    if (ctx.aborted) break;
+
+    passResults.sort((a, b) => b.score - a.score);
+    bestMove = passResults[0]!.entry.m;
+    scored.splice(0, scored.length, ...passResults.map((r) => ({ m: r.entry.m, score: r.score })));
+    rootEntries = passResults.map((r) => r.entry);
+
+    if (passResults[0]!.score >= 29000) break;
   }
 
   if (difficulty === "easy" && scored.length >= 2) {

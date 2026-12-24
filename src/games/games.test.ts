@@ -89,6 +89,49 @@ describe("Chess engine & spoken move parser", () => {
     const after = applyChessMove(st, best!);
     expect(after.status).toBe("checkmate");
   });
+
+  it("completes mate-in-1 search well below multi-hundred-ms stall threshold", () => {
+    let st = createChessState();
+    for (const raw of ["e2e4", "e7e5", "Сc4", "Кc6", "Фh5", "a7a6"]) {
+      st = applyChessMove(st, parseSpokenChessMove(st, raw)!);
+    }
+    const start = performance.now();
+    const best = chooseChessMove(st, "hard");
+    const elapsedMs = performance.now() - start;
+
+    expect(best).not.toBeNull();
+    expect(`${sqToCoord(best!.from)}${sqToCoord(best!.to)}`).toBe("h5f7");
+    expect(applyChessMove(st, best!).status).toBe("checkmate");
+    expect(elapsedMs).toBeLessThan(50);
+  });
+
+  it("respects hard difficulty time budget in a middlegame position", () => {
+    let st = createChessState();
+    for (const raw of ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6", "d2d4", "e5d4", "c3d4", "c5b4"]) {
+      st = applyChessMove(st, parseSpokenChessMove(st, raw)!);
+    }
+    const legal = legalMoves(st);
+    const start = performance.now();
+    const best = chooseChessMove(st, "hard");
+    const elapsedMs = performance.now() - start;
+
+    expect(best).not.toBeNull();
+    expect(legal.some((m) => m.from === best!.from && m.to === best!.to && m.promotion === best!.promotion)).toBe(true);
+    expect(elapsedMs).toBeLessThan(500);
+  });
+
+  it("returns legal moves on easy and medium difficulties", () => {
+    let st = createChessState();
+    for (const raw of ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6"]) {
+      st = applyChessMove(st, parseSpokenChessMove(st, raw)!);
+    }
+    const legal = legalMoves(st);
+    for (const difficulty of ["easy", "medium"] as const) {
+      const pick = chooseChessMove(st, difficulty);
+      expect(pick).not.toBeNull();
+      expect(legal.some((m) => m.from === pick!.from && m.to === pick!.to && m.promotion === pick!.promotion)).toBe(true);
+    }
+  });
 });
 
 describe("Russian Checkers (8×8) engine", () => {
