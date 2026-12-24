@@ -1,7 +1,8 @@
 // Building blocks shared by the settings sections.
 
 import { motion } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { SaveMode } from "./autoSave";
 
 export function Row({ label, hint, children, wide }: { label: ReactNode; hint?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
@@ -138,11 +139,11 @@ export function ClearableTimeInput({
 }: {
   value: string;
   ariaLabel?: string;
-  onChange: (next: string) => void;
+  onChange: (next: string, mode?: SaveMode) => void;
 }) {
   return (
     <span className="inline" style={{ width: "auto" }}>
-      <input type="time" value={value} aria-label={ariaLabel} onChange={(e) => onChange(e.target.value)} />
+      <input type="time" value={value} aria-label={ariaLabel} onChange={(e) => onChange(e.target.value, "debounced")} />
       {value && (
         <button
           type="button"
@@ -150,11 +151,128 @@ export function ClearableTimeInput({
           style={{ padding: "5px 9px", fontSize: "12px" }}
           title="Очистить время"
           aria-label="Очистить время"
-          onClick={() => onChange("")}
+          onClick={() => onChange("", "immediate")}
         >
           ×
         </button>
       )}
+    </span>
+  );
+}
+
+/**
+ * Inline two-step confirmation button for destructive actions.
+ * First click reveals Confirm + Cancel inline; Escape, Cancel, focus leaving,
+ * or clicking outside restores the original button without invoking onConfirm.
+ */
+export function ConfirmButton({
+  label,
+  confirmLabel = "Удалить?",
+  cancelLabel = "Отмена",
+  onConfirm,
+  disabled = false,
+  className = "btn btn-danger",
+  confirmClassName = "btn btn-danger",
+  ariaLabel,
+  title,
+}: {
+  label: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm: () => void | Promise<void>;
+  disabled?: boolean;
+  className?: string;
+  confirmClassName?: string;
+  ariaLabel?: string;
+  title?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (disabled && armed) setArmed(false);
+  }, [disabled, armed]);
+
+  useEffect(() => {
+    if (!armed) return;
+    confirmRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setArmed(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setArmed(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [armed]);
+
+  const handleConfirm = async () => {
+    if (busy || disabled) return;
+    setBusy(true);
+    setArmed(false);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!armed) {
+    return (
+      <button
+        type="button"
+        className={className}
+        disabled={disabled || busy}
+        aria-label={ariaLabel}
+        title={title}
+        onClick={() => setArmed(true)}
+      >
+        {label}
+      </button>
+    );
+  }
+
+  return (
+    <span
+      ref={wrapRef}
+      className="confirm-inline"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          setArmed(false);
+        }
+      }}
+      onBlur={(e) => {
+        if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) {
+          setArmed(false);
+        }
+      }}
+    >
+      <button
+        ref={confirmRef}
+        type="button"
+        className={confirmClassName}
+        disabled={disabled || busy}
+        onClick={() => void handleConfirm()}
+      >
+        {confirmLabel}
+      </button>
+      <button type="button" className="btn" disabled={busy} onClick={() => setArmed(false)}>
+        {cancelLabel}
+      </button>
     </span>
   );
 }
