@@ -1,10 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../ui/Icon";
-import { useAgent, type ChatItem } from "../store/agent";
-import { useArea } from "../store/area";
-import { useIsland } from "../store/island";
-import { usePrefs } from "../store/prefs";
+import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { JobsStrip } from "../island/views/JobsStrip";
 import {
   ensureWorkspaceFeeds,
   hasTauri,
@@ -12,13 +8,17 @@ import {
   useWorkspaceTts,
   workspaceIpc,
 } from "../lib/workspace-ipc";
+import { type ChatItem, useAgent } from "../store/agent";
+import { useArea } from "../store/area";
+import { useIsland } from "../store/island";
+import { usePrefs } from "../store/prefs";
+import { toggleVoice, useVoice } from "../store/voice";
+import { Icon } from "../ui/Icon";
 import { Markdown } from "./Markdown";
-import { ToolRow } from "./ToolRow";
 import { MissionPlanCard } from "./MissionPlanCard";
 import { RoutinesBar } from "./RoutinesBar";
+import { ToolRow } from "./ToolRow";
 import { LiveAudioBars, WsIcon } from "./WorkspaceIcons";
-import { JobsStrip } from "../island/views/JobsStrip";
-import { toggleVoice, useVoice } from "../store/voice";
 import "./workspace.css";
 
 const PHASE_LABEL = { thinking: "Думает", acting: "Выполняет", verifying: "Проверяет" } as const;
@@ -48,6 +48,7 @@ function Composer({ visible }: { visible: boolean }) {
   const voiceState = useVoice((s) => s.state);
   const listeningInChat = voiceState === "listening" || voiceState === "hearing" || voiceState === "connecting";
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!visible) return;
     const focus = () => ref.current?.focus();
@@ -59,6 +60,7 @@ function Composer({ visible }: { visible: boolean }) {
     };
   }, [visible, pendingArea?.id]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -79,7 +81,10 @@ function Composer({ visible }: { visible: boolean }) {
     const t = text.trim();
     if ((!t && !pendingArea) || active) return;
     stopInvitedVoice();
-    void send(t || "Посмотри на выделенную область экрана.", attachments.map((a) => a.path));
+    void send(
+      t || "Посмотри на выделенную область экрана.",
+      attachments.map((a) => a.path),
+    );
     setText("");
     setIsland({ pendingAttachments: [] });
   };
@@ -173,11 +178,24 @@ function Composer({ visible }: { visible: boolean }) {
           <Icon name="mic" size={16} />
         </button>
         {active ? (
-          <button type="button" className="send-btn is-stop" onClick={() => void cancel()} aria-label="Остановить" title="Остановить выполнение">
+          <button
+            type="button"
+            className="send-btn is-stop"
+            onClick={() => void cancel()}
+            aria-label="Остановить"
+            title="Остановить выполнение"
+          >
             <Icon name="stop" size={14} />
           </button>
         ) : (
-          <button type="button" className="send-btn" onClick={submit} disabled={!text.trim() && !pendingArea} aria-label="Отправить" title="Отправить (Enter)">
+          <button
+            type="button"
+            className="send-btn"
+            onClick={submit}
+            disabled={!text.trim() && !pendingArea}
+            aria-label="Отправить"
+            title="Отправить (Enter)"
+          >
             <Icon name="send" size={16} />
           </button>
         )}
@@ -249,7 +267,6 @@ function AssistantMessage({
             )}
           </button>
 
-
           <button
             type="button"
             className={`msg-action-btn${copied ? " is-copied" : ""}`}
@@ -279,7 +296,8 @@ function groupRows(items: ChatItem[]): Row[] {
     run = [];
   };
   for (const it of items) {
-    const inlineCard = it.kind === "tool" && it.status === "ok" && (it.tool === "explain_card" || it.card !== undefined);
+    const inlineCard =
+      it.kind === "tool" && it.status === "ok" && (it.tool === "explain_card" || it.card !== undefined);
     if (it.kind === "tool" && it.status !== "running" && it.status !== "awaiting" && !inlineCard) {
       run.push(it);
       continue;
@@ -375,6 +393,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     if (!ttsSpeaking) setSpeakingMsgId(null);
   }, [ttsSpeaking]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     const el = body.current;
     if (visible && el && stick.current) el.scrollTop = el.scrollHeight;
@@ -386,11 +405,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   };
 
   const statusText =
-    active && waitLeft > 0
-      ? `Лимит · ${waitLeft} с`
-      : active && phase
-        ? `${PHASE_LABEL[phase]}…`
-        : "Думает…";
+    active && waitLeft > 0 ? `Лимит · ${waitLeft} с` : active && phase ? `${PHASE_LABEL[phase]}…` : "Думает…";
 
   return (
     <div className="view view-workspace">
@@ -412,7 +427,10 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
               {statusText}
             </span>
           ) : fullControl ? (
-            <span className="ws-autopilot-mark" title="Автопилот включён: Джарвис действует сам. Выключить — в Настройках">
+            <span
+              className="ws-autopilot-mark"
+              title="Автопилот включён: Джарвис действует сам. Выключить — в Настройках"
+            >
               <WsIcon name="bolt" size={12} />
             </span>
           ) : null}
@@ -530,6 +548,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                     {it.text}
                   </div>
                 );
+              default:
+                return null;
             }
           })
         )}

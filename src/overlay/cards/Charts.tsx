@@ -1,8 +1,8 @@
 // SVG visualizations for explanation cards: horizontal bar chart, multi-series
 // line chart, and auto-laid-out directed flow diagram. Respects reduced motion.
 
-import { useId, useMemo } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { useId, useMemo } from "react";
 import { edgeLabelWidth, layoutFlow } from "./flowLayout";
 import { niceScale } from "./scale";
 import type { BarsBlock, FlowBlock, LineBlock } from "./types";
@@ -45,7 +45,10 @@ function wrapSvgText(text: string, maxChars: number, maxLines: number): string[]
   if (joined.length < text.trim().length && lines.length > 0) {
     const last = lines[lines.length - 1]!;
     const chars = Array.from(last);
-    lines[lines.length - 1] = `${chars.slice(0, Math.max(1, maxChars - 1)).join("").trimEnd()}…`;
+    lines[lines.length - 1] = `${chars
+      .slice(0, Math.max(1, maxChars - 1))
+      .join("")
+      .trimEnd()}…`;
   }
   return lines;
 }
@@ -53,7 +56,12 @@ function wrapSvgText(text: string, maxChars: number, maxLines: number): string[]
 /** Cuts text to `maxChars` characters with an ellipsis. */
 function fitText(text: string, maxChars: number): string {
   const chars = Array.from(text);
-  return chars.length <= maxChars ? text : `${chars.slice(0, Math.max(1, maxChars - 1)).join("").trimEnd()}…`;
+  return chars.length <= maxChars
+    ? text
+    : `${chars
+        .slice(0, Math.max(1, maxChars - 1))
+        .join("")
+        .trimEnd()}…`;
 }
 
 export function BarsChart({ block }: { block: BarsBlock }) {
@@ -97,14 +105,7 @@ export function BarsChart({ block }: { block: BarsBlock }) {
         </defs>
 
         {minVal < 0 && (
-          <line
-            x1={zeroX}
-            y1={topPad}
-            x2={zeroX}
-            y2={height - 4}
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth={1}
-          />
+          <line x1={zeroX} y1={topPad} x2={zeroX} y2={height - 4} stroke="rgba(255,255,255,0.16)" strokeWidth={1} />
         )}
 
         {block.items.map((item, idx) => {
@@ -119,11 +120,21 @@ export function BarsChart({ block }: { block: BarsBlock }) {
           const labelChars = Math.max(6, Math.floor((width - Array.from(valText).length * 6.8 - 14) / 6.3));
 
           return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <g key={`${item.label}-${idx}`}>
-              <text x={0} y={y + 12} className={`jcard-bar-label${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}>
+              <text
+                x={0}
+                y={y + 12}
+                className={`jcard-bar-label${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}
+              >
                 {fitText(item.label, labelChars)}
               </text>
-              <text x={width} y={y + 12} textAnchor="end" className={`jcard-bar-val${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}>
+              <text
+                x={width}
+                y={y + 12}
+                textAnchor="end"
+                className={`jcard-bar-val${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}
+              >
                 {valText}
               </text>
               <rect x={barX} y={trackY} width={barW} height={trackH} rx={4} className="jcard-bar-track" />
@@ -190,6 +201,7 @@ export function LineChart({ block }: { block: LineBlock }) {
       {showLegend && (
         <div className="jcard-legend">
           {block.series.map((s, si) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <span key={si} className="jcard-legend-item">
               <i style={{ background: LINE_COLORS[si % LINE_COLORS.length] }} />
               {s.name ?? `Ряд ${si + 1}`}
@@ -212,6 +224,7 @@ export function LineChart({ block }: { block: LineBlock }) {
         </defs>
 
         {ticks.map((tk, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <g key={i}>
             <line
               x1={padL}
@@ -232,6 +245,7 @@ export function LineChart({ block }: { block: LineBlock }) {
           if (i !== 0 && i !== nX - 1 && i % labelStep !== 0) return null;
           const anchor = i === 0 ? "start" : i === nX - 1 ? "end" : "middle";
           return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <text key={i} x={xAt(i)} y={H - 6} textAnchor={anchor} className="jcard-axis-text">
               {fitText(lbl, xLabelChars)}
             </text>
@@ -248,6 +262,7 @@ export function LineChart({ block }: { block: LineBlock }) {
               : null;
 
           return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <g key={si}>
               {areaPath && (
                 <motion.path
@@ -271,6 +286,7 @@ export function LineChart({ block }: { block: LineBlock }) {
               />
               {pts.map((p, pi) => (
                 <motion.circle
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                   key={pi}
                   cx={p.x}
                   cy={p.y}
@@ -325,6 +341,7 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
         </defs>
 
         {layout.edges.map((edge, idx) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <g key={`${edge.from}-${edge.to}-${idx}`}>
             <motion.path
               d={edge.path}
@@ -404,6 +421,7 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
                 className={`jcard-flow-label is-${node.tone}`}
               >
                 {labelLines.map((line, li) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                   <tspan key={li} x={node.x + node.w / 2} dy={li === 0 ? 0 : 14}>
                     {line}
                   </tspan>
@@ -417,6 +435,7 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
                   className="jcard-flow-note"
                 >
                   {noteLines.map((line, li) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                     <tspan key={li} x={node.x + node.w / 2} dy={li === 0 ? 0 : 12}>
                       {line}
                     </tspan>

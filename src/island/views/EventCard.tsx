@@ -2,16 +2,16 @@
 // it for a moment. «Фокус» starts a session for the whole block, «Позже»
 // puts it away; without a click it folds back into the compact count-down.
 
-import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
+import { useEffect } from "react";
 import { isTauri } from "../../lib/ipc";
+import { durationLabel } from "../../planner/dates";
 import { CATEGORY_LABEL, focusable, useAgenda } from "../../store/agenda";
+import { emote } from "../../store/emote";
 import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
 import { usePrefs } from "../../store/prefs";
-import { emote } from "../../store/emote";
-import { durationLabel } from "../../planner/dates";
+import { Icon } from "../../ui/Icon";
 
 /** Minutes to the start on a ring that empties as it nears; amber once on. */
 function StartRing({ minutes, lead, started }: { minutes: number; lead: number; started: boolean }) {
@@ -24,9 +24,19 @@ function StartRing({ minutes, lead, started }: { minutes: number; lead: number; 
     <span className={`start-ring${started ? " is-on" : ""}`} style={{ width: size, height: size }}>
       <svg className="start-ring-svg" viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} className="start-ring-track" />
-        <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} className="start-ring-fill" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          strokeWidth={stroke}
+          className="start-ring-fill"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - frac)}
+        />
       </svg>
-      {started ? <Icon name="calendar" size={17} /> : (
+      {started ? (
+        <Icon name="calendar" size={17} />
+      ) : (
         <span className="start-ring-num">
           {minutes}
           <small>мин</small>
@@ -45,11 +55,13 @@ export function EventCard() {
   const focusActive = useHub((s) => s.focus.active);
   const focusStart = useHub((s) => s.focusStart);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (card) emote(card.started ? "surprised" : "wake");
   }, [card?.event.id, card?.started]);
 
   // Unanswered, it folds into the compact count-down; a pointer on it holds it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!card || hovered) return;
     const t = window.setTimeout(hide, 20_000);
@@ -76,7 +88,9 @@ export function EventCard() {
       <div className="hello-main">
         <StartRing minutes={card.minutes} lead={lead} started={card.started} />
         <button type="button" className="hello-text event-text" onClick={open} title="Открыть в планировщике">
-          <span className={`event-when${card.started ? " is-on" : ""}`}>{card.started ? "Начинается" : "Скоро в календаре"}</span>
+          <span className={`event-when${card.started ? " is-on" : ""}`}>
+            {card.started ? "Начинается" : "Скоро в календаре"}
+          </span>
           <span className="hello-title">{e.title}</span>
           <span className="hello-sub">{meta}</span>
         </button>
@@ -85,7 +99,12 @@ export function EventCard() {
             Позже
           </button>
           {canFocus ? (
-            <button type="button" className="hello-btn is-primary" onClick={start} title={`Фокус на ${durationLabel(card.focusMin)}`}>
+            <button
+              type="button"
+              className="hello-btn is-primary"
+              onClick={start}
+              title={`Фокус на ${durationLabel(card.focusMin)}`}
+            >
               <Icon name="play" size={11} />
               Фокус {durationLabel(card.focusMin)}
             </button>

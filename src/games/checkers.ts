@@ -280,10 +280,7 @@ export function applyCheckersMove(st: CheckersState, m: CheckersMove): CheckersS
   const nextBoard = applyCheckersBoard(st.board, m);
   const nextTurn = opp(st.turn);
   const quietMoves = m.captures.length === 0 && !m.promoted ? st.quietMoves + 1 : 0;
-  const history: CheckersHistoryItem[] = [
-    ...st.history,
-    { move: m, notation: formatCheckersMove(m), color: st.turn },
-  ];
+  const history: CheckersHistoryItem[] = [...st.history, { move: m, notation: formatCheckersMove(m), color: st.turn }];
 
   const replyMoves = legalCheckersMovesBoard(nextBoard, nextTurn);
   let status: CheckersState["status"] = "playing";
@@ -306,8 +303,17 @@ export function applyCheckersMove(st: CheckersState, m: CheckersMove): CheckersS
   };
 }
 
-export function checkersScoreSummary(st: CheckersState): { wMen: number; wKings: number; bMen: number; bKings: number; text: string } {
-  let wMen = 0, wKings = 0, bMen = 0, bKings = 0;
+export function checkersScoreSummary(st: CheckersState): {
+  wMen: number;
+  wKings: number;
+  bMen: number;
+  bKings: number;
+  text: string;
+} {
+  let wMen = 0,
+    wKings = 0,
+    bMen = 0,
+    bKings = 0;
   for (const p of st.board) {
     if (!p) continue;
     if (p.color === "w") {
@@ -428,10 +434,7 @@ export function hintCheckersMove(st: CheckersState): { move: CheckersMove; text:
   return { move: m, text: `Хороший ход: ${notation} — он ${why}.` };
 }
 
-export function describeCheckersExchange(
-  afterPlayer: CheckersState,
-  afterJarvis: CheckersState | null,
-): string[] {
+export function describeCheckersExchange(afterPlayer: CheckersState, afterJarvis: CheckersState | null): string[] {
   const notes: string[] = [];
   const pLast = afterPlayer.history.at(-1);
   if (pLast) {
@@ -460,10 +463,38 @@ export function describeCheckersExchange(
 }
 
 const RU_FILE_MAP: Record<string, string> = {
-  а: "a", бэ: "b", бе: "b", б: "b", в: "b", цэ: "c", це: "c", с: "c", ц: "c", дэ: "d", де: "d", д: "d", е: "e", эф: "f", ф: "f", жэ: "g", же: "g", ж: "g", г: "g", аш: "h", х: "h",
+  а: "a",
+  бэ: "b",
+  бе: "b",
+  б: "b",
+  в: "b",
+  цэ: "c",
+  це: "c",
+  с: "c",
+  ц: "c",
+  дэ: "d",
+  де: "d",
+  д: "d",
+  е: "e",
+  эф: "f",
+  ф: "f",
+  жэ: "g",
+  же: "g",
+  ж: "g",
+  г: "g",
+  аш: "h",
+  х: "h",
 };
 const RU_RANK_WORDS: Record<string, string> = {
-  один: "1", раз: "1", два: "2", три: "3", четыре: "4", пять: "5", шесть: "6", семь: "7", восемь: "8",
+  один: "1",
+  раз: "1",
+  два: "2",
+  три: "3",
+  четыре: "4",
+  пять: "5",
+  шесть: "6",
+  семь: "7",
+  восемь: "8",
 };
 
 export function parseSpokenCheckersMove(st: CheckersState, raw: string): CheckersMove | null {

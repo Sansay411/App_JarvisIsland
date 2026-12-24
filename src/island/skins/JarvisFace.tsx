@@ -11,7 +11,7 @@ import { PixelSkin } from "./PixelSkin";
 import { PlasmaSkin } from "./PlasmaSkin";
 import { SilkSkin } from "./SilkSkin";
 import { SynapseSkin } from "./SynapseSkin";
-import { normalizeSkin, type EyesProps } from "./types";
+import { type EyesProps, normalizeSkin } from "./types";
 import { useSteadyActivity } from "./useSteadyActivity";
 
 export function JarvisFace(input: EyesProps) {

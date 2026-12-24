@@ -2,14 +2,14 @@
 // with the user (their words for things, how the recogniser mishears them,
 // preferences, humour), the «Учиться» switch and the review on demand.
 
-import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Group, Row, Switch } from "./controls";
+import { groupLessons, kindTitle, type Lesson, lessonText, SAMPLE_LESSONS, SOURCE_LABEL } from "./lessonsModel";
 import type { Settings } from "./SettingsApp";
-import { groupLessons, kindTitle, lessonText, SAMPLE_LESSONS, SOURCE_LABEL, type Lesson } from "./lessonsModel";
 
 type Tone = "ok" | "error" | "info";
 
@@ -26,7 +26,9 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
 
   const load = useCallback(() => {
     if (!hasTauri()) return;
-    void invoke<Lesson[]>("lessons_list").then(setLessons).catch(() => {});
+    void invoke<Lesson[]>("lessons_list")
+      .then(setLessons)
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -43,7 +45,9 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
       setLessons((l) => l.filter((x) => x.id !== id));
       return;
     }
-    void invoke("lesson_delete", { id }).then(load).catch((e) => notify("error", errorMessage(e)));
+    void invoke("lesson_delete", { id })
+      .then(load)
+      .catch((e) => notify("error", errorMessage(e)));
   };
 
   const review = async () => {
@@ -54,7 +58,12 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
     setReviewing(true);
     try {
       const n = await invoke<number>("learn_reflect_now");
-      notify("ok", n > 0 ? `Готово: ${n} ${n === 1 ? "новый вывод" : n < 5 ? "новых вывода" : "новых выводов"}` : "Новых выводов нет — всё уже учтено");
+      notify(
+        "ok",
+        n > 0
+          ? `Готово: ${n} ${n === 1 ? "новый вывод" : n < 5 ? "новых вывода" : "новых выводов"}`
+          : "Новых выводов нет — всё уже учтено",
+      );
       load();
     } catch (e) {
       notify("error", errorMessage(e));
@@ -80,7 +89,8 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
       </Row>
       {groups.length === 0 ? (
         <p className="empty">
-          Пока ничего. {vy ? "Поправьте" : "Поправь"} меня, когда я ошибусь, — я запомню и в следующий раз пойму с полуслова.
+          Пока ничего. {vy ? "Поправьте" : "Поправь"} меня, когда я ошибусь, — я запомню и в следующий раз пойму с
+          полуслова.
         </p>
       ) : (
         groups.map((g) => (
@@ -96,7 +106,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
                       {l.hits > 0 ? ` · пригодилось ${l.hits}×` : ""}
                     </small>
                   </span>
-                  <button className="btn btn-danger" onClick={() => forget(l.id)}>
+                  <button type="button" className="btn btn-danger" onClick={() => forget(l.id)}>
                     Забыть
                   </button>
                 </li>
@@ -106,7 +116,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
         ))
       )}
       <div className="actions">
-        <button className="btn" disabled={!on || reviewing} onClick={() => void review()}>
+        <button type="button" className="btn" disabled={!on || reviewing} onClick={() => void review()}>
           {reviewing ? "Разбираю…" : "Разобрать разговоры сейчас"}
         </button>
       </div>

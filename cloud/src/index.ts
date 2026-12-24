@@ -4,8 +4,22 @@
 // recognition with per-device and service-wide daily limits.
 
 import {
-  chatCost, day, issueToken, overLimit, secondsToMidnight, STT_BYTES_PER_SECOND, sttText, sttUnits, ttsUnits, usageFromSse, verifyToken,
-  type Counters, type Kind, type Limits, type Prices, type TokenUsage,
+  type Counters,
+  chatCost,
+  day,
+  issueToken,
+  type Kind,
+  type Limits,
+  overLimit,
+  type Prices,
+  STT_BYTES_PER_SECOND,
+  secondsToMidnight,
+  sttText,
+  sttUnits,
+  type TokenUsage,
+  ttsUnits,
+  usageFromSse,
+  verifyToken,
 } from "./core";
 
 const DEEPSEEK = "https://api.deepseek.com";
@@ -70,7 +84,8 @@ type RequestCharges = [[string, "chat" | "tts" | "stt", number], ["global", "usd
 
 function reserve(db: D1Database, today: string, items: [...Charge, cap: number][]): D1PreparedStatement {
   const values = items.map(() => "(?, ?, ?, ?, ?)").join(", ");
-  return db.prepare(`
+  return db
+    .prepare(`
     WITH requested(day, subject, kind, amount, cap) AS (VALUES ${values})
     INSERT INTO usage (day, subject, kind, amount)
     SELECT day, subject, kind, amount FROM requested
@@ -84,7 +99,8 @@ function reserve(db: D1Database, today: string, items: [...Charge, cap: number][
         END > r.cap
     )
     ON CONFLICT (day, subject, kind) DO UPDATE SET amount = usage.amount + excluded.amount
-  `).bind(...items.flatMap((item) => [today, ...item]));
+  `)
+    .bind(...items.flatMap((item) => [today, ...item]));
 }
 
 async function adjust(db: D1Database, today: string, items: Charge[]): Promise<void> {
@@ -147,7 +163,11 @@ async function reserveRequest(env: Env, now: Date, charges: RequestCharges): Pro
 }
 
 function refund(db: D1Database, today: string, charges: Charge[]): Promise<void> {
-  return adjust(db, today, charges.map(([s, k, n]) => [s, k, -n]));
+  return adjust(
+    db,
+    today,
+    charges.map(([s, k, n]) => [s, k, -n]),
+  );
 }
 
 async function chat(req: Request, env: Env, ctx: ExecutionContext, id: string, now: Date): Promise<Response> {
@@ -177,11 +197,19 @@ async function chat(req: Request, env: Env, ctx: ExecutionContext, id: string, n
   // UTF-8 bytes give a conservative estimate without a model tokenizer.
   const promptTokens = Math.min(MAX_PROMPT_TOKENS, new TextEncoder().encode(payload).byteLength + framing);
   const p = prices(env);
-  const reserved = chatCost({ prompt_tokens: promptTokens, completion_tokens: maxTokens }, {
-    ...p, inMiss: Math.max(p.inHit, p.inMiss, 0), out: Math.max(p.out, 0),
-  });
+  const reserved = chatCost(
+    { prompt_tokens: promptTokens, completion_tokens: maxTokens },
+    {
+      ...p,
+      inMiss: Math.max(p.inHit, p.inMiss, 0),
+      out: Math.max(p.out, 0),
+    },
+  );
   const today = day(now);
-  const charges: RequestCharges = [[id, "chat", 1], ["global", "usd", reserved]];
+  const charges: RequestCharges = [
+    [id, "chat", 1],
+    ["global", "usd", reserved],
+  ];
   const blocked = await reserveRequest(env, now, charges);
   if (blocked) return blocked;
   const upstream = await fetch(`${DEEPSEEK}/v1/chat/completions`, {
@@ -193,17 +221,27 @@ async function chat(req: Request, env: Env, ctx: ExecutionContext, id: string, n
     await refund(env.DB, today, charges);
     console.log(JSON.stringify({ event: "deepseek_refused", status: upstream.status }));
     const code = upstream.status === 402 ? 503 : upstream.status;
-    return fail(code, code === 503 ? "Jarvis Cloud временно недоступен." : `Модель ответила ошибкой ${upstream.status}.`);
+    return fail(
+      code,
+      code === 503 ? "Jarvis Cloud временно недоступен." : `Модель ответила ошибкой ${upstream.status}.`,
+    );
   }
   const settle = async (u: TokenUsage | null) => {
     // Without trustworthy usage, keep the estimated reservation; output may include unseen reasoning.
-    if (!u || ![u.prompt_tokens, u.completion_tokens].every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) return;
+    if (
+      !u ||
+      ![u.prompt_tokens, u.completion_tokens].every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+    )
+      return;
     const cached = u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens;
-    const actual = chatCost({
-      prompt_tokens: u.prompt_tokens,
-      completion_tokens: u.completion_tokens,
-      prompt_cache_hit_tokens: typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0 ? cached : 0,
-    }, p);
+    const actual = chatCost(
+      {
+        prompt_tokens: u.prompt_tokens,
+        completion_tokens: u.completion_tokens,
+        prompt_cache_hit_tokens: typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0 ? cached : 0,
+      },
+      p,
+    );
     if (Number.isFinite(actual) && actual >= 0) {
       await adjust(env.DB, today, [["global", "usd", actual - reserved]]);
     }
@@ -264,7 +302,10 @@ async function tool(req: Request, env: Env, id: string, name: string, now: Date)
   if (name !== "search" && name !== "fetch") return fail(404, "Нет такого инструмента.");
   const body = await toolBody(req);
   if (body === null) return fail(413, "Запрос слишком большой.");
-  const blocked = await reserveRequest(env, now, [[id, "chat", 1], ["global", "usd", Math.max(0, prices(env).tool)]]);
+  const blocked = await reserveRequest(env, now, [
+    [id, "chat", 1],
+    ["global", "usd", Math.max(0, prices(env).tool)],
+  ]);
   if (blocked) return blocked;
   const upstream = await fetch(`${DEEPSEEK}/v1/tools/${name}`, {
     method: "POST",
@@ -277,7 +318,10 @@ async function tool(req: Request, env: Env, id: string, name: string, now: Date)
   });
 }
 
-interface TtsBody { text?: unknown; [k: string]: unknown }
+interface TtsBody {
+  text?: unknown;
+  [k: string]: unknown;
+}
 
 async function tts(req: Request, env: Env, id: string, now: Date): Promise<Response> {
   let body: TtsBody;
@@ -289,7 +333,10 @@ async function tts(req: Request, env: Env, id: string, now: Date): Promise<Respo
   const text = typeof body.text === "string" ? body.text : "";
   if (!text.trim()) return fail(400, "Пустой текст.");
   if ([...text].length > MAX_TTS_CHARS) return fail(413, "Слишком длинная фраза для озвучки.");
-  const charges: RequestCharges = [[id, "tts", 1], ["global", "tenge", ttsUnits(text) * Math.max(0, prices(env).tts)]];
+  const charges: RequestCharges = [
+    [id, "tts", 1],
+    ["global", "tenge", ttsUnits(text) * Math.max(0, prices(env).tts)],
+  ];
   const blocked = await reserveRequest(env, now, charges);
   if (blocked) return blocked;
   const upstream = await fetch(SPEECHKIT_TTS, {
@@ -319,7 +366,10 @@ async function stt(req: Request, env: Env, id: string, now: Date): Promise<Respo
   if (audio.length < 3200) return fail(400, "Слишком короткая запись.");
   if (audio.length > MAX_STT_BYTES) return fail(413, "Запись длиннее 30 секунд.");
   const seconds = audio.length / STT_BYTES_PER_SECOND;
-  const charges: RequestCharges = [[id, "stt", seconds], ["global", "tenge", sttUnits(seconds) * Math.max(0, prices(env).stt15)]];
+  const charges: RequestCharges = [
+    [id, "stt", seconds],
+    ["global", "tenge", sttUnits(seconds) * Math.max(0, prices(env).stt15)],
+  ];
   const blocked = await reserveRequest(env, now, charges);
   if (blocked) return blocked;
   const headers = { authorization: `Api-Key ${env.YANDEX_KEY}`, "content-type": "application/json" };
@@ -360,12 +410,14 @@ export default {
     const now = new Date();
     const path = url.pathname.replace(/\/+$/, "");
     try {
-      if (req.method === "GET" && (path === "" || path === "/health")) return json({ ok: true, service: "jarvis-cloud" });
+      if (req.method === "GET" && (path === "" || path === "/health"))
+        return json({ ok: true, service: "jarvis-cloud" });
       if (req.method === "POST" && path === "/v1/register") return register(req, env, now);
       const id = await device(req, env);
       if (!id) return fail(401, "Нет токена устройства Jarvis Cloud.", "jarvis_token");
       if (req.method === "GET" && path === "/v1/status") return status(id, env, now);
-      if (req.method === "GET" && path === "/v1/models") return json({ object: "list", data: MODELS.map((m) => ({ id: m, object: "model" })) });
+      if (req.method === "GET" && path === "/v1/models")
+        return json({ object: "list", data: MODELS.map((m) => ({ id: m, object: "model" })) });
       if (req.method !== "POST") return fail(405, "Метод не поддерживается.");
       if (path === "/v1/chat/completions") return chat(req, env, ctx, id, now);
       if (path.startsWith("/v1/tools/")) return tool(req, env, id, path.slice("/v1/tools/".length), now);

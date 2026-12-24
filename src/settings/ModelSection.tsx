@@ -1,13 +1,12 @@
 // Settings -> «Модель»: provider picker, local/custom model dropdown with
 // capability metadata, debounced probe card, and optional active check.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Row } from "./controls";
-import { isLoopbackEndpoint, type AssistantMode } from "./settingsMode";
 import {
   buildProbeBadges,
   isLocalOrCustomPreset,
@@ -15,6 +14,7 @@ import {
   type ModelProbe,
   type ModelsListResult,
 } from "./modelProbe";
+import { type AssistantMode, isLoopbackEndpoint } from "./settingsMode";
 
 /** Gemini chat models that call tools well (checked 2026-11-30). */
 const GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro-preview"];
@@ -68,6 +68,7 @@ function FallbackRows({
         const p = presets.find((x) => x.id === row.preset);
         return (
           <Row
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             key={i}
             label={i === 0 ? "Запасная модель" : "Вторая запасная"}
             hint={
@@ -196,7 +197,11 @@ function localizedOllamaError(message: string): string {
   if (lower.includes("no space") || lower.includes("not enough space") || lower.includes("disk full")) {
     return "Не хватает места на диске для модели. Освободите место и попробуйте ещё раз.";
   }
-  if (lower.includes("file does not exist") || lower.includes("pull model manifest") || lower.includes("model not found")) {
+  if (
+    lower.includes("file does not exist") ||
+    lower.includes("pull model manifest") ||
+    lower.includes("model not found")
+  ) {
     return "Модель не найдена в каталоге Ollama. Обновите Ollama и попробуйте ещё раз.";
   }
   if (isOllamaConnectionError(message)) {
@@ -264,6 +269,7 @@ function ModelCombobox({
       <div className="inline">
         <input
           className="mono"
+          role="combobox"
           value={value}
           placeholder={placeholder}
           spellCheck={false}
@@ -332,13 +338,13 @@ function ModelCombobox({
       </div>
 
       {open && visible.length > 0 && (
-        <ul className="model-menu" role="listbox" aria-label="Модели на сервере">
+        <div className="model-menu" role="listbox" aria-label="Модели на сервере">
           {visible.map((m, idx) => {
             const selected = m.id === value;
             const active = idx === activeIdx || (activeIdx < 0 && selected);
             const note = m.reason ?? (m.vision === "yes" ? "видит экран" : undefined);
             return (
-              <li key={m.id} role="option" aria-selected={selected}>
+              <div key={m.id} role="option" aria-selected={selected} tabIndex={-1}>
                 <button
                   type="button"
                   className={`model-opt${active ? " is-active" : ""}${!m.suitable ? " is-unsuitable" : ""}`}
@@ -351,15 +357,17 @@ function ModelCombobox({
                 >
                   <span className="model-opt-id mono">{m.id}</span>
                   {note && (
-                    <span className={`model-opt-tag${!m.suitable ? " is-bad" : m.vision === "yes" ? " is-vision" : ""}`}>
+                    <span
+                      className={`model-opt-tag${!m.suitable ? " is-bad" : m.vision === "yes" ? " is-vision" : ""}`}
+                    >
                       {note}
                     </span>
                   )}
                 </button>
-              </li>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
     </div>
   );
@@ -561,7 +569,10 @@ export function ModelSection({
     return () => window.clearTimeout(t);
   }, [isLocal, effectiveUrl, provider.model, runProbe, qaMock]);
 
-  const badges = useMemo(() => (probe ? buildProbeBadges(probe, provider.visionModel) : []), [probe, provider.visionModel]);
+  const badges = useMemo(
+    () => (probe ? buildProbeBadges(probe, provider.visionModel) : []),
+    [probe, provider.visionModel],
+  );
   const visionModels = useMemo(
     () => (modelsList?.models ?? []).filter((m) => m.vision === "yes" && m.id !== provider.model),
     [modelsList, provider.model],
@@ -584,9 +595,7 @@ export function ModelSection({
       <div className="offline-head">
         <div>
           <h3>Готовые модели Ollama</h3>
-          <p>
-            Выберите модель по объёму памяти компьютера. После первого скачивания она работает без сети.
-          </p>
+          <p>Выберите модель по объёму памяти компьютера. После первого скачивания она работает без сети.</p>
         </div>
       </div>
 
@@ -609,11 +618,21 @@ export function ModelSection({
                 {active ? (
                   <span className="ok-text">Выбрана</span>
                 ) : installed ? (
-                  <button type="button" className="btn btn-primary" disabled={pullActive} onClick={() => selectOfflineModel(profile.target)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pullActive}
+                    onClick={() => selectOfflineModel(profile.target)}
+                  >
                     Использовать
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={pullActive || invalidLocalEndpoint || !hasTauri()} onClick={() => void startOfflineDownload(profile)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pullActive || invalidLocalEndpoint || !hasTauri()}
+                    onClick={() => void startOfflineDownload(profile)}
+                  >
                     {thisPull ? "Скачиваю…" : installedModelIds.has(profile.base) ? "Настроить" : "Скачать"}
                   </button>
                 )}
@@ -672,7 +691,11 @@ export function ModelSection({
   const apiUrlRow = (
     <Row
       label="Адрес API"
-      hint={preset.baseUrl ? `Пусто — ${preset.baseUrl}` : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."}
+      hint={
+        preset.baseUrl
+          ? `Пусто — ${preset.baseUrl}`
+          : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."
+      }
     >
       <input
         className="mono"
@@ -694,13 +717,13 @@ export function ModelSection({
             ? "V4.1 Flash: быстрые ответы, понимание экрана и поиск в интернете."
             : preset.id === "gemini"
               ? "gemini-3.1-flash-lite: ответ за ~1 с. gemini-3.5-flash и gemini-3.8-flash: умнее, но дольше."
-            : preset.dashscope
-              ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
-              : preset.id === "ollama"
-                ? "Установленные модели подгружаются из Ollama автоматически."
-                : preset.id === "lmstudio"
-                  ? "Список моделей берётся из локального сервера LM Studio."
-                  : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
+              : preset.dashscope
+                ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
+                : preset.id === "ollama"
+                  ? "Установленные модели подгружаются из Ollama автоматически."
+                  : preset.id === "lmstudio"
+                    ? "Список моделей берётся из локального сервера LM Studio."
+                    : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
       }
     >
       {isLocal ? (
@@ -765,28 +788,36 @@ export function ModelSection({
     <div className="group">
       <h2>Модель для ответов</h2>
       <div className="group-rows">
-        {cloud ? <Row label="DeepSeek Flash" hint="Работает через Jarvis Cloud. Ключ не нужен."><span>Jarvis Cloud</span></Row> : <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
-          <select
-            value={provider.preset}
-            onChange={(e) => {
-              const p = presets.find((x) => x.id === e.target.value)!;
-              const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
-              onPatchProvider({
-                preset: p.id,
-                baseUrl: "",
-                model: keepModel,
-              });
-            }}
-          >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </Row>}
+        {cloud ? (
+          <Row label="DeepSeek Flash" hint="Работает через Jarvis Cloud. Ключ не нужен.">
+            <span>Jarvis Cloud</span>
+          </Row>
+        ) : (
+          <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
+            <select
+              value={provider.preset}
+              onChange={(e) => {
+                const p = presets.find((x) => x.id === e.target.value)!;
+                const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
+                onPatchProvider({
+                  preset: p.id,
+                  baseUrl: "",
+                  model: keepModel,
+                });
+              }}
+            >
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Row>
+        )}
 
-        {invalidLocalEndpoint && <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>}
+        {invalidLocalEndpoint && (
+          <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
+        )}
 
         {offlineCard}
 
@@ -801,7 +832,8 @@ export function ModelSection({
             )}
             {hasLlmKey && llmKeyMatchesOrigin === false && preset.id !== "custom" && preset.id !== "gemini" && (
               <p className="probe-key-hint">
-                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для {preset.label}.
+                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для{" "}
+                {preset.label}.
               </p>
             )}
           </>
@@ -810,7 +842,12 @@ export function ModelSection({
         {(isLocal || preset.defaultModel === "" || preset.id === "gemini") && modelInputRow}
 
         {isLocal && provider.model.trim() && (
-          <div className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`} role="region" aria-label="Проверка локальной модели">
+          // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
+          <div
+            className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`}
+            role="region"
+            aria-label="Проверка локальной модели"
+          >
             {probeLoading && !probe ? (
               <div className="probe-head">
                 <span className="probe-status">
@@ -886,10 +923,13 @@ export function ModelSection({
                 {probe.notes.length > 0 && (
                   <details className="probe-fixes" open={probe.verdict !== "ok"}>
                     <summary>
-                      {probe.verdict === "ok" ? `Подробности (${probe.notes.length})` : `Как исправить (${probe.notes.length})`}
+                      {probe.verdict === "ok"
+                        ? `Подробности (${probe.notes.length})`
+                        : `Как исправить (${probe.notes.length})`}
                     </summary>
                     <ul>
                       {probe.notes.map((n, i) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                         <li key={i}>{n}</li>
                       ))}
                     </ul>
@@ -912,9 +952,15 @@ export function ModelSection({
         )}
 
         {preset.id === "auto" ? (
-          <p className="probe-key-hint">Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.</p>
+          <p className="probe-key-hint">
+            Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.
+          </p>
         ) : !cloud && provider.mode !== "local" ? (
-          <FallbackRows provider={provider} presets={presets} onChange={(fallbacks) => onPatchProvider({ fallbacks })} />
+          <FallbackRows
+            provider={provider}
+            presets={presets}
+            onChange={(fallbacks) => onPatchProvider({ fallbacks })}
+          />
         ) : null}
         <datalist id="gemini-models">
           {GEMINI_MODELS.map((m) => (
@@ -923,7 +969,7 @@ export function ModelSection({
         </datalist>
 
         <Row label="Проверить подключение" hint="Короткий запрос к модели с текущими настройками.">
-          <button className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
+          <button type="button" className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
             {busy ? "Проверяю…" : "Проверить"}
           </button>
         </Row>

@@ -4,10 +4,24 @@
 // (across days too), drag its bottom edge to stretch it — all on a
 // 15-minute grid. All-day and multi-day events sit in a row under the dates.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskItem } from "../lib/types";
-import { eventColor, eventHex, hexOf, inkOn, categoryOf, type CalEvent, type Suggestion } from "../store/planner";
-import { addDays, addMinutes, dayDiff, gmtLabel, hm, isoDate, minutesOfDay, parseLocal, sameDay, startOfDay, timeLabel, WEEKDAYS_SHORT, weekdayIndex } from "./dates";
+import { type CalEvent, categoryOf, eventColor, eventHex, hexOf, inkOn, type Suggestion } from "../store/planner";
+import {
+  addDays,
+  addMinutes,
+  dayDiff,
+  gmtLabel,
+  hm,
+  isoDate,
+  minutesOfDay,
+  parseLocal,
+  sameDay,
+  startOfDay,
+  timeLabel,
+  WEEKDAYS_SHORT,
+  weekdayIndex,
+} from "./dates";
 import { isBanner, layoutBanners, layoutDay } from "./layout";
 
 export const HOUR_H = 48;
@@ -41,7 +55,18 @@ interface Props {
 
 type Drag =
   | { kind: "create"; day: number; from: number; to: number; moved: boolean; x: number; y: number }
-  | { kind: "move"; ev: CalEvent; grab: number; dur: number; day: number; start: number; moved: boolean; x: number; y: number; el: HTMLElement }
+  | {
+      kind: "move";
+      ev: CalEvent;
+      grab: number;
+      dur: number;
+      day: number;
+      start: number;
+      moved: boolean;
+      x: number;
+      y: number;
+      el: HTMLElement;
+    }
   | { kind: "resize"; ev: CalEvent; day: number; start: number; end: number; moved: boolean; x: number; y: number };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -77,7 +102,8 @@ export function TimeGrid(p: Props) {
   );
   const untimedTaskRows = dayTasks.map((ts) => ts.filter((t) => !t.scheduledTime));
   /** Banner rows taken on column `i`; untimed tasks stack under them. */
-  const rowsOn = (i: number) => banners.filter((b) => b.from <= i && b.to >= i).reduce((m, b) => Math.max(m, b.row + 1), 0);
+  const rowsOn = (i: number) =>
+    banners.filter((b) => b.from <= i && b.to >= i).reduce((m, b) => Math.max(m, b.row + 1), 0);
   const allDayRows = Math.max(
     banners.reduce((m, b) => Math.max(m, b.row + 1), 0),
     ...untimedTaskRows.map((ts, i) => ts.length + rowsOn(i)),
@@ -93,6 +119,7 @@ export function TimeGrid(p: Props) {
   // Keep scrolling while a drag holds the pointer at the top or bottom edge.
   const edgeRaf = useRef(0);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!drag) return;
     const tick = () => {
@@ -110,7 +137,6 @@ export function TimeGrid(p: Props) {
     };
     edgeRaf.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(edgeRaf.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag?.kind]);
 
   const onMoveAt = (clientX: number, clientY: number) => {
@@ -152,12 +178,32 @@ export function TimeGrid(p: Props) {
     lastPointer.current = { x: e.clientX, y: e.clientY };
     if (resize) {
       const endMin = sameDay(s, en) ? minutesOfDay(en) : 1440;
-      setDrag({ kind: "resize", ev, day: startDay, start: startMin, end: endMin, moved: false, x: e.clientX, y: e.clientY });
+      setDrag({
+        kind: "resize",
+        ev,
+        day: startDay,
+        start: startMin,
+        end: endMin,
+        moved: false,
+        x: e.clientX,
+        y: e.clientY,
+      });
     } else {
       const dur = Math.max(SNAP, (en.getTime() - s.getTime()) / 60_000);
       // Grab offset within the event as it appears in the column under the pointer.
       const colStart = at.day === startDay ? startMin : 0;
-      setDrag({ kind: "move", ev, grab: at.min - colStart, dur, day: startDay, start: startMin, moved: false, x: e.clientX, y: e.clientY, el: e.currentTarget as HTMLElement });
+      setDrag({
+        kind: "move",
+        ev,
+        grab: at.min - colStart,
+        dur,
+        day: startDay,
+        start: startMin,
+        moved: false,
+        x: e.clientX,
+        y: e.clientY,
+        el: e.currentTarget as HTMLElement,
+      });
     }
   };
 
@@ -187,7 +233,10 @@ export function TimeGrid(p: Props) {
       const col = colsRef.current!.querySelectorAll<HTMLElement>(".pl-col")[d.day];
       const r = col?.getBoundingClientRect() ?? new DOMRect(e.clientX, e.clientY, 0, 0);
       const top = r.top + from * PX_PER_MIN;
-      p.onCreate({ start, end, allDay: false }, new DOMRect(r.left, top, r.width, Math.max(24, (to - from) * PX_PER_MIN)));
+      p.onCreate(
+        { start, end, allDay: false },
+        new DOMRect(r.left, top, r.width, Math.max(24, (to - from) * PX_PER_MIN)),
+      );
       return;
     }
     if (!d.moved) {
@@ -205,7 +254,13 @@ export function TimeGrid(p: Props) {
 
   // Drag in the all-day row: create on a click, move bars between days.
   const alldayRef = useRef<HTMLDivElement>(null);
-  const [bannerDrag, setBannerDrag] = useState<{ ev: CalEvent | null; fromDay: number; day: number; moved: boolean; x: number } | null>(null);
+  const [bannerDrag, setBannerDrag] = useState<{
+    ev: CalEvent | null;
+    fromDay: number;
+    day: number;
+    moved: boolean;
+    x: number;
+  } | null>(null);
   const dayAt = (clientX: number) => {
     const r = alldayRef.current!.getBoundingClientRect();
     return clamp(Math.floor((clientX - r.left) / (r.width / days.length)), 0, days.length - 1);
@@ -215,15 +270,26 @@ export function TimeGrid(p: Props) {
   const ghost = drag && drag.moved ? drag : drag?.kind === "create" ? drag : null;
 
   return (
-    <div className={`pl-grid${drag ? " is-dragging" : ""}${days.length === 1 ? " is-single" : ""}`} style={{ ["--days" as string]: days.length }}>
+    <div
+      className={`pl-grid${drag ? " is-dragging" : ""}${days.length === 1 ? " is-single" : ""}`}
+      style={{ ["--days" as string]: days.length }}
+    >
       <div className="pl-heads">
         <div className="pl-gutter-head" />
         {days.map((d) => {
           const today = sameDay(d, now);
           return (
-            <div key={isoDate(d)} className={`pl-dayhead${today ? " is-today" : ""}${d < startOfDay(now) ? " is-past" : ""}`}>
+            <div
+              key={isoDate(d)}
+              className={`pl-dayhead${today ? " is-today" : ""}${d < startOfDay(now) ? " is-past" : ""}`}
+            >
               <span className="pl-dow">{WEEKDAYS_SHORT[weekdayIndex(d)]}</span>
-              <button type="button" className="pl-date" onClick={() => p.onDay(d)} aria-label={`Открыть ${d.getDate()}`}>
+              <button
+                type="button"
+                className="pl-date"
+                onClick={() => p.onDay(d)}
+                aria-label={`Открыть ${d.getDate()}`}
+              >
                 {d.getDate()}
               </button>
             </div>
@@ -240,7 +306,7 @@ export function TimeGrid(p: Props) {
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             const el = (e.target as HTMLElement).closest<HTMLElement>("[data-banner]");
-            const ev = el ? p.events.find((x) => x.id === el.dataset.banner) ?? null : null;
+            const ev = el ? (p.events.find((x) => x.id === el.dataset.banner) ?? null) : null;
             if ((e.target as HTMLElement).closest(".pl-task")) return;
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
             const day = dayAt(e.clientX);
@@ -273,14 +339,23 @@ export function TimeGrid(p: Props) {
             const z = Math.max(b.fromDay, b.day);
             const r = alldayRef.current!.getBoundingClientRect();
             const w = r.width / days.length;
-            p.onCreate({ start: startOfDay(days[a]!), end: addDays(startOfDay(days[z]!), 1), allDay: true }, new DOMRect(r.left + a * w, r.top, (z - a + 1) * w, r.height));
+            p.onCreate(
+              { start: startOfDay(days[a]!), end: addDays(startOfDay(days[z]!), 1), allDay: true },
+              new DOMRect(r.left + a * w, r.top, (z - a + 1) * w, r.height),
+            );
           }}
         >
           {days.map((_, i) => (
-            <div key={i} className="pl-allday-col" style={{ left: `${(i / days.length) * 100}%`, width: `${100 / days.length}%` }} />
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+              key={i}
+              className="pl-allday-col"
+              style={{ left: `${(i / days.length) * 100}%`, width: `${100 / days.length}%` }}
+            />
           ))}
           {banners.map((b) => {
-            const shift = bannerDrag?.ev?.id === b.item.id && bannerDrag.moved ? bannerDrag.day - bannerDrag.fromDay : 0;
+            const shift =
+              bannerDrag?.ev?.id === b.item.id && bannerDrag.moved ? bannerDrag.day - bannerDrag.fromDay : 0;
             const from = clamp(b.from + shift, 0, days.length - 1);
             const to = clamp(b.to + shift, 0, days.length - 1);
             const color = eventColor(b.item);
@@ -309,7 +384,11 @@ export function TimeGrid(p: Props) {
                 key={t.id}
                 type="button"
                 className={`pl-task pl-task-banner${t.completed ? " is-done" : ""}`}
-                style={{ left: `calc(${(i / days.length) * 100}% + 2px)`, width: `calc(${100 / days.length}% - 10px)`, top: (taken + k) * BANNER_H + 2 }}
+                style={{
+                  left: `calc(${(i / days.length) * 100}% + 2px)`,
+                  width: `calc(${100 / days.length}% - 10px)`,
+                  top: (taken + k) * BANNER_H + 2,
+                }}
                 onClick={() => p.onTask(t)}
                 title={t.completed ? "Вернуть в работу" : "Отметить выполненной"}
               >
@@ -350,6 +429,7 @@ export function TimeGrid(p: Props) {
           <div className="pl-gutter">
             {Array.from({ length: 24 }, (_, h) =>
               h === 0 ? null : (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                 <div key={h} className="pl-hour" style={{ top: h * HOUR_H }}>
                   <span>{timeLabel(h * 60)}</span>
                 </div>
@@ -375,6 +455,7 @@ export function TimeGrid(p: Props) {
                       const isDragged = drag && drag.kind !== "create" && drag.moved && drag.ev.id === ev.id;
                       return (
                         <EventBlock
+                          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                           key={`${ev.id}-${i}`}
                           ev={ev}
                           top={pl.top}
@@ -392,33 +473,32 @@ export function TimeGrid(p: Props) {
                         />
                       );
                     })}
-                    {dayTasks[i]!
-                      .filter((t) => t.scheduledTime)
-                      .map((t) => {
-                        const [h, m] = t.scheduledTime!.split(":").map(Number);
-                        const top = ((h ?? 0) * 60 + (m ?? 0)) * PX_PER_MIN;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            className={`pl-task pl-task-timed${t.completed ? " is-done" : ""}`}
-                            style={{ top: top + 1, height: 30 * PX_PER_MIN - 2 }}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={() => p.onTask(t)}
-                            title={t.completed ? "Вернуть в работу" : "Отметить выполненной"}
-                          >
-                            <TaskMark done={t.completed} />
-                            <span className="pl-task-title">{t.title}</span>
-                            <span className="pl-task-time">{t.scheduledTime}</span>
-                          </button>
-                        );
-                      })}
+                    {dayTasks[i]!.filter((t) => t.scheduledTime).map((t) => {
+                      const [h, m] = t.scheduledTime!.split(":").map(Number);
+                      const top = ((h ?? 0) * 60 + (m ?? 0)) * PX_PER_MIN;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`pl-task pl-task-timed${t.completed ? " is-done" : ""}`}
+                          style={{ top: top + 1, height: 30 * PX_PER_MIN - 2 }}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => p.onTask(t)}
+                          title={t.completed ? "Вернуть в работу" : "Отметить выполненной"}
+                        >
+                          <TaskMark done={t.completed} />
+                          <span className="pl-task-title">{t.title}</span>
+                          <span className="pl-task-time">{t.scheduledTime}</span>
+                        </button>
+                      );
+                    })}
                     {sugs.map((s, k) => {
                       const a = parseLocal(s.start);
                       const b = parseLocal(s.end);
                       const color = categoryOf(s.category).color;
                       return (
                         <button
+                          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                           key={`${s.start}-${k}`}
                           type="button"
                           className="pl-sug"
@@ -492,6 +572,7 @@ function EventBlock(props: {
   const px = Math.max(props.height * PX_PER_MIN - 2, 16);
   const compact = px < 38;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
     <div
       className={`pl-ev${compact ? " is-compact" : ""}${props.past ? " is-past" : ""}${props.faded ? " is-faded" : ""}${props.selected ? " is-selected" : ""}${ev.done ? " is-done" : ""}`}
       style={{
@@ -535,7 +616,15 @@ function DraftBlock({ start, end }: { start: Date; end: Date }) {
   const from = minutesOfDay(start);
   const to = sameDay(start, end) ? minutesOfDay(end) : 1440;
   return (
-    <div className="pl-ev pl-ev-draft" style={{ top: from * PX_PER_MIN + 1, height: Math.max((to - from) * PX_PER_MIN - 2, 16), left: 0, width: "calc(100% - 2px)" }}>
+    <div
+      className="pl-ev pl-ev-draft"
+      style={{
+        top: from * PX_PER_MIN + 1,
+        height: Math.max((to - from) * PX_PER_MIN - 2, 16),
+        left: 0,
+        width: "calc(100% - 2px)",
+      }}
+    >
       <span className="pl-ev-title">(Без названия)</span>
       <span className="pl-ev-time">
         {timeLabel(from)} – {timeLabel(to)}
@@ -549,7 +638,15 @@ function Ghost({ drag }: { drag: Drag }) {
     const a = Math.min(drag.from, drag.to);
     const b = Math.max(drag.from + SNAP, drag.to);
     return (
-      <div className="pl-ev pl-ev-draft" style={{ top: a * PX_PER_MIN + 1, height: Math.max((b - a) * PX_PER_MIN - 2, 16), left: 0, width: "calc(100% - 2px)" }}>
+      <div
+        className="pl-ev pl-ev-draft"
+        style={{
+          top: a * PX_PER_MIN + 1,
+          height: Math.max((b - a) * PX_PER_MIN - 2, 16),
+          left: 0,
+          width: "calc(100% - 2px)",
+        }}
+      >
         <span className="pl-ev-title">(Без названия)</span>
         <span className="pl-ev-time">
           {timeLabel(a)} – {timeLabel(b)}
@@ -563,7 +660,14 @@ function Ghost({ drag }: { drag: Drag }) {
   return (
     <div
       className="pl-ev is-ghost"
-      style={{ top: start * PX_PER_MIN + 1, height: Math.max((end - start) * PX_PER_MIN - 2, 16), left: 0, width: "calc(100% - 2px)", background: eventHex(drag.ev), color: inkOn(color) }}
+      style={{
+        top: start * PX_PER_MIN + 1,
+        height: Math.max((end - start) * PX_PER_MIN - 2, 16),
+        left: 0,
+        width: "calc(100% - 2px)",
+        background: eventHex(drag.ev),
+        color: inkOn(color),
+      }}
     >
       <span className="pl-ev-title">{drag.ev.title}</span>
       <span className="pl-ev-time">

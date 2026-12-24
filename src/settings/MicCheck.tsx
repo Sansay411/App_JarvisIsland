@@ -2,10 +2,10 @@
 // meter of what JARVIS hears after processing (with the room's noise floor)
 // and the guided «Проверить микрофон» test.
 
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Group, Row, Segmented } from "./controls";
@@ -13,15 +13,15 @@ import {
   clampGain,
   formatDb,
   formatGain,
-  meterFraction,
-  phasePrompt,
-  snrWord,
-  testProgress,
   type MicGainMode,
   type MicMeter,
   type MicTestPhase,
   type MicTestResult,
+  meterFraction,
   type NoiseMode,
+  phasePrompt,
+  snrWord,
+  testProgress,
 } from "./micLevels";
 
 export interface MicSettings {
@@ -63,7 +63,14 @@ function useDemoMeter(on: boolean, set: (m: MicMeter) => void) {
     const id = window.setInterval(() => {
       t += 0.05;
       const word = Math.max(0, Math.sin(t * 2.1)) * Math.abs(Math.sin(t * 9));
-      set({ db: -62 + word * 42, floorDb: -61, gainDb: 14, speech: word > 0.3, device: "Микрофон (демо)", error: null });
+      set({
+        db: -62 + word * 42,
+        floorDb: -61,
+        gainDb: 14,
+        speech: word > 0.3,
+        device: "Микрофон (демо)",
+        error: null,
+      });
     }, 50);
     return () => window.clearInterval(id);
   }, [on, set]);
@@ -146,7 +153,11 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
     setProgress(0);
     if (!tauri) {
       // Browser preview: walk the phases and show a sample result.
-      for (const [p, ms] of [["silence", 2000], ["speech", 4500], ["analyzing", 700]] as const) {
+      for (const [p, ms] of [
+        ["silence", 2000],
+        ["speech", 4500],
+        ["analyzing", 700],
+      ] as const) {
         setPhase(p);
         const start = performance.now();
         while (performance.now() - start < ms) {
@@ -254,8 +265,20 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             )}
           </span>
         </div>
-        <div className={`mic-meter${meter?.speech ? " is-speech" : ""}`} role="meter" aria-label="Уровень микрофона после обработки" aria-valuemin={-75} aria-valuemax={-5} aria-valuenow={Math.round(meter?.db ?? -75)}>
-          <span className="mic-meter-target" style={{ left: `${meterFraction(-20) * 100}%` }} title="Где должна быть речь" />
+        {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
+        <div
+          className={`mic-meter${meter?.speech ? " is-speech" : ""}`}
+          role="meter"
+          aria-label="Уровень микрофона после обработки"
+          aria-valuemin={-75}
+          aria-valuemax={-5}
+          aria-valuenow={Math.round(meter?.db ?? -75)}
+        >
+          <span
+            className="mic-meter-target"
+            style={{ left: `${meterFraction(-20) * 100}%` }}
+            title="Где должна быть речь"
+          />
           <motion.span className="mic-meter-fill" style={{ scaleX: shownLevel }} />
           <motion.span className="mic-meter-floor" style={{ left: floorLeft }} title="Шум комнаты">
             <i>шум</i>
@@ -263,7 +286,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
         </div>
 
         <div className="mic-test">
-          <button className="btn btn-primary" disabled={running} onClick={() => void runTest()}>
+          <button type="button" className="btn btn-primary" disabled={running} onClick={() => void runTest()}>
             {running ? "Слушаю…" : result || error ? "Проверить ещё раз" : "Проверить микрофон"}
           </button>
           <AnimatePresence mode="wait" initial={false}>
@@ -283,7 +306,12 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
               </motion.div>
             )}
             {!running && error && (
-              <motion.div key="err" className="mic-test-prompt mic-check-err" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
+              <motion.div
+                key="err"
+                className="mic-test-prompt mic-check-err"
+                initial={reduced ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+              >
                 {error}
               </motion.div>
             )}

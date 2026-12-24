@@ -105,7 +105,10 @@ export function mapGoalsToMentorTracks(goals: readonly GoalId[]): string[] | nul
 }
 
 function cleanText(raw: string): string {
-  return raw.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  return raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.!?]+$/, "");
 }
 
 function formatStudyFact(detail: string): string {
@@ -213,7 +216,9 @@ export function answersFromSettings(settings: Settings): OnboardingAnswers {
     userName: settings.persona.userName ?? "",
     address: settings.persona.address === "vy" ? "vy" : "ty",
     // Sarcasm and «балагур» are chosen in Settings; the first-run cards keep them.
-    style: (["witty", "sarcastic", "playful", "warm", "concise"] as const).find((st) => st === settings.persona.style) ?? "witty",
+    style:
+      (["witty", "sarcastic", "playful", "warm", "concise"] as const).find((st) => st === settings.persona.style) ??
+      "witty",
     occupation: null,
     occupationDetail: "",
     goals: [],

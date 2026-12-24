@@ -4,30 +4,30 @@
 // island open.
 
 import { AnimatePresence, motion } from "motion/react";
-import { DECK_SPRING, deckFadeVariants, deckVariants } from "../motion";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { Icon, type IconName } from "../../ui/Icon";
 import { ipc, isTauri } from "../../lib/ipc";
-import { hasActiveMedia, useSystem } from "../../store/system";
+import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
 import { usePrefs } from "../../store/prefs";
-import { instant, useInterfaceReducedMotion } from "../../styles/motion";
-import { useHub } from "../../store/hub";
+import { hasActiveMedia, useSystem } from "../../store/system";
 import { useTts } from "../../store/tts";
 import { toggleVoice, useVoice } from "../../store/voice";
+import { deg, useWeather } from "../../store/weather";
+import { instant, useInterfaceReducedMotion } from "../../styles/motion";
+import { Icon, type IconName } from "../../ui/Icon";
+import { WeatherGlyph } from "../../ui/WeatherGlyph";
 import type { PeekDeck } from "../geometry";
-import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
-import { JobsStrip } from "./JobsStrip";
-import { ClocksStrip } from "./ClocksStrip";
-import { WeekCalendar } from "./WeekCalendar";
-import { FocusDeck, FocusHoverBanner } from "./FocusDeck";
-import { TrayDeck } from "./TrayDeck";
+import { DECK_SPRING, deckFadeVariants, deckVariants } from "../motion";
 import { ActivityDeck } from "./ActivityDeck";
 import { AgentMissionBar } from "./AgentMissionBar";
-import { HeadsetChip, SoundDeck } from "./SoundDeck";
+import { ClocksStrip } from "./ClocksStrip";
+import { FocusDeck, FocusHoverBanner } from "./FocusDeck";
 import { GrowthDeck } from "./GrowthDeck";
-import { deg, useWeather } from "../../store/weather";
-import { WeatherGlyph } from "../../ui/WeatherGlyph";
+import { JobsStrip } from "./JobsStrip";
+import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
+import { HeadsetChip, SoundDeck } from "./SoundDeck";
+import { TrayDeck } from "./TrayDeck";
+import { WeekCalendar } from "./WeekCalendar";
 
 // Four tabs keep the brow clear of the eyes. «Звук» opens from the headset
 // chip, the year map from «Рост».
@@ -253,7 +253,6 @@ export function PeekView() {
           )}
         </AnimatePresence>
       </div>
-
     </div>
   );
 }
@@ -271,10 +270,13 @@ function NowLine({ compact = false }: { compact?: boolean }) {
   }, [loadHere]);
   useEffect(() => {
     // Tick on the minute, not every second.
-    let t = window.setTimeout(function tick() {
-      setNow(new Date());
-      t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
-    }, 60_000 - (Date.now() % 60_000) + 50);
+    let t = window.setTimeout(
+      function tick() {
+        setNow(new Date());
+        t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+      },
+      60_000 - (Date.now() % 60_000) + 50,
+    );
     return () => window.clearTimeout(t);
   }, []);
   const time = now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });

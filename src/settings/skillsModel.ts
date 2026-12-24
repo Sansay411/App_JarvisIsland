@@ -74,9 +74,7 @@ export function formatLastUsed(iso?: string | null, now = new Date()): string | 
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   if (sameDay) {
     return `сегодня, ${d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
   }
@@ -97,9 +95,7 @@ export function looksLikeSkillUrl(raw: string): boolean {
 export function filterSkills<T extends SkillSummary>(skills: T[], query: string): T[] {
   const q = query.trim().toLowerCase().replace(/ё/g, "е");
   if (!q) return skills;
-  return skills.filter((s) =>
-    `${s.name} ${s.description} ${s.slug}`.toLowerCase().replace(/ё/g, "е").includes(q),
-  );
+  return skills.filter((s) => `${s.name} ${s.description} ${s.slug}`.toLowerCase().replace(/ё/g, "е").includes(q));
 }
 
 /** Sample skills used only in the browser QA showcase when Tauri is absent. */

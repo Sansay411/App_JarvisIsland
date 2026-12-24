@@ -5,8 +5,8 @@
 // (a long job done → stars, cancelled → sad, a failed step → a squint), the
 // stopwatch and the voice session; each clears itself.
 
-import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import type { AgentEvent } from "../lib/agent-types";
 
 export type Emote =
@@ -310,11 +310,14 @@ export async function startEmoteFeed() {
   });
   await listen<AgentEvent>("agent:event", (e) => onAgent(e.payload));
   // Started from zero (not a lap mark): a determined nod.
-  await listen<{ running: boolean; accumulatedMs: number; startedAt: string | null; laps: number[] }>("stopwatch:changed", (e) => {
-    const s = e.payload;
-    const fresh = s.startedAt && Date.now() - Date.parse(s.startedAt) < 1500;
-    if (s.running && s.accumulatedMs === 0 && s.laps.length === 0 && fresh) emote("determined");
-  });
+  await listen<{ running: boolean; accumulatedMs: number; startedAt: string | null; laps: number[] }>(
+    "stopwatch:changed",
+    (e) => {
+      const s = e.payload;
+      const fresh = s.startedAt && Date.now() - Date.parse(s.startedAt) < 1500;
+      if (s.running && s.accumulatedMs === 0 && s.laps.length === 0 && fresh) emote("determined");
+    },
+  );
   let timers = -1;
   await listen<{ kind: string; firedAt: string | null }[]>("reminders:changed", (e) => {
     const n = e.payload.filter((r) => r.kind === "timer" && !r.firedAt).length;

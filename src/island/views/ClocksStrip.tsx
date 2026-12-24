@@ -1,9 +1,9 @@
 // Running timers and the stopwatch in the opened island: big digits, a bar
 // that drains, and the buttons you reach for («+1 мин», pause, lap).
 
-import { Icon } from "../../ui/Icon";
-import { reminderDone, reminderExtend, useTimers, type Reminder } from "../../store/reminders";
+import { type Reminder, reminderDone, reminderExtend, useTimers } from "../../store/reminders";
 import { clock, elapsedMs, stopwatchAction, useStopwatch, useTick } from "../../store/stopwatch";
+import { Icon } from "../../ui/Icon";
 
 /** Rows the strip takes (the island grows by 30px for each). */
 export function useClockRows(): number {
@@ -26,10 +26,15 @@ function TimerRow({ t }: { t: Reminder }) {
         <span style={{ transform: `scaleX(${left / total})` }} />
       </span>
       <span className="clock-label">{t.text || "Таймер"}</span>
-      <button className="clock-btn" aria-label="Добавить минуту" onClick={() => void reminderExtend(t.id, 60)}>
+      <button
+        type="button"
+        className="clock-btn"
+        aria-label="Добавить минуту"
+        onClick={() => void reminderExtend(t.id, 60)}
+      >
         +1 мин
       </button>
-      <button className="icon-btn" aria-label="Отменить таймер" onClick={() => void reminderDone(t.id)}>
+      <button type="button" className="icon-btn" aria-label="Отменить таймер" onClick={() => void reminderDone(t.id)}>
         <Icon name="close" size={12} />
       </button>
     </div>
@@ -47,17 +52,21 @@ function StopwatchRow() {
       <span className="clock-dot" aria-hidden="true" />
       <span className="clock-digits">{clock(ms, true)}</span>
       <span className="clock-label">
-        {s.laps.length ? `Круг ${s.laps.length + 1} · ${clock(lastLap ?? 0, true)}` : s.running ? "Секундомер" : "На паузе"}
+        {s.laps.length
+          ? `Круг ${s.laps.length + 1} · ${clock(lastLap ?? 0, true)}`
+          : s.running
+            ? "Секундомер"
+            : "На паузе"}
       </span>
-      <button className="clock-btn" onClick={() => void stopwatchAction(s.running ? "pause" : "start")}>
+      <button type="button" className="clock-btn" onClick={() => void stopwatchAction(s.running ? "pause" : "start")}>
         {s.running ? "Пауза" : "Дальше"}
       </button>
       {s.running ? (
-        <button className="clock-btn" onClick={() => void stopwatchAction("lap")}>
+        <button type="button" className="clock-btn" onClick={() => void stopwatchAction("lap")}>
           Круг
         </button>
       ) : (
-        <button className="clock-btn" onClick={() => void stopwatchAction("reset")}>
+        <button type="button" className="clock-btn" onClick={() => void stopwatchAction("reset")}>
           Сброс
         </button>
       )}

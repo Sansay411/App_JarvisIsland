@@ -3,19 +3,19 @@
 // Explorer or any window; the big tile on the right sends the chosen file to
 // Telegram «Избранное». Everything animates once per event, never in idle.
 
-import { useRef, useState, type FormEvent, type PointerEvent as RPointerEvent, type WheelEvent } from "react";
-import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
+import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
+import { type FormEvent, type PointerEvent as RPointerEvent, useRef, useState, type WheelEvent } from "react";
 import { ipc, isTauri } from "../../lib/ipc";
-import { useAgent } from "../../store/agent";
-import { islandInputHandlers, useIsland } from "../../store/island";
-import { useHub } from "../../store/hub";
 import type { ShelfItem } from "../../lib/types";
+import { useAgent } from "../../store/agent";
+import { runFileAction, showFiles } from "../../store/files";
+import { useHub } from "../../store/hub";
+import { islandInputHandlers, useIsland } from "../../store/island";
+import { Icon } from "../../ui/Icon";
+import { beginDragOut, endDragOut, rowCapturesWheel } from "../dragGuard";
 import { middleTruncate } from "../motion";
 import { useShelfThumb } from "../shelfThumbs";
-import { beginDragOut, endDragOut, rowCapturesWheel } from "../dragGuard";
-import { runFileAction, showFiles } from "../../store/files";
 
 const TILE_SPRING = { type: "spring", stiffness: 520, damping: 34 } as const;
 
@@ -116,11 +116,7 @@ function ShelfTile({
       data-exists={String(!missing)}
       className={`shelf-tile is-${item.kind}${thumb ? " has-thumb" : ""}${missing ? " is-missing" : ""}${selected ? " is-selected" : ""}`}
       initial={
-        reduced
-          ? { opacity: 0 }
-          : fresh
-            ? { opacity: 0, y: -36, scale: 0.92 }
-            : { opacity: 0, y: 12, scale: 0.88 }
+        reduced ? { opacity: 0 } : fresh ? { opacity: 0, y: -36, scale: 0.92 } : { opacity: 0, y: 12, scale: 0.88 }
       }
       animate={{
         opacity: missing ? 0.45 : 1,
@@ -137,14 +133,19 @@ function ShelfTile({
       title={item.value}
       onClick={onSelect}
       onDoubleClick={() => {
-        if (item.kind === "file" && !missing && isTauri()) void invoke("files_action", { paths: [item.value], action: "open" });
+        if (item.kind === "file" && !missing && isTauri())
+          void invoke("files_action", { paths: [item.value], action: "open" });
       }}
       onPointerDown={drag.onPointerDown}
       onPointerMove={drag.onPointerMove}
       onPointerUp={drag.onPointerUp}
     >
       {selected && (
-        <motion.span layoutId="shelf-sel" className="shelf-tile-sel" transition={{ type: "spring", stiffness: 500, damping: 36 }} />
+        <motion.span
+          layoutId="shelf-sel"
+          className="shelf-tile-sel"
+          transition={{ type: "spring", stiffness: 500, damping: 36 }}
+        />
       )}
       <div className="shelf-tile-face">
         {thumb ? (
@@ -231,7 +232,11 @@ function TelegramTile({ target }: { target: ShelfItem | null }) {
     setRipple((n) => n + 1);
     if (!reduced && scope.current) {
       // The plane takes off up-right, then the file card takes over.
-      await animate(scope.current, { x: 46, y: -40, rotate: -18, opacity: 0, scale: 0.7 }, { duration: 0.34, ease: [0.5, 0, 0.75, 0] });
+      await animate(
+        scope.current,
+        { x: 46, y: -40, rotate: -18, opacity: 0, scale: 0.7 },
+        { duration: 0.34, ease: [0.5, 0, 0.75, 0] },
+      );
       void animate(scope.current, { x: 0, y: 0, rotate: 0, opacity: 1, scale: 1 }, { duration: 0 });
     }
     void showFiles(paths).then(() => runFileAction("telegram", paths));
@@ -269,7 +274,9 @@ function TelegramTile({ target }: { target: ShelfItem | null }) {
         </motion.span>
       </span>
       <strong>В Telegram</strong>
-      <span className="shelf-send-caption">{target && target.kind === "file" ? middleTruncate(target.label, 18) : "Нет файла"}</span>
+      <span className="shelf-send-caption">
+        {target && target.kind === "file" ? middleTruncate(target.label, 18) : "Нет файла"}
+      </span>
     </motion.button>
   );
 }
@@ -287,8 +294,7 @@ export function TrayDeck() {
   const inputProps = islandInputHandlers();
 
   // The Telegram tile sends the chosen tile, or the newest existing file.
-  const selected =
-    shelf.find((i) => i.id === selectedId) ?? shelf.find((i) => i.kind === "file" && i.exists) ?? null;
+  const selected = shelf.find((i) => i.id === selectedId) ?? shelf.find((i) => i.kind === "file" && i.exists) ?? null;
 
   const onAddText = async (e: FormEvent) => {
     e.preventDefault();

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "../settings/SettingsApp";
 import {
-  ONBOARDING_VERSION,
   answersFromSettings,
   applyOnboardingToSettings,
   buildMemoryFacts,
   mapGoalsToMentorTracks,
-  shouldAutoOpenOnboarding,
+  ONBOARDING_VERSION,
   type OnboardingAnswers,
+  shouldAutoOpenOnboarding,
 } from "./onboarding";
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
@@ -28,21 +28,36 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
       outputDevice: "",
       duckMedia: true,
       cloudStt: true,
-    circleToAsk: true,
-    micGainMode: "auto",
-    micGainDb: 0,
-    noiseSuppression: "auto",
+      circleToAsk: true,
+      micGainMode: "auto",
+      micGainDb: 0,
+      noiseSuppression: "auto",
     },
     appearance: { skin: "amber" },
     persona: { userName: "", address: "ty", style: "witty", humor: 65 },
     shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
     privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: false },
     clipboard: { enabled: true, maxItems: 100, keepDays: 7, skipSecrets: true, ignoredApps: [] },
-    agent: { maxSteps: 24, confirmModerate: true, fullControl: false, virtualCursor: true, projectRoots: [], learnSkills: true, selfLearning: true },
+    agent: {
+      maxSteps: 24,
+      confirmModerate: true,
+      fullControl: false,
+      virtualCursor: true,
+      projectRoots: [],
+      learnSkills: true,
+      selfLearning: true,
+    },
     launchAtStartup: false,
     reduceMotion: false,
     updates: { autoCheck: true },
-    planner: { workStart: "09:00", workEnd: "18:00", dayStartHour: 8, googleClientId: "", googleCalendarId: "primary", islandRemind: 10 },
+    planner: {
+      workStart: "09:00",
+      workEnd: "18:00",
+      dayStartHour: 8,
+      googleClientId: "",
+      googleCalendarId: "primary",
+      islandRemind: 10,
+    },
     mentor: {
       guard: true,
       shortMinutes: 10,
@@ -56,7 +71,15 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
       nightTo: "",
       ifThen: "",
     },
-    telegram: { enabled: true, chatId: 0, botUsername: "", morning: "08:30", evening: "21:30", remindBefore: 10, agent: true },
+    telegram: {
+      enabled: true,
+      chatId: 0,
+      botUsername: "",
+      morning: "08:30",
+      evening: "21:30",
+      remindBefore: 10,
+      agent: true,
+    },
     onboarding: { done: false, version: 0, dismissedCount: 0 },
     ...overrides,
   };
@@ -73,15 +96,33 @@ describe("shouldAutoOpenOnboarding", () => {
   });
 
   it("asks again up to 3 dismissals, then stops", () => {
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 1 } }), 0)).toBe(true);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 2 } }), 0)).toBe(true);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 3 } }), 0)).toBe(false);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 5 } }), 0)).toBe(false);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 1 } }), 0),
+    ).toBe(true);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 2 } }), 0),
+    ).toBe(true);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 3 } }), 0),
+    ).toBe(false);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 5 } }), 0),
+    ).toBe(false);
   });
 
   it("treats existing persona name or memories as already onboarded", () => {
-    expect(shouldAutoOpenOnboarding(makeSettings({ persona: { userName: "Мария", address: "vy", style: "warm", humor: 65 } }), 0)).toBe(false);
-    expect(shouldAutoOpenOnboarding(makeSettings({ persona: { userName: "   ", address: "ty", style: "witty", humor: 65 } }), 0)).toBe(true);
+    expect(
+      shouldAutoOpenOnboarding(
+        makeSettings({ persona: { userName: "Мария", address: "vy", style: "warm", humor: 65 } }),
+        0,
+      ),
+    ).toBe(false);
+    expect(
+      shouldAutoOpenOnboarding(
+        makeSettings({ persona: { userName: "   ", address: "ty", style: "witty", humor: 65 } }),
+        0,
+      ),
+    ).toBe(true);
     expect(shouldAutoOpenOnboarding(makeSettings(), 2)).toBe(false);
   });
 });
@@ -113,20 +154,26 @@ describe("buildMemoryFacts", () => {
 
   it("handles verb-led study details and work/projects/other occupations", () => {
     expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "study", occupationDetail: "изучает системное программирование." }, new Set([3, 4])),
+      buildMemoryFacts(
+        { ...baseAnswers, occupation: "study", occupationDetail: "изучает системное программирование." },
+        new Set([3, 4]),
+      ),
     ).toEqual(["Пользователь — студент, изучает системное программирование"]);
 
     expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "work", occupationDetail: "дизайнер интерфейсов" }, new Set([3, 4])),
+      buildMemoryFacts(
+        { ...baseAnswers, occupation: "work", occupationDetail: "дизайнер интерфейсов" },
+        new Set([3, 4]),
+      ),
     ).toEqual(["Пользователь работает: дизайнер интерфейсов"]);
 
-    expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "projects", occupationDetail: "" }, new Set([3, 4])),
-    ).toEqual(["Пользователь занимается своими проектами"]);
+    expect(buildMemoryFacts({ ...baseAnswers, occupation: "projects", occupationDetail: "" }, new Set([3, 4]))).toEqual(
+      ["Пользователь занимается своими проектами"],
+    );
 
-    expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "other", occupationDetail: "" }, new Set([3, 4])),
-    ).toEqual([]);
+    expect(buildMemoryFacts({ ...baseAnswers, occupation: "other", occupationDetail: "" }, new Set([3, 4]))).toEqual(
+      [],
+    );
   });
 
   it("saves nothing for skipped steps or empty rhythm fields", () => {

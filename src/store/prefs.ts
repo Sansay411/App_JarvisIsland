@@ -1,10 +1,10 @@
 // UI-relevant preferences mirrored from native settings.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { hasTauri, workspaceIpc } from "../lib/workspace-ipc";
+import { create } from "zustand";
 import { DEFAULT_SKIN, normalizeSkin, type SkinId } from "../island/skins/types";
+import { hasTauri, workspaceIpc } from "../lib/workspace-ipc";
 
 export interface Prefs {
   reduceMotion: boolean;

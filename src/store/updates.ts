@@ -1,8 +1,8 @@
 // New versions of JARVIS (native `updater`): the island shows a card once per
 // version, Settings → Основное always shows the state.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
 import { errorMessage, isTauri, on } from "../lib/ipc";
 
 export interface UpdateInfo {

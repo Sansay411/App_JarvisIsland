@@ -4,7 +4,13 @@
 import type { CSSProperties } from "react";
 
 const paths = {
-  play: <path d="M7 4.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L8.2 4.1a.8.8 0 0 0-1.2.7Z" fill="currentColor" stroke="none" />,
+  play: (
+    <path
+      d="M7 4.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L8.2 4.1a.8.8 0 0 0-1.2.7Z"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
   pause: (
     <>
       <rect x="5.5" y="4.5" width="3" height="11" rx="1.1" fill="currentColor" stroke="none" />
@@ -13,13 +19,21 @@ const paths = {
   ),
   next: (
     <>
-      <path d="M4.5 5.6v8.8a.7.7 0 0 0 1.1.6l6.4-4.4a.7.7 0 0 0 0-1.2L5.6 5a.7.7 0 0 0-1.1.6Z" fill="currentColor" stroke="none" />
+      <path
+        d="M4.5 5.6v8.8a.7.7 0 0 0 1.1.6l6.4-4.4a.7.7 0 0 0 0-1.2L5.6 5a.7.7 0 0 0-1.1.6Z"
+        fill="currentColor"
+        stroke="none"
+      />
       <rect x="13.5" y="5" width="2.2" height="10" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
   previous: (
     <>
-      <path d="M15.5 5.6v8.8a.7.7 0 0 1-1.1.6L8 10.6a.7.7 0 0 1 0-1.2L14.4 5a.7.7 0 0 1 1.1.6Z" fill="currentColor" stroke="none" />
+      <path
+        d="M15.5 5.6v8.8a.7.7 0 0 1-1.1.6L8 10.6a.7.7 0 0 1 0-1.2L14.4 5a.7.7 0 0 1 1.1.6Z"
+        fill="currentColor"
+        stroke="none"
+      />
       <rect x="4.3" y="5" width="2.2" height="10" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
@@ -57,14 +71,18 @@ const paths = {
     </>
   ),
   stop: <rect x="5.5" y="5.5" width="9" height="9" rx="2" fill="currentColor" stroke="none" />,
-  attach: <path d="m15.6 9.6-5.3 5.3a3.7 3.7 0 0 1-5.2-5.2l5.6-5.6a2.4 2.4 0 0 1 3.4 3.4l-5.5 5.5a1.1 1.1 0 0 1-1.6-1.6l5-5" />,
+  attach: (
+    <path d="m15.6 9.6-5.3 5.3a3.7 3.7 0 0 1-5.2-5.2l5.6-5.6a2.4 2.4 0 0 1 3.4 3.4l-5.5 5.5a1.1 1.1 0 0 1-1.6-1.6l5-5" />
+  ),
   area: (
     <>
       <path d="M3.5 7V4.5a1 1 0 0 1 1-1H7M13 3.5h2.5a1 1 0 0 1 1 1V7M16.5 13v2.5a1 1 0 0 1-1 1H13M7 16.5H4.5a1 1 0 0 1-1-1V13" />
       <rect x="6.6" y="6.6" width="6.8" height="6.8" rx="1.2" />
     </>
   ),
-  chat: <path d="M10 3.5c3.9 0 6.5 2.6 6.5 5.8S13.9 15 10 15c-.9 0-1.7-.1-2.5-.4L4 16l.9-2.8c-.9-1-1.4-2.3-1.4-3.9C3.5 6.1 6.1 3.5 10 3.5Z" />,
+  chat: (
+    <path d="M10 3.5c3.9 0 6.5 2.6 6.5 5.8S13.9 15 10 15c-.9 0-1.7-.1-2.5-.4L4 16l.9-2.8c-.9-1-1.4-2.3-1.4-3.9C3.5 6.1 6.1 3.5 10 3.5Z" />
+  ),
   collapse: <path d="m5.5 12.5 4.5-4.5 4.5 4.5" />,
   close: <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />,
   check: <path d="m4.8 10.4 3.4 3.3 7-7.4" />,
@@ -144,7 +162,9 @@ const paths = {
       <path d="M10 10.6v5.6" />
     </>
   ),
-  trash: <path d="M4.5 6h11M8 6V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M5.8 6l.7 9.2a1.2 1.2 0 0 0 1.2 1.1h4.6a1.2 1.2 0 0 0 1.2-1.1L14.2 6M8.6 9v4.2M11.4 9v4.2" />,
+  trash: (
+    <path d="M4.5 6h11M8 6V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M5.8 6l.7 9.2a1.2 1.2 0 0 0 1.2 1.1h4.6a1.2 1.2 0 0 0 1.2-1.1L14.2 6M8.6 9v4.2M11.4 9v4.2" />
+  ),
   nook: (
     <>
       <path d="M5.2 16.5h9.6M7.6 16.5 9 11.2M12.8 4.4 7.4 7.8l3.8 3.8 3.4-5.4a1.2 1.2 0 0 0-1.8-1.8Z" />
@@ -183,7 +203,9 @@ const paths = {
       <path d="M13.4 7.5a3.5 3.5 0 0 1 0 5" />
     </>
   ),
-  folder: <path d="M3.2 6a1.6 1.6 0 0 1 1.6-1.6h3.4l1.6 1.8h5.4A1.6 1.6 0 0 1 16.8 7.8v6.6a1.6 1.6 0 0 1-1.6 1.6H4.8a1.6 1.6 0 0 1-1.6-1.6Z" />,
+  folder: (
+    <path d="M3.2 6a1.6 1.6 0 0 1 1.6-1.6h3.4l1.6 1.8h5.4A1.6 1.6 0 0 1 16.8 7.8v6.6a1.6 1.6 0 0 1-1.6 1.6H4.8a1.6 1.6 0 0 1-1.6-1.6Z" />
+  ),
   copy: (
     <>
       <rect x="7" y="7" width="9.2" height="9.2" rx="1.8" />
@@ -334,7 +356,9 @@ const paths = {
       <path d="M10 5.6v10.6" />
     </>
   ),
-  heart: <path d="M10 16.5C6.2 14 3.5 11.4 3.5 8.2A3.2 3.2 0 0 1 6.7 5c1.4 0 2.6.8 3.3 2 .7-1.2 1.9-2 3.3-2a3.2 3.2 0 0 1 3.2 3.2c0 3.2-2.7 5.8-6.5 8.3Z" />,
+  heart: (
+    <path d="M10 16.5C6.2 14 3.5 11.4 3.5 8.2A3.2 3.2 0 0 1 6.7 5c1.4 0 2.6.8 3.3 2 .7-1.2 1.9-2 3.3-2a3.2 3.2 0 0 1 3.2 3.2c0 3.2-2.7 5.8-6.5 8.3Z" />
+  ),
   restart: (
     <>
       <path d="M15.8 11a6 6 0 1 1-1.7-5.2" />
@@ -364,7 +388,17 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
-export function Icon({ name, size = 18, style, className }: { name: IconName; size?: number; style?: CSSProperties; className?: string }) {
+export function Icon({
+  name,
+  size = 18,
+  style,
+  className,
+}: {
+  name: IconName;
+  size?: number;
+  style?: CSSProperties;
+  className?: string;
+}) {
   return (
     <svg
       width={size}

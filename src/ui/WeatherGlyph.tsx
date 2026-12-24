@@ -2,6 +2,7 @@
 // the only coloured part (amber, like everything alive on the island);
 // clouds, rain and snow stay in the text colour.
 
+import type { ReactNode } from "react";
 import type { WeatherKind } from "../store/weather";
 
 const SUN = "#ffb23f";
@@ -22,8 +23,16 @@ function Sun({ small = false }: { small?: boolean }) {
 const CLOUD = "M6 15.5h8.2a3.3 3.3 0 0 0 .4-6.57A4.6 4.6 0 0 0 5.8 8.4 3.6 3.6 0 0 0 6 15.5Z";
 const CLOUD_HIGH = "M6 12.5h8.2a3.3 3.3 0 0 0 .4-6.57A4.6 4.6 0 0 0 5.8 5.4 3.6 3.6 0 0 0 6 12.5Z";
 
-export function WeatherGlyph({ kind, night = false, size = 20 }: { kind: WeatherKind; night?: boolean; size?: number }) {
-  let body;
+export function WeatherGlyph({
+  kind,
+  night = false,
+  size = 20,
+}: {
+  kind: WeatherKind;
+  night?: boolean;
+  size?: number;
+}) {
+  let body: ReactNode;
   switch (kind) {
     case "clear":
       body = night ? <path d="M14.6 12.4A6 6 0 0 1 7.6 5.4a6 6 0 1 0 7 7Z" /> : <Sun />;
@@ -67,7 +76,17 @@ export function WeatherGlyph({ kind, night = false, size = 20 }: { kind: Weather
       body = <path d={CLOUD} />;
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       {body}
     </svg>
   );

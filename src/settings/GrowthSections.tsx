@@ -3,11 +3,11 @@
 // (working day and Google Calendar sync with the user's own OAuth client)
 // and «Telegram» (the user's own bot: token, binding, schedule).
 
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 import { errorMessage, isTauri } from "../lib/ipc";
-import { ClearableTimeInput, ClampedNumberInput, Group, ListTextarea, Row, Switch } from "./controls";
+import { ClampedNumberInput, ClearableTimeInput, Group, ListTextarea, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
 
 type Tone = "ok" | "error" | "info";
@@ -32,22 +32,37 @@ export function MentorSection({ draft, set }: Props) {
   return (
     <>
       <Group title="Короткие видео">
-        <Row label="Следить за короткими видео" hint="TikTok, YouTube Shorts, Reels и VK Клипы в браузере и приложении TikTok. Когда минуты кончаются, Джарвис закрывает вкладку и предлагает замену.">
+        <Row
+          label="Следить за короткими видео"
+          hint="TikTok, YouTube Shorts, Reels и VK Клипы в браузере и приложении TikTok. Когда минуты кончаются, Джарвис закрывает вкладку и предлагает замену."
+        >
           <Switch label="Следить за короткими видео" checked={m.guard} onChange={(v) => put({ guard: v })} />
         </Row>
         <Row label="Минут коротких видео в день">
           <ClampedNumberInput min={0} max={240} value={m.shortMinutes} onChange={(v) => put({ shortMinutes: v })} />
         </Row>
-        <Row label="Минут YouTube в день" hint="Учебные ролики не считаются: по словам в названии или после «Это была учёба».">
+        <Row
+          label="Минут YouTube в день"
+          hint="Учебные ролики не считаются: по словам в названии или после «Это была учёба»."
+        >
           <ClampedNumberInput min={0} max={480} value={m.youtubeMinutes} onChange={(v) => put({ youtubeMinutes: v })} />
         </Row>
-        <Row label="Польза добавляет минуты" hint="Лента, игра, разминка и фокус дают ещё до 20 минут в день: сначала полезное, потом приятное.">
+        <Row
+          label="Польза добавляет минуты"
+          hint="Лента, игра, разминка и фокус дают ещё до 20 минут в день: сначала полезное, потом приятное."
+        >
           <Switch label="Польза добавляет минуты" checked={m.earn} onChange={(v) => put({ earn: v })} />
         </Row>
-        <Row label="Строго во время фокуса" hint="Пока идёт фокус или блок «Работа», «Учёба», «Проекты» в календаре, короткие видео закрываются сразу.">
+        <Row
+          label="Строго во время фокуса"
+          hint="Пока идёт фокус или блок «Работа», «Учёба», «Проекты» в календаре, короткие видео закрываются сразу."
+        >
           <Switch label="Строго во время фокуса" checked={m.strictFocus} onChange={(v) => put({ strictFocus: v })} />
         </Row>
-        <Row label="Тихие часы" hint="Ночью лента крадёт сон. В эти часы короткие видео закрываются сразу. Пусто — выключено.">
+        <Row
+          label="Тихие часы"
+          hint="Ночью лента крадёт сон. В эти часы короткие видео закрываются сразу. Пусто — выключено."
+        >
           <span className="row-pair">
             <ClearableTimeInput value={m.nightFrom} ariaLabel="С" onChange={(v) => put({ nightFrom: v })} />
             <span>—</span>
@@ -65,18 +80,37 @@ export function MentorSection({ draft, set }: Props) {
             <Switch
               label={t.label}
               checked={m.tracks.includes(t.id)}
-              onChange={(v) => put({ tracks: v ? [...m.tracks.filter((x) => x !== t.id), t.id] : m.tracks.filter((x) => x !== t.id) })}
+              onChange={(v) =>
+                put({ tracks: v ? [...m.tracks.filter((x) => x !== t.id), t.id] : m.tracks.filter((x) => x !== t.id) })
+              }
             />
           </Row>
         ))}
       </Group>
 
       <Group title="Мой план на момент тяги">
-        <Row label="Если потянет в ленту, то я…" hint="Свой план «если — то» срабатывает намного чаще простого намерения. Джарвис покажет его, когда закроет ленту." wide>
-          <input value={m.ifThen} placeholder="сделаю 20 приседаний и одну карточку английского" onChange={(e) => put({ ifThen: e.target.value })} />
+        <Row
+          label="Если потянет в ленту, то я…"
+          hint="Свой план «если — то» срабатывает намного чаще простого намерения. Джарвис покажет его, когда закроет ленту."
+          wide
+        >
+          <input
+            value={m.ifThen}
+            placeholder="сделаю 20 приседаний и одну карточку английского"
+            onChange={(e) => put({ ifThen: e.target.value })}
+          />
         </Row>
-        <Row label="Слова учебных видео" hint="Через запятую. Ролик с таким словом в названии не тратит минуты YouTube." wide>
-          <ListTextarea rows={3} values={m.learningWords} separator="," onChange={(learningWords) => put({ learningWords })} />
+        <Row
+          label="Слова учебных видео"
+          hint="Через запятую. Ролик с таким словом в названии не тратит минуты YouTube."
+          wide
+        >
+          <ListTextarea
+            rows={3}
+            values={m.learningWords}
+            separator=","
+            onChange={(learningWords) => put({ learningWords })}
+          />
         </Row>
       </Group>
     </>
@@ -145,15 +179,31 @@ export function CalendarSection({ draft, set, notify }: Props) {
       <Group title="Планировщик">
         <Row label="Рабочий день" hint="«Спланировать день» ставит глубокую работу и учёбу внутрь него.">
           <span className="row-pair">
-            <input type="time" value={p.workStart} onChange={(e) => put({ workStart: e.target.value })} aria-label="Начало" />
+            <input
+              type="time"
+              value={p.workStart}
+              onChange={(e) => put({ workStart: e.target.value })}
+              aria-label="Начало"
+            />
             <span>—</span>
-            <input type="time" value={p.workEnd} onChange={(e) => put({ workEnd: e.target.value })} aria-label="Конец" />
+            <input
+              type="time"
+              value={p.workEnd}
+              onChange={(e) => put({ workEnd: e.target.value })}
+              aria-label="Конец"
+            />
           </span>
         </Row>
-        <Row label="Напоминать на острове за, мин" hint="Остров откроется с событием и кнопкой «Фокус», а в компактном виде покажет обратный отсчёт. 0 — не напоминать.">
+        <Row
+          label="Напоминать на острове за, мин"
+          hint="Остров откроется с событием и кнопкой «Фокус», а в компактном виде покажет обратный отсчёт. 0 — не напоминать."
+        >
           <ClampedNumberInput min={0} max={60} value={p.islandRemind} onChange={(v) => put({ islandRemind: v })} />
         </Row>
-        <Row label="Окно календаря" hint="Как в Google: неделя, день, месяц, перетаскивание и растягивание событий. Клавиши T, D, W, M, C.">
+        <Row
+          label="Окно календаря"
+          hint="Как в Google: неделя, день, месяц, перетаскивание и растягивание событий. Клавиши T, D, W, M, C."
+        >
           <button
             type="button"
             className="btn"
@@ -187,10 +237,20 @@ export function CalendarSection({ draft, set, notify }: Props) {
         >
           {st?.connected ? (
             <span className="row-pair">
-              <button type="button" className="btn" disabled={busy} onClick={() => void run("planner_google_sync", {}, "Синхронизировано")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void run("planner_google_sync", {}, "Синхронизировано")}
+              >
                 {busy || st.syncing ? "Синхронизация…" : "Синхронизировать"}
               </button>
-              <button type="button" className="btn" disabled={busy} onClick={() => void run("planner_google_disconnect", {}, "Google Календарь отключён")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void run("planner_google_disconnect", {}, "Google Календарь отключён")}
+              >
                 Отключить
               </button>
             </span>
@@ -199,13 +259,46 @@ export function CalendarSection({ draft, set, notify }: Props) {
         {!st?.connected && (
           <>
             <Row label="Client ID" wide>
-              <input className="mono" value={clientId} spellCheck={false} placeholder="123…apps.googleusercontent.com" onChange={(e) => setClientId(e.target.value.trim())} />
+              <input
+                className="mono"
+                value={clientId}
+                spellCheck={false}
+                placeholder="123…apps.googleusercontent.com"
+                onChange={(e) => setClientId(e.target.value.trim())}
+              />
             </Row>
-            <Row label="Client secret" hint={st?.hasSecret ? "Сохранён в хранилище ключей Windows. Оставьте пустым, чтобы не менять." : undefined} wide>
-              <input className="mono" type="password" value={secret} spellCheck={false} placeholder={st?.hasSecret ? "••••••••" : "GOCSPX-…"} onChange={(e) => setSecret(e.target.value.trim())} />
+            <Row
+              label="Client secret"
+              hint={
+                st?.hasSecret ? "Сохранён в хранилище ключей Windows. Оставьте пустым, чтобы не менять." : undefined
+              }
+              wide
+            >
+              <input
+                className="mono"
+                type="password"
+                value={secret}
+                spellCheck={false}
+                placeholder={st?.hasSecret ? "••••••••" : "GOCSPX-…"}
+                onChange={(e) => setSecret(e.target.value.trim())}
+              />
             </Row>
-            <Row label="Войти через Google" hint={st?.connecting ? "Откройте браузер и подтвердите доступ…" : "Откроется браузер: выберите аккаунт и разрешите доступ к календарю."}>
-              <button type="button" className="btn btn-solid" disabled={busy || !clientId} onClick={() => void run("planner_google_connect", { clientId, clientSecret: secret }, "Google Календарь подключён")}>
+            <Row
+              label="Войти через Google"
+              hint={
+                st?.connecting
+                  ? "Откройте браузер и подтвердите доступ…"
+                  : "Откроется браузер: выберите аккаунт и разрешите доступ к календарю."
+              }
+            >
+              <button
+                type="button"
+                className="btn btn-solid"
+                disabled={busy || !clientId}
+                onClick={() =>
+                  void run("planner_google_connect", { clientId, clientSecret: secret }, "Google Календарь подключён")
+                }
+              >
                 {busy ? "Жду браузер…" : "Подключить"}
               </button>
             </Row>
@@ -215,9 +308,16 @@ export function CalendarSection({ draft, set, notify }: Props) {
                 <li>
                   Откройте <span className="mono">console.cloud.google.com</span> и создайте проект.
                 </li>
-                <li>«APIs & Services» → «Library» → включите <b>Google Calendar API</b>.</li>
-                <li>«OAuth consent screen»: тип External, добавьте свою почту в Test users. Чтобы доступ не истекал через 7 дней, нажмите «Publish app».</li>
-                <li>«Credentials» → «Create credentials» → «OAuth client ID» → тип <b>Desktop app</b>.</li>
+                <li>
+                  «APIs & Services» → «Library» → включите <b>Google Calendar API</b>.
+                </li>
+                <li>
+                  «OAuth consent screen»: тип External, добавьте свою почту в Test users. Чтобы доступ не истекал через
+                  7 дней, нажмите «Publish app».
+                </li>
+                <li>
+                  «Credentials» → «Create credentials» → «OAuth client ID» → тип <b>Desktop app</b>.
+                </li>
                 <li>Скопируйте Client ID и Client secret сюда и нажмите «Подключить».</li>
               </ol>
             </div>
@@ -296,7 +396,12 @@ export function TelegramSection({ draft, set, notify }: Props) {
           }
         >
           {st?.hasToken && (
-            <button type="button" className="btn" disabled={busy} onClick={() => void run("telegram_set_token", { token: "" }, "Токен удалён")}>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void run("telegram_set_token", { token: "" }, "Токен удалён")}
+            >
               Удалить токен
             </button>
           )}
@@ -304,7 +409,14 @@ export function TelegramSection({ draft, set, notify }: Props) {
         {!st?.hasToken && (
           <Row label="Токен от @BotFather" hint="Хранится в диспетчере учётных данных Windows." wide>
             <span className="row-pair is-grow">
-              <input className="mono" type="password" value={token} spellCheck={false} placeholder="123456789:AA…" onChange={(e) => setToken(e.target.value.trim())} />
+              <input
+                className="mono"
+                type="password"
+                value={token}
+                spellCheck={false}
+                placeholder="123456789:AA…"
+                onChange={(e) => setToken(e.target.value.trim())}
+              />
               <button
                 type="button"
                 className="btn btn-solid"
@@ -322,10 +434,19 @@ export function TelegramSection({ draft, set, notify }: Props) {
         {st?.hasToken && (
           <Row
             label={st.bound ? "Свой чат привязан" : "Привязать свой чат"}
-            hint={st.link ? "Откройте ссылку на телефоне и нажмите «Start». Ссылка одноразовая." : `Бот отвечает только одному чату — ${vy ? "вашему" : "твоему"}.`}
+            hint={
+              st.link
+                ? "Откройте ссылку на телефоне и нажмите «Start». Ссылка одноразовая."
+                : `Бот отвечает только одному чату — ${vy ? "вашему" : "твоему"}.`
+            }
           >
             {st.bound ? (
-              <button type="button" className="btn" disabled={busy} onClick={() => void run("telegram_unbind", {}, "Чат отвязан")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void run("telegram_unbind", {}, "Чат отвязан")}
+              >
                 Отвязать
               </button>
             ) : st.link ? (
@@ -342,16 +463,30 @@ export function TelegramSection({ draft, set, notify }: Props) {
         <Row label="Бот включён">
           <Switch label="Бот включён" checked={t.enabled} onChange={(v) => put({ enabled: v })} />
         </Row>
-        <Row label="Утренний план" hint={`План дня, задачи и ${vy ? "ваш" : "твой"} план «если — то». Пусто — не присылать.`}>
-          <ClearableTimeInput value={t.morning} ariaLabel="Время утреннего плана" onChange={(v) => put({ morning: v })} />
+        <Row
+          label="Утренний план"
+          hint={`План дня, задачи и ${vy ? "ваш" : "твой"} план «если — то». Пусто — не присылать.`}
+        >
+          <ClearableTimeInput
+            value={t.morning}
+            ariaLabel="Время утреннего плана"
+            onChange={(v) => put({ morning: v })}
+          />
         </Row>
         <Row label="Вечерний итог" hint="Статистика дня и итог из трёх вопросов. Пусто — не присылать.">
-          <ClearableTimeInput value={t.evening} ariaLabel="Время вечернего итога" onChange={(v) => put({ evening: v })} />
+          <ClearableTimeInput
+            value={t.evening}
+            ariaLabel="Время вечернего итога"
+            onChange={(v) => put({ evening: v })}
+          />
         </Row>
         <Row label="Напоминать о событии за, мин" hint="0 — не напоминать. С кнопкой «Начать фокус на компьютере».">
           <ClampedNumberInput min={0} max={120} value={t.remindBefore} onChange={(v) => put({ remindBefore: v })} />
         </Row>
-        <Row label="Просьбы Джарвису с телефона" hint="Обычное сообщение боту — задача Джарвису на компьютере. Всё, что что-то меняет, ждёт подтверждения на компьютере.">
+        <Row
+          label="Просьбы Джарвису с телефона"
+          hint="Обычное сообщение боту — задача Джарвису на компьютере. Всё, что что-то меняет, ждёт подтверждения на компьютере."
+        >
           <Switch label="Просьбы с телефона" checked={t.agent} onChange={(v) => put({ agent: v })} />
         </Row>
       </Group>

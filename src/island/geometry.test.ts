@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { dimsFor, notchLayout, NOTCH_WINGS, shapeRect, shellReady, type DimsContext, type NotchGeometry } from "./geometry";
+import {
+  type DimsContext,
+  dimsFor,
+  NOTCH_WINGS,
+  type NotchGeometry,
+  notchLayout,
+  shapeRect,
+  shellReady,
+} from "./geometry";
 
 const ctx: DimsContext = { hasMedia: false, hasActivity: false, jobRows: 0, lip: false, confirm: false };
 const notch: NotchGeometry = { has_notch: true, notch_width: 200, notch_height: 32, menu_bar_height: 32 };
@@ -30,7 +38,18 @@ describe("notch geometry", () => {
   });
 
   it("adds a black notch header above expanded content", () => {
-    for (const mode of ["peek", "workspace", "voice", "drop", "files", "clips", "weather", "notice", "event", "moment"] as const) {
+    for (const mode of [
+      "peek",
+      "workspace",
+      "voice",
+      "drop",
+      "files",
+      "clips",
+      "weather",
+      "notice",
+      "event",
+      "moment",
+    ] as const) {
       const base = dimsFor(mode, ctx);
       const expanded = dimsFor(mode, { ...ctx, notch });
       expect(expanded.h).toBe(base.h + 32);
@@ -56,7 +75,13 @@ describe("notch geometry", () => {
   });
 
   it("ignores invalid or empty geometry", () => {
-    for (const geometry of [undefined, null, { ...notch, notch_width: NaN }, { ...notch, notch_height: -1 }, { ...notch, notch_width: 0, notch_height: 0, menu_bar_height: 0 }]) {
+    for (const geometry of [
+      undefined,
+      null,
+      { ...notch, notch_width: NaN },
+      { ...notch, notch_height: -1 },
+      { ...notch, notch_width: 0, notch_height: 0, menu_bar_height: 0 },
+    ]) {
       expect(notchLayout(geometry).hasNotch).toBe(false);
       expect(dimsFor("compact", { ...ctx, notch: geometry })).toEqual({ w: 174, h: 36 });
     }

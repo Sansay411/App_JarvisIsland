@@ -25,7 +25,9 @@ export const useGithub = create<GithubStore>((set, get) => ({
     try {
       set({ state: await ipc.hub.githubGet(force) });
     } catch (e) {
-      set((s) => ({ state: { login: s.state?.login ?? null, activity: s.state?.activity ?? null, error: errorMessage(e) } }));
+      set((s) => ({
+        state: { login: s.state?.login ?? null, activity: s.state?.activity ?? null, error: errorMessage(e) },
+      }));
     } finally {
       set({ loading: false });
     }

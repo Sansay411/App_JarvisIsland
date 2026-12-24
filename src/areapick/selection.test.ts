@@ -3,9 +3,9 @@ import {
   hitTestWindow,
   isClickGesture,
   normalizeLogicalRect,
+  type PickerWindow,
   physicalSizeOf,
   sizeLabelPosition,
-  type PickerWindow,
 } from "./selection";
 
 describe("area picker selection geometry", () => {

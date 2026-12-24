@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { cumulative, drawMs, flightMs, markPoints, normalizeShape, pathD, placeBubble, placeLabel, pointAt, seedOf } from "./marks";
+import {
+  cumulative,
+  drawMs,
+  flightMs,
+  markPoints,
+  normalizeShape,
+  pathD,
+  placeBubble,
+  placeLabel,
+  pointAt,
+  seedOf,
+} from "./marks";
 
 const VP = { width: 1920, height: 1080 };
 const R = { x: 800, y: 500, w: 160, h: 40 };

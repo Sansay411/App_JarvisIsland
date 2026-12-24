@@ -9,9 +9,9 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import WelcomeApp from "./welcome/WelcomeApp";
-import type { OnboardingStep } from "./welcome/onboarding";
 import type { Settings } from "./settings/SettingsApp";
+import type { OnboardingStep } from "./welcome/onboarding";
+import WelcomeApp from "./welcome/WelcomeApp";
 
 const LABELS: Array<[OnboardingStep, string]> = [
   [0, "0 · Привет"],
@@ -83,7 +83,8 @@ function QaWelcome() {
             padding: "8px 12px",
           }}
         >
-          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», треки [{saved.settings.mentor.tracks.join(", ")}], память:{" "}
+          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», треки [
+          {saved.settings.mentor.tracks.join(", ")}], память:{" "}
           {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
         </div>
       )}

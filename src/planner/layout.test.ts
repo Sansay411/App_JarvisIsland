@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
+import {
+  addDays,
+  dayDiff,
+  durationLabel,
+  gmtLabel,
+  isoDate,
+  isoDateTime,
+  parseLocal,
+  periodTitle,
+  snap,
+  spanLabel,
+  startOfWeek,
+  step,
+  viewRange,
+} from "./dates";
 import { isBanner, layoutBanners, layoutDay } from "./layout";
-import { addDays, dayDiff, durationLabel, gmtLabel, isoDate, isoDateTime, parseLocal, periodTitle, snap, spanLabel, startOfWeek, step, viewRange } from "./dates";
 
 const ev = (start: string, end: string, allDay = false) => ({ start, end, allDay });
 const day = new Date(2026, 10, 23);
@@ -70,7 +84,10 @@ describe("layoutDay", () => {
   });
 
   it("separate clusters keep full width", () => {
-    const out = layoutDay([ev("2026-11-23T09:00", "2026-11-23T10:00"), ev("2026-11-23T10:00", "2026-11-23T11:00")], day);
+    const out = layoutDay(
+      [ev("2026-11-23T09:00", "2026-11-23T10:00"), ev("2026-11-23T10:00", "2026-11-23T11:00")],
+      day,
+    );
     expect(out.map((p) => p.width)).toEqual([1, 1]);
   });
 

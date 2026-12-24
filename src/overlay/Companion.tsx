@@ -7,14 +7,34 @@
 // Everything that moves each frame is written straight to the DOM from one
 // rAF loop; React renders only when items or the cursor change.
 
+import { emit } from "@tauri-apps/api/event";
 import { useMotionValue } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { emit } from "@tauri-apps/api/event";
-import { Eyes, type EyeMood } from "../island/Eyes";
+import { type EyeMood, Eyes } from "../island/Eyes";
 import { isTauri } from "../lib/ipc";
 import { physicalToCssPoint, physicalToCssRect, type ViewportSize } from "./coords";
-import { cumulative, drawMs, flightMs, homePoint, markPoints, normalizeShape, pathD, placeBubble, placeLabel, pointAt, seedOf, type Box } from "./marks";
-import type { OverlayBubbleItem, OverlayCursorState, OverlayMarkItem, OverlayMonitor, OverlayTone, Point2D } from "./types";
+import {
+  type Box,
+  cumulative,
+  drawMs,
+  flightMs,
+  homePoint,
+  markPoints,
+  normalizeShape,
+  pathD,
+  placeBubble,
+  placeLabel,
+  pointAt,
+  seedOf,
+} from "./marks";
+import type {
+  OverlayBubbleItem,
+  OverlayCursorState,
+  OverlayMarkItem,
+  OverlayMonitor,
+  OverlayTone,
+  Point2D,
+} from "./types";
 
 export interface CompanionMark {
   key: string;
@@ -60,7 +80,7 @@ function announce(out: boolean) {
   if (isTauri()) void emit("companion:out", { out }).catch(() => {});
 }
 
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 interface Prepared {
   key: string;
@@ -102,6 +122,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   for (const m of marks) if (!firstSeen.current.has(m.key)) firstSeen.current.set(m.key, now0);
   for (const b of bubbles) if (!firstSeen.current.has(b.key)) firstSeen.current.set(b.key, now0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const prepared: Prepared[] = useMemo(() => {
     return marks
       .map(({ key, item }) => {
@@ -110,7 +131,12 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
         const cum = cumulative(pts);
         const xs = pts.map((p) => p.x);
         const ys = pts.map((p) => p.y);
-        const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        const box = {
+          x: Math.min(...xs),
+          y: Math.min(...ys),
+          w: Math.max(...xs) - Math.min(...xs),
+          h: Math.max(...ys) - Math.min(...ys),
+        };
         return {
           key,
           pts,
@@ -126,7 +152,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       })
       .sort((a, b) => a.startAt - b.startAt);
     // firstSeen is stable per key; now0 only seeds new keys.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, monitor, viewport.width, viewport.height, reducedMotion]);
 
   // Tags: each text once (the first mark that has it), placed off every
@@ -147,12 +172,16 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   }, [prepared, viewport]);
 
   // Bubbles: the newest one whose delay has passed is shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const bubbleList = useMemo(
     () =>
       bubbles
-        .map(({ key, item }) => ({ key, text: item.text, showAt: (firstSeen.current.get(key) ?? now0) + Math.max(0, item.delay ?? 0) }))
+        .map(({ key, item }) => ({
+          key,
+          text: item.text,
+          showAt: (firstSeen.current.get(key) ?? now0) + Math.max(0, item.delay ?? 0),
+        }))
         .sort((a, b) => a.showAt - b.showAt),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [bubbles],
   );
   const [bubbleText, setBubbleText] = useState<string | null>(null);
@@ -205,7 +234,13 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           const next = prepared.find((m) => (progress.current.get(m.key) ?? 0) < 1 && m.startAt <= now);
           if (next) {
             const from = visible.current ? { ...pos.current } : home;
-            p = phase.current = { kind: "fly", key: next.key, from, t0: now, dur: reducedMotion ? 1 : flightMs(from, next.pts[0]!) };
+            p = phase.current = {
+              kind: "fly",
+              key: next.key,
+              from,
+              t0: now,
+              dur: reducedMotion ? 1 : flightMs(from, next.pts[0]!),
+            };
           }
         }
         const m = p.kind === "idle" ? undefined : prepared.find((x) => x.key === p.key);
@@ -217,7 +252,10 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           const to = m.pts[0]!;
           // A small hop up mid-flight: it flies, not slides.
           const arc = Math.sin(t * Math.PI) * Math.min(60, Math.hypot(to.x - p.from.x, to.y - p.from.y) * 0.12);
-          target = { x: p.from.x + (to.x - p.from.x) * e + PEN_OFFSET.x, y: p.from.y + (to.y - p.from.y) * e - arc + PEN_OFFSET.y };
+          target = {
+            x: p.from.x + (to.x - p.from.x) * e + PEN_OFFSET.x,
+            y: p.from.y + (to.y - p.from.y) * e - arc + PEN_OFFSET.y,
+          };
           snap = true;
           setM("attentive");
           if (t >= 1) phase.current = { kind: "draw", key: m.key, t0: now };
@@ -231,7 +269,10 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           if (t >= 1) {
             // Step out of the way. After an arrow: back to its tail, the tip
             // must stay visible. Otherwise: outward from the mark's middle.
-            const c = m.pts.reduce((a, q) => ({ x: a.x + q.x / m.pts.length, y: a.y + q.y / m.pts.length }), { x: 0, y: 0 });
+            const c = m.pts.reduce((a, q) => ({ x: a.x + q.x / m.pts.length, y: a.y + q.y / m.pts.length }), {
+              x: 0,
+              y: 0,
+            });
             const from = m.arrow ? m.pts[0]! : pt;
             const dx = from.x - c.x;
             const dy = from.y - c.y;
@@ -263,7 +304,11 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       if (text) {
         lastBusy.current = now;
         if (!target) {
-          target = visible.current ? (rest.current ? { ...rest.current } : { ...pos.current }) : { x: home.x, y: home.y + 70 };
+          target = visible.current
+            ? rest.current
+              ? { ...rest.current }
+              : { ...pos.current }
+            : { x: home.x, y: home.y + 70 };
           if (!cur) setM("speaking");
         }
       }
@@ -318,7 +363,13 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       const b = bubbleRef.current;
       if (b) {
         // Next to the companion, but never over what it marked.
-        const spot = placeBubble(next, { w: b.offsetWidth, h: b.offsetHeight }, prepared.map((pm) => pm.box), viewport, { w: BUDDY_W / 2, h: BUDDY_H / 2 });
+        const spot = placeBubble(
+          next,
+          { w: b.offsetWidth, h: b.offsetHeight },
+          prepared.map((pm) => pm.box),
+          viewport,
+          { w: BUDDY_W / 2, h: BUDDY_H / 2 },
+        );
         const right = spot.x > next.x;
         const bx = spot.x;
         const by = spot.y;

@@ -129,7 +129,12 @@ function arrowPoints(r: CssRect, viewport: { width: number; height: number }, ra
   return pts;
 }
 
-export function markPoints(shape: MarkShape, r: CssRect, viewport: { width: number; height: number }, seed: number): Point2D[] {
+export function markPoints(
+  shape: MarkShape,
+  r: CssRect,
+  viewport: { width: number; height: number },
+  seed: number,
+): Point2D[] {
   const rand = rng(seed);
   switch (shape) {
     case "underline":
@@ -217,24 +222,42 @@ function overlaps(a: Box, b: Box, gap = 4): boolean {
 
 /** Where a mark's tag goes: above its left end, else below, else to the
  *  side — never over a mark or another tag. `size` is the tag's box. */
-export function placeLabel(target: Box, size: { w: number; h: number }, avoid: Box[], viewport: { width: number; height: number }): Box {
+export function placeLabel(
+  target: Box,
+  size: { w: number; h: number },
+  avoid: Box[],
+  viewport: { width: number; height: number },
+): Box {
   const tries: Box[] = [
     { x: target.x - 2, y: target.y - size.h - 12, ...size },
     { x: target.x - 2, y: target.y + target.h + 12, ...size },
     { x: target.x - size.w - 16, y: target.y + target.h / 2 - size.h / 2, ...size },
     { x: target.x + target.w + 16, y: target.y + target.h / 2 - size.h / 2, ...size },
-  ].map((b) => ({ ...b, x: Math.max(8, Math.min(viewport.width - b.w - 8, b.x)), y: Math.max(8, Math.min(viewport.height - b.h - 8, b.y)) }));
+  ].map((b) => ({
+    ...b,
+    x: Math.max(8, Math.min(viewport.width - b.w - 8, b.x)),
+    y: Math.max(8, Math.min(viewport.height - b.h - 8, b.y)),
+  }));
   return tries.find((b) => !avoid.some((a) => overlaps(a, b))) ?? tries[0]!;
 }
 
 /** A spot for the speech bubble next to the companion that covers no mark. */
-export function placeBubble(buddy: Point2D, size: { w: number; h: number }, avoid: Box[], viewport: { width: number; height: number }, half: { w: number; h: number }): Box {
+export function placeBubble(
+  buddy: Point2D,
+  size: { w: number; h: number },
+  avoid: Box[],
+  viewport: { width: number; height: number },
+  half: { w: number; h: number },
+): Box {
   const tries: Box[] = [
     { x: buddy.x + half.w + 10, y: buddy.y - size.h / 2, ...size },
     { x: buddy.x - half.w - 10 - size.w, y: buddy.y - size.h / 2, ...size },
     { x: buddy.x - size.w / 2, y: buddy.y + half.h + 10, ...size },
     { x: buddy.x - size.w / 2, y: buddy.y - half.h - 10 - size.h, ...size },
-  ].map((b) => ({ ...b, x: Math.max(12, Math.min(viewport.width - b.w - 12, b.x)), y: Math.max(12, Math.min(viewport.height - b.h - 12, b.y)) }));
+  ].map((b) => ({
+    ...b,
+    x: Math.max(12, Math.min(viewport.width - b.w - 12, b.x)),
+    y: Math.max(12, Math.min(viewport.height - b.h - 12, b.y)),
+  }));
   return tries.find((b) => !avoid.some((a) => overlaps(a, b, 6))) ?? tries[0]!;
 }
-

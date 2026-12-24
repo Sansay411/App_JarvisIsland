@@ -8,9 +8,27 @@ import { mentorIpc } from "../store/mentor";
 import { ART, type ArtName } from "./art";
 
 const BOARD_GAMES: Array<{ id: BoardGameId; art: ArtName; title: string; meta: string; text: string }> = [
-  { id: "chess", art: "chess", title: "Шахматы", meta: "Лёгкий · Соперник · Мастер", text: "Классика FIDE 8×8. Спокойная партия против Джарвиса без лишнего шума." },
-  { id: "checkers", art: "checkers", title: "Русские шашки", meta: "Лёгкий · Соперник · Мастер", text: "Обязательный бой вперёд и назад, серии прыжков и дальнобойные дамки." },
-  { id: "battleship", art: "battleship", title: "Морской бой", meta: "Лёгкий · Соперник · Мастер", text: "Честная морская дуэль 10×10 без подглядывания: расставь флот и найди корабли." },
+  {
+    id: "chess",
+    art: "chess",
+    title: "Шахматы",
+    meta: "Лёгкий · Соперник · Мастер",
+    text: "Классика FIDE 8×8. Спокойная партия против Джарвиса без лишнего шума.",
+  },
+  {
+    id: "checkers",
+    art: "checkers",
+    title: "Русские шашки",
+    meta: "Лёгкий · Соперник · Мастер",
+    text: "Обязательный бой вперёд и назад, серии прыжков и дальнобойные дамки.",
+  },
+  {
+    id: "battleship",
+    art: "battleship",
+    title: "Морской бой",
+    meta: "Лёгкий · Соперник · Мастер",
+    text: "Честная морская дуэль 10×10 без подглядывания: расставь флот и найди корабли.",
+  },
 ];
 
 export type GameId = BoardGameId | "sprint" | "words" | "sudoku" | "schulte" | "memory";
@@ -37,10 +55,25 @@ export const GAME_TRACK: Record<GameId, string> = {
   memory: "mind",
 };
 const GAMES: Array<{ id: Exclude<GameId, BoardGameId>; art: ArtName; meta: string; text: string }> = [
-  { id: "sudoku", art: "level", meta: "4×4 с картинками до 9×9", text: "Мини-судоку с моими иконками или классика трёх уровней. Подсказка, если застрял." },
-  { id: "sprint", art: "sprint", meta: "60 секунд", text: "Примеры в уме на время. Каждый верный: очко, сложность растёт." },
+  {
+    id: "sudoku",
+    art: "level",
+    meta: "4×4 с картинками до 9×9",
+    text: "Мини-судоку с моими иконками или классика трёх уровней. Подсказка, если застрял.",
+  },
+  {
+    id: "sprint",
+    art: "sprint",
+    meta: "60 секунд",
+    text: "Примеры в уме на время. Каждый верный: очко, сложность растёт.",
+  },
   { id: "words", art: "words", meta: "60 секунд", text: "Слово и перевод. Чем быстрее, тем больше слов." },
-  { id: "schulte", art: "streak", meta: "25 чисел", text: "Найди числа по порядку как можно быстрее. Внимание как у пилота." },
+  {
+    id: "schulte",
+    art: "streak",
+    meta: "25 чисел",
+    text: "Найди числа по порядку как можно быстрее. Внимание как у пилота.",
+  },
   { id: "memory", art: "feed", meta: "8 пар", text: "Открывай карты и запоминай. Меньше ходов, больше очков." },
 ];
 /** Games with their own screen and finish rule (not the 60-second clock). */
@@ -50,7 +83,9 @@ const LENGTH = 60;
 export function GamePicker({ onPick }: { onPick: (g: GameId) => void }) {
   const [best, setBest] = useState<Partial<Record<GameId, number>>>({});
   useEffect(() => {
-    void Promise.all(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then((all) => setBest(Object.fromEntries(all)));
+    void Promise.all(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then((all) =>
+      setBest(Object.fromEntries(all)),
+    );
   }, []);
   return (
     <div className="rs-games-wrap">
@@ -147,6 +182,7 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
   const [p, setP] = useState(() => problem(level));
   const [value, setValue] = useState("");
   const ref = useRef<HTMLInputElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => ref.current?.focus(), [p]);
   return (
     <form
@@ -160,7 +196,14 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
       }}
     >
       <div className="rs-sprint-q">{p.text} =</div>
-      <input ref={ref} className="rs-sprint-input" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/[^\d-]/g, ""))} aria-label="Ответ" autoFocus />
+      <input
+        ref={ref}
+        className="rs-sprint-input"
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => setValue(e.target.value.replace(/[^\d-]/g, ""))}
+        aria-label="Ответ"
+      />
       <span className="rs-hint">Ответ и Enter</span>
     </form>
   );
@@ -176,7 +219,11 @@ function Words({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
   useEffect(() => {
     if (pairs.length < 4) return;
     const right = pairs[k % pairs.length]![1];
-    const others = pairs.filter((_, j) => j !== k % pairs.length).sort(() => Math.random() - 0.5).slice(0, 3).map((x) => x[1]);
+    const others = pairs
+      .filter((_, j) => j !== k % pairs.length)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3)
+      .map((x) => x[1]);
     setOpts([right, ...others].sort(() => Math.random() - 0.5));
   }, [pairs, k]);
   useEffect(() => {

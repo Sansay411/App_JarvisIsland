@@ -14,7 +14,8 @@ export function setSfxMuted(muted: boolean) {
 
 function audioCtx(): AudioContext | null {
   if (sfxMuted || typeof window === "undefined") return null;
-  const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const AC =
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   if (!ctx) {
     try {

@@ -5,7 +5,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ART } from "./art";
 
-const ICONS = [ART.step, ART.streak, ART.trophy, ART.level, ART.feed, ART.words, ART.games, ART.breath, ART.sprint, ART.workout];
+const ICONS = [
+  ART.step,
+  ART.streak,
+  ART.trophy,
+  ART.level,
+  ART.feed,
+  ART.words,
+  ART.games,
+  ART.breath,
+  ART.sprint,
+  ART.workout,
+];
 
 function shuffle<T>(a: T[]): T[] {
   const b = [...a];
@@ -54,8 +65,10 @@ export const SUDOKU_MODES: SudokuMode[] = [
 function peersOf(n: number, box: [number, number]) {
   const all: number[][] = [];
   for (let i = 0; i < n * n; i++) {
-    const r = Math.floor(i / n), c = i % n;
-    const br = Math.floor(r / box[0]) * box[0], bc = Math.floor(c / box[1]) * box[1];
+    const r = Math.floor(i / n),
+      c = i % n;
+    const br = Math.floor(r / box[0]) * box[0],
+      bc = Math.floor(c / box[1]) * box[1];
     const set = new Set<number>();
     for (let k = 0; k < n; k++) {
       set.add(r * n + k);
@@ -70,7 +83,8 @@ function peersOf(n: number, box: [number, number]) {
 
 /** Count solutions of `g` (0 = empty), stopping at `limit`. */
 function solve(g: number[], n: number, peers: number[][], limit: number, randomize: boolean): number {
-  let best = -1, bestCount = n + 1;
+  let best = -1,
+    bestCount = n + 1;
   for (let i = 0; i < g.length; i++) {
     if (g[i]) continue;
     let count = 0;
@@ -123,15 +137,23 @@ export function Sudoku({ onDone }: { onDone: (score: number, note: string) => vo
         <p className="rs-hint">Каждая строка, столбец и блок без повторов. В мини-режимах вместо цифр мои 3D-иконки.</p>
         <div className="pz-mode-grid">
           {SUDOKU_MODES.map((m) => (
-            <button key={m.id} type="button" className={`pz-mode${m.icons ? " is-icons" : ""}`} onClick={() => setMode(m)}>
+            <button
+              key={m.id}
+              type="button"
+              className={`pz-mode${m.icons ? " is-icons" : ""}`}
+              onClick={() => setMode(m)}
+            >
               {m.icons ? (
                 <span className="pz-mode-icons">
                   {ICONS.slice(0, m.n === 4 ? 4 : 3).map((src, k) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                     <img key={k} src={src} alt="" draggable={false} />
                   ))}
                 </span>
               ) : (
-                <span className="pz-mode-digits">{m.id === "hard" ? "7 · 3 · ?" : m.id === "mid" ? "5 · 9 · 2" : "1 · 2 · 3"}</span>
+                <span className="pz-mode-digits">
+                  {m.id === "hard" ? "7 · 3 · ?" : m.id === "mid" ? "5 · 9 · 2" : "1 · 2 · 3"}
+                </span>
               )}
               <b>{m.label}</b>
               <span>{m.meta}</span>
@@ -144,7 +166,15 @@ export function Sudoku({ onDone }: { onDone: (score: number, note: string) => vo
   return <SudokuBoard key={mode.id} mode={mode} onDone={onDone} onBack={() => setMode(null)} />;
 }
 
-function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (score: number, note: string) => void; onBack: () => void }) {
+function SudokuBoard({
+  mode,
+  onDone,
+  onBack,
+}: {
+  mode: SudokuMode;
+  onDone: (score: number, note: string) => void;
+  onBack: () => void;
+}) {
   const { n, box } = mode;
   const game = useMemo(() => makeSudoku(mode), [mode]);
   const peers = useMemo(() => peersOf(n, box), [n, box]);
@@ -165,14 +195,23 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
     done.current = true;
     setWon(true);
     const score = Math.max(10, mode.base - Math.floor(sec / 6) - mistakes * 12 - hints * 18);
-    window.setTimeout(() => onDone(score, `${mode.label} за ${clock(sec)}${mistakes ? `, ошибок ${mistakes}` : ""}${hints ? `, подсказок ${hints}` : ""}`), 1300);
+    window.setTimeout(
+      () =>
+        onDone(
+          score,
+          `${mode.label} за ${clock(sec)}${mistakes ? `, ошибок ${mistakes}` : ""}${hints ? `, подсказок ${hints}` : ""}`,
+        ),
+      1300,
+    );
   }, [mode, sec, mistakes, hints, onDone]);
 
   const put = useCallback(
     (v: number) => {
       if (won || sel < 0 || game.puzzle[sel] !== 0) return;
       if (pencil && v > 0) {
-        setNotes((ns) => ns.map((x, k) => (k === sel ? (x.includes(v) ? x.filter((y) => y !== v) : [...x, v].sort()) : x)));
+        setNotes((ns) =>
+          ns.map((x, k) => (k === sel ? (x.includes(v) ? x.filter((y) => y !== v) : [...x, v].sort()) : x)),
+        );
         return;
       }
       if (v !== 0 && v !== game.solution[sel]) {
@@ -183,7 +222,8 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
       }
       const next = grid.map((x, k) => (k === sel ? v : x));
       setGrid(next);
-      if (v) setNotes((ns) => ns.map((x, k) => (k === sel ? [] : peers[sel]!.includes(k) ? x.filter((y) => y !== v) : x)));
+      if (v)
+        setNotes((ns) => ns.map((x, k) => (k === sel ? [] : peers[sel]!.includes(k) ? x.filter((y) => y !== v) : x)));
       if (next.every((x, k) => x === game.solution[k])) finish();
       else if (v) {
         // Jump to the next empty cell: no mouse trips between moves.
@@ -233,9 +273,11 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
         <span className="pz-stat">⏱ {clock(sec)}</span>
         <span className={`pz-stat${mistakes ? " is-bad" : ""}`}>Ошибки {mistakes}</span>
       </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
       <div className="pz-grid" style={{ ["--n" as string]: n }} role="grid">
         {grid.map((v, i) => {
-          const r = Math.floor(i / n), c = i % n;
+          const r = Math.floor(i / n),
+            c = i % n;
           const cls = [
             "pz-cell",
             game.puzzle[i] ? "is-given" : "",
@@ -247,13 +289,21 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
             (r + 1) % box[0] === 0 && r < n - 1 ? "edge-b" : "",
           ].join(" ");
           return (
-            <button key={i} type="button" className={cls} style={{ ["--d" as string]: `${(r + c) * 30}ms` }} onClick={() => setSel(i)}>
+            <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+              key={i}
+              type="button"
+              className={cls}
+              style={{ ["--d" as string]: `${(r + c) * 30}ms` }}
+              onClick={() => setSel(i)}
+            >
               {v ? (
                 face(v)
               ) : notes[i]!.length ? (
                 <span className="pz-notes" style={{ ["--b" as string]: box[1] }}>
                   {Array.from({ length: n }, (_, k) => (
-                    <i key={k}>{notes[i]!.includes(k + 1) ? (mode.icons ? <img src={icons[k]} alt="" /> : k + 1) : ""}</i>
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+                    <i key={k}>{notes[i]!.includes(k + 1) ? mode.icons ? <img src={icons[k]} alt="" /> : k + 1 : ""}</i>
                   ))}
                 </span>
               ) : null}
@@ -263,7 +313,14 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
       </div>
       <div className="pz-pad">
         {Array.from({ length: n }, (_, k) => (
-          <button key={k} type="button" className={`pz-key${counts[k]! >= n ? " is-full" : ""}`} onClick={() => put(k + 1)} disabled={won}>
+          <button
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+            key={k}
+            type="button"
+            className={`pz-key${counts[k]! >= n ? " is-full" : ""}`}
+            onClick={() => put(k + 1)}
+            disabled={won}
+          >
             {face(k + 1)}
             {!mode.icons && <small>{n - counts[k]!}</small>}
           </button>
@@ -320,7 +377,9 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string) => v
   return (
     <div className="pz-schulte">
       <div className="pz-bar">
-        <span className="pz-stat">Найди: <b className="pz-next">{next <= 25 ? next : "✓"}</b></span>
+        <span className="pz-stat">
+          Найди: <b className="pz-next">{next <= 25 ? next : "✓"}</b>
+        </span>
         <span className="pz-stat">⏱ {sec} с</span>
         <button type="button" className="pz-back" onClick={restart} disabled={next > 25}>
           ↻ Заново
@@ -328,12 +387,19 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string) => v
       </div>
       <div className="pz-schulte-grid">
         {cells.map((v) => (
-          <button key={v} type="button" className={`pz-sc${v < next ? " is-done" : ""}${bad === v ? " is-bad" : ""}`} onClick={() => tap(v)}>
+          <button
+            key={v}
+            type="button"
+            className={`pz-sc${v < next ? " is-done" : ""}${bad === v ? " is-bad" : ""}`}
+            onClick={() => tap(v)}
+          >
             {v}
           </button>
         ))}
       </div>
-      <p className="rs-hint">Смотри в центр и находи числа по порядку от 1 до 25. Тренирует внимание и периферийное зрение.</p>
+      <p className="rs-hint">
+        Смотри в центр и находи числа по порядку от 1 до 25. Тренирует внимание и периферийное зрение.
+      </p>
     </div>
   );
 }
@@ -341,7 +407,18 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string) => v
 /* ---------------- memory pairs ---------------- */
 
 export function Memory({ onDone }: { onDone: (score: number, note: string) => void }) {
-  const deck = useMemo(() => shuffle(shuffle(ICONS).slice(0, 8).flatMap((src, k) => [{ k, src }, { k, src }])), []);
+  const deck = useMemo(
+    () =>
+      shuffle(
+        shuffle(ICONS)
+          .slice(0, 8)
+          .flatMap((src, k) => [
+            { k, src },
+            { k, src },
+          ]),
+      ),
+    [],
+  );
   const [open, setOpen] = useState<number[]>([]);
   const [matched, setMatched] = useState<Set<number>>(new Set());
   const [moves, setMoves] = useState(0);
@@ -357,7 +434,11 @@ export function Memory({ onDone }: { onDone: (score: number, note: string) => vo
         const m = new Set(matched).add(deck[a]!.k);
         setMatched(m);
         setOpen([]);
-        if (m.size === 8) window.setTimeout(() => onDone(Math.max(10, 120 - (moves + 1 - 8) * 6 - Math.floor(sec / 3)), `${moves + 1} ходов, ${sec} с`), 900);
+        if (m.size === 8)
+          window.setTimeout(
+            () => onDone(Math.max(10, 120 - (moves + 1 - 8) * 6 - Math.floor(sec / 3)), `${moves + 1} ходов, ${sec} с`),
+            900,
+          );
       } else window.setTimeout(() => setOpen([]), 750);
     }
   };
@@ -372,7 +453,13 @@ export function Memory({ onDone }: { onDone: (score: number, note: string) => vo
         {deck.map((c, i) => {
           const up = open.includes(i) || matched.has(c.k);
           return (
-            <button key={i} type="button" className={`pz-mem${up ? " is-up" : ""}${matched.has(c.k) ? " is-matched" : ""}`} onClick={() => flip(i)}>
+            <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+              key={i}
+              type="button"
+              className={`pz-mem${up ? " is-up" : ""}${matched.has(c.k) ? " is-matched" : ""}`}
+              onClick={() => flip(i)}
+            >
               <span className="pz-mem-inner">
                 <span className="pz-mem-back">
                   <i />

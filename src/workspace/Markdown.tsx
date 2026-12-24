@@ -8,9 +8,8 @@ function inline(text: string, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*[^*\s]\*|\*[^*\s]\*)/g;
   let last = 0;
-  let m: RegExpExecArray | null;
   let i = 0;
-  while ((m = re.exec(text))) {
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const tok = m[0];
     if (tok.startsWith("`")) out.push(<code key={`${keyBase}c${i++}`}>{tok.slice(1, -1)}</code>);
@@ -22,7 +21,7 @@ function inline(text: string, keyBase: string): ReactNode[] {
   return out;
 }
 
-export const Markdown=memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   const parts = text.split(/```/);
   parts.forEach((part, pi) => {
@@ -30,6 +29,7 @@ export const Markdown=memo(function Markdown({ text }: { text: string }) {
       const nl = part.indexOf("\n");
       const body = nl >= 0 ? part.slice(nl + 1) : part;
       blocks.push(
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <pre key={`p${pi}`} className="md-code">
           <code>{body.replace(/\n$/, "")}</code>
         </pre>,
@@ -45,6 +45,7 @@ export const Markdown=memo(function Markdown({ text }: { text: string }) {
         blocks.push(
           <p key={k}>
             {para.map((l, li) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               <Fragment key={li}>
                 {li > 0 && <br />}
                 {inline(l, `${k}-${li}`)}
@@ -58,6 +59,7 @@ export const Markdown=memo(function Markdown({ text }: { text: string }) {
     const flushList = () => {
       if (list) {
         const k = `l${pi}-${blocks.length}`;
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         const items = list.items.map((it, ii) => <li key={ii}>{inline(it, `${k}-${ii}`)}</li>);
         blocks.push(list.ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>);
         list = null;

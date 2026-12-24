@@ -5,6 +5,8 @@
 ```bash
 cd src-tauri && cargo test --lib      # Rust unit tests (voice gate, media grammar, agent, store…)
 cd src-tauri && cargo check           # the app itself, no warnings expected
+npm run lint                          # Biome lint (src/, cloud/src/, site/src/)
+npm run format:check                  # Biome format check (src/, cloud/src/, site/src/)
 npx tsc --noEmit                      # TypeScript
 npx vitest run                        # frontend unit tests
 npx vite build                        # production frontend bundle (dist/ is git-ignored)

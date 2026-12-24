@@ -1,5 +1,5 @@
-import { Slider } from "../../ui/Slider";
 import { useSystem } from "../../store/system";
+import { Slider } from "../../ui/Slider";
 
 /** Volume and brightness, backed by Core Audio and WMI/DDC-CI. */
 export function QuickControls() {
