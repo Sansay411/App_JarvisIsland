@@ -169,25 +169,107 @@ struct ActiveTurn {
 enum ApprovalScope {
     Tool(String),
     FileRead(PathBuf),
+    FileAction { action: String, paths: Vec<PathBuf> },
 }
 
 impl ApprovalScope {
     fn prepare(tool: &str, args: &mut Value) -> AppResult<Self> {
-        if tool != "file_read" {
-            return Ok(Self::Tool(tool.to_string()));
+        match tool {
+            "file_read" => {
+                let requested = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())
+                    .ok_or_else(|| AppError::invalid("Укажите путь для чтения"))?;
+                let path = std::fs::canonicalize(requested)?;
+                let extension = Path::new(requested).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned();
+                args["path"] = serde_json::to_value(&path)?;
+                args["_requested_extension"] = Value::String(extension);
+                Ok(Self::FileRead(path))
+            }
+            "file_action" => {
+                let action = args.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+                let resolved = match args.get("paths") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(items)) => {
+                        let mut paths = Vec::with_capacity(items.len());
+                        for item in items {
+                            let requested = item
+                                .as_str()
+                                .filter(|p| !p.is_empty())
+                                .ok_or_else(|| AppError::invalid("Укажите корректный путь к файлу"))?;
+                            paths.push(std::fs::canonicalize(requested)?);
+                        }
+                        paths
+                    }
+                    Some(_) => return Err(AppError::invalid("Поле paths должно быть списком путей")),
+                };
+                if !resolved.is_empty() {
+                    args["paths"] = serde_json::to_value(&resolved)?;
+                }
+                let mut key_paths = resolved;
+                key_paths.sort();
+                key_paths.dedup();
+                Ok(Self::FileAction { action, paths: key_paths })
+            }
+            _ => Ok(Self::Tool(tool.to_string())),
         }
-        let requested = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())
-            .ok_or_else(|| AppError::invalid("Укажите путь для чтения"))?;
-        let path = std::fs::canonicalize(requested)?;
-        let extension = Path::new(requested).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned();
-        args["path"] = serde_json::to_value(&path)?;
-        args["_requested_extension"] = Value::String(extension);
-        Ok(Self::FileRead(path))
+    }
+
+    fn is_cacheable(&self) -> bool {
+        !matches!(self, Self::FileAction { paths, .. } if paths.is_empty())
     }
 
     fn is_approved(scope: &AppResult<Self>, approvals: &HashSet<Self>) -> bool {
-        scope.as_ref().is_ok_and(|scope| approvals.contains(scope))
+        scope.as_ref().is_ok_and(|scope| scope.is_cacheable() && approvals.contains(scope))
     }
+}
+
+fn canonicalize_allowed(paths: &[String]) -> Vec<PathBuf> {
+    paths.iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect()
+}
+
+fn path_in_allowed(path: &Path, allowed: &[PathBuf]) -> bool {
+    allowed.iter().any(|a| path == a || (a.is_dir() && path.starts_with(a)))
+}
+
+fn file_action_effective_risk(
+    scope: &AppResult<ApprovalScope>,
+    base: Risk,
+    attachments: &[String],
+    shown: &[String],
+) -> Risk {
+    if base != Risk::Moderate {
+        return base;
+    }
+    let Ok(ApprovalScope::FileAction { action, paths }) = scope else {
+        return base;
+    };
+    if action == "open" {
+        return base;
+    }
+    if paths.is_empty() {
+        return Risk::Low;
+    }
+    let mut allowed = canonicalize_allowed(attachments);
+    allowed.extend(canonicalize_allowed(shown));
+    if paths.iter().all(|p| path_in_allowed(p, &allowed)) {
+        Risk::Low
+    } else {
+        base
+    }
+}
+
+fn file_action_confirmation_details(args: &Value, attachments: &[String], shown: &[String]) -> Option<String> {
+    let mut paths: Vec<String> = args
+        .get("paths")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    if paths.is_empty() {
+        paths = attachments.to_vec();
+    }
+    if paths.is_empty() {
+        paths = shown.to_vec();
+    }
+    (!paths.is_empty()).then(|| format!("Файлы:\n{}", paths.join("\n")))
 }
 
 struct Inner {
@@ -1705,12 +1787,12 @@ impl Agent {
                 let Ok(ApprovalScope::FileRead(p)) = scope else {
                     return base;
                 };
-                let attached = turn
-                    .attachments
-                    .iter()
-                    .filter_map(|a| std::fs::canonicalize(a).ok())
-                    .any(|a| p == &a || (a.is_dir() && p.starts_with(&a)));
-                if attached { Risk::Low } else { base }
+                let allowed = canonicalize_allowed(&turn.attachments);
+                if path_in_allowed(p, &allowed) { Risk::Low } else { base }
+            }
+            "file_action" => {
+                let shown = crate::filekit::SHOWN.lock().clone();
+                file_action_effective_risk(scope, base, &turn.attachments, &shown)
             }
             "clipboard_read" if turn.settings.privacy.allow_clipboard_read => Risk::Low,
             // Reading the history is reading the clipboard; pasting types into
@@ -1865,18 +1947,16 @@ impl Agent {
                 details = text;
             }
         }
-        // A file sent to Telegram may come from the attachments or the island
-        // rather than the arguments: list the files that will really leave.
-        if call.name == "file_action" && args.get("action").and_then(Value::as_str) == Some("telegram") {
-            let mut paths: Vec<String> = args.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-            if paths.is_empty() {
-                paths = turn.attachments.iter().cloned().collect();
+        // File actions may target resolved explicit paths, attachments, or the
+        // currently shown island files: list the exact files that will be touched.
+        if call.name == "file_action" {
+            let shown = crate::filekit::SHOWN.lock().clone();
+            if args.get("action").and_then(Value::as_str) == Some("telegram") {
+                title = "Отправить в Telegram «Избранное»".into();
             }
-            if paths.is_empty() {
-                paths = crate::filekit::SHOWN.lock().clone();
+            if let Some(text) = file_action_confirmation_details(args, &turn.attachments, &shown) {
+                details = text;
             }
-            title = "Отправить в Telegram «Избранное»".into();
-            details = format!("Файлы:\n{}", paths.join("\n"));
         }
         if call.name == "skill_install" {
             let url = args.get("url").and_then(Value::as_str).unwrap_or("");
@@ -1976,7 +2056,7 @@ impl Agent {
             }
         }
         let resolution = scope.map(|scope| {
-            if needs_confirm && risk == Risk::Moderate {
+            if needs_confirm && risk == Risk::Moderate && scope.is_cacheable() {
                 self.inner.lock().approvals.insert(scope);
             }
         });
@@ -2032,9 +2112,13 @@ impl Agent {
 
 #[cfg(test)]
 mod tests {
-    use super::{answer_dangling_calls, external_tool_output, parse_tool_arguments, retain_offered_calls, still_confirmed, truncate_chars, AppError, ApprovalScope, CallBatch, NOT_EXECUTED};
+    use super::{
+        answer_dangling_calls, external_tool_output, file_action_confirmation_details,
+        file_action_effective_risk, parse_tool_arguments, retain_offered_calls, still_confirmed,
+        truncate_chars, AppError, ApprovalScope, CallBatch, NOT_EXECUTED,
+    };
     use crate::ai::types::{ChatMessage, Role, ToolCall, ToolSpec};
-    use crate::tools::ToolOutput;
+    use crate::tools::{Risk, ToolOutput};
     use serde_json::{json, Value};
     use tokio_util::sync::CancellationToken;
 
@@ -2129,6 +2213,142 @@ mod tests {
         assert_eq!(prepared.unwrap(), ApprovalScope::FileRead(canonical.clone()));
         assert_eq!(args["path"], serde_json::json!(canonical));
         assert_eq!(args["_requested_extension"], "PNG");
+    }
+
+    #[test]
+    fn file_action_risk_requires_confirmation_for_unattached_paths_and_downgrades_for_attached_or_shown() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cargo_toml = root.join("Cargo.toml");
+        let cargo_lock = root.join("Cargo.lock");
+        let src_dir = root.join("src");
+        let nested_file = src_dir.join("tools").join("file_actions.rs");
+
+        for action in ["extract_text", "ocr"] {
+            let mut args = json!({ "action": action, "paths": [&cargo_toml] });
+            let scope = ApprovalScope::prepare("file_action", &mut args);
+            assert!(scope.is_ok());
+
+            // Unattached and not shown: stays Moderate.
+            assert_eq!(file_action_effective_risk(&scope, Risk::Moderate, &[], &[]), Risk::Moderate);
+            // Explicitly attached file: downgrades to Low.
+            let attached = vec![cargo_toml.to_string_lossy().to_string()];
+            assert_eq!(file_action_effective_risk(&scope, Risk::Moderate, &attached, &[]), Risk::Low);
+            // Shown on the island: downgrades to Low.
+            assert_eq!(file_action_effective_risk(&scope, Risk::Moderate, &[], &attached), Risk::Low);
+        }
+
+        // File inside an attached folder: downgrades to Low.
+        let mut nested_args = json!({ "action": "extract_text", "paths": [&nested_file] });
+        let nested_scope = ApprovalScope::prepare("file_action", &mut nested_args);
+        let attached_dir = vec![src_dir.to_string_lossy().to_string()];
+        assert_eq!(file_action_effective_risk(&nested_scope, Risk::Moderate, &attached_dir, &[]), Risk::Low);
+
+        // Mixing an attached path with an unattached path stays Moderate.
+        let mut mixed_args = json!({ "action": "extract_text", "paths": [&nested_file, &cargo_lock] });
+        let mixed_scope = ApprovalScope::prepare("file_action", &mut mixed_args);
+        assert_eq!(file_action_effective_risk(&mixed_scope, Risk::Moderate, &attached_dir, &[]), Risk::Moderate);
+
+        // Empty paths fall back to user-selected attachments/shown: Low for normal actions,
+        // High for telegram, and Moderate for open.
+        let mut empty_extract = json!({ "action": "extract_text" });
+        let empty_extract_scope = ApprovalScope::prepare("file_action", &mut empty_extract);
+        assert_eq!(file_action_effective_risk(&empty_extract_scope, Risk::Moderate, &[], &[]), Risk::Low);
+
+        let mut empty_telegram = json!({ "action": "telegram" });
+        let empty_telegram_scope = ApprovalScope::prepare("file_action", &mut empty_telegram);
+        assert_eq!(file_action_effective_risk(&empty_telegram_scope, Risk::High, &attached_dir, &[]), Risk::High);
+
+        let mut attached_open = json!({ "action": "open", "paths": [&cargo_toml] });
+        let attached_open_scope = ApprovalScope::prepare("file_action", &mut attached_open);
+        let attached = vec![cargo_toml.to_string_lossy().to_string()];
+        assert_eq!(file_action_effective_risk(&attached_open_scope, Risk::Moderate, &attached, &[]), Risk::Moderate);
+    }
+
+    #[test]
+    fn file_action_approval_is_scoped_by_action_and_canonical_path_set() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cargo_toml = root.join("Cargo.toml");
+        let cargo_lock = root.join("Cargo.lock");
+        let mut args = json!({ "action": "extract_text", "paths": [&cargo_toml] });
+        let approved = ApprovalScope::prepare("file_action", &mut args).unwrap();
+        assert_eq!(args["paths"], json!([cargo_toml.canonicalize().unwrap()]));
+        let approvals = std::collections::HashSet::from([approved]);
+
+        let scope_for = |action: &str, paths: Vec<std::path::PathBuf>| {
+            ApprovalScope::prepare("file_action", &mut json!({ "action": action, "paths": paths }))
+        };
+
+        // Equivalent canonical path (via relative segment or duplicates) matches.
+        let equiv = scope_for("extract_text", vec![root.join("src").join("..").join("Cargo.toml")]);
+        assert!(ApprovalScope::is_approved(&equiv, &approvals));
+        let dup = scope_for("extract_text", vec![cargo_toml.clone(), root.join("src").join("..").join("Cargo.toml")]);
+        assert!(ApprovalScope::is_approved(&dup, &approvals));
+
+        // Different path or different action does not reuse cached approval.
+        assert!(!ApprovalScope::is_approved(&scope_for("extract_text", vec![cargo_lock.clone()]), &approvals));
+        assert!(!ApprovalScope::is_approved(&scope_for("ocr", vec![cargo_toml.clone()]), &approvals));
+        assert!(!ApprovalScope::is_approved(&scope_for("extract_text", vec![cargo_toml, cargo_lock]), &approvals));
+
+        // Unresolved path fails without mutating args and never matches cached approvals.
+        let mut missing_args = json!({ "action": "extract_text", "paths": [root.join("Cargo.toml").join("missing")] });
+        let requested = missing_args.clone();
+        let unresolved = ApprovalScope::prepare("file_action", &mut missing_args);
+        assert!(unresolved.is_err());
+        assert!(!ApprovalScope::is_approved(&unresolved, &approvals));
+        assert_eq!(missing_args, requested);
+        assert_eq!(file_action_effective_risk(&unresolved, Risk::Moderate, &[], &[]), Risk::Moderate);
+
+        // Empty-path fallback scopes are never cacheable.
+        let empty = ApprovalScope::prepare("file_action", &mut json!({ "action": "open" })).unwrap();
+        let empty_approvals = std::collections::HashSet::from([empty]);
+        let empty_again = ApprovalScope::prepare("file_action", &mut json!({ "action": "open" }));
+        assert!(!ApprovalScope::is_approved(&empty_again, &empty_approvals));
+    }
+
+    #[test]
+    fn file_action_confirmation_details_lists_resolved_target_paths() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut args = json!({ "action": "extract_text", "paths": [root.join("src").join("..").join("Cargo.toml")] });
+        ApprovalScope::prepare("file_action", &mut args).unwrap();
+        let canonical = root.join("Cargo.toml").canonicalize().unwrap();
+        let details = file_action_confirmation_details(&args, &[], &[]).unwrap();
+        assert_eq!(details, format!("Файлы:\n{}", canonical.display()));
+
+        let fallback = file_action_confirmation_details(
+            &json!({ "action": "open" }),
+            &["/tmp/attached.txt".into()],
+            &["/tmp/shown.txt".into()],
+        );
+        assert_eq!(fallback.as_deref(), Some("Файлы:\n/tmp/attached.txt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_action_rejects_symlink_traversal_out_of_attached_folder() {
+        let dir = std::env::temp_dir().join(format!("jarvis-file-action-{}", uuid::Uuid::new_v4()));
+        let attached_dir = dir.join("attached");
+        std::fs::create_dir_all(&attached_dir).unwrap();
+        let outside = dir.join("secret.txt");
+        let link = attached_dir.join("escape.txt");
+        std::fs::write(&outside, "secret").unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+        let mut args = json!({ "action": "extract_text", "paths": [&link] });
+        let scope = ApprovalScope::prepare("file_action", &mut args);
+        let canonical_outside = outside.canonicalize().unwrap();
+        let attached = vec![attached_dir.to_string_lossy().to_string()];
+        let effective = file_action_effective_risk(&scope, Risk::Moderate, &attached, &[]);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            scope.unwrap(),
+            ApprovalScope::FileAction {
+                action: "extract_text".into(),
+                paths: vec![canonical_outside.clone()],
+            }
+        );
+        assert_eq!(args["paths"], json!([canonical_outside]));
+        assert_eq!(effective, Risk::Moderate);
     }
 
     #[test]
