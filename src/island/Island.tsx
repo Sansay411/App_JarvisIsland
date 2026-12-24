@@ -9,7 +9,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ipc, isTauri, on } from "../lib/ipc";
-import { endInlineInput, resolveMode, useIsland } from "../store/island";
+import { endInlineInput, resolveMode, resolveOverlayMode, useIsland } from "../store/island";
 import { hasActiveMedia, useSystem } from "../store/system";
 import { useRunningJobs } from "../store/jobs";
 import { useAgent, useAgentMood } from "../store/agent";
@@ -433,28 +433,20 @@ export function Island() {
   const helloCard = useBluetooth((s) => s.hello !== null);
   const updateCard = useUpdates((s) => s.card && s.status?.available != null);
   const greetCard = greet !== null;
-  // A calendar reminder holds under the pointer so its buttons can be used;
-  // a growth moment gives way to «Рост» as soon as the pointer comes.
-  const mode: IslandMode =
-    base === "drop"
-      ? "drop"
-      : secretPrompt
-        ? "secret"
-        : filesOpen
-          ? "files"
-        : weatherCard && base !== "workspace"
-          ? "weather"
-          : base === "voice"
-            ? "voice"
-            : alerting
-              ? "notice"
-              : eventCard && (base === "compact" || base === "peek")
-                ? "event"
-                : (helloCard || updateCard || greetCard) && base === "compact"
-                  ? "hello"
-                  : momentCard && base === "compact"
-                    ? "moment"
-                    : base;
+  // Calendar reminders and update cards hold under the pointer so their buttons can be used;
+  // passive banners and growth moments give way to PeekView as soon as the pointer comes.
+  const mode: IslandMode = resolveOverlayMode(base, {
+    secretPrompt,
+    filesOpen,
+    weatherCard,
+    alerting,
+    eventCard,
+    helloCard,
+    updateCard,
+    greetCard,
+    momentCard,
+    inputFocused,
+  });
 
   useEffect(() => {
     if (!hovered || !useMentor.getState().moment) return;
@@ -653,7 +645,9 @@ export function Island() {
                 {mode === "weather" && <WeatherView />}
                 {mode === "clips" && <ClipsView interactive={reveal} />}
                 {mode === "hello" &&
-                  (helloCard ? (
+                  (base === "peek" ? (
+                    <UpdateCard />
+                  ) : helloCard ? (
                     <HeadsetHello />
                   ) : updateCard ? (
                     <UpdateCard />
