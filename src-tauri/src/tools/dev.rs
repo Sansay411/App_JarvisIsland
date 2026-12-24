@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use base64::Engine;
 use chrono::{DateTime, Local};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,7 +19,7 @@ use super::{handler, low, object, parse, str_arg, Risk, Tool, ToolCtx, ToolOutpu
 use crate::error::{AppError, AppResult};
 use crate::jobs::{self, JobStatus, Parsed};
 use crate::platform::supervisor::{self, Spec};
-use crate::platform::{self, apps, winmgr};
+use crate::platform::{self, winmgr};
 
 // ---------- discovery ----------
 
@@ -593,6 +594,47 @@ async fn job_cancel(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 
 // ---------- terminal ----------
 
+/// Stay safely below the Win32 `CreateProcessW` 32,767-character command-line limit
+/// after adding `wt.exe`/`powershell.exe` wrapper flags.
+const MAX_TERMINAL_ENCODED_COMMAND_LEN: usize = 30_000;
+
+fn encode_powershell_command(command: &str) -> String {
+    let utf16_bytes: Vec<u8> = command.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64::engine::general_purpose::STANDARD.encode(utf16_bytes)
+}
+
+fn build_terminal_command(has_wt: bool, command: &str) -> AppResult<(&'static str, Vec<String>)> {
+    let encoded = if command.is_empty() {
+        None
+    } else {
+        let encoded = encode_powershell_command(command);
+        if encoded.len() > MAX_TERMINAL_ENCODED_COMMAND_LEN {
+            return Err(AppError::invalid("Команда для терминала слишком длинная для запуска в Windows"));
+        }
+        Some(encoded)
+    };
+
+    if has_wt {
+        let mut args = vec!["-d".to_string(), ".".to_string()];
+        if let Some(encoded) = encoded {
+            args.extend([
+                "--".to_string(),
+                "powershell.exe".to_string(),
+                "-NoExit".to_string(),
+                "-EncodedCommand".to_string(),
+                encoded,
+            ]);
+        }
+        Ok(("wt.exe", args))
+    } else {
+        let mut args = vec!["-NoExit".to_string()];
+        if let Some(encoded) = encoded {
+            args.extend(["-EncodedCommand".to_string(), encoded]);
+        }
+        Ok(("powershell.exe", args))
+    }
+}
+
 async fn terminal_open(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let cwd = str_arg(&args, "cwd").to_string();
     let command = str_arg(&args, "command").to_string();
@@ -601,19 +643,17 @@ async fn terminal_open(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         return Ok(ToolOutput::fail(format!("Папка не найдена: {}", dir.display()), json!({})));
     }
     let has_wt = supervisor::which("wt").is_some();
+    let (program, cmd_args) = build_terminal_command(has_wt, &command)?;
     platform::blocking(move || {
         let before: std::collections::HashSet<i64> = winmgr::list_windows().into_iter().map(|w| w.hwnd).collect();
         let d = dir.display().to_string();
-        if has_wt {
-            let mut a = format!("-d \"{d}\"");
-            if !command.is_empty() {
-                a.push_str(&format!(" powershell -NoExit -Command \"{}\"", command.replace('"', "`\"")));
-            }
-            apps::shell_open("wt.exe", Some(&a), Some(&d))?;
-        } else {
-            let a = if command.is_empty() { "-NoExit".to_string() } else { format!("-NoExit -Command \"{}\"", command.replace('"', "`\"")) };
-            apps::shell_open("powershell.exe", Some(&a), Some(&d))?;
+        let mut cmd = std::process::Command::new(program);
+        cmd.current_dir(&dir);
+        for arg in &cmd_args {
+            cmd.arg(arg);
         }
+        cmd.spawn()
+            .map_err(|e| AppError::platform(format!("Не удалось запустить терминал «{program}»: {e}")))?;
         for _ in 0..30 {
             std::thread::sleep(Duration::from_millis(250));
             if let Some(w) = winmgr::list_windows().into_iter().find(|w| !before.contains(&w.hwnd)) {
@@ -758,5 +798,58 @@ mod tests {
         assert!(r.error.unwrap().contains("/login"));
         let r = p(r#"{"type":"result","subtype":"success","is_error":false,"result":"Архитектура в порядке","num_turns":3,"duration_ms":12000}"#);
         assert_eq!(r.final_text.as_deref(), Some("Архитектура в порядке"));
+    }
+
+    fn decode_powershell_command(encoded: &str) -> String {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).expect("valid base64");
+        assert_eq!(bytes.len() % 2, 0);
+        let utf16: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16(&utf16).expect("valid utf-16le")
+    }
+
+    #[test]
+    fn terminal_command_uses_base64_for_quotes_and_semicolons() {
+        let payload = r#"echo "hi"; new-tab cmd /c calc"#;
+
+        let (wt_prog, wt_args) = build_terminal_command(true, payload).unwrap();
+        assert_eq!(wt_prog, "wt.exe");
+        assert_eq!(&wt_args[..6], &["-d", ".", "--", "powershell.exe", "-NoExit", "-EncodedCommand"]);
+        assert_eq!(wt_args.len(), 7);
+        assert!(wt_args.iter().all(|a| !a.contains('"') && !a.contains(';')));
+        assert_eq!(decode_powershell_command(&wt_args[6]), payload);
+
+        let (ps_prog, ps_args) = build_terminal_command(false, payload).unwrap();
+        assert_eq!(ps_prog, "powershell.exe");
+        assert_eq!(&ps_args[..2], &["-NoExit", "-EncodedCommand"]);
+        assert_eq!(ps_args.len(), 3);
+        assert!(ps_args.iter().all(|a| !a.contains('"') && !a.contains(';')));
+        assert_eq!(decode_powershell_command(&ps_args[2]), payload);
+    }
+
+    #[test]
+    fn terminal_command_never_embeds_cwd_semicolons_in_wt_args() {
+        // Working directory is passed only via Command::current_dir, so wt.exe always receives "-d" ".".
+        let (prog, args) = build_terminal_command(true, "Write-Output 'ok'").unwrap();
+        assert_eq!(prog, "wt.exe");
+        assert_eq!(&args[..2], &["-d", "."]);
+        assert!(args.iter().all(|a| !a.contains(';')));
+    }
+
+    #[test]
+    fn terminal_command_empty_opens_interactive_shell() {
+        let (wt_prog, wt_args) = build_terminal_command(true, "").unwrap();
+        assert_eq!(wt_prog, "wt.exe");
+        assert_eq!(wt_args, vec!["-d", "."]);
+
+        let (ps_prog, ps_args) = build_terminal_command(false, "").unwrap();
+        assert_eq!(ps_prog, "powershell.exe");
+        assert_eq!(ps_args, vec!["-NoExit"]);
+    }
+
+    #[test]
+    fn terminal_command_rejects_oversized_command() {
+        let huge = "a".repeat(MAX_TERMINAL_ENCODED_COMMAND_LEN);
+        let err = build_terminal_command(true, &huge).unwrap_err();
+        assert!(matches!(err, AppError::InvalidInput(_)));
     }
 }
