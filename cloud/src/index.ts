@@ -4,7 +4,7 @@
 // recognition with per-device and service-wide daily limits.
 
 import {
-  chatCost, day, issueToken, overLimit, secondsToMidnight, STT_BYTES_PER_SECOND, sttText, sttUnits, ttsUnits, usageFromSse, verifyToken,
+  chatCost, day, issueToken, overLimit, secondsToMidnight, STT_BYTES_PER_SECOND, sttText, sttUnits, ttsUnits, usageFromSseLine, utf8ByteLength, verifyToken,
   type Counters, type Kind, type Limits, type Prices, type TokenUsage,
 } from "./core";
 
@@ -175,7 +175,7 @@ async function chat(req: Request, env: Env, ctx: ExecutionContext, id: string, n
   const payload = JSON.stringify(body);
   const framing = 128 + 16 * (Array.isArray(body.messages) ? body.messages.length : 0);
   // UTF-8 bytes give a conservative estimate without a model tokenizer.
-  const promptTokens = Math.min(MAX_PROMPT_TOKENS, new TextEncoder().encode(payload).byteLength + framing);
+  const promptTokens = Math.min(MAX_PROMPT_TOKENS, utf8ByteLength(payload) + framing);
   const p = prices(env);
   const reserved = chatCost({ prompt_tokens: promptTokens, completion_tokens: maxTokens }, {
     ...p, inMiss: Math.max(p.inHit, p.inMiss, 0), out: Math.max(p.out, 0),
@@ -222,15 +222,24 @@ async function chat(req: Request, env: Env, ctx: ExecutionContext, id: string, n
   const [client, meter] = upstream.body.tee();
   ctx.waitUntil(
     (async () => {
-      // Only the tail matters: the usage chunk comes last.
       const reader = meter.pipeThrough(new TextDecoderStream()).getReader();
-      let tail = "";
+      let pending = "";
+      let usage: TokenUsage | null = null;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        tail = (tail + value).slice(-16_384);
+        const lines = (pending + value).split("\n");
+        pending = lines.pop() ?? "";
+        for (const line of lines) {
+          const u = usageFromSseLine(line);
+          if (u) usage = u;
+        }
       }
-      await settle(usageFromSse(tail));
+      if (pending) {
+        const u = usageFromSseLine(pending);
+        if (u) usage = u;
+      }
+      await settle(usage);
     })(),
   );
   return new Response(client, {

@@ -192,6 +192,49 @@ describe("cloud quota", () => {
     expect(used(second, "chat")).toBe(1);
   });
 
+  it("settles streaming chat usage when SSE lines are split across chunks with CRLF endings", async () => {
+    const enc = new TextEncoder();
+    const filler = 'data: {"choices":[{"delta":{"content":"' + "x".repeat(400) + '"}}]}\r\n\r\n';
+    const splitParts = [
+      // Exceed 16 KiB before the usage line to ensure incremental parsing does not rely on a tail window.
+      ...Array.from({ length: 50 }, () => filler),
+      'data: {"choices":[],"usa',
+      'ge":{"prompt_tokens":100,"comp',
+      'letion_tokens":25,"prompt_cache_hit_tokens":40}}\r',
+      '\n\r\ndata: [DONE]\r\n',
+    ];
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const part of splitParts) controller.enqueue(enc.encode(part));
+        controller.close();
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(stream)));
+    const res = await call("chat/completions", first, JSON.stringify({ stream: true }));
+    expect(res.status).toBe(200);
+    await res.text();
+    await Promise.all(background);
+    // 60 miss * 0.3 + 40 hit * 0.006 + 25 out * 1.2 = 48.24 per 1M
+    expect(used("global", "usd")).toBeCloseTo((60 * 0.3 + 40 * 0.006 + 25 * 1.2) / 1e6, 12);
+  });
+
+  it("flushes a trailing SSE usage line without a terminating newline", async () => {
+    const enc = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'));
+        controller.enqueue(enc.encode('data: {"usage":{"prompt_tokens":50,"completion_tokens":10}}'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(stream)));
+    const res = await call("chat/completions", first, JSON.stringify({ stream: true }));
+    expect(res.status).toBe(200);
+    await res.text();
+    await Promise.all(background);
+    expect(used("global", "usd")).toBeCloseTo((50 * 0.3 + 10 * 1.2) / 1e6, 12);
+  });
+
   it("admits only one parallel registration at the IP cap", async () => {
     const caps = { LIMIT_REGISTRATIONS: "1" };
     const responses = await Promise.all([call("register", first, "", caps), call("register", second, "", caps)]);
