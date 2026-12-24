@@ -129,7 +129,7 @@ interface PlannerStore {
   /** QA: freeze «now» for screenshots. */
   now: Date | null;
 
-  setView: (v: ViewKind) => void;
+  setView: (v: ViewKind, opts?: { persist?: boolean }) => void;
   setAnchor: (d: Date) => void;
   goToday: () => void;
   stepBy: (dir: 1 | -1) => void;
@@ -192,8 +192,8 @@ export const usePlanner = create<PlannerStore>((set, get) => ({
   toast: null,
   now: null,
 
-  setView: (view) => {
-    writeJson(VIEW_KEY, view);
+  setView: (view, opts) => {
+    if (opts?.persist !== false) writeJson(VIEW_KEY, view);
     set({ view });
     void get().load();
   },
