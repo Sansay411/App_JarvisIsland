@@ -32,8 +32,16 @@ function readInitialStep(): OnboardingStep {
   return 0;
 }
 
+function readInitialModelsReady(): boolean {
+  if (typeof window === "undefined") return true;
+  const raw = new URLSearchParams(window.location.search).get("models");
+  if (raw === "0" || raw === "false" || raw === "missing") return false;
+  return true;
+}
+
 function QaWelcome() {
   const [step, setStep] = useState<OnboardingStep>(readInitialStep);
+  const [modelsReady, setModelsReady] = useState<boolean>(readInitialModelsReady);
   const [saved, setSaved] = useState<{ settings: Settings; facts: string[] } | null>(null);
 
   const pick = (s: OnboardingStep) => {
@@ -41,6 +49,16 @@ function QaWelcome() {
     const url = new URL(window.location.href);
     url.searchParams.set("step", String(s));
     window.history.replaceState(null, "", url);
+  };
+
+  const toggleModels = () => {
+    setModelsReady((prev) => {
+      const next = !prev;
+      const url = new URL(window.location.href);
+      url.searchParams.set("models", next ? "1" : "0");
+      window.history.replaceState(null, "", url);
+      return next;
+    });
   };
 
   return (
@@ -68,7 +86,7 @@ function QaWelcome() {
           position: "relative",
         }}
       >
-        <WelcomeApp initialStep={step} qaMode onQaSaved={setSaved} />
+        <WelcomeApp initialStep={step} initialModelsReady={modelsReady} qaMode onQaSaved={setSaved} />
       </div>
 
       {saved && (
@@ -83,8 +101,8 @@ function QaWelcome() {
             padding: "8px 12px",
           }}
         >
-          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», треки [{saved.settings.mentor.tracks.join(", ")}], память:{" "}
-          {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
+          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», треки [{saved.settings.mentor.tracks.join(", ")}], wakeWord:{" "}
+          {String(saved.settings.voice.wakeWord)}, память: {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
         </div>
       )}
 
@@ -123,6 +141,21 @@ function QaWelcome() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={toggleModels}
+          style={{
+            height: 26,
+            padding: "0 11px",
+            borderRadius: 999,
+            fontSize: 11.5,
+            fontWeight: 560,
+            background: modelsReady ? "rgba(124, 217, 146, 0.16)" : "rgba(255, 178, 63, 0.18)",
+            color: modelsReady ? "#7cd992" : "#ffb23f",
+          }}
+        >
+          {modelsReady ? "Модели: есть" : "Модели: нет"}
+        </button>
       </nav>
     </div>
   );
