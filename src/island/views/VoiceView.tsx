@@ -159,7 +159,7 @@ export function VoiceView() {
         <Wings state={state} />
         <div className="brow-actions">
           {state === "error" && (
-            <button className="btn btn-quiet" onClick={() => void ipc.settings.open()}>
+            <button className="btn btn-quiet" onClick={() => void ipc.settings.open("voice")}>
               Настройки
             </button>
           )}
