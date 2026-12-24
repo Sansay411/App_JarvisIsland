@@ -2,7 +2,7 @@
 //! and images, clipboard read/write.
 
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine;
@@ -221,16 +221,128 @@ fn default_write_create_dirs() -> bool {
     true
 }
 
+fn lexically_normalize_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
+                _ => out.push(comp.as_os_str()),
+            },
+            Component::Normal(part) => out.push(part),
+        }
+    }
+    out
+}
+
+/// Lexically resolves `.` and `..` components, canonicalizes the deepest
+/// existing ancestor directory (resolving symlinks), and reattaches any
+/// non-existent trailing path segments.
+fn resolve_write_path(path: &Path) -> PathBuf {
+    let normalized = lexically_normalize_path(path);
+    let mut ancestor = normalized.as_path();
+    let mut suffix = Vec::new();
+    let base = loop {
+        match std::fs::canonicalize(ancestor) {
+            Ok(canon) => break canon,
+            Err(_) => {
+                if let (Some(parent), Some(name)) = (ancestor.parent(), ancestor.file_name()) {
+                    suffix.push(name);
+                    ancestor = parent;
+                } else {
+                    return normalized;
+                }
+            }
+        }
+    };
+    let mut resolved = base;
+    for seg in suffix.into_iter().rev() {
+        resolved.push(seg);
+    }
+    lexically_normalize_path(&resolved)
+}
+
+fn normalize_path_for_match(p: &Path) -> String {
+    let mut s = p.to_string_lossy().replace('\\', "/").to_lowercase();
+    if let Some(rest) = s.strip_prefix("//?/unc/") {
+        s = format!("//{rest}");
+    } else if let Some(rest) = s.strip_prefix("//?/") {
+        s = rest.to_string();
+    } else if let Some(rest) = s.strip_prefix("//./") {
+        s = rest.to_string();
+    }
+
+    let bytes = s.as_bytes();
+    let (prefix, rest, min_depth) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        (&s[..2], &s[2..], 0usize)
+    } else if let Some(rest) = s.strip_prefix("//") {
+        ("//", rest, 2usize)
+    } else if let Some(rest) = s.strip_prefix('/') {
+        ("/", rest, 0usize)
+    } else {
+        ("", s.as_str(), 0usize)
+    };
+
+    let mut stack: Vec<&str> = Vec::new();
+    for seg in rest.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if stack.len() > min_depth && stack.last().copied() != Some("..") {
+                    stack.pop();
+                } else if prefix.is_empty() {
+                    stack.push("..");
+                }
+            }
+            other => stack.push(other),
+        }
+    }
+
+    if prefix == "/" {
+        format!("/{}", stack.join("/"))
+    } else if prefix == "//" {
+        format!("//{}", stack.join("/"))
+    } else if !prefix.is_empty() {
+        format!("{prefix}/{}", stack.join("/"))
+    } else {
+        stack.join("/")
+    }
+}
+
+fn matches_dir_prefix(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 fn is_protected_path(p: &Path) -> bool {
-    let s = p.to_string_lossy().to_lowercase().replace('/', "\\");
-    s.contains(":\\windows\\")
-        || s.ends_with(":\\windows")
-        || s.contains(":\\program files\\")
-        || s.contains(":\\program files (x86)\\")
-        || s.contains("\\appdata\\local\\microsoft\\")
-        || s.starts_with("/system/")
-        || s.starts_with("/usr/bin/")
-        || s.starts_with("/bin/")
+    let s = normalize_path_for_match(p);
+
+    let bytes = s.as_bytes();
+    let is_windows_protected = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && {
+            let after_drive = &s[1..];
+            matches_dir_prefix(after_drive, ":/windows")
+                || matches_dir_prefix(after_drive, ":/program files")
+                || matches_dir_prefix(after_drive, ":/program files (x86)")
+        };
+
+    is_windows_protected
+        || s.ends_with("/appdata/local/microsoft")
+        || s.contains("/appdata/local/microsoft/")
+        || matches_dir_prefix(&s, "/system")
+        || matches_dir_prefix(&s, "/usr/bin")
+        || matches_dir_prefix(&s, "/bin")
+        || matches_dir_prefix(&s, "/sbin")
+        || matches_dir_prefix(&s, "/usr/sbin")
+        || matches_dir_prefix(&s, "/library")
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
@@ -259,8 +371,9 @@ fn write_file_impl(a: WriteArgs) -> AppResult<ToolOutput> {
     if !path.is_absolute() {
         return Err(AppError::invalid("Нужен полный (абсолютный) путь к файлу"));
     }
+    let path = resolve_write_path(&path);
     if is_protected_path(&path) {
-        return Err(AppError::PermissionDenied("Запись в системные папки Windows запрещена".into()));
+        return Err(AppError::PermissionDenied("Запись в системные папки запрещена".into()));
     }
     if a.content.len() > 2 * 1024 * 1024 {
         return Err(AppError::invalid("Содержимое превышает ограничение 2 МБ"));
@@ -427,6 +540,7 @@ pub fn tools() -> Vec<Tool> {
 #[cfg(test)]
 mod tests {
     use super::{file_read_extension, is_protected_path, write_file_impl, WriteArgs, IMAGE_EXTS};
+    use crate::error::AppError;
     use serde_json::json;
     use std::path::Path;
 
@@ -488,6 +602,133 @@ mod tests {
         })
         .unwrap();
         assert!(!miss.ok);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn protected_paths_block_macos_unix_and_windows_traversal_and_verbatim_prefixes() {
+        // macOS / Unix exact directories, subdirectories, case variations, and traversal
+        for p in [
+            "/System",
+            "/System/Library/CoreServices/SystemVersion.plist",
+            "/SYSTEM/Library/foo",
+            "/usr/bin",
+            "/usr/bin/env",
+            "/bin",
+            "/bin/sh",
+            "/sbin",
+            "/sbin/mount",
+            "/usr/sbin",
+            "/usr/sbin/sysctl",
+            "/Library",
+            "/Library/LaunchDaemons/com.example.plist",
+            "/tmp/../System/evil.txt",
+            "/var/tmp/../../usr/bin/evil",
+            "/tmp/../Library/evil.txt",
+        ] {
+            assert!(is_protected_path(Path::new(p)), "expected protected: {p}");
+        }
+
+        // Windows exact directories, subdirectories, traversal, and extended-length prefixes
+        for p in [
+            r"C:\Windows",
+            r"C:\Temp\..\Windows\file.txt",
+            r"C:\Temp\..\Windows\System32\evil.dll",
+            r"C:\Users\me\AppData\Local\Temp\..\Microsoft",
+            r"C:\Users\me\AppData\Local\Temp\..\Microsoft\Edge\evil.txt",
+            r"C:\Foo\..\Program Files",
+            r"C:\Foo\..\Program Files\App\config.json",
+            r"C:\Foo\..\Program Files (x86)",
+            r"C:\Foo\..\Program Files (x86)\App\config.json",
+            r"\\?\C:\Windows\System32\drivers\etc\hosts",
+            r"\\?\C:\Temp\..\Windows\file.txt",
+            r"\\?\C:\Program Files\App\config.json",
+            r"\\?\C:\Users\me\AppData\Local\Microsoft\evil.txt",
+            r"\\?\UNC\server\share\AppData\Local\Microsoft\evil.txt",
+            "C:/Temp/../Windows/file.txt",
+        ] {
+            assert!(is_protected_path(Path::new(p)), "expected protected: {p}");
+        }
+
+        // Normal user directories and similarly named sibling directories remain allowed
+        for p in [
+            r"C:\WindowsBackup\notes.md",
+            r"C:\Program Files Backup\notes.md",
+            r"C:\Users\me\AppData\Local\MicrosoftNotes\draft.txt",
+            r"\\?\C:\Users\me\Documents\notes.md",
+            r"\\?\UNC\server\share\Documents\notes.md",
+            "/SystemBackup/notes.md",
+            "/LibraryNotes/notes.md",
+            "/Users/me/Library/Preferences/notes.md",
+            "/Users/me/Documents/notes.md",
+        ] {
+            assert!(!is_protected_path(Path::new(p)), "expected allowed: {p}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_file_rejects_traversal_and_symlinked_protected_ancestor() {
+        let err = write_file_impl(WriteArgs {
+            path: "/tmp/../usr/bin/jarvis-should-block.txt".into(),
+            content: "blocked".into(),
+            mode: "write".into(),
+            old_text: None,
+            create_dirs: false,
+        })
+        .unwrap_err();
+        assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+
+        let dir = std::env::temp_dir().join(format!("jarvis-symlink-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = dir.join("syslink");
+        std::os::unix::fs::symlink("/usr/bin", &link).unwrap();
+
+        let target = link.join("nested").join("jarvis-should-block.txt");
+        let err = write_file_impl(WriteArgs {
+            path: target.to_string_lossy().into_owned(),
+            content: "blocked".into(),
+            mode: "write".into(),
+            old_text: None,
+            create_dirs: true,
+        })
+        .unwrap_err();
+        assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn write_file_rejects_windows_traversal_and_symlinked_protected_ancestor() {
+        let err = write_file_impl(WriteArgs {
+            path: r"C:\Temp\..\Windows\jarvis-should-block.txt".into(),
+            content: "blocked".into(),
+            mode: "write".into(),
+            old_text: None,
+            create_dirs: false,
+        })
+        .unwrap_err();
+        assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+
+        let dir = std::env::temp_dir().join(format!("jarvis-symlink-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = dir.join("syslink");
+        if std::os::windows::fs::symlink_dir(r"C:\Windows", &link).is_ok() {
+            let target = link.join("nested").join("jarvis-should-block.txt");
+            let err = write_file_impl(WriteArgs {
+                path: target.to_string_lossy().into_owned(),
+                content: "blocked".into(),
+                mode: "write".into(),
+                old_text: None,
+                create_dirs: true,
+            })
+            .unwrap_err();
+            assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
