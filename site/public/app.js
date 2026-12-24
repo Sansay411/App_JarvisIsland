@@ -4,11 +4,31 @@ const CFG = window.JARVIS || {};
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+function readStoredMotion() {
+  try {
+    const v = localStorage.getItem("motionPaused");
+    if (v === "1" || v === "true") return true;
+    if (v === "0" || v === "false") return false;
+  } catch {
+    /* ignore storage errors */
+  }
+  return null;
+}
+let motionPaused = readStoredMotion() ?? motionQuery.matches;
 
 /* ---------------- i18n ---------------- */
 
 const EN = {
+  "nav.skip": "Skip to main content",
+  "nav.primary": "Primary navigation",
+  "nav.footer": "Footer navigation",
+  "nav.motion": "Pause",
+  "nav.motion.aria": "Pause animations",
+  "nav.lang": "Language",
+  "island.region": "Jarvis island demo",
+  "island.label": "Restart Jarvis island demo",
+  "modal.close": "Close",
   "nav.features": "Features",
   "nav.tour": "The island",
   "nav.pricing": "Pricing",
@@ -172,6 +192,8 @@ const RU = {};
 for (const el of $$("[data-i18n]")) RU[el.dataset.i18n] = el.innerHTML;
 const RU_ALT = {};
 for (const el of $$("[data-i18n-alt]")) RU_ALT[el.dataset.i18nAlt] = el.alt;
+const RU_ARIA = {};
+for (const el of $$("[data-i18n-aria-label]")) RU_ARIA[el.dataset.i18nAriaLabel] = el.getAttribute("aria-label") || "";
 
 function pickLang() {
   const q = new URLSearchParams(location.search).get("lang");
@@ -192,6 +214,11 @@ function applyLang() {
   for (const el of $$("[data-i18n-alt]")) {
     el.alt = lang === "en" ? EN[el.dataset.i18nAlt] || el.alt : RU_ALT[el.dataset.i18nAlt];
   }
+  for (const el of $$("[data-i18n-aria-label]")) {
+    const key = el.dataset.i18nAriaLabel;
+    const v = lang === "en" ? EN[key] : RU_ARIA[key];
+    if (v !== undefined) el.setAttribute("aria-label", v);
+  }
   document.documentElement.lang = lang;
   document.title = META[lang].title;
   $("#lang").textContent = lang === "en" ? "RU" : "EN";
@@ -205,7 +232,7 @@ $("#lang").addEventListener("click", () => {
   lang = lang === "en" ? "ru" : "en";
   localStorage.setItem("lang", lang);
   applyLang();
-  demo.restart();
+  if (!motionPaused) demo.restart();
 });
 
 /* ---------------- downloads ---------------- */
@@ -354,8 +381,10 @@ for (const d of $$("dialog")) {
 const TAB_MS = 3800;
 const tourShots = $$("#tourScreen .shot");
 const tabs = $$(".tabs button");
+const tabsWrap = $(".tabs");
 let tourAt = 0;
 let tourTimer = 0;
+let tourVisible = false;
 function showTab(i, user) {
   tourAt = (i + tabs.length) % tabs.length;
   const id = tabs[tourAt].dataset.tab;
@@ -367,33 +396,55 @@ function showTab(i, user) {
   void on.offsetWidth;
   on.classList.add("on");
   clearTimeout(tourTimer);
-  if (!reduced) tourTimer = setTimeout(() => showTab(tourAt + 1), user ? TAB_MS * 2 : TAB_MS);
-  $(".tabs").style.setProperty("--tab-ms", `${user ? TAB_MS * 2 : TAB_MS}ms`);
+  tourTimer = 0;
+  if (!motionPaused) tourTimer = setTimeout(() => showTab(tourAt + 1), user ? TAB_MS * 2 : TAB_MS);
+  tabsWrap.style.setProperty("--tab-ms", `${user ? TAB_MS * 2 : TAB_MS}ms`);
 }
 tabs.forEach((t, i) => t.addEventListener("click", () => showTab(i, true)));
 
-for (const screen of $$("[data-cycle]")) {
-  const shots = $$(".shot", screen);
-  let at = 0;
-  setInterval(() => {
-    if (document.hidden) return;
-    shots[at].classList.remove("is-on");
-    at = (at + 1) % shots.length;
-    shots[at].classList.add("is-on");
-  }, 2600 + Math.random() * 600);
+const cycleScreens = $$("[data-cycle]").map((screen) => ({
+  shots: $$(".shot", screen),
+  at: 0,
+  ms: 2600 + Math.random() * 600,
+  timer: 0,
+}));
+function stopCycles() {
+  for (const c of cycleScreens) {
+    clearInterval(c.timer);
+    c.timer = 0;
+  }
+}
+function startCycles() {
+  stopCycles();
+  if (motionPaused) return;
+  for (const c of cycleScreens) {
+    c.timer = setInterval(() => {
+      if (document.hidden || motionPaused) return;
+      c.shots[c.at].classList.remove("is-on");
+      c.at = (c.at + 1) % c.shots.length;
+      c.shots[c.at].classList.add("is-on");
+    }, c.ms);
+  }
 }
 
 // The tour runs only while it is on screen.
 new IntersectionObserver(([e]) => {
-  if (e.isIntersecting) showTab(tourAt);
-  else clearTimeout(tourTimer);
+  tourVisible = e.isIntersecting;
+  if (tourVisible) {
+    if (!motionPaused) showTab(tourAt);
+  } else {
+    clearTimeout(tourTimer);
+    tourTimer = 0;
+  }
 }).observe($("#tourScreen"));
 
 /* ---------------- 3D tilt toward the pointer ---------------- */
 
-if (!reduced && matchMedia("(pointer: fine)").matches) {
-  for (const el of $$(".tilt")) {
+const tiltEls = $$(".tilt");
+if (matchMedia("(pointer: fine)").matches) {
+  for (const el of tiltEls) {
     el.addEventListener("pointermove", (e) => {
+      if (motionPaused) return;
       const r = el.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
       const y = (e.clientY - r.top) / r.height;
@@ -449,10 +500,11 @@ const ready = () => requestAnimationFrame(() => stage.classList.add("ready"));
 if (mainArt.complete) ready();
 else mainArt.addEventListener("load", ready, { once: true });
 setTimeout(ready, 1500);
-if (!reduced && matchMedia("(pointer: fine)").matches) {
+if (matchMedia("(pointer: fine)").matches) {
   addEventListener(
     "pointermove",
     (e) => {
+      if (motionPaused) return;
       const x = e.clientX / innerWidth - 0.5;
       const y = e.clientY / innerHeight - 0.5;
       for (const f of floats) {
@@ -542,21 +594,24 @@ function size(w) {
   islandContent.style.setProperty("--w", `${width}px`);
   island.style.width = `${width}px`;
   island.style.height = `${w === COMPACT ? 36 : islandContent.offsetHeight}px`;
-  island.classList.toggle("big", w !== COMPACT);
+  const big = w !== COMPACT;
+  island.classList.toggle("big", big);
+  header.classList.toggle("island-big", big);
 }
 
 function state(s) {
   island.dataset.state = s;
 }
 
-const bars = () => `<span class="i-bars">${"<i></i>".repeat(5)}</span>`;
+const bars = () => `<span class="i-bars" aria-hidden="true">${"<i></i>".repeat(5)}</span>`;
 
 // Fake sound level: moves the eyes while listening or speaking.
 let levelTimer = 0;
 function level(on) {
   clearInterval(levelTimer);
+  levelTimer = 0;
   island.style.setProperty("--lvl", 0);
-  if (!on || reduced) return;
+  if (!on || motionPaused) return;
   levelTimer = setInterval(() => {
     const v = Math.random() ** 1.5;
     island.style.setProperty("--lvl", v.toFixed(2));
@@ -566,12 +621,22 @@ function level(on) {
 
 // Blinks while idle, and the eyes follow the pointer.
 let blinkTimer = 0;
-function blinkLoop() {
+let blinkOffTimer = 0;
+function stopBlink() {
   clearTimeout(blinkTimer);
+  clearTimeout(blinkOffTimer);
+  blinkTimer = 0;
+  blinkOffTimer = 0;
+  island.classList.remove("blink");
+}
+function blinkLoop() {
+  stopBlink();
+  if (motionPaused) return;
   blinkTimer = setTimeout(() => {
+    if (motionPaused) return;
     if (island.dataset.state === "idle") {
       island.classList.add("blink");
-      setTimeout(() => island.classList.remove("blink"), 120);
+      blinkOffTimer = setTimeout(() => island.classList.remove("blink"), 120);
     }
     blinkLoop();
   }, 3500 + Math.random() * 5000);
@@ -579,6 +644,7 @@ function blinkLoop() {
 addEventListener(
   "pointermove",
   (e) => {
+    if (motionPaused) return;
     const r = island.getBoundingClientRect();
     const dx = (e.clientX - (r.left + r.width / 2)) / innerWidth;
     island.style.setProperty("--look", `${Math.max(-3, Math.min(3, dx * 8)).toFixed(1)}px`);
@@ -590,19 +656,47 @@ const demo = {
   run: 0,
   scene: 0,
   visible: true,
+  waitTimer: 0,
+  cancelWait: null,
+  resume: null,
+  clearPending() {
+    clearTimeout(this.waitTimer);
+    this.waitTimer = 0;
+    const cancel = this.cancelWait;
+    this.cancelWait = null;
+    if (cancel) cancel();
+    const res = this.resume;
+    this.resume = null;
+    if (res) res();
+  },
   async play() {
+    if (motionPaused) {
+      this.idle();
+      return;
+    }
     const run = ++this.run;
-    const alive = () => run === this.run;
-    const wait = async (ms) => {
-      await sleep(ms);
-      if (!alive()) throw new Error("stop");
-    };
+    const alive = () => run === this.run && !motionPaused;
+    const wait = (ms) =>
+      new Promise((resolve, reject) => {
+        if (!alive()) {
+          reject(new Error("stop"));
+          return;
+        }
+        this.cancelWait = () => reject(new Error("stop"));
+        this.waitTimer = setTimeout(() => {
+          this.waitTimer = 0;
+          this.cancelWait = null;
+          if (!alive()) reject(new Error("stop"));
+          else resolve();
+        }, ms);
+      });
     try {
       for (;;) {
-        await this.idle(2200);
+        await this.idle();
         await wait(2200);
         if (!this.visible) {
           await new Promise((r) => (this.resume = r));
+          this.resume = null;
           if (!alive()) return;
           continue;
         }
@@ -613,7 +707,7 @@ const demo = {
         state("listen");
         label.textContent = L.listen;
         meta.innerHTML = bars();
-        body.innerHTML = `<p class="i-heard"><span></span><i class="caret"></i></p>`;
+        body.innerHTML = `<span class="i-heard"><span></span><i class="caret"></i></span>`;
         size(440);
         level(true);
         await wait(500);
@@ -621,7 +715,7 @@ const demo = {
         for (const ch of sc.heard) {
           out.textContent += ch;
           size(440);
-          await wait(reduced ? 0 : 34);
+          await wait(34);
         }
         $(".caret", body)?.remove();
         await wait(450);
@@ -632,16 +726,17 @@ const demo = {
           state("think");
           label.textContent = L.think;
           meta.textContent = sc.meta || "";
-          const list = document.createElement("ul");
+          const list = document.createElement("span");
           list.className = "i-steps";
           body.append(list);
           for (const [ic, t, sub] of sc.steps) {
-            const li = document.createElement("li");
-            li.innerHTML = `<span class="ic">${ic}</span><span>${t}<span class="sub">${sub}</span></span><span class="st"></span>`;
-            list.append(li);
+            const item = document.createElement("span");
+            item.className = "i-step";
+            item.innerHTML = `<span class="ic" aria-hidden="true">${ic}</span><span>${t}<span class="sub">${sub}</span></span><span class="st" aria-hidden="true"></span>`;
+            list.append(item);
             size(460);
             await wait(750);
-            li.classList.add("done");
+            item.classList.add("done");
             await wait(200);
           }
         } else {
@@ -654,7 +749,7 @@ const demo = {
         state("speak");
         label.textContent = L.speak;
         meta.innerHTML = bars();
-        const reply = document.createElement("p");
+        const reply = document.createElement("span");
         reply.className = "i-reply";
         reply.textContent = sc.reply;
         body.append(reply);
@@ -670,7 +765,7 @@ const demo = {
         await wait(1500);
       }
     } catch {
-      /* restarted */
+      /* stopped or restarted */
     }
   },
   async idle() {
@@ -681,25 +776,72 @@ const demo = {
     body.innerHTML = "";
     size(COMPACT);
   },
-  restart() {
+  stop() {
     this.run++;
-    this.resume?.();
+    this.clearPending();
     this.idle();
-    this.play();
+  },
+  restart() {
+    this.stop();
+    if (!motionPaused) this.play();
   },
 };
 
 new IntersectionObserver(([e]) => {
   demo.visible = e.isIntersecting;
+  if (motionPaused) return;
   if (demo.visible) demo.resume?.();
   else if (island.dataset.state !== "idle") demo.restart();
 }).observe($("#hero"));
 
 island.addEventListener("click", () => {
-  scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
-  demo.restart();
+  scrollTo({ top: 0, behavior: motionPaused ? "auto" : "smooth" });
+  if (!motionPaused) demo.restart();
+});
+
+const motionToggle = $("#motionToggle");
+function applyMotionState() {
+  document.documentElement.classList.toggle("motion-paused", motionPaused);
+  motionToggle.setAttribute("aria-pressed", String(motionPaused));
+  tabsWrap.classList.toggle("paused", motionPaused);
+  if (motionPaused) {
+    clearTimeout(tourTimer);
+    tourTimer = 0;
+    stopCycles();
+    stopBlink();
+    demo.stop();
+    island.style.setProperty("--look", "0px");
+    for (const f of floats) {
+      f.style.setProperty("--px", "0px");
+      f.style.setProperty("--py", "0px");
+    }
+    for (const el of tiltEls) {
+      el.classList.remove("tilting");
+      el.style.setProperty("--rx", "0deg");
+      el.style.setProperty("--ry", "0deg");
+    }
+  } else {
+    startCycles();
+    if (tourVisible) showTab(tourAt);
+    blinkLoop();
+    demo.restart();
+  }
+}
+
+motionToggle.addEventListener("click", () => {
+  motionPaused = !motionPaused;
+  try {
+    localStorage.setItem("motionPaused", motionPaused ? "1" : "0");
+  } catch {
+    /* ignore storage errors */
+  }
+  applyMotionState();
+});
+
+motionQuery.addEventListener("change", (e) => {
+  motionPaused = e.matches;
+  applyMotionState();
 });
 
 applyLang();
-blinkLoop();
-demo.play();
+applyMotionState();
