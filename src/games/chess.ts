@@ -1,5 +1,4 @@
-// Complete FIDE Chess engine + Alpha-Beta AI + Russian/UCI spoken move parser
-// + opening recognizer & tactical event extractor for JARVIS's live commentary.
+// Complete FIDE Chess engine + Alpha-Beta AI + opening recognizer.
 
 import type { Difficulty } from "./types";
 
@@ -209,15 +208,6 @@ export function sqToCoord(sq: number): string {
   return `${FILES[c]}${8 - r}`;
 }
 
-export function coordToSq(coord: string): number | null {
-  const s = coord.trim().toLowerCase();
-  if (s.length !== 2) return null;
-  const c = FILES.indexOf(s[0]!);
-  const rank = Number(s[1]);
-  if (c < 0 || rank < 1 || rank > 8) return null;
-  return (8 - rank) * 8 + c;
-}
-
 export function moveToUci(m: ChessMove): string {
   return `${sqToCoord(m.from)}${sqToCoord(m.to)}${m.promotion ?? ""}`;
 }
@@ -259,31 +249,6 @@ export function createChessState(): ChessState {
     winner: null,
     inCheck: false,
   };
-}
-
-export function toFen(st: ChessState): string {
-  const rows: string[] = [];
-  for (let r = 0; r < 8; r++) {
-    let empty = 0;
-    let row = "";
-    for (let c = 0; c < 8; c++) {
-      const p = st.board[r * 8 + c];
-      if (!p) {
-        empty++;
-      } else {
-        if (empty > 0) {
-          row += String(empty);
-          empty = 0;
-        }
-        row += p.color === "w" ? p.kind.toUpperCase() : p.kind;
-      }
-    }
-    if (empty > 0) row += String(empty);
-    rows.push(row);
-  }
-  const cr = `${st.castling.wk ? "K" : ""}${st.castling.wq ? "Q" : ""}${st.castling.bk ? "k" : ""}${st.castling.bq ? "q" : ""}` || "-";
-  const ep = st.ep !== null ? sqToCoord(st.ep) : "-";
-  return `${rows.join("/")} ${st.turn} ${cr} ${ep} ${st.halfmove} ${st.fullmove}`;
 }
 
 function enemy(c: ChessColor): ChessColor {
@@ -739,19 +704,6 @@ export function evaluateChess(board: Array<ChessPiece | null>): number {
   return score;
 }
 
-export function materialBalanceSummary(st: ChessState): string {
-  let w = 0;
-  let b = 0;
-  for (const p of st.board) {
-    if (!p || p.kind === "k") continue;
-    if (p.color === "w") w += PIECE_VALUE[p.kind];
-    else b += PIECE_VALUE[p.kind];
-  }
-  const diff = Math.round((w - b) / 100);
-  if (diff === 0) return "Материал поровну";
-  return diff > 0 ? `У игрока +${diff} пеш.` : `У Джарвиса +${Math.abs(diff)} пеш.`;
-}
-
 function moveScore(board: Array<ChessPiece | null>, m: ChessMove): number {
   let s = 0;
   const victim = board[m.to];
@@ -946,128 +898,4 @@ export function hintChessMove(st: ChessState): { move: ChessMove; text: string }
 
 function uciLabel(m: ChessMove): string {
   return `${sqToCoord(m.from)}–${sqToCoord(m.to)}`;
-}
-
-/** Extract concise Russian tactical notes comparing state before & after moves. */
-export function describeChessExchange(
-  beforePlayer: ChessState,
-  afterPlayer: ChessState,
-  afterJarvis: ChessState | null,
-): string[] {
-  const notes: string[] = [];
-  const pLast = afterPlayer.history.at(-1);
-  if (pLast) {
-    if (afterPlayer.openingName && afterPlayer.openingName !== beforePlayer.openingName) {
-      notes.push(`На доске разыгран дебют: «${afterPlayer.openingName}»`);
-    }
-    if (pLast.checkmate) notes.push("Игрок поставил МАТ Джарвису!");
-    else if (pLast.check) notes.push("Игрок объявил шах Джарвису");
-    if (pLast.captured) notes.push(`Игрок забрал фигуру Джарвиса: ${PIECE_RU_NAME[pLast.captured]}`);
-    if (pLast.move.castling) notes.push("Игрок сделал рокировку");
-    if (pLast.move.promotion) notes.push("Игрок провёл пешку в ферзи!");
-  }
-
-  const evalBefore = evaluateChess(beforePlayer.board);
-  const evalAfterP = evaluateChess(afterPlayer.board);
-  // If player lost > 220cp on their own move (e.g. hung a piece that Jarvis then captured)
-  if (afterJarvis) {
-    const jLast = afterJarvis.history.at(-1);
-    const evalAfterJ = evaluateChess(afterJarvis.board);
-    if (evalBefore - evalAfterJ >= 260 && jLast?.captured) {
-      notes.push(`Игрок зевнул материал — Джарвис забрал (${PIECE_RU_NAME[jLast.captured]}) и получил перевес`);
-    } else if (jLast?.captured) {
-      notes.push(`Джарвис побил фигуру игрока: ${PIECE_RU_NAME[jLast.captured]}`);
-    }
-    if (jLast?.checkmate) notes.push("Джарвис поставил МАТ игроку!");
-    else if (jLast?.check) notes.push("Джарвис объявил шах королю игрока!");
-    if (jLast?.move.castling) notes.push("Джарвис увёл короля в рокировку");
-    if (jLast?.move.promotion) notes.push("Джарвис провёл пешку в ферзи!");
-    if (afterJarvis.status.startsWith("draw") || afterJarvis.status === "stalemate") {
-      notes.push("Партия завершилась вничью");
-    }
-  } else if (evalAfterP - evalBefore >= 260) {
-    notes.push("Сильный удар игрока с большим материальным выигрышем");
-  }
-
-  return notes;
-}
-
-const RU_FILE_MAP: Record<string, string> = {
-  а: "a", бэ: "b", бе: "b", б: "b", в: "b", цэ: "c", це: "c", с: "c", ц: "c", дэ: "d", де: "d", д: "d", е: "e", эф: "f", ф: "f", жэ: "g", же: "g", ж: "g", г: "g", аш: "h", х: "h", н: "h",
-};
-const RU_RANK_WORDS: Record<string, string> = {
-  один: "1", раз: "1", два: "2", три: "3", четыре: "4", пять: "5", шесть: "6", семь: "7", восемь: "8",
-};
-
-/** Parse UCI (`e2e4`), SAN/Russian algebraic (`Nf3`, `Кf3`, `O-O`), or natural spoken Russian (`конь на f3`, `пешка е2 е4`). */
-export function parseSpokenChessMove(st: ChessState, raw: string): ChessMove | null {
-  const legal = legalMoves(st);
-  if (legal.length === 0) return null;
-  const s = raw.trim();
-  const lower = s.toLowerCase().replace(/ё/g, "е");
-
-  // Castling
-  if (/^(o-o-o|0-0-0|длинная рокировка|рокировка в длинную)/i.test(lower)) {
-    return legal.find((m) => m.castling === "q") ?? null;
-  }
-  if (/^(o-o|0-0|короткая рокировка|рокировка)/i.test(lower)) {
-    return legal.find((m) => m.castling === "k") ?? null;
-  }
-
-  // Exact UCI e2e4 or e7e8q
-  const uciClean = lower.replace(/[\s\-–—→:>]+/g, "");
-  const uciMatch = uciClean.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
-  if (uciMatch) {
-    const from = coordToSq(uciMatch[1]!);
-    const to = coordToSq(uciMatch[2]!);
-    const promo = (uciMatch[3] as PieceKind | undefined) ?? "q";
-    return (
-      legal.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === promo)) ?? null
-    );
-  }
-
-  // Normalize spoken Russian words ("конём на е четыре" -> piece hint + squares)
-  let norm = lower;
-  for (const [word, digit] of Object.entries(RU_RANK_WORDS)) {
-    norm = norm.replace(new RegExp(`(^|[^a-zа-я0-9])(${word})(?=$|[^a-zа-я0-9])`, "gi"), `$1${digit}`);
-  }
-  // Convert Cyrillic file+digit pairs like "е4", "е 4", "эф 3", "аш 5"
-  norm = norm.replace(
-    /(аш|эф|бэ|бе|цэ|це|дэ|де|жэ|же|[абвсцдефжгхн])\s*([1-8])/g,
-    (_, f: string, d: string) => `${RU_FILE_MAP[f] ?? f}${d}`,
-  );
-
-  let pieceFilter: PieceKind | null = null;
-  if (/корол|кр/.test(lower)) pieceFilter = "k";
-  else if (/ферз/.test(lower) || /^Q/.test(s) || /^Ф/.test(s)) pieceFilter = "q";
-  else if (/ладь/.test(lower) || /^R/.test(s) || /^Л/.test(s)) pieceFilter = "r";
-  else if (/слон/.test(lower) || /^B/.test(s) || /^С/.test(s)) pieceFilter = "b";
-  else if (/кон/.test(lower) || /^N/.test(s) || /^К(?!р)/.test(s)) pieceFilter = "n";
-  else if (/пешк/.test(lower)) pieceFilter = "p";
-
-  const squares = [...norm.matchAll(/([a-h][1-8])/g)].map((m) => coordToSq(m[1]!)).filter((x): x is number => x !== null);
-  if (squares.length >= 2) {
-    const [from, to] = squares;
-    return legal.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === "q")) ?? null;
-  }
-  if (squares.length === 1) {
-    const to = squares[0]!;
-    const candidates = legal.filter((m) => {
-      if (m.to !== to) return false;
-      if (m.promotion && m.promotion !== "q") return false;
-      const p = st.board[m.from];
-      if (!p) return false;
-      if (pieceFilter) return p.kind === pieceFilter;
-      return true;
-    });
-    if (candidates.length === 1) return candidates[0]!;
-    // If bare square like "e4", prefer pawn move
-    if (!pieceFilter) {
-      const pawnMoves = candidates.filter((m) => st.board[m.from]?.kind === "p");
-      if (pawnMoves.length === 1) return pawnMoves[0]!;
-    }
-    if (candidates.length > 0) return candidates[0]!;
-  }
-
-  return null;
 }
