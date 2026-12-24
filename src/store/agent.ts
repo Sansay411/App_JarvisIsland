@@ -24,6 +24,12 @@ import type { PendingAreaPreview } from "../lib/agent-types";
 export type { PlanStep, PlanStepStatus };
 export type ToolStatus = "running" | "ok" | "failed" | "awaiting" | "declined";
 
+export interface RetryPayload {
+  text: string;
+  attachments: string[];
+  area?: PendingAreaPreview | null;
+}
+
 export type ChatItem =
   | { kind: "user"; id: string; text: string; attachments: string[]; area?: PendingAreaPreview | null }
   | { kind: "assistant"; id: string; turnId: string; text: string; streaming: boolean }
@@ -44,7 +50,21 @@ export type ChatItem =
       /** Normalized explanation card payload attached to `explain_card`. */
       card?: unknown;
     }
-  | { kind: "notice"; id: string; tone: "error" | "info" | "warn"; text: string };
+  | {
+      kind: "notice";
+      id: string;
+      tone: "error" | "info" | "warn";
+      text: string;
+      retry?: RetryPayload;
+      providerError?: boolean;
+    };
+
+const PROVIDER_ERROR_RE =
+  /api[\s_-]*key|api[\s-]*ключ|провайдер|provider|настройк|модел[ьи]|не настроен|не подключ|подключите модель|unauthorized|invalid[\s_-]*api|authentication|токен|token|\b401\b|\b403\b|ollama|base[\s_-]*url|endpoint/i;
+
+export function isProviderSetupError(message: string): boolean {
+  return PROVIDER_ERROR_RE.test(message);
+}
 
 export interface AgentStore {
   items: ChatItem[];
@@ -59,7 +79,8 @@ export interface AgentStore {
   planTurnId: string | null;
   loadStatus: () => Promise<void>;
   loadHistory: () => Promise<void>;
-  send: (text: string, attachments: string[]) => Promise<void>;
+  send: (text: string, attachments: string[]) => Promise<boolean>;
+  retryNotice: (noticeId: string) => Promise<boolean>;
   cancel: () => Promise<void>;
   confirm: (callId: string, approved: boolean) => Promise<void>;
   newConversation: () => Promise<void>;
@@ -132,7 +153,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
   },
 
   send: async (text, attachments) => {
-    if (get().activeTurn) return;
+    if (get().activeTurn) return false;
     const area = useArea.getState().pending;
     if (!hasTauri()) {
       if (area) useArea.setState({ pending: null });
@@ -161,7 +182,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
           void workspaceIpc.tts.speak(`Выполняю запрос: ${text}. Все исполнительные модули активны.`, { interrupt: true });
         }
       }, 450);
-      return;
+      return true;
     }
     const optimisticId = uid();
     const turnId = crypto.randomUUID();
@@ -177,19 +198,48 @@ export const useAgent = create<AgentStore>((set, get) => ({
       if (res && get().activeTurn === turnId && sentTurnIds.has(turnId) && !finishedTurns.includes(res.turnId)) {
         set({ activeTurn: res.turnId, phase: "thinking" });
       }
+      return true;
     } catch (e) {
       sentTurnIds.delete(turnId);
       if (area && !useArea.getState().pending) {
         useArea.setState({ pending: area });
       }
+      const msg = errorMessage(e);
+      const providerError = isProviderSetupError(msg) || get().status?.configured === false;
       set((s) => ({
         ...(s.activeTurn === turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
         items: [
           ...s.items.filter((it) => it.id !== optimisticId),
-          { kind: "notice", id: uid(), tone: "error", text: errorMessage(e) },
+          {
+            kind: "notice",
+            id: uid(),
+            tone: "error",
+            text: msg,
+            retry: { text, attachments, area },
+            providerError,
+          },
         ],
       }));
+      return false;
     }
+  },
+
+  retryNotice: async (noticeId) => {
+    if (get().activeTurn) return false;
+    const target = get().items.find(
+      (it): it is Extract<ChatItem, { kind: "notice" }> => it.kind === "notice" && it.id === noticeId && !!it.retry,
+    );
+    if (!target?.retry) return false;
+    const { text, attachments, area } = target.retry;
+    set((s) => ({ items: s.items.filter((it) => it.id !== noticeId) }));
+    if (area && !useArea.getState().pending) {
+      useArea.setState({ pending: area });
+    }
+    const ok = await get().send(text, attachments);
+    if (ok && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("jarvis:retry-succeeded", { detail: { text, attachments } }));
+    }
+    return ok;
   },
 
   cancel: async () => {
@@ -205,6 +255,8 @@ export const useAgent = create<AgentStore>((set, get) => ({
   },
 
   confirm: async (callId, approved) => {
+    const prev = get().items.find((it): it is Extract<ChatItem, { kind: "tool" }> => it.kind === "tool" && it.id === callId);
+    const prevStatus: ToolStatus = prev?.status ?? "awaiting";
     set((s) => ({
       items: s.items.map((it) =>
         it.kind === "tool" && it.id === callId ? { ...it, status: approved ? "running" : "declined" } : it,
@@ -222,13 +274,42 @@ export const useAgent = create<AgentStore>((set, get) => ({
       }, 300);
       return;
     }
-    await invoke("agent_confirm", { callId, approved });
+    try {
+      await invoke("agent_confirm", { callId, approved });
+    } catch (e) {
+      set((s) => ({
+        items: [
+          ...s.items.map((it) => (it.kind === "tool" && it.id === callId ? { ...it, status: prevStatus } : it)),
+          {
+            kind: "notice",
+            id: uid(),
+            tone: "error",
+            text: `Не удалось отправить подтверждение: ${errorMessage(e)}`,
+          },
+        ],
+      }));
+    }
   },
 
   newConversation: async () => {
     if (get().activeTurn) return;
     if (hasTauri()) {
-      await invoke("agent_new_conversation");
+      try {
+        await invoke("agent_new_conversation");
+      } catch (e) {
+        set((s) => ({
+          items: [
+            ...s.items,
+            {
+              kind: "notice",
+              id: uid(),
+              tone: "error",
+              text: `Не удалось начать новый разговор: ${errorMessage(e)}`,
+            },
+          ],
+        }));
+        return;
+      }
     }
     set({ items: [], planSteps: [], planTurnId: null });
   },
@@ -410,7 +491,15 @@ export function applyAgentEvent(ev: AgentEvent) {
         items: [
           ...s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it)),
           ...(status === "failed" && errText
-            ? [{ kind: "notice" as const, id: uid(), tone: "error" as const, text: errText }]
+            ? [
+                {
+                  kind: "notice" as const,
+                  id: uid(),
+                  tone: "error" as const,
+                  text: errText,
+                  providerError: isProviderSetupError(errText) || s.status?.configured === false,
+                },
+              ]
             : status === "cancelled"
               ? [{ kind: "notice" as const, id: uid(), tone: "info" as const, text: "Остановлено" }]
               : []),

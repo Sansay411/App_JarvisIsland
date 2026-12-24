@@ -140,6 +140,7 @@ export function hasTauri(): boolean {
 export function stripMarkdownForSpeech(raw: string): string {
   return raw
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*]+)\*/g, "$1")

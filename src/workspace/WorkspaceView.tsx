@@ -66,6 +66,26 @@ function Composer({ visible }: { visible: boolean }) {
     el.style.height = `${Math.min(el.scrollHeight, 104)}px`;
   }, [text]);
 
+  useEffect(() => {
+    const onRetrySucceeded = (e: Event) => {
+      const detail = (e as CustomEvent<{ text?: string; attachments?: string[] }>).detail;
+      if (!detail) return;
+      if (detail.text) {
+        setText((cur) => (cur.trim() === detail.text?.trim() ? "" : cur));
+      }
+      if (detail.attachments && detail.attachments.length > 0) {
+        const sentPaths = new Set(detail.attachments);
+        const current = useIsland.getState().pendingAttachments;
+        const remaining = current.filter((a) => !sentPaths.has(a.path));
+        if (remaining.length !== current.length) {
+          setIsland({ pendingAttachments: remaining });
+        }
+      }
+    };
+    window.addEventListener("jarvis:retry-succeeded", onRetrySucceeded);
+    return () => window.removeEventListener("jarvis:retry-succeeded", onRetrySucceeded);
+  }, [setIsland]);
+
   const stopInvitedVoice = () => {
     if (areaVoiceInvited) {
       setIsland({ areaVoiceInvited: false });
@@ -78,10 +98,20 @@ function Composer({ visible }: { visible: boolean }) {
   const submit = () => {
     const t = text.trim();
     if ((!t && !pendingArea) || active) return;
+    const draftText = text;
+    const draftAttachments = attachments;
+    const payloadText = t || "Посмотри на выделенную область экрана.";
     stopInvitedVoice();
-    void send(t || "Посмотри на выделенную область экрана.", attachments.map((a) => a.path));
     setText("");
     setIsland({ pendingAttachments: [] });
+    void send(payloadText, draftAttachments.map((a) => a.path)).then((ok) => {
+      if (!ok) {
+        setText((cur) => (cur.length === 0 ? draftText : cur));
+        if (draftAttachments.length > 0) {
+          useIsland.getState().addAttachments(draftAttachments);
+        }
+      }
+    });
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -197,7 +227,10 @@ function AssistantMessage({
 }) {
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const ttsText = useWorkspaceTts((s) => s.text);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   const cleaned = stripMarkdownForSpeech(item.text);
   const prefixMatch =
@@ -216,13 +249,17 @@ function AssistantMessage({
   };
 
   const handleCopy = async () => {
+    window.clearTimeout(copyTimer.current);
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
       await navigator.clipboard.writeText(item.text);
+      setCopyState("copied");
     } catch {
-      /* ignore in restricted frame */
+      setCopyState("failed");
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    copyTimer.current = window.setTimeout(() => setCopyState("idle"), 1800);
   };
 
   return (
@@ -249,15 +286,20 @@ function AssistantMessage({
             )}
           </button>
 
-
           <button
             type="button"
-            className={`msg-action-btn${copied ? " is-copied" : ""}`}
+            className={`msg-action-btn${copyState === "copied" ? " is-copied" : copyState === "failed" ? " is-copy-failed" : ""}`}
             onClick={() => void handleCopy()}
             aria-label="Скопировать ответ"
           >
-            <WsIcon name={copied ? "check" : "copy"} size={12} />
-            <span>{copied ? "Скопировано" : "Копировать"}</span>
+            {copyState === "failed" ? (
+              <Icon name="alert" size={12} />
+            ) : (
+              <WsIcon name={copyState === "copied" ? "check" : "copy"} size={12} />
+            )}
+            <span>
+              {copyState === "copied" ? "Скопировано" : copyState === "failed" ? "Не удалось" : "Копировать"}
+            </span>
           </button>
         </div>
       )}
@@ -352,9 +394,11 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   const items = useAgent((s) => s.items);
   const phase = useAgent((s) => s.phase);
   const active = useAgent((s) => s.activeTurn);
+  const status = useAgent((s) => s.status);
   const planSteps = useAgent((s) => s.planSteps);
   const waitLeft = useSecondsLeft(useAgent((s) => s.waitUntil));
   const newConversation = useAgent((s) => s.newConversation);
+  const retryNotice = useAgent((s) => s.retryNotice);
   const set = useIsland((s) => s.set);
 
   const fullControl = usePrefs((s) => s.fullControl);
@@ -363,9 +407,11 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
 
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [confirmNewChat, setConfirmNewChat] = useState(false);
 
   const body = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const hasThread = items.length > 0 || planSteps.length > 0;
 
   useEffect(() => {
     void ensureWorkspaceFeeds();
@@ -374,6 +420,16 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   useEffect(() => {
     if (!ttsSpeaking) setSpeakingMsgId(null);
   }, [ttsSpeaking]);
+
+  useEffect(() => {
+    if (!confirmNewChat) return;
+    if (active || !hasThread || !visible) {
+      setConfirmNewChat(false);
+      return;
+    }
+    const id = window.setTimeout(() => setConfirmNewChat(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmNewChat, active, hasThread, visible]);
 
   useLayoutEffect(() => {
     const el = body.current;
@@ -396,22 +452,50 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     <div className="view view-workspace">
       <div className="brow ws-brow">
         <div className="ws-brow-left">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Новый разговор"
-            title="Новый разговор"
-            onClick={() => void newConversation()}
-            disabled={!!active || (items.length === 0 && planSteps.length === 0)}
-          >
-            <Icon name="plus" size={15} />
-          </button>
+          {confirmNewChat ? (
+            <div className="ws-new-confirm" role="group" aria-label="Подтвердить новый разговор">
+              <button
+                type="button"
+                className="ws-new-confirm-btn"
+                onClick={() => {
+                  setConfirmNewChat(false);
+                  void newConversation();
+                }}
+                aria-label="Подтвердить очистку разговора"
+              >
+                Очистить?
+              </button>
+              <button
+                type="button"
+                className="ws-new-cancel-btn"
+                onClick={() => setConfirmNewChat(false)}
+                aria-label="Отменить"
+                title="Отменить"
+              >
+                <Icon name="close" size={11} />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Новый разговор"
+              title="Новый разговор"
+              onClick={() => {
+                if (hasThread) setConfirmNewChat(true);
+                else void newConversation();
+              }}
+              disabled={!!active || !hasThread}
+            >
+              <Icon name="plus" size={15} />
+            </button>
+          )}
           {active ? (
             <span className="ws-status is-busy" title={statusText}>
               <span className="ws-status-dot" />
               {statusText}
             </span>
-          ) : fullControl ? (
+          ) : !confirmNewChat && fullControl ? (
             <span className="ws-autopilot-mark" title="Автопилот включён: Джарвис действует сам. Выключить — в Настройках">
               <WsIcon name="bolt" size={12} />
             </span>
@@ -523,13 +607,44 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                 );
               case "tool":
                 return <ToolRow key={it.id} item={it} />;
-              case "notice":
+              case "notice": {
+                const canRetry = it.tone === "error" && !!it.retry;
+                const showSettings = it.tone === "error" && (!!it.providerError || status?.configured === false);
+                const hasActions = canRetry || showSettings;
                 return (
-                  <div key={it.id} className={`notice notice-${it.tone}`}>
-                    {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}
-                    {it.text}
+                  <div key={it.id} className={`notice notice-${it.tone}${hasActions ? " has-actions" : ""}`}>
+                    <div className="ws-notice-content">
+                      {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} className="ws-notice-icon" />}
+                      <span className="ws-notice-text" title={it.text}>{it.text}</span>
+                    </div>
+                    {hasActions && (
+                      <div className="ws-notice-actions">
+                        {canRetry && (
+                          <button
+                            type="button"
+                            className="ws-notice-btn ws-notice-retry-btn"
+                            disabled={!!active}
+                            onClick={() => void retryNotice(it.id)}
+                          >
+                            Повторить
+                          </button>
+                        )}
+                        {showSettings && (
+                          <button
+                            type="button"
+                            className="ws-notice-btn ws-notice-settings-btn"
+                            onClick={() => {
+                              if (hasTauri()) void invoke("settings_open");
+                            }}
+                          >
+                            Настройки
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
+              }
             }
           })
         )}
