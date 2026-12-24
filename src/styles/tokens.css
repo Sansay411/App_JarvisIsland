@@ -15,14 +15,14 @@
 
   /* Lines */
   --line: rgba(255, 255, 255, 0.065);
-  --line-strong: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.38);
   --rim: rgba(255, 255, 255, 0.14);
 
   /* Text */
   --text-1: #f2f2f0;
-  --text-2: #a4a4aa;
-  --text-3: #6c6c74;
-  --text-4: #4a4a52;
+  --text-2: #b4b4bc;
+  --text-3: #9696a2;
+  --text-4: #868692;
 
   /* Presence */
   --amber: #ffb23f;
@@ -50,11 +50,11 @@
   --emerald-hi: var(--amber);
 
   /* Task rings: one quiet ring for every task */
-  --ring-blue: #5d5d66;
-  --ring-amber: #5d5d66;
-  --ring-coral: #5d5d66;
-  --ring-emerald: #5d5d66;
-  --ring-violet: #5d5d66;
+  --ring-blue: #7c7c88;
+  --ring-amber: #7c7c88;
+  --ring-coral: #7c7c88;
+  --ring-emerald: #7c7c88;
+  --ring-violet: #7c7c88;
 
   /* Contribution calendar: graphite to amber */
   --heat-0: #17161a;

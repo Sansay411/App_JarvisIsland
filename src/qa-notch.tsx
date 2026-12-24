@@ -1260,9 +1260,9 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 560,
   },
   presetBtnActive: {
-    background: "#0a84ff",
+    background: "#0066cc",
     color: "#ffffff",
-    boxShadow: "0 2px 10px rgba(10, 132, 255, 0.35)",
+    boxShadow: "0 2px 10px rgba(0, 102, 204, 0.35)",
   },
 };
 

@@ -10,11 +10,11 @@ body.reset-window {
   --bg: #f3f4f6;
   --ink: #16161a;
   --ink-2: #4a4b52;
-  --ink-3: #85868e;
+  --ink-3: #666870;
   --line: rgba(22, 22, 26, 0.09);
   --amber: #ffb23f;
   --amber-hi: #ffc566;
-  --amber-ink: #b86a07;
+  --amber-ink: #995400;
   --on-amber: #1d1405;
   --ok: #1f8a4c;
   --bad: #c2362b;
@@ -2234,7 +2234,7 @@ body.reset-window[data-theme="dark"] {
   --bg: #0b0c10;
   --ink: #f0f1f5;
   --ink-2: #a8acb8;
-  --ink-3: #6f7482;
+  --ink-3: #8b91a3;
   --line: rgba(255, 255, 255, 0.09);
   --amber: #ffb23f;
   --amber-hi: #ffc566;

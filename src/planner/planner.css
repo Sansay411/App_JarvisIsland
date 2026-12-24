@@ -13,7 +13,7 @@ body.planner-window {
   --pl-line-soft: #ecedef;
   --pl-ink: #1f1f1f;
   --pl-ink-2: #444746;
-  --pl-ink-3: #70757a;
+  --pl-ink-3: #696e73;
   --pl-blue: #0b57d0;
   --pl-blue-soft: #c2e7ff;
   --pl-blue-tint: #e9eef6;
@@ -780,7 +780,6 @@ body.planner-window {
   word-break: break-word;
 }
 .pl-ev-time {
-  opacity: 0.92;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
