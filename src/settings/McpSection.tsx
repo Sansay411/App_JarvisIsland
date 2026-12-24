@@ -1,6 +1,6 @@
 // Settings → MCP: servers that lend JARVIS their tools. Changes apply at once
-// (there is no save bar here). Env values and headers are written to Windows
-// Credential Manager; this page only ever sees their names.
+// (there is no save bar here). Env values and headers are written to the OS
+// key store; this page only ever sees their names.
 
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
@@ -9,8 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { settingsPlatformCopy } from "../lib/platform";
-
-const platformCopy = settingsPlatformCopy();
+import { tone } from "../lib/tone";
 import { Group, Row, Segmented, Switch } from "./controls";
 import { build, CATALOG, CATEGORIES, NEEDS_LABEL, ready, type CatalogCategory, type CatalogEntry } from "./mcpCatalog";
 
@@ -132,9 +131,10 @@ function where(t: Transport): string {
   return t.type === "stdio" ? [t.command, ...t.args].join(" ") : t.url;
 }
 
-function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () => void; notify: (tone: Tone, text: string) => void }) {
+function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: () => void; notify: (tone: Tone, text: string) => void; vy: boolean }) {
   const [d, setD] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const platformCopy = settingsPlatformCopy();
   const patch = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
 
   const save = async () => {
@@ -190,7 +190,7 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
       <Row label="Название">
         <input value={d.name} placeholder="Например, GitHub" onChange={(e) => patch({ name: e.target.value })} />
       </Row>
-      <Row label="Где работает" hint="Локальный сервер — программа на этом компьютере. Удалённый — адрес Streamable HTTP.">
+      <Row label="Где работает" hint="Локальный сервер — программа на этом компьютере. Удалённый — веб-адрес сервера в сети.">
         <Segmented
           label="mcp-kind"
           value={d.kind}
@@ -206,7 +206,7 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
           <Row label="Команда" hint="npx, uvx, docker или полный путь к программе.">
             <input className="mono" value={d.command} spellCheck={false} onChange={(e) => patch({ command: e.target.value })} />
           </Row>
-          <Row label="Аргументы" hint="По одному на строку — пути с пробелами так не ломаются. Переменные вида %USERPROFILE% раскрываются.">
+          <Row label="Аргументы" hint={`По одному на строку — пути с пробелами так не ломаются. Переменные вида ${platformCopy.envVarExample} раскрываются.`}>
             <textarea className="mono" rows={3} value={d.args} spellCheck={false} onChange={(e) => patch({ args: e.target.value })} />
           </Row>
           <Row label="Рабочая папка" hint="Необязательно. По умолчанию — папка пользователя.">
@@ -248,7 +248,7 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
               onChange={(e) => patch({ secrets: e.target.value })}
             />
             {d.kind === "http" && d.storedKeys.length > 0 && !sameOrigin(initial.url, d.url) && (
-              <span className="note">Адрес изменился, поэтому сохранённые заголовки не переносятся. Введите их заново.</span>
+              <span className="note">Адрес изменился, поэтому сохранённые заголовки не переносятся. {tone(vy, "Введите", "Введи")} их заново.</span>
             )}
           </div>
         )}
@@ -265,9 +265,10 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
   );
 }
 
-function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Tone, text: string) => void }) {
+function ImportForm({ onDone, notify, vy }: { onDone: () => void; notify: (tone: Tone, text: string) => void; vy: boolean }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const platformCopy = settingsPlatformCopy();
   const run = async () => {
     setBusy(true);
     notify("info", "Добавляю серверы и читаю их инструменты…");
@@ -284,7 +285,7 @@ function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Ton
   return (
     <div className="mcp-form">
       <p className="note">
-        Вставьте конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers» целиком. Переменные окружения и заголовки уйдут в диспетчер учётных данных.
+        {tone(vy, "Вставьте", "Вставь")} конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers» целиком. Переменные окружения и заголовки уйдут в {platformCopy.keyStoreLocation}.
       </p>
       <textarea
         className="mono mcp-import"
@@ -309,6 +310,7 @@ function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Ton
 function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry; installed: boolean; notify: (tone: Tone, text: string) => void; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const platformCopy = settingsPlatformCopy();
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(entry.fields.map((f) => [f.key, f.initial ?? ""])));
 
   const connect = async () => {
@@ -452,7 +454,7 @@ function Catalog({ servers, notify, onDone }: { servers: ServerView[]; notify: (
   );
 }
 
-function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; notify: (tone: Tone, text: string) => void }) {
+function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => void; notify: (tone: Tone, text: string) => void; vy: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const id = s.config.id;
@@ -496,7 +498,7 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
           >
             {s.serverInfo && <p className="note">Сервер: {s.serverInfo}</p>}
             {s.tools.length === 0 ? (
-              <p className="empty">Инструменты ещё не прочитаны — нажмите «Проверить».</p>
+              <p className="empty">Инструменты ещё не прочитаны — {tone(vy, "нажмите", "нажми")} «Проверить».</p>
             ) : (
               <ul className="mcp-tools">
                 {s.tools.map((t) => (
@@ -559,21 +561,21 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
     <>
       <p className="note">
         MCP — открытый стандарт подключения инструментов: GitHub, Notion, файлы, базы данных и сотни других серверов. Их инструменты я использую так же, как свои, с теми же
-        подтверждениями. Локальный сервер запускается, когда {vy ? "вы просите" : "ты просишь"} о его деле, и выключается после десяти минут без работы.
+        подтверждениями. Локальный сервер запускается, когда {tone(vy, "вы просите", "ты просишь")} о его деле, и выключается после десяти минут без работы.
       </p>
       {total > 60 && (
         <div className="callout">
-          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе — отключите лишние, чтобы я отвечал быстрее и точнее.
+          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе — {tone(vy, "отключите", "отключи")} лишние, чтобы я отвечал быстрее и точнее.
         </div>
       )}
 
       <Group title="Серверы">
         {servers.length === 0 ? (
-          <p className="empty">Пока ни одного. Подключите готовый из каталога ниже в один клик.</p>
+          <p className="empty">Пока ни одного. {tone(vy, "Подключите", "Подключи")} готовый из каталога ниже в один клик.</p>
         ) : (
           <ul className="mcp-servers">
             {servers.map((s) => (
-              <ServerCard key={s.config.id} s={s} notify={notify} onEdit={() => setForm(draftOf(s))} />
+              <ServerCard key={s.config.id} s={s} notify={notify} vy={vy} onEdit={() => setForm(draftOf(s))} />
             ))}
           </ul>
         )}
@@ -597,9 +599,9 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
       ) : (
         <Group title={form === "import" ? "Импорт" : form.previousId ? `Изменить «${form.name}»` : "Новый сервер"}>
           {form === "import" ? (
-            <ImportForm onDone={close} notify={notify} />
+            <ImportForm onDone={close} notify={notify} vy={vy} />
           ) : (
-            <ServerForm key={form.previousId ?? "new"} initial={form} onDone={close} notify={notify} />
+            <ServerForm key={form.previousId ?? "new"} initial={form} onDone={close} notify={notify} vy={vy} />
           )}
         </Group>
       )}

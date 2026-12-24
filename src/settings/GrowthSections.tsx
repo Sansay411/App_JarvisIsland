@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage, isTauri } from "../lib/ipc";
+import { settingsPlatformCopy } from "../lib/platform";
+import { tone } from "../lib/tone";
 import { ClearableTimeInput, ClampedNumberInput, Group, ListTextarea, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
 
@@ -96,6 +98,8 @@ interface SyncStatus {
 
 export function CalendarSection({ draft, set, notify }: Props) {
   const p = draft.planner;
+  const vy = draft.persona.address === "vy";
+  const platformCopy = settingsPlatformCopy();
   const put = (patch: Partial<Settings["planner"]>) => set((s) => ({ ...s, planner: { ...s.planner, ...patch } }));
   const [st, setSt] = useState<SyncStatus | null>(null);
   const [clientId, setClientId] = useState("");
@@ -198,13 +202,13 @@ export function CalendarSection({ draft, set, notify }: Props) {
         </Row>
         {!st?.connected && (
           <>
-            <Row label="Client ID" wide>
+            <Row label="Идентификатор клиента (Client ID)" wide>
               <input className="mono" value={clientId} spellCheck={false} placeholder="123…apps.googleusercontent.com" onChange={(e) => setClientId(e.target.value.trim())} />
             </Row>
-            <Row label="Client secret" hint={st?.hasSecret ? "Сохранён в хранилище ключей Windows. Оставьте пустым, чтобы не менять." : undefined} wide>
+            <Row label="Секрет клиента (Client secret)" hint={st?.hasSecret ? `Сохранён в ${platformCopy.keyStoreLocation}. ${tone(vy, "Оставьте", "Оставь")} пустым, чтобы не менять.` : undefined} wide>
               <input className="mono" type="password" value={secret} spellCheck={false} placeholder={st?.hasSecret ? "••••••••" : "GOCSPX-…"} onChange={(e) => setSecret(e.target.value.trim())} />
             </Row>
-            <Row label="Войти через Google" hint={st?.connecting ? "Откройте браузер и подтвердите доступ…" : "Откроется браузер: выберите аккаунт и разрешите доступ к календарю."}>
+            <Row label="Войти через Google" hint={st?.connecting ? `${tone(vy, "Откройте", "Открой")} браузер и ${tone(vy, "подтвердите", "подтверди")} доступ…` : `Откроется браузер: ${tone(vy, "выберите", "выбери")} аккаунт и ${tone(vy, "разрешите", "разреши")} доступ к календарю.`}>
               <button type="button" className="btn btn-solid" disabled={busy || !clientId} onClick={() => void run("planner_google_connect", { clientId, clientSecret: secret }, "Google Календарь подключён")}>
                 {busy ? "Жду браузер…" : "Подключить"}
               </button>
@@ -213,12 +217,12 @@ export function CalendarSection({ draft, set, notify }: Props) {
               <b>Как получить ключ (один раз, 5 минут)</b>
               <ol>
                 <li>
-                  Откройте <span className="mono">console.cloud.google.com</span> и создайте проект.
+                  {tone(vy, "Откройте", "Открой")} <span className="mono">console.cloud.google.com</span> и {tone(vy, "создайте", "создай")} проект.
                 </li>
-                <li>«APIs & Services» → «Library» → включите <b>Google Calendar API</b>.</li>
-                <li>«OAuth consent screen»: тип External, добавьте свою почту в Test users. Чтобы доступ не истекал через 7 дней, нажмите «Publish app».</li>
-                <li>«Credentials» → «Create credentials» → «OAuth client ID» → тип <b>Desktop app</b>.</li>
-                <li>Скопируйте Client ID и Client secret сюда и нажмите «Подключить».</li>
+                <li>«API и сервисы» (APIs & Services) → «Библиотека» (Library) → {tone(vy, "включите", "включи")} <b>Google Calendar API</b>.</li>
+                <li>«Окно запроса доступа» (OAuth consent screen): тип «Внешний» (External), {tone(vy, "добавьте", "добавь")} свою почту в тестовые пользователи (Test users). Чтобы доступ не истекал через 7 дней, {tone(vy, "нажмите", "нажми")} «Опубликовать приложение» (Publish app).</li>
+                <li>«Учётные данные» (Credentials) → «Создать учётные данные» (Create credentials) → «Идентификатор клиента OAuth» (OAuth client ID) → тип <b>«Приложение для ПК» (Desktop app)</b>.</li>
+                <li>{tone(vy, "Скопируйте", "Скопируй")} идентификатор и секрет клиента сюда и {tone(vy, "нажмите", "нажми")} «Подключить».</li>
               </ol>
             </div>
           </>
@@ -240,6 +244,7 @@ interface BotStatus {
 export function TelegramSection({ draft, set, notify }: Props) {
   const t = draft.telegram;
   const vy = draft.persona.address === "vy";
+  const platformCopy = settingsPlatformCopy();
   const put = (patch: Partial<Settings["telegram"]>) => set((s) => ({ ...s, telegram: { ...s.telegram, ...patch } }));
   const [st, setSt] = useState<BotStatus | null>(null);
   const [token, setToken] = useState("");
@@ -292,7 +297,7 @@ export function TelegramSection({ draft, set, notify }: Props) {
               ? st.bound
                 ? "Чат привязан. Бот работает, пока включён компьютер; сообщения за это время Telegram хранит сутки."
                 : "Осталось привязать свой чат."
-              : "Создайте бота у @BotFather в Telegram (/newbot) и вставьте токен.")
+              : `${tone(vy, "Создайте", "Создай")} бота у @BotFather в Telegram (/newbot) и ${tone(vy, "вставьте", "вставь")} токен.`)
           }
         >
           {st?.hasToken && (
@@ -302,7 +307,7 @@ export function TelegramSection({ draft, set, notify }: Props) {
           )}
         </Row>
         {!st?.hasToken && (
-          <Row label="Токен от @BotFather" hint="Хранится в диспетчере учётных данных Windows." wide>
+          <Row label="Токен от @BotFather" hint={`Хранится в ${platformCopy.keyStoreLocation}.`} wide>
             <span className="row-pair is-grow">
               <input className="mono" type="password" value={token} spellCheck={false} placeholder="123456789:AA…" onChange={(e) => setToken(e.target.value.trim())} />
               <button
@@ -322,7 +327,7 @@ export function TelegramSection({ draft, set, notify }: Props) {
         {st?.hasToken && (
           <Row
             label={st.bound ? "Свой чат привязан" : "Привязать свой чат"}
-            hint={st.link ? "Откройте ссылку на телефоне и нажмите «Start». Ссылка одноразовая." : `Бот отвечает только одному чату — ${vy ? "вашему" : "твоему"}.`}
+            hint={st.link ? `${tone(vy, "Откройте", "Открой")} ссылку на телефоне и ${tone(vy, "нажмите", "нажми")} «Start». Ссылка одноразовая.` : `Бот отвечает только одному чату — ${tone(vy, "вашему", "твоему")}.`}
           >
             {st.bound ? (
               <button type="button" className="btn" disabled={busy} onClick={() => void run("telegram_unbind", {}, "Чат отвязан")}>
@@ -342,7 +347,7 @@ export function TelegramSection({ draft, set, notify }: Props) {
         <Row label="Бот включён">
           <Switch label="Бот включён" checked={t.enabled} onChange={(v) => put({ enabled: v })} />
         </Row>
-        <Row label="Утренний план" hint={`План дня, задачи и ${vy ? "ваш" : "твой"} план «если — то». Пусто — не присылать.`}>
+        <Row label="Утренний план" hint={`План дня, задачи и ${tone(vy, "ваш", "твой")} план «если — то». Пусто — не присылать.`}>
           <ClearableTimeInput value={t.morning} ariaLabel="Время утреннего плана" onChange={(v) => put({ morning: v })} />
         </Row>
         <Row label="Вечерний итог" hint="Статистика дня и итог из трёх вопросов. Пусто — не присылать.">

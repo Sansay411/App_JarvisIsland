@@ -12,6 +12,7 @@ import { errorMessage } from "../lib/ipc";
 import { LOCAL_TTS_ID, offlineVoiceAfterPackDownload, offlineVoiceDownloadCompleted } from "./offlineVoice";
 import { apiOrigin, chooseMode, LOCAL_AUTO_VOICE, MODE_HINTS, MODES, presetsForMode, selectOfflineOllamaProvider, type AssistantMode } from "./settingsMode";
 import { settingsPlatformCopy } from "../lib/platform";
+import { taskStatusLabel, tone } from "../lib/tone";
 import {
   CURATED_EDGE_VOICES,
   ensureWorkspaceFeeds,
@@ -40,8 +41,6 @@ import { usePrefs } from "../store/prefs";
 import { LiveAudioBars, routineIconName, WsIcon } from "../workspace/WorkspaceIcons";
 import { Icon, type IconName } from "../ui/Icon";
 import { startUpdatesFeed, useUpdates } from "../store/updates";
-
-const platformCopy = settingsPlatformCopy();
 
 interface Preset {
   id: string;
@@ -454,8 +453,8 @@ const SECTIONS: { id: Section; label: string; icon: IconName; hint: string }[] =
   { id: "calendar", label: "Календарь", icon: "calendar", hint: "Планировщик и синхронизация с Google Календарём." },
   { id: "telegram", label: "Telegram", icon: "send", hint: "Свой бот: план утром, итог вечером, Джарвис с телефона." },
   { id: "privacy", label: "Приватность", icon: "eye", hint: "Что можно видеть и что хранить на этом компьютере." },
-  { id: "memory", label: "Память", icon: "clipboard", hint: "Что Джарвис помнит о вас. Любую запись можно стереть." },
-  { id: "skills", label: "Навыки", icon: "book", hint: "Пошаговые инструкции, которым Джарвис научился или которые вы сохранили." },
+  { id: "memory", label: "Память", icon: "clipboard", hint: "Что Джарвис помнит. Любую запись можно стереть." },
+  { id: "skills", label: "Навыки", icon: "book", hint: "Пошаговые инструкции, которым Джарвис научился или которые сохранены вручную." },
   { id: "mcp", label: "Подключения", icon: "globe", hint: "Инструменты других программ по протоколу MCP." },
 ];
 
@@ -660,7 +659,7 @@ function YandexVoice({
   return (
     <>
       <p className="note">
-        Яндекс SpeechKit: родные русские голоса с правильными ударениями. Без ключа работают бесплатно через Jarvis Cloud, с дневным лимитом на устройство. Свой ключ (сервисный аккаунт с ролью ai.speechkit-tts.user) снимает лимит. Наружу уходит только текст ответа; без интернета говорит локальный голос.
+        Яндекс SpeechKit: родные русские голоса с правильными ударениями. Без ключа работают бесплатно через Jarvis Cloud с дневным лимитом на устройство. Свой ключ от сервисного аккаунта Яндекс Облака с доступом к синтезу речи снимает лимит. Наружу уходит только текст ответа; без интернета говорит локальный голос.
       </p>
       <KeyField
         kind="yandex"
@@ -756,6 +755,7 @@ function KeyField({
 }) {
   const [value, setValue] = useState("");
   const [editing, setEditing] = useState(!has);
+  const platformCopy = settingsPlatformCopy();
   useEffect(() => setEditing(!has), [has]);
 
   const save = async () => {
@@ -1147,6 +1147,7 @@ export default function SettingsApp({
 } = {}) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
+  const platformCopy = settingsPlatformCopy();
   const [section, setSection] = useState<Section>(initialSection);
   const [status, setStatus] = useState<{ tone: Tone; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1577,7 +1578,7 @@ export default function SettingsApp({
                 </div>
               </Group>
               <Group>
-                <Row label={vy ? "Как вас зовут" : "Как тебя зовут"} hint="Я буду иногда обращаться по имени — не в каждой фразе.">
+                <Row label={tone(vy, "Как вас зовут", "Как тебя зовут")} hint="Я буду иногда обращаться по имени — не в каждой фразе.">
                   <input
                     value={draft.persona.userName}
                     placeholder="Имя"
@@ -1648,7 +1649,7 @@ export default function SettingsApp({
                   </div>
                 </Row>
                 <p className="note">
-                  Я разговариваю не только о задачах: можно просто поболтать о дне, фильмах, идеях. Что {vy ? "вы расскажете" : "ты расскажешь"} о себе, я запомню —
+                  Я разговариваю не только о задачах: можно просто поболтать о дне, фильмах, идеях. Что {tone(vy, "вы расскажете", "ты расскажешь")} о себе, я запомню —
                   список в разделе «Память».
                 </p>
               </Group>
@@ -1682,7 +1683,7 @@ export default function SettingsApp({
                   <div className="tts-studio-title-wrap">
                     <h2 className="tts-studio-title">Голос Джарвиса</h2>
                     <p className="tts-studio-desc">
-                      {liveSpeech ? "Этот голос читает ответы в чате. В разговоре Gemini Live использует свой голос." : "Выберите голос для разговора и чтения ответов в чате."}
+                      {liveSpeech ? "Этот голос читает ответы в чате. В разговоре Gemini Live использует свой голос." : `${tone(vy, "Выберите", "Выбери")} голос для разговора и чтения ответов в чате.`}
                     </p>
                   </div>
                 </div>
@@ -1777,13 +1778,13 @@ export default function SettingsApp({
                 </div>
 
                 <div className="tts-bench-box">
-                  <Row label="Другие голоса" hint={view.settings.provider.mode === "local" && mode !== "local" ? "Чтобы проверить облачную озвучку, сначала сохраните новый режим." : "Скачанные и подключённые голоса."}>
+                  <Row label="Другие голоса" hint={view.settings.provider.mode === "local" && mode !== "local" ? `Чтобы проверить облачную озвучку, сначала ${tone(vy, "сохраните", "сохрани")} новый режим.` : "Скачанные и подключённые голоса."}>
                     <select
                       aria-label="Другие голоса"
                       value={voiceChoices.some((v) => v.id === draft.voice.ttsVoice) ? draft.voice.ttsVoice : ""}
                       onChange={(e) => useCloudVoice(e.target.value)}
                     >
-                      <option value="" disabled>Выберите голос</option>
+                      <option value="" disabled>{tone(vy, "Выберите", "Выбери")} голос</option>
                       {voiceChoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                     </select>
                   </Row>
@@ -1839,7 +1840,7 @@ export default function SettingsApp({
                 >
                   <span>{liveSpeech ? (view.hasGeminiKey ? "Gemini Live: ключ сохранён" : "Gemini Live: нет ключа") : offlineSpeech || !draft.voice.cloudStt ? "На компьютере" : "На компьютере + Jarvis Cloud"}</span>
                 </Row>
-                <Row label="Голосовые модели" hint="GigaAM и Silero VAD нужны, чтобы слышать вас. Supertonic отвечает голосом без сети.">
+                <Row label="Голосовые модели" hint={`GigaAM и Silero VAD нужны, чтобы слышать ${tone(vy, "вас", "тебя")}. Supertonic отвечает голосом без сети.`}>
                   <span>{offlineVoiceAssets.length === 0 ? "Статус недоступен" : offlineVoiceReady ? "Пакет скачан" : "Пакет скачан не полностью"}</span>
                 </Row>
                 <p className="note">Изменения применяются после «Сохранить». При смене режима, устройств или параметров Gemini Live текущий разговор перезапускается.</p>
@@ -1856,7 +1857,7 @@ export default function SettingsApp({
                     onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, autoSpeakReplies: v } }))}
                   />
                 </Row>
-                <p className="note">Громкость регулируется в системном микшере. Чтобы прервать голосовой ответ, начните говорить; Джарвис отличает речь от фоновых звуков.</p>
+                <p className="note">Громкость регулируется в системном микшере. Чтобы прервать голосовой ответ, {tone(vy, "начните", "начни")} говорить; Джарвис отличает речь от фоновых звуков.</p>
                 <Row
                   label="Скорость речи"
                   hint={liveSpeech ? "Темп разговора Gemini Live задаёт Google." : "Доступный диапазон зависит от выбранного голоса."}
@@ -1910,7 +1911,7 @@ export default function SettingsApp({
                 {liveSpeech && (
                   <>
                     {!view.hasGeminiKey && (
-                      <p className="error-text">Добавьте ключ Gemini в разделе «Режим работы» или ниже, в «Облачной озвучке».</p>
+                      <p className="error-text">{tone(vy, "Добавьте", "Добавь")} ключ Gemini в разделе «Режим работы» или ниже, в «Облачной озвучке».</p>
                     )}
                     <Row label="Модель Live">
                       <select
@@ -1960,7 +1961,7 @@ export default function SettingsApp({
                   </Row>
                 )}
                 {!liveSpeech && (
-                  <Row label="Приглушать музыку" hint="Пока вы говорите с Джарвисом, остальные приложения звучат тише.">
+                  <Row label="Приглушать музыку" hint={`Пока ${tone(vy, "вы говорите", "ты говоришь")} с Джарвисом, остальные приложения звучат тише.`}>
                     <Switch
                       label="Приглушать музыку"
                       checked={draft.voice.duckMedia}
@@ -1970,7 +1971,7 @@ export default function SettingsApp({
                 )}
                 <Row
                   label="Обвести курсором, пока говорю"
-                  hint="Пока задаёте вопрос голосом, обведите нужный участок экрана кругом — он автоматически прикрепится к запросу."
+                  hint={`Пока ${tone(vy, "задаёте", "задаёшь")} вопрос голосом, ${tone(vy, "обведите", "обведи")} нужный участок экрана кругом — он автоматически прикрепится к запросу.`}
                 >
                   <Switch
                     label="Обвести курсором, пока говорю"
@@ -2136,7 +2137,7 @@ export default function SettingsApp({
                     </button>
                   </div>
                 </Row>
-                <Row label="Вывод звука" hint="Для проверки нового устройства сначала сохраните настройки.">
+                <Row label="Вывод звука" hint={`Для проверки нового устройства сначала ${tone(vy, "сохраните", "сохрани")} настройки.`}>
                   <select
                     value={draft.voice.outputDevice}
                     onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, outputDevice: e.target.value } }))}
@@ -2169,10 +2170,10 @@ export default function SettingsApp({
           {section === "model" && (
             <>
             <Group title="Режим работы">
-              <Row label="Где работает Джарвис" hint={mode ? MODE_HINTS[mode] : "Выберите режим, чтобы настроить модель и голос вместе, или оставьте текущие настройки."}>
+              <Row label="Где работает Джарвис" hint={mode ? MODE_HINTS[mode] : `${tone(vy, "Выберите", "Выбери")} режим, чтобы настроить модель и голос вместе, или ${tone(vy, "оставьте", "оставь")} текущие настройки.`}>
                 <Segmented<AssistantMode | ""> label="Режим работы" value={mode ?? ""} options={[...MODES]} onChange={(next) => { if (next) set((s) => chooseMode(s, next, view.presets)); }} />
               </Row>
-              <Row label="Речь и микрофон" hint={mode === "cloud" ? "Для распознавания на компьютере сначала скачайте модели." : "Здесь можно скачать голосовые модели и проверить оборудование."}>
+              <Row label="Речь и микрофон" hint={mode === "cloud" ? `Для распознавания на компьютере сначала ${tone(vy, "скачайте", "скачай")} модели.` : "Здесь можно скачать голосовые модели и проверить оборудование."}>
                 <button type="button" className="btn" onClick={() => setSection("voice")}>Настроить голос</button>
               </Row>
             </Group>
@@ -2224,7 +2225,7 @@ export default function SettingsApp({
                   <h2>Полное управление</h2>
                   <p>
                     Окна, программы, файлы и таймеры без лишних вопросов. Удаление, покупки и отправку сообщений Джарвис всё равно
-                    сначала покажет {vy ? "вам" : "тебе"}.
+                    сначала покажет {tone(vy, "вам", "тебе")}.
                   </p>
                 </div>
                 <div className="autopilot-hero-switch">
@@ -2251,7 +2252,7 @@ export default function SettingsApp({
                 )}
                 <Row
                   label="Второй курсор Джарвиса"
-                  hint="Джарвис сам управляет компьютером своим курсором: долетает до кнопки, кликает, печатает и прокручивает, а твоя мышь остаётся на месте. Рядом летит его мини-остров с глазками."
+                  hint={`Джарвис сам управляет компьютером своим курсором: долетает до кнопки, кликает, печатает и прокручивает, а ${tone(vy, "ваша", "твоя")} мышь остаётся на месте. Рядом летит его мини-остров с глазками.`}
                 >
                   <Switch
                     label="Второй курсор Джарвиса"
@@ -2345,7 +2346,7 @@ export default function SettingsApp({
                     </button>
                   )}
                 </Row>
-                <Row label="Проверять автоматически" hint="Раз в шесть часов. Устанавливается только по вашей команде.">
+                <Row label="Проверять автоматически" hint={`Раз в шесть часов. Устанавливается только по ${tone(vy, "вашей", "твоей")} команде.`}>
                   <Switch
                     label="Проверять обновления автоматически"
                     checked={draft.updates.autoCheck}
@@ -2355,7 +2356,7 @@ export default function SettingsApp({
               </Group>
 
               <Group title="Сочетания клавиш">
-                <Row label="Открыть или свернуть чат" hint="Например, Ctrl+Alt+J. Сочетания с Win заняты системой.">
+                <Row label="Открыть или свернуть чат" hint={`Например, Ctrl+Alt+J. Сочетания с ${platformCopy.shortcutReservedKey} заняты системой.`}>
                   <div className="inline">
                     <input
                       className="mono narrow-wide"
@@ -2388,7 +2389,7 @@ export default function SettingsApp({
                     <Keycaps value={draft.shortcuts.clipboard} />
                   </div>
                 </Row>
-                <Row label="Спроси про область" hint="Выделите область экрана или кликните по окну, чтобы сразу задать вопрос.">
+                <Row label="Спроси про область" hint={`${tone(vy, "Выделите", "Выдели")} область экрана или ${tone(vy, "кликните", "кликни")} по окну, чтобы сразу задать вопрос.`}>
                   <div className="inline">
                     <input
                       className="mono narrow-wide"
@@ -2579,9 +2580,11 @@ export default function SettingsApp({
                   <p className="empty">Задач ещё не было.</p>
                 ) : (
                   <ul className="tasks">
-                    {tasks.map((t) => (
+                    {tasks.map((t) => {
+                      const statusLabel = taskStatusLabel(t.status);
+                      return (
                       <li key={t.id}>
-                        <span className={`dot dot-${t.status}`} title={t.status} />
+                        <span className={`dot dot-${t.status}`} title={statusLabel} aria-label={statusLabel} />
                         <span className="task-text">{t.request}</span>
                         <span className="task-time">
                           {new Date(t.startedAt).toLocaleString("ru-RU", {
@@ -2592,7 +2595,8 @@ export default function SettingsApp({
                           })}
                         </span>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
                 <div className="actions">

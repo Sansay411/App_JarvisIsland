@@ -224,6 +224,7 @@ export interface RoutineItem {
   subtitle: string;
   icon: string;
   prompt: string;
+  displayText?: string;
   autonomy: boolean;
 }
 

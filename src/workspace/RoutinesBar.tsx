@@ -19,6 +19,7 @@ const ICON_OPTIONS = [
   { id: "bolt", label: "Авто" },
 ] as const;
 
+const SPEAK_SELECTION_LABEL = "Озвучь выделенный текст";
 const SPEAK_SELECTION_PROMPT =
   "Захвати выделенный текст в активном окне через selection_grab и озвучь его вслух через speak_aloud.";
 
@@ -84,13 +85,13 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
     if (activeTurn) return;
     const res = await workspaceIpc.routines.run(r.id);
     if (!res) {
-      await send(r.prompt, []);
+      await send(r.prompt, [], r.displayText?.trim() || r.title);
     }
   };
 
   const triggerSpeakSelection = () => {
     if (activeTurn) return;
-    void send(SPEAK_SELECTION_PROMPT, []);
+    void send(SPEAK_SELECTION_PROMPT, [], SPEAK_SELECTION_LABEL);
   };
 
   const handleSave = async () => {

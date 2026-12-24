@@ -217,11 +217,6 @@ pub async fn hub_routine_run(
     state.island.set_user_hidden(false);
     crate::shortcuts::emit_command(&app, "open-workspace");
     let agent = agent.inner().clone();
-    platform::blocking(move || {
-        if routine.autonomy {
-            agent.send_routine(routine.prompt, true)
-        } else {
-            agent.send_external(routine.prompt)
-        }
-    }).await
+    let display = routine.display_text.unwrap_or(routine.title);
+    platform::blocking(move || agent.send_routine(routine.prompt, routine.autonomy, Some(display))).await
 }
