@@ -13,6 +13,7 @@ import {
   workspaceIpc,
 } from "../lib/workspace-ipc";
 import { Markdown } from "./Markdown";
+import { HistoryDrawer } from "./HistoryDrawer";
 import { ToolRow } from "./ToolRow";
 import { MissionPlanCard } from "./MissionPlanCard";
 import { RoutinesBar } from "./RoutinesBar";
@@ -355,6 +356,9 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   const planSteps = useAgent((s) => s.planSteps);
   const waitLeft = useSecondsLeft(useAgent((s) => s.waitUntil));
   const newConversation = useAgent((s) => s.newConversation);
+  const historyOpen = useAgent((s) => s.historyOpen);
+  const setHistoryOpen = useAgent((s) => s.setHistoryOpen);
+  const exportConversation = useAgent((s) => s.exportConversation);
   const set = useIsland((s) => s.set);
 
   const fullControl = usePrefs((s) => s.fullControl);
@@ -363,6 +367,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
 
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [chatExported, setChatExported] = useState(false);
 
   const body = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -370,6 +375,24 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   useEffect(() => {
     void ensureWorkspaceFeeds();
   }, []);
+
+  useEffect(() => {
+    if (!visible && historyOpen) {
+      setHistoryOpen(false);
+    }
+  }, [visible, historyOpen, setHistoryOpen]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setHistoryOpen(!useAgent.getState().historyOpen);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [visible, setHistoryOpen]);
 
   useEffect(() => {
     if (!ttsSpeaking) setSpeakingMsgId(null);
@@ -385,6 +408,17 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     void workspaceIpc.tts.speak(text, { interrupt: true });
   };
 
+  const handleExportChat = async () => {
+    try {
+      const md = await exportConversation();
+      await navigator.clipboard.writeText(md);
+      setChatExported(true);
+      window.setTimeout(() => setChatExported(false), 1800);
+    } catch {
+      /* ignore clipboard restrictions */
+    }
+  };
+
   const statusText =
     active && waitLeft > 0
       ? `Лимит · ${waitLeft} с`
@@ -396,6 +430,16 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     <div className="view view-workspace">
       <div className="brow ws-brow">
         <div className="ws-brow-left">
+          <button
+            type="button"
+            className={`icon-btn ws-history-btn${historyOpen ? " is-open" : ""}`}
+            aria-label="История разговоров"
+            aria-expanded={historyOpen}
+            title="История разговоров (Ctrl+K)"
+            onClick={() => setHistoryOpen(!historyOpen)}
+          >
+            <WsIcon name="history" size={15} />
+          </button>
           <button
             type="button"
             className="icon-btn"
@@ -433,6 +477,16 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
               <LiveAudioBars active />
             </button>
           )}
+          <button
+            type="button"
+            className={`icon-btn ws-export-btn${chatExported ? " is-copied" : ""}`}
+            aria-label="Экспортировать чат в Markdown"
+            title={chatExported ? "Markdown скопирован" : "Экспортировать чат в Markdown"}
+            onClick={() => void handleExportChat()}
+            disabled={items.length === 0}
+          >
+            <WsIcon name={chatExported ? "check" : "export"} size={14} />
+          </button>
           <button
             type="button"
             role="switch"
@@ -536,7 +590,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
       </div>
 
       <JobsStrip />
-      <Composer visible={visible} />
+      <Composer visible={visible && !historyOpen} />
+      <HistoryDrawer />
     </div>
   );
 });

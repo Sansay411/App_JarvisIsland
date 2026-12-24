@@ -597,6 +597,67 @@ impl Agent {
         Ok(())
     }
 
+    /// Delete a stored conversation. If it is the active thread, blocks while a
+    /// turn is running and switches to a fresh empty thread (respecting
+    /// `privacy.store_history`), returning the new active conversation id.
+    pub fn delete_conversation(&self, id: &str) -> AppResult<Option<String>> {
+        let switched_to = {
+            let mut i = self.inner.lock();
+            if i.conversation_id == id {
+                if i.active.is_some() {
+                    return Err(AppError::invalid("Дождитесь окончания текущей задачи"));
+                }
+                let next = uuid::Uuid::new_v4().to_string();
+                i.conversation_id = next.clone();
+                i.history.clear();
+                i.loaded = true;
+                i.approvals.clear();
+                Some(next)
+            } else {
+                None
+            }
+        };
+        let store = &self.state().store;
+        store.delete_conversation(id)?;
+        if let Some(ref next) = switched_to {
+            if store.settings().privacy.store_history {
+                store.create_conversation(next)?;
+            }
+        }
+        Ok(switched_to)
+    }
+
+    /// Export a conversation as Markdown. Falls back to the in-memory active
+    /// history when `privacy.store_history` is off and no DB row exists.
+    pub fn export_conversation_markdown(&self, id: Option<&str>) -> AppResult<String> {
+        let current = self.conversation_id();
+        let target = id.unwrap_or(&current);
+        let store = &self.state().store;
+        if store.conversation_exists(target)? {
+            return store.export_conversation_markdown(target);
+        }
+        if target == current {
+            let mut md = String::from("# Разговор с JARVIS\n");
+            for item in self.history() {
+                match item.role {
+                    "user" if !item.text.trim().is_empty() => {
+                        md.push_str("\n**Вы**\n\n");
+                        md.push_str(item.text.trim());
+                        md.push('\n');
+                    }
+                    "assistant" if !item.text.trim().is_empty() => {
+                        md.push_str("\n**JARVIS**\n\n");
+                        md.push_str(item.text.trim());
+                        md.push('\n');
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(md);
+        }
+        Err(AppError::not_found("Разговор не найден"))
+    }
+
     /// Post a report that did not come from a model turn (e.g. a coding agent
     /// finished in the background). It becomes part of the conversation so
     /// later turns know about it.

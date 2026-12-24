@@ -212,7 +212,10 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
           return;
         }
         if (useFiles.getState().open) closeFiles();
-        else if (s.workspaceOpen) set({ workspaceOpen: false });
+        else if (s.workspaceOpen && useAgent.getState().historyOpen) {
+          e.preventDefault();
+          useAgent.getState().setHistoryOpen(false);
+        } else if (s.workspaceOpen) set({ workspaceOpen: false });
         else if (s.voiceOpen) {
           if (isTauri()) void invoke("voice_stop");
           else set({ voiceOpen: false });

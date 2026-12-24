@@ -82,3 +82,25 @@ export interface HistoryMessage {
   card?: unknown;
   createdAt: string;
 }
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  preview: string;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationSearchHit {
+  conversationId: string;
+  title: string;
+  snippet: string;
+  updatedAt: string;
+  matchCount: number;
+}
+
+export interface ConversationsList {
+  activeId: string;
+  conversations: ConversationSummary[];
+}
