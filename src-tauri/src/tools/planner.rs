@@ -177,9 +177,6 @@ async fn growth(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         let screen = Some(str_arg(&args, "screen")).filter(|s| !s.is_empty()).map(str::to_string);
         let game = Some(str_arg(&args, "game")).filter(|s| !s.is_empty()).map(str::to_string);
         let summary = match (screen.as_deref(), game.as_deref()) {
-            (_, Some("chess")) => "Открыты шахматы в «Перезагрузке»",
-            (_, Some("checkers")) => "Открыты русские шашки в «Перезагрузке»",
-            (_, Some("battleship")) => "Открыт «Морской бой» в «Перезагрузке»",
             (_, Some(_)) | (Some("games"), _) => "Открыты игры в «Перезагрузке»",
             (Some("feed"), _) => "Открыта лента знаний",
             (Some("workout"), _) => "Открыта разминка на три минуты",
@@ -284,7 +281,7 @@ pub fn tools() -> Vec<Tool> {
                 json!({
                     "action": { "type": "string", "enum": ["status", "reset"] },
                     "screen": { "type": "string", "enum": ["feed", "games", "workout", "breath", "step"] },
-                    "game": { "type": "string", "enum": ["chess", "checkers", "battleship", "sudoku", "schulte", "memory", "sprint", "words"] }
+                    "game": { "type": "string", "enum": ["sudoku", "schulte", "memory", "sprint", "words"] }
                 }),
                 &["action"],
             ),
