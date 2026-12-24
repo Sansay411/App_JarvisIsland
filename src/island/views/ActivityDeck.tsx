@@ -8,6 +8,8 @@ import { useReducedMotion } from "motion/react";
 import { countUpValue, waveDelay } from "../motion";
 import { localDateIso } from "../../store/hub";
 import { useGithub } from "../../store/github";
+import { useIsland } from "../../store/island";
+import { Icon } from "../../ui/Icon";
 import type { GithubActivity, GithubDay } from "../../lib/types";
 
 const WEEKS = 52;
@@ -93,6 +95,7 @@ export function ActivityDeck() {
   const st = useGithub((s) => s.state);
   const loading = useGithub((s) => s.loading);
   const load = useGithub((s) => s.load);
+  const setDeck = useIsland((s) => s.setDeck);
   const [hovered, setHovered] = useState<GithubDay | null>(null);
 
   useEffect(() => {
@@ -110,6 +113,10 @@ export function ActivityDeck() {
   if (!activity) {
     return st === null && loading ? (
       <div className="streak-deck streak-empty">
+        <button type="button" className="deck-back" onClick={() => setDeck("growth")} aria-label="Назад: Рост">
+          <Icon name="chevronLeft" size={12} />
+          <span>Рост</span>
+        </button>
         <span className="streak-muted">Загружаю календарь GitHub…</span>
       </div>
     ) : (
@@ -120,15 +127,21 @@ export function ActivityDeck() {
   return (
     <div className={`streak-deck${hasAny ? " is-wave" : ""}`} style={{ "--flash-delay": `${waveDelay(lastPast, weeks.length) + 0.2}s` } as CSSProperties}>
       <header className="streak-head">
-        <span className="streak-who" title={activity.profileUrl}>
-          {activity.avatar ? (
-            <img className="streak-avatar" src={activity.avatar} alt="" />
-          ) : (
-            <span className="streak-avatar is-letter">{activity.name.charAt(0).toUpperCase()}</span>
-          )}
-          <span className="streak-name">{activity.name}</span>
-          {activity.name.toLowerCase() !== activity.login.toLowerCase() && <span className="streak-login">@{activity.login}</span>}
-        </span>
+        <div className="streak-head-left">
+          <button type="button" className="deck-back" onClick={() => setDeck("growth")} aria-label="Назад: Рост">
+            <Icon name="chevronLeft" size={12} />
+            <span>Рост</span>
+          </button>
+          <span className="streak-who" title={activity.profileUrl}>
+            {activity.avatar ? (
+              <img className="streak-avatar" src={activity.avatar} alt="" />
+            ) : (
+              <span className="streak-avatar is-letter">{activity.name.charAt(0).toUpperCase()}</span>
+            )}
+            <span className="streak-name">{activity.name}</span>
+            {activity.name.toLowerCase() !== activity.login.toLowerCase() && <span className="streak-login">@{activity.login}</span>}
+          </span>
+        </div>
         <span
           className="streak-total"
           title={activity.source === "gh" ? "Включая приватные репозитории" : "Только публичные вклады: войдите в GitHub CLI (gh auth login), чтобы учитывать приватные"}
@@ -200,6 +213,7 @@ function ConnectGithub() {
   const loading = useGithub((s) => s.loading);
   const formError = useGithub((s) => s.formError);
   const connect = useGithub((s) => s.connect);
+  const setDeck = useIsland((s) => s.setDeck);
   const [login, setLogin] = useState(st?.login ?? "");
 
   const submit = (e: FormEvent) => {
@@ -209,6 +223,10 @@ function ConnectGithub() {
 
   return (
     <form className="streak-deck streak-empty" onSubmit={submit}>
+      <button type="button" className="deck-back" onClick={() => setDeck("growth")} aria-label="Назад: Рост">
+        <Icon name="chevronLeft" size={12} />
+        <span>Рост</span>
+      </button>
       <p className="streak-pitch">Ваш календарь вкладов с GitHub: серия дней, рекорд, коммиты за год.</p>
       <div className="streak-connect">
         <span className="streak-at">github.com/</span>

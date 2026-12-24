@@ -836,12 +836,6 @@
   color: var(--text-1);
 }
 
-.quick-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 /* ---------- WeekCalendar (Refs 2, 3, 4) ---------- */
 
 .week-cal {
@@ -2261,6 +2255,30 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.streak-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.deck-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px 0 4px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.deck-back:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-1);
 }
 .streak-who {
   display: flex;
@@ -4967,21 +4985,49 @@ button.agenda-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-button.growth-week {
+.growth-week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 2px;
-  min-height: 42px;
-  max-height: 62px;
+}
+.growth-week-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+.growth-map-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 6px 0 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.growth-map-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-1);
+}
+.growth-week {
+  margin-top: 0;
+  min-height: 36px;
+  max-height: 50px;
   padding: 0;
   gap: 6px;
-  cursor: pointer;
   border-radius: 6px;
 }
-button.growth-week .growth-day i {
+.growth-week .growth-day i {
   width: 14px;
   border-radius: 4px 4px 2px 2px;
-}
-button.growth-week:hover .growth-day i {
-  filter: brightness(1.15);
 }
 .growth-day.is-today em {
   color: var(--text-1);

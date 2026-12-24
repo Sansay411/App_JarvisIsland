@@ -5,8 +5,27 @@
 
 import type { Transition, Variants } from "motion/react";
 import type { PeekDeck } from "./geometry";
+import type { TopLevelDeck } from "../store/island";
 
 const DECK_ORDER: PeekDeck[] = ["nook", "focus", "growth", "tray", "activity", "sound"];
+export const TOP_LEVEL_DECKS: readonly TopLevelDeck[] = ["nook", "focus", "growth", "tray"];
+
+/** Resolves a sub-deck to its parent top-level tab for swipe navigation. */
+export function parentTopDeck(peekDeck: PeekDeck, lastTopDeck: TopLevelDeck): TopLevelDeck {
+  if (peekDeck === "activity") return "growth";
+  if (peekDeck === "sound") return lastTopDeck;
+  return peekDeck;
+}
+
+/** Resolves the next top-level deck on a horizontal trackpad swipe. */
+export function resolveSwipeDeck(peekDeck: PeekDeck, lastTopDeck: TopLevelDeck, deltaX: number): TopLevelDeck | null {
+  if (deltaX === 0) return null;
+  const parent = parentTopDeck(peekDeck, lastTopDeck);
+  const curIdx = TOP_LEVEL_DECKS.indexOf(parent);
+  if (curIdx < 0) return null;
+  const nextIdx = deltaX > 0 ? Math.min(TOP_LEVEL_DECKS.length - 1, curIdx + 1) : Math.max(0, curIdx - 1);
+  return nextIdx !== curIdx ? TOP_LEVEL_DECKS[nextIdx]! : null;
+}
 
 /** +1 when the new deck sits to the right of the old tab, -1 to the left. */
 export function deckDirection(from: PeekDeck, to: PeekDeck): 1 | -1 | 0 {
