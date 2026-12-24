@@ -42,16 +42,16 @@ const PEN_OFFSET = { x: 10, y: 8 };
 const HOLD_MS = 650;
 const HOME_IDLE_MS = 1400;
 
-function inkOf(tone: OverlayTone | undefined): string {
+export function inkOf(tone: OverlayTone | undefined): string {
   switch (tone) {
     case "ok":
-      return "#7cd992";
+      return "var(--ok)";
     case "warn":
-      return "#ffcf5a";
+      return "var(--warn)";
     case "danger":
-      return "#ff6b5a";
+      return "var(--danger)";
     default:
-      return "#ffb23f";
+      return "var(--amber)";
   }
 }
 

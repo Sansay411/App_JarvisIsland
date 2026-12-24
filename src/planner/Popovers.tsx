@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorMessage, isTauri } from "../lib/ipc";
 import { CATEGORIES, COLORS, categoryOf, eventColor, hexOf, usePlanner, type CalEvent } from "../store/planner";
 import { addDays, addMinutes, durationLabel, isoDate, isoDateTime, minutesOfDay, parseLocal, spanLabel, startOfDay, timeLabel } from "./dates";
-import { PIcon } from "./icons";
+import { Icon, type IconName } from "../ui/Icon";
 import type { Draft } from "./TimeGrid";
 
 const LAST_CAT = "jarvis.planner.lastCategory";
@@ -118,10 +118,10 @@ export function Swatches({ value, category, onChange }: { value: string; categor
   );
 }
 
-function Row({ icon, children }: { icon: Parameters<typeof PIcon>[0]["name"] | null; children: ReactNode }) {
+function Row({ icon, children }: { icon: IconName | null; children: ReactNode }) {
   return (
     <div className="pl-row">
-      <span className="pl-row-icon">{icon && <PIcon name={icon} size={20} />}</span>
+      <span className="pl-row-icon">{icon && <Icon name={icon} size={20} />}</span>
       <div className="pl-row-body">{children}</div>
     </div>
   );
@@ -184,7 +184,7 @@ export function QuickCreate({
       <div ref={ref} className="pl-pop pl-quick" style={style} role="dialog" aria-label="Новое мероприятие">
         <div className="pl-pop-bar">
           <button type="button" className="pl-icon-btn" aria-label="Закрыть" onClick={onClose}>
-            <PIcon name="close" />
+            <Icon name="close" size={20} />
           </button>
         </div>
         <div className="pl-quick-body">
@@ -320,7 +320,7 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
       <div ref={ref} className="pl-pop pl-card" style={style} role="dialog" aria-label={ev.title}>
         <div className="pl-pop-bar">
           <button type="button" className="pl-icon-btn" aria-label="Изменить" title="Изменить (E)" onClick={() => onEdit(ev)}>
-            <PIcon name="edit" />
+            <Icon name="edit" size={20} />
           </button>
           <button
             type="button"
@@ -335,7 +335,7 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
               }
             }}
           >
-            <PIcon name="trash" />
+            <Icon name="trash" size={20} />
           </button>
           <button type="button" className="pl-icon-btn" aria-label="Цвет" title="Цвет" onClick={() => setColors((v) => !v)}>
             <span className="pl-dot-btn" style={{ background: hexOf(color) }} />
@@ -350,11 +350,11 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
               onClose();
             }}
           >
-            <PIcon name="copy" />
+            <Icon name="copy" size={20} />
           </button>
           <span className="pl-pop-gap" />
           <button type="button" className="pl-icon-btn" aria-label="Закрыть" onClick={onClose}>
-            <PIcon name="close" />
+            <Icon name="close" size={20} />
           </button>
         </div>
         {colors && (
@@ -402,12 +402,12 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
         <div className="pl-card-actions">
           {(running || ahead) && (
             <button type="button" className="pl-chip-btn is-accent" onClick={() => void startFocus()}>
-              <PIcon name="focus" size={18} />
+              <Icon name="focus" size={18} />
               {running ? "Фокус до конца блока" : "Начать фокус"}
             </button>
           )}
           <button type="button" className={`pl-chip-btn${ev.done ? " is-on" : ""}`} onClick={() => void update(ev.id, { done: !ev.done })}>
-            <PIcon name={ev.done ? "task" : "circle"} size={18} />
+            <Icon name={ev.done ? "task" : "circle"} size={18} />
             {ev.done ? "Выполнено" : "Отметить выполненным"}
           </button>
         </div>
@@ -472,7 +472,7 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
       <div className="pl-editor" role="dialog" aria-label={ev ? "Изменить мероприятие" : "Новое мероприятие"}>
         <div className="pl-editor-bar">
           <button type="button" className="pl-icon-btn" aria-label="Закрыть" onClick={onClose}>
-            <PIcon name="close" />
+            <Icon name="close" size={20} />
           </button>
           <input
             ref={titleRef}
