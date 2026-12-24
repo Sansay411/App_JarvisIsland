@@ -626,14 +626,29 @@ impl VoiceManager {
         rate: Option<f32>,
         interrupt: bool,
     ) -> AppResult<TtsSpeakOutcome> {
+        self.speak_with_options(text, voice, rate, interrupt, None, None)
+    }
+
+    /// Universal TTS playback with optional unsaved preview overrides for
+    /// output device and local-only mode (used by Settings live preview).
+    pub fn speak_with_options(
+        self: &Arc<Self>,
+        text: String,
+        voice: Option<String>,
+        rate: Option<f32>,
+        interrupt: bool,
+        output_device: Option<String>,
+        local_only: Option<bool>,
+    ) -> AppResult<TtsSpeakOutcome> {
         let settings = self.app.state::<AppState>().store.settings();
         let effective_voice = voice
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or(&settings.voice.tts_voice);
-        let effective_voice = tts::voice_for_model(effective_voice, settings.local_speech_only());
+        let local_speech_only = local_only.unwrap_or_else(|| settings.local_speech_only());
+        let effective_voice = tts::voice_for_model(effective_voice, local_speech_only);
         let effective_rate = rate.unwrap_or(settings.voice.tts_rate).clamp(0.5, 2.0);
-        let output_dev = settings.voice.output_device.clone();
+        let output_dev = output_device.unwrap_or_else(|| settings.voice.output_device.clone());
 
         let chunks = phrases::split_all(&text);
         if chunks.is_empty() {

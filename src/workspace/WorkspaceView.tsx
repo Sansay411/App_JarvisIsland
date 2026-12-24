@@ -535,6 +535,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
         )}
       </div>
 
+      {items.length > 0 && <RoutinesBar variant="strip" />}
       <JobsStrip />
       <Composer visible={visible} />
     </div>

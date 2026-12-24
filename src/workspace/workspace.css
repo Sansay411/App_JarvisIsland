@@ -645,9 +645,14 @@
 }
 .routines-strip {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.routines-strip::-webkit-scrollbar {
+  display: none;
 }
 .routine-chip {
   flex: none;
