@@ -9,11 +9,14 @@ export interface AppErrorPayload {
     | "permission_denied"
     | "network"
     | "provider"
+    | "jarvis_limit"
+    | "rate_limited"
     | "cancelled"
     | "timeout"
     | "storage"
     | "internal";
   message: string;
+  retryAfterSecs?: number;
 }
 
 export interface ShapeRect {

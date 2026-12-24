@@ -16,7 +16,7 @@ import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
 import { usePrefs } from "./store/prefs";
 import { ensureWorkspaceFeeds, useWorkspaceTts } from "./lib/workspace-ipc";
 
-type QaScene = "workspace-active" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene = "workspace-active" | "workspace-empty" | "workspace-quota" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
@@ -144,6 +144,36 @@ function seedActiveWorkspace(withConfirm = false) {
   });
 }
 
+function seedQuotaWorkspace() {
+  usePrefs.setState({
+    fullControl: false,
+    autoSpeakReplies: false,
+  });
+  useAgent.setState({
+    status: { configured: true, provider: "Jarvis Cloud", model: "deepseek-flash", problem: null },
+    activeTurn: null,
+    phase: null,
+    planTurnId: null,
+    planSteps: [],
+    items: [
+      {
+        kind: "user",
+        id: "u-quota",
+        text: "Собери краткую сводку по новым задачам на сегодня.",
+        attachments: [],
+      },
+      {
+        kind: "notice",
+        id: "n-quota",
+        tone: "error",
+        code: "jarvis_limit",
+        text: "Дневной лимит Jarvis Cloud исчерпан (до 00:00 UTC).",
+        resetAt: Date.now() + 5 * 3600 * 1000 + 24 * 60 * 1000 + 18 * 1000,
+      },
+    ],
+  });
+}
+
 function seedEmptyWorkspace() {
   usePrefs.setState({
     fullControl: true,
@@ -251,6 +281,7 @@ function getInitialScene(): QaScene {
   const p = new URLSearchParams(window.location.search).get("scene");
   if (
     p === "workspace-empty" ||
+    p === "workspace-quota" ||
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
@@ -273,6 +304,7 @@ function QaWorkspaceApp() {
     void ensureWorkspaceFeeds();
     const initial = getInitialScene();
     if (initial === "workspace-empty") seedEmptyWorkspace();
+    else if (initial === "workspace-quota") seedQuotaWorkspace();
     else seedActiveWorkspace(false);
   }, []);
 
@@ -280,6 +312,7 @@ function QaWorkspaceApp() {
     setScene(next);
     if (next === "workspace-active") seedActiveWorkspace(withConfirm);
     if (next === "workspace-empty") seedEmptyWorkspace();
+    if (next === "workspace-quota") seedQuotaWorkspace();
   };
 
   const toggleConfirm = () => {
@@ -291,7 +324,7 @@ function QaWorkspaceApp() {
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
-      {scene === "workspace-active" || scene === "workspace-empty" ? (
+      {scene === "workspace-active" || scene === "workspace-empty" || scene === "workspace-quota" ? (
         <IslandWorkspaceFrame />
       ) : scene === "settings-voice" ? (
         <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />

@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { errorMessage } from "../lib/ipc";
+import { errorMessage, isAppError } from "../lib/ipc";
 import type {
   AgentEvent,
   AgentPhase,
@@ -44,7 +44,7 @@ export type ChatItem =
       /** Normalized explanation card payload attached to `explain_card`. */
       card?: unknown;
     }
-  | { kind: "notice"; id: string; tone: "error" | "info" | "warn"; text: string };
+  | { kind: "notice"; id: string; tone: "error" | "info" | "warn"; text: string; code?: string; resetAt?: number };
 
 export interface AgentStore {
   items: ChatItem[];
@@ -182,11 +182,23 @@ export const useAgent = create<AgentStore>((set, get) => ({
       if (area && !useArea.getState().pending) {
         useArea.setState({ pending: area });
       }
+      const errCode = isAppError(e) ? e.code : undefined;
+      const resetAt =
+        errCode === "jarvis_limit" && isAppError(e) && typeof e.retryAfterSecs === "number" && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs >= 0
+          ? Date.now() + e.retryAfterSecs * 1000
+          : undefined;
       set((s) => ({
         ...(s.activeTurn === turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
         items: [
           ...s.items.filter((it) => it.id !== optimisticId),
-          { kind: "notice", id: uid(), tone: "error", text: errorMessage(e) },
+          {
+            kind: "notice",
+            id: uid(),
+            tone: "error",
+            text: errorMessage(e),
+            ...(errCode ? { code: errCode } : {}),
+            ...(resetAt !== undefined ? { resetAt } : {}),
+          },
         ],
       }));
     }
@@ -400,6 +412,12 @@ export function applyAgentEvent(ev: AgentEvent) {
         .filter(Boolean)
         .join("\n\n");
 
+      const errorCode = ev.errorCode;
+      const resetAt =
+        errorCode === "jarvis_limit" && typeof ev.retryAfterSecs === "number" && Number.isFinite(ev.retryAfterSecs) && ev.retryAfterSecs >= 0
+          ? Date.now() + ev.retryAfterSecs * 1000
+          : undefined;
+
       set((s) => ({
         ...(s.activeTurn === ev.turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
         flash,
@@ -410,7 +428,16 @@ export function applyAgentEvent(ev: AgentEvent) {
         items: [
           ...s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it)),
           ...(status === "failed" && errText
-            ? [{ kind: "notice" as const, id: uid(), tone: "error" as const, text: errText }]
+            ? [
+                {
+                  kind: "notice" as const,
+                  id: uid(),
+                  tone: "error" as const,
+                  text: errText,
+                  ...(errorCode ? { code: errorCode } : {}),
+                  ...(resetAt !== undefined ? { resetAt } : {}),
+                },
+              ]
             : status === "cancelled"
               ? [{ kind: "notice" as const, id: uid(), tone: "info" as const, text: "Остановлено" }]
               : []),
