@@ -17,6 +17,13 @@ import { ToolRow } from "./ToolRow";
 import { MissionPlanCard } from "./MissionPlanCard";
 import { RoutinesBar } from "./RoutinesBar";
 import { LiveAudioBars, WsIcon } from "./WorkspaceIcons";
+import {
+  formatCountdown,
+  formatLocalResetTime,
+  pickQuickSwitchProvider,
+  type QuickSwitchOption,
+  type QuotaSettingsSnapshot,
+} from "./quotaLimit";
 import { JobsStrip } from "../island/views/JobsStrip";
 import { toggleVoice, useVoice } from "../store/voice";
 import "./workspace.css";
@@ -326,6 +333,100 @@ function ToolGroup({ tools }: { tools: ToolItem[] }) {
   );
 }
 
+function QuotaLimitNotice({ item }: { item: Extract<ChatItem, { kind: "notice" }> }) {
+  const secondsLeft = useSecondsLeft(item.resetAt ?? null);
+  const loadStatus = useAgent((s) => s.loadStatus);
+  const [quickSwitch, setQuickSwitch] = useState<QuickSwitchOption | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [switchedLabel, setSwitchedLabel] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasTauri()) return;
+    let alive = true;
+    void invoke<QuotaSettingsSnapshot>("settings_get")
+      .then((view) => {
+        if (!alive) return;
+        setQuickSwitch(pickQuickSwitchProvider(view));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleQuickSwitch = async () => {
+    if (!quickSwitch || switching || !hasTauri()) return;
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      await invoke("settings_save", { settings: quickSwitch.nextSettings });
+      await loadStatus();
+      setSwitchedLabel(quickSwitch.label);
+    } catch {
+      setSwitchError("Не удалось переключить модель. Откройте настройки.");
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  return (
+    <div className="quota-notice" role="status">
+      <div className="quota-notice-head">
+        <span className="quota-notice-icon" aria-hidden="true">
+          <Icon name="alert" size={14} />
+        </span>
+        <span className="quota-notice-title">Дневной лимит Jarvis Cloud исчерпан</span>
+      </div>
+
+      {item.resetAt !== undefined ? (
+        <p className="quota-notice-reset">
+          {secondsLeft > 0 ? (
+            <>
+              Обновится {formatLocalResetTime(item.resetAt)}{" "}
+              <span className="quota-notice-countdown">· через {formatCountdown(secondsLeft)}</span>
+            </>
+          ) : (
+            "Лимит должен обновиться — можно попробовать отправить запрос снова."
+          )}
+        </p>
+      ) : (
+        <p className="quota-notice-reset">Бесплатный дневной лимит исчерпан. Можно продолжить со своим ключом или локальной моделью.</p>
+      )}
+
+      <p className="quota-notice-sub">
+        Подключите свой API-ключ (Gemini, DeepSeek, OpenAI) или локальную модель Ollama — и настройте запасную модель для автоматического переключения.
+      </p>
+
+      {switchError && <p className="quota-notice-err">{switchError}</p>}
+
+      <div className="quota-notice-actions">
+        <button
+          type="button"
+          className="btn btn-solid quota-notice-btn"
+          onClick={() => {
+            if (hasTauri()) void invoke("settings_open");
+          }}
+        >
+          Открыть настройки модели
+        </button>
+        {switchedLabel ? (
+          <span className="quota-notice-switched">Переключено на {switchedLabel}</span>
+        ) : quickSwitch ? (
+          <button
+            type="button"
+            className="btn quota-notice-btn"
+            disabled={switching}
+            onClick={() => void handleQuickSwitch()}
+          >
+            {switching ? "Переключаю…" : `Переключиться на ${quickSwitch.label}`}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function EmptyState() {
   const status = useAgent((s) => s.status);
   if (status && !status.configured) {
@@ -524,6 +625,9 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
               case "tool":
                 return <ToolRow key={it.id} item={it} />;
               case "notice":
+                if (it.code === "jarvis_limit") {
+                  return <QuotaLimitNotice key={it.id} item={it} />;
+                }
                 return (
                   <div key={it.id} className={`notice notice-${it.tone}`}>
                     {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}

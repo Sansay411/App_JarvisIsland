@@ -227,8 +227,16 @@ fn retryable(e: &AppError) -> bool {
     }
 }
 
+fn retry_after_secs(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+}
+
 async fn cloud_limit_body(
     body: impl std::future::Future<Output = reqwest::Result<String>>,
+    retry_after_secs: Option<u64>,
     cancel: &CancellationToken,
 ) -> AppResult<Option<AppError>> {
     tokio::select! {
@@ -237,7 +245,7 @@ async fn cloud_limit_body(
         result = tokio::time::timeout(Duration::from_secs(10), body) => Ok(result
             .ok().and_then(Result::ok)
             .and_then(|body| crate::cloud::limit_message(&body))
-            .map(AppError::CloudLimit)),
+            .map(|message| AppError::CloudLimit { message, retry_after_secs })),
     }
 }
 
@@ -370,7 +378,8 @@ impl OpenAiCompatible {
                     crate::cloud::forget_token();
                     return Err(AppError::Provider("Jarvis Cloud не принял токен устройства, повторите запрос.".into()));
                 }
-                if let Some(error) = cloud_limit_body(response.text(), cancel).await? {
+                let retry_after = retry_after_secs(response.headers());
+                if let Some(error) = cloud_limit_body(response.text(), retry_after, cancel).await? {
                     return Err(error);
                 }
                 if attempt < 2 {
@@ -560,18 +569,14 @@ impl OpenAiCompatible {
         };
         let status = resp.status();
         if status.as_u16() == 429 {
-            let secs = resp
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .unwrap_or(20);
+            let retry_after = retry_after_secs(resp.headers());
             // A daily cap of Jarvis Cloud is not worth waiting for.
             if self.is_cloud() {
-                if let Some(error) = cloud_limit_body(resp.text(), cancel).await? {
+                if let Some(error) = cloud_limit_body(resp.text(), retry_after, cancel).await? {
                     return Err(error);
                 }
             }
+            let secs = retry_after.unwrap_or(20);
             return Err(AppError::RateLimited(secs.clamp(1, 120)));
         }
         if !status.is_success() {
@@ -781,7 +786,7 @@ mod tests {
             std::future::pending().await
         };
         let (result, ()) = tokio::time::timeout(Duration::from_secs(1), async {
-            tokio::join!(cloud_limit_body(body, &cancel), async {
+            tokio::join!(cloud_limit_body(body, None, &cancel), async {
                 reading.await.unwrap();
                 cancel.cancel();
             })
@@ -793,10 +798,29 @@ mod tests {
     async fn cloud_daily_limit_is_not_a_retryable_provider_failure() {
         let cancel = CancellationToken::new();
         let body = r#"{"error":{"code":"jarvis_limit","message":"Лимит временно исчерпан"}}"#;
-        let result = cloud_limit_body(std::future::ready(Ok(body.into())), &cancel).await.unwrap();
-        assert!(matches!(&result, Some(AppError::CloudLimit(message)) if message == "Лимит временно исчерпан"));
-        assert!(!retryable(&result.unwrap()));
-        assert!(cloud_limit_body(std::future::ready(Ok(String::new())), &cancel).await.unwrap().is_none());
+        let result = cloud_limit_body(std::future::ready(Ok(body.into())), Some(3600), &cancel).await.unwrap();
+        assert!(matches!(
+            &result,
+            Some(AppError::CloudLimit { message, retry_after_secs: Some(3600) }) if message == "Лимит временно исчерпан"
+        ));
+        let err = result.unwrap();
+        assert_eq!(err.code(), "jarvis_limit");
+        assert_eq!(err.retry_after_secs(), Some(3600));
+        assert!(!retryable(&err));
+        assert!(cloud_limit_body(std::future::ready(Ok(String::new())), Some(3600), &cancel).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn retry_after_header_parses_daily_values_without_clamping() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(reqwest::header::RETRY_AFTER, "3600".parse().unwrap());
+        assert_eq!(retry_after_secs(&headers), Some(3600));
+
+        headers.insert(reqwest::header::RETRY_AFTER, " 86400 ".parse().unwrap());
+        assert_eq!(retry_after_secs(&headers), Some(86400));
+
+        headers.insert(reqwest::header::RETRY_AFTER, "invalid".parse().unwrap());
+        assert_eq!(retry_after_secs(&headers), None);
     }
 
     #[test]

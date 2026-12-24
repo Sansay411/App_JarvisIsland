@@ -239,7 +239,7 @@ pub fn use_auto_provider(s: &mut Settings) {
 /// the step. Cancels and request problems a backup wouldn't fix are not.
 pub fn unavailable(e: &AppError) -> bool {
     match e {
-        AppError::RateLimited(_) | AppError::CloudLimit(_) | AppError::Network(_) | AppError::Timeout(_) => true,
+        AppError::RateLimited(_) | AppError::CloudLimit { .. } | AppError::Network(_) | AppError::Timeout(_) => true,
         AppError::Provider(m) => {
             let m = m.to_lowercase();
             ["ключ", "временно", "средств", "лимит", "не найдены", "недоступ", "high demand", "quota", "exhausted", "overloaded", "429", "rate limit"]
@@ -271,7 +271,7 @@ pub(crate) fn vision_model(settings: &Settings) -> &str {
 /// skipping the ones that can't be built and the main model itself.
 pub fn fallback_clients(s: &Settings, store: &Store, primary: &OpenAiCompatible) -> Vec<(String, OpenAiCompatible)> {
     let mut out: Vec<(String, OpenAiCompatible)> = Vec::new();
-    if s.local_mode() || s.provider.mode == "cloud" {
+    if s.local_mode() {
         return out;
     }
     let compact_offline = settings::is_compact_offline_model(&primary.model);
@@ -293,11 +293,13 @@ pub fn fallback_clients(s: &Settings, store: &Store, primary: &OpenAiCompatible)
             continue;
         }
         let mut alt = s.clone();
-        if s.provider.mode == "own" && matches!(preset.id, "jarvis-cloud" | "auto") {
+        if matches!(s.provider.mode.as_str(), "own" | "cloud") && matches!(preset.id, "jarvis-cloud" | "auto") {
             continue;
         }
         if matches!(preset.id, "ollama" | "lmstudio") {
             alt.provider.mode.clear();
+        } else if s.provider.mode == "cloud" {
+            alt.provider.mode = "own".into();
         }
         alt.provider.preset = preset.id.to_string();
         // The main provider's own URL override applies to its other models.
@@ -416,6 +418,10 @@ mod tests {
         use super::unavailable;
         use crate::error::AppError;
         assert!(unavailable(&AppError::RateLimited(20)));
+        assert!(unavailable(&AppError::CloudLimit {
+            message: "Дневной лимит Jarvis Cloud исчерпан.".into(),
+            retry_after_secs: Some(3600),
+        }));
         assert!(unavailable(&AppError::Provider("Провайдер временно недоступен (HTTP 503)".into())));
         assert!(unavailable(&AppError::Provider("Провайдер отклонил API-ключ. Проверьте ключ".into())));
         assert!(unavailable(&AppError::Provider("Дневной лимит Jarvis Cloud исчерпан.".into())));
@@ -430,6 +436,25 @@ mod tests {
         assert!(super::is_ollama_url("http://127.0.0.1:11434/v1"));
         assert!(!super::is_ollama_url("http://localhost:1234/v1"));
         assert!(!super::is_ollama_url("https://ollama.example.com:11434/v1"));
+    }
+
+    #[test]
+    fn cloud_mode_resolves_non_cloud_fallbacks_and_skips_self_fallback() {
+        let store = Store::in_memory().unwrap();
+        let mut settings = crate::store::settings::Settings::default();
+        settings.provider.mode = "cloud".into();
+        settings.provider.preset = "jarvis-cloud".into();
+        settings.provider.model = "deepseek-flash".into();
+        settings.provider.fallbacks = vec![
+            crate::store::settings::FallbackModel { preset: "jarvis-cloud".into(), model: "deepseek-flash".into() },
+            crate::store::settings::FallbackModel { preset: "auto".into(), model: String::new() },
+            crate::store::settings::FallbackModel { preset: "ollama".into(), model: "qwen3.5:2b".into() },
+        ];
+        let primary = super::client_from_settings(&settings, &store).unwrap();
+        let backups = super::fallback_clients(&settings, &store, &primary);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].1.model, "qwen3.5:2b");
+        assert!(super::is_local_url(&backups[0].1.base_url));
     }
 
     #[test]

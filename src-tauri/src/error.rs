@@ -21,8 +21,11 @@ pub enum AppError {
     Network(String),
     #[error("{0}")]
     Provider(String),
-    #[error("{0}")]
-    CloudLimit(String),
+    #[error("{message}")]
+    CloudLimit {
+        message: String,
+        retry_after_secs: Option<u64>,
+    },
     #[error("Задача отменена")]
     Cancelled,
     /// Provider rate limit; seconds the server asked us to wait.
@@ -45,12 +48,21 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::PermissionDenied(_) => "permission_denied",
             AppError::Network(_) => "network",
-            AppError::Provider(_) | AppError::CloudLimit(_) => "provider",
+            AppError::Provider(_) => "provider",
+            AppError::CloudLimit { .. } => "jarvis_limit",
             AppError::Cancelled => "cancelled",
             AppError::RateLimited(_) => "rate_limited",
             AppError::Timeout(_) => "timeout",
             AppError::Storage(_) => "storage",
             AppError::Internal(_) => "internal",
+        }
+    }
+
+    pub fn retry_after_secs(&self) -> Option<u64> {
+        match self {
+            AppError::CloudLimit { retry_after_secs, .. } => *retry_after_secs,
+            AppError::RateLimited(secs) => Some(*secs),
+            _ => None,
         }
     }
 
@@ -74,9 +86,16 @@ impl AppError {
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut st = s.serialize_struct("AppError", 2)?;
+        let retry_after = match self {
+            AppError::CloudLimit { retry_after_secs, .. } => *retry_after_secs,
+            _ => None,
+        };
+        let mut st = s.serialize_struct("AppError", if retry_after.is_some() { 3 } else { 2 })?;
         st.serialize_field("code", self.code())?;
         st.serialize_field("message", &self.to_string())?;
+        if let Some(secs) = retry_after {
+            st.serialize_field("retryAfterSecs", &secs)?;
+        }
         st.end()
     }
 }
@@ -134,3 +153,30 @@ impl From<tauri::Error> for AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloud_limit_serializes_jarvis_limit_code_and_retry_after() {
+        let with_retry = AppError::CloudLimit {
+            message: "Дневной лимит Jarvis Cloud исчерпан.".into(),
+            retry_after_secs: Some(3600),
+        };
+        assert_eq!(with_retry.code(), "jarvis_limit");
+        assert_eq!(with_retry.retry_after_secs(), Some(3600));
+        let json = serde_json::to_value(&with_retry).unwrap();
+        assert_eq!(json["code"], "jarvis_limit");
+        assert_eq!(json["message"], "Дневной лимит Jarvis Cloud исчерпан.");
+        assert_eq!(json["retryAfterSecs"], 3600);
+
+        let without_retry = AppError::CloudLimit {
+            message: "Лимит исчерпан".into(),
+            retry_after_secs: None,
+        };
+        let json = serde_json::to_value(&without_retry).unwrap();
+        assert_eq!(json["code"], "jarvis_limit");
+        assert!(json.get("retryAfterSecs").is_none());
+    }
+}

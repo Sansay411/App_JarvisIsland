@@ -984,11 +984,11 @@ impl Agent {
             crate::overlay::cursor_hide(&self.app);
         }
 
-        let (status, error) = match &outcome {
-            Ok(()) if ignored => ("ignored", None),
-            Ok(()) => ("completed", None),
-            Err(AppError::Cancelled) => ("cancelled", None),
-            Err(e) => ("failed", Some(e.to_string())),
+        let (status, error, error_code, retry_after_secs) = match &outcome {
+            Ok(()) if ignored => ("ignored", None, None, None),
+            Ok(()) => ("completed", None, None, None),
+            Err(AppError::Cancelled) => ("cancelled", None, None, None),
+            Err(e) => ("failed", Some(e.to_string()), Some(e.code()), e.retry_after_secs()),
         };
         if persist {
             let _ = store.task_finished(&turn.id, status, steps, error.as_deref());
@@ -1036,7 +1036,13 @@ impl Agent {
                 Err(e) => Err(AppError::internal(e.to_string())),
             });
         }
-        self.emit(AgentEvent::TurnFinished { turn_id: turn.id.clone(), status, error });
+        self.emit(AgentEvent::TurnFinished {
+            turn_id: turn.id.clone(),
+            status,
+            error,
+            error_code,
+            retry_after_secs,
+        });
         for m in pending_msgs {
             self.push_history(&conversation_id, m, None, None, persist);
         }

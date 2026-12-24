@@ -44,11 +44,50 @@ pub enum AgentEvent {
         card: Option<Value>,
     },
     ConfirmationRequired { turn_id: String, call_id: String, tool: String, title: String, risk: &'static str, details: String },
-    TurnFinished { turn_id: String, status: &'static str, error: Option<String> },
+    TurnFinished {
+        turn_id: String,
+        status: &'static str,
+        error: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error_code: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        retry_after_secs: Option<u64>,
+    },
     /// Waiting for the provider's rate limit.
     Waiting { turn_id: String, seconds: u64 },
     /// A message that did not come from a model turn (background job results).
     Report { text: String, tone: &'static str },
     /// Quiet status notice shown in the chat without entering LLM history.
     Notice { text: String, tone: &'static str },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_finished_omits_optional_error_metadata_when_absent_and_serializes_when_present() {
+        let ok = AgentEvent::TurnFinished {
+            turn_id: "t1".into(),
+            status: "completed",
+            error: None,
+            error_code: None,
+            retry_after_secs: None,
+        };
+        let json = serde_json::to_value(&ok).unwrap();
+        assert_eq!(json["type"], "turnFinished");
+        assert!(json.get("errorCode").is_none());
+        assert!(json.get("retryAfterSecs").is_none());
+
+        let limited = AgentEvent::TurnFinished {
+            turn_id: "t2".into(),
+            status: "failed",
+            error: Some("Дневной лимит Jarvis Cloud исчерпан.".into()),
+            error_code: Some("jarvis_limit"),
+            retry_after_secs: Some(3600),
+        };
+        let json = serde_json::to_value(&limited).unwrap();
+        assert_eq!(json["errorCode"], "jarvis_limit");
+        assert_eq!(json["retryAfterSecs"], 3600);
+    }
 }

@@ -51,3 +51,25 @@ test("an early provider error shows one user bubble and leaves the turn finished
   ]);
   expect(useAgent.getState().activeTurn).toBeNull();
 });
+
+test("attaches jarvis_limit code and resetAt epoch ms to notice on quota failure", () => {
+  vi.stubGlobal("window", { setTimeout, clearTimeout });
+  vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+  applyAgentEvent({
+    type: "turnFinished",
+    turnId: "t-limit",
+    status: "failed",
+    error: "Дневной лимит Jarvis Cloud исчерпан.",
+    errorCode: "jarvis_limit",
+    retryAfterSecs: 3600,
+  });
+  expect(useAgent.getState().items).toEqual([
+    expect.objectContaining({
+      kind: "notice",
+      tone: "error",
+      text: "Дневной лимит Jarvis Cloud исчерпан.",
+      code: "jarvis_limit",
+      resetAt: 1_700_000_000_000 + 3600 * 1000,
+    }),
+  ]);
+});
