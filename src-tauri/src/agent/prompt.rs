@@ -96,7 +96,7 @@ pub fn system_prompt(p: &PromptInputs) -> String {
     if !p.memories.is_empty() {
         known.push_str("\n\nMemory:\n");
         for m in p.memories {
-            known.push_str(&format!("  [{}] {}\n", m.id, &m.text));
+            known.push_str(&format!("  [{}] {}\n", m.id, m.text));
         }
     }
     let lessons = if p.compact {
@@ -848,7 +848,7 @@ mod tests {
             compact: false,
         });
         for m in &memories {
-            assert!(full.contains(&format!("\n  [{}] {}\n", m.id, &m.text)));
+            assert!(full.contains(&format!("\n  [{}] {}\n", m.id, m.text)));
         }
     }
 

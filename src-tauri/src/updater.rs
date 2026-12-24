@@ -156,6 +156,23 @@ impl Updates {
     }
 }
 
+/// Check soon after start (not in the busy first seconds) and then every six
+/// hours, while the setting allows it.
+pub fn spawn(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(45)).await;
+        loop {
+            let on = app.state::<AppState>().store.settings().updates.auto_check;
+            if on && !cfg!(debug_assertions) {
+                if let Err(e) = app.state::<Updates>().check(&app).await {
+                    tracing::info!("update check failed: {e}");
+                }
+            }
+            tokio::time::sleep(CHECK_EVERY).await;
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,21 +192,4 @@ mod tests {
             .unwrap();
         assert!(stopped);
     }
-}
-
-/// Check soon after start (not in the busy first seconds) and then every six
-/// hours, while the setting allows it.
-pub fn spawn(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(45)).await;
-        loop {
-            let on = app.state::<AppState>().store.settings().updates.auto_check;
-            if on && !cfg!(debug_assertions) {
-                if let Err(e) = app.state::<Updates>().check(&app).await {
-                    tracing::info!("update check failed: {e}");
-                }
-            }
-            tokio::time::sleep(CHECK_EVERY).await;
-        }
-    });
 }

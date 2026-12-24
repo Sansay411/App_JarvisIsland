@@ -1672,7 +1672,8 @@ mod tests {
     fn shelf_probe_returns_while_the_filesystem_is_still_waiting() {
         let (release, blocked) = std::sync::mpsc::channel();
         let result = probe_shelf(&SHELF_PROBES, Duration::from_millis(10), move || {
-            Ok(blocked.recv().unwrap())
+            blocked.recv().unwrap();
+            Ok(())
         });
         assert!(matches!(result, ShelfProbe::Probed(None)));
         release.send(()).unwrap();

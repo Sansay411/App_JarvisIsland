@@ -1595,7 +1595,7 @@ fn strip_trailing_name_original(s: &str) -> &str {
 
 /// The user's original text without the call name and politeness wrappers,
 /// preserving casing inside the payload.
-fn original_command_text<'a>(text: &'a str) -> &'a str {
+fn original_command_text(text: &str) -> &str {
     let mut s = text.trim();
     for _ in 0..4 {
         let before = s;

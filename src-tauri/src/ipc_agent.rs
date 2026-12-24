@@ -912,11 +912,7 @@ async fn pull_ollama_model(
                     track_layer_progress(&mut layers, digest, &status_text, done, total);
             }
             if !status_text.eq_ignore_ascii_case("success") {
-                let percent = if total > 0 {
-                    done.saturating_mul(100) / total
-                } else {
-                    0
-                };
+                let percent = done.saturating_mul(100).checked_div(total).unwrap_or(0);
                 if Some(percent) != last_percent || total == 0 {
                     emit_pull(
                         app,

@@ -24,7 +24,7 @@ use crate::voice::phrases::{speakable, PhraseSplitter};
 
 /// Rough token estimate (~3.5 UTF-8 bytes per token for mixed EN/RU + JSON).
 fn est_tokens(bytes: usize) -> usize {
-    (bytes + 3) / 4
+    bytes.div_ceil(4)
 }
 
 fn specs_json_bytes(specs: &[ToolSpec]) -> usize {

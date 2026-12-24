@@ -24,6 +24,8 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -42,7 +44,15 @@ jobs:
 
       - run: npm run build
 
+      - name: Check Rust formatting
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo fmt --manifest-path installer/Cargo.toml --check
+
       - run: cargo check --all-targets
+        working-directory: src-tauri
+
+      - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
 
       - run: cargo test --lib
@@ -51,3 +61,7 @@ jobs:
       - name: Check the Windows setup window
         if: runner.os == 'Windows'
         run: cargo check --manifest-path installer/Cargo.toml
+
+      - name: Lint the Windows setup window
+        if: runner.os == 'Windows'
+        run: cargo clippy --manifest-path installer/Cargo.toml --all-targets -- -D warnings
