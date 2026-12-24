@@ -52,8 +52,10 @@ fn risk(args: &Value) -> Risk {
     match args.get("action").and_then(Value::as_str) {
         // Leaves the computer: always confirmed.
         Some("telegram") => Risk::High,
-        Some("open") => Risk::Moderate,
-        _ => Risk::Low,
+        // Reading, transforming, copying, or opening files defaults to
+        // Moderate; `Agent::effective_risk` downgrades non-`open` actions to
+        // Low only when every canonical target path is attached or shown.
+        _ => Risk::Moderate,
     }
 }
 
@@ -74,4 +76,38 @@ pub fn tools() -> Vec<Tool> {
         parallel_safe: false,
         handler: handler(file_action),
     }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::risk;
+    use crate::tools::Risk;
+    use serde_json::json;
+
+    #[test]
+    fn file_action_risk_defaults_to_moderate_and_keeps_telegram_high() {
+        assert_eq!(risk(&json!({ "action": "telegram" })), Risk::High);
+        for action in [
+            "extract_text",
+            "ocr",
+            "zip",
+            "unzip",
+            "copy_files",
+            "transcribe",
+            "convert:png",
+            "convert:jpg",
+            "convert:webp",
+            "strip_meta",
+            "to_pdf",
+            "pdf:png",
+            "remux:mp4",
+            "extract_audio",
+            "compress",
+            "open",
+            "reveal",
+        ] {
+            assert_eq!(risk(&json!({ "action": action })), Risk::Moderate, "unexpected risk for {action}");
+        }
+        assert_eq!(risk(&json!({})), Risk::Moderate);
+    }
 }
