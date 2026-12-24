@@ -5,7 +5,6 @@
 import type { PersonaStyle, Settings } from "../settings/SettingsApp";
 
 export const ONBOARDING_VERSION = 1;
-export const ONBOARDING_MAX_DISMISSALS = 3;
 
 export type OnboardingStep = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type OccupationKind = "work" | "study" | "projects" | "other";
@@ -31,12 +30,6 @@ export interface OnboardingAnswers {
   inputDevice: string;
   wakeWord: boolean;
 }
-
-export const DEFAULT_ONBOARDING: OnboardingSettings = {
-  done: false,
-  version: 0,
-  dismissedCount: 0,
-};
 
 export const STYLE_OPTIONS: ReadonlyArray<{
   id: "warm" | "witty" | "concise";
@@ -74,19 +67,6 @@ export const GOAL_OPTIONS: ReadonlyArray<{
 
 const CANONICAL_TRACKS = ["code", "english", "mind", "body", "projects"] as const;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-/** Whether the first-run «Знакомство» flow should auto-open on island start. */
-export function shouldAutoOpenOnboarding(
-  settings: Pick<Settings, "persona"> & { onboarding?: Partial<OnboardingSettings> },
-  memoriesCount: number,
-): boolean {
-  const ob = settings.onboarding;
-  if (ob?.done) return false;
-  if ((ob?.dismissedCount ?? 0) >= ONBOARDING_MAX_DISMISSALS) return false;
-  if ((settings.persona?.userName ?? "").trim().length > 0) return false;
-  if (memoriesCount > 0) return false;
-  return true;
-}
 
 export function isValidTime(value: string): boolean {
   return TIME_RE.test(value.trim());

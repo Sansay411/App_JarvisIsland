@@ -6,7 +6,6 @@ import {
   applyOnboardingToSettings,
   buildMemoryFacts,
   mapGoalsToMentorTracks,
-  shouldAutoOpenOnboarding,
   type OnboardingAnswers,
 } from "./onboarding";
 
@@ -61,30 +60,6 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     ...overrides,
   };
 }
-
-describe("shouldAutoOpenOnboarding", () => {
-  it("opens for a brand-new user with no name or memories", () => {
-    expect(shouldAutoOpenOnboarding(makeSettings(), 0)).toBe(true);
-  });
-
-  it("skips when already completed", () => {
-    const s = makeSettings({ onboarding: { done: true, version: 1, dismissedCount: 0 } });
-    expect(shouldAutoOpenOnboarding(s, 0)).toBe(false);
-  });
-
-  it("asks again up to 3 dismissals, then stops", () => {
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 1 } }), 0)).toBe(true);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 2 } }), 0)).toBe(true);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 3 } }), 0)).toBe(false);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 5 } }), 0)).toBe(false);
-  });
-
-  it("treats existing persona name or memories as already onboarded", () => {
-    expect(shouldAutoOpenOnboarding(makeSettings({ persona: { userName: "Мария", address: "vy", style: "warm", humor: 65 } }), 0)).toBe(false);
-    expect(shouldAutoOpenOnboarding(makeSettings({ persona: { userName: "   ", address: "ty", style: "witty", humor: 65 } }), 0)).toBe(true);
-    expect(shouldAutoOpenOnboarding(makeSettings(), 2)).toBe(false);
-  });
-});
 
 describe("buildMemoryFacts", () => {
   const baseAnswers: OnboardingAnswers = {
