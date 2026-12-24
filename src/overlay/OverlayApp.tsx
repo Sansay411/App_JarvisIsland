@@ -189,8 +189,51 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
   );
 }
 
+export interface OverlayObserverFactory {
+  createMutationObserver: (cb: () => void) => {
+    observe: (target: Node, options?: MutationObserverInit) => void;
+    disconnect: () => void;
+  };
+  createResizeObserver: (cb: () => void) => {
+    observe: (target: Element) => void;
+    disconnect: () => void;
+  };
+}
+
+/**
+ * Observes mutations only inside the interactive container (captions & cards)
+ * while keeping ResizeObserver on the overlay root. Non-interactive siblings
+ * like Companion stay outside the MutationObserver subtree.
+ */
+export function attachInteractiveObservers(
+  root: Element,
+  interactive: Node | null,
+  onChange: () => void,
+  factory: OverlayObserverFactory = {
+    createMutationObserver: (cb) => new MutationObserver(cb),
+    createResizeObserver: (cb) => new ResizeObserver(cb),
+  },
+): () => void {
+  const mo = interactive ? factory.createMutationObserver(onChange) : null;
+  if (mo && interactive) {
+    mo.observe(interactive, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "data-overlay-interactive"],
+    });
+  }
+  const ro = factory.createResizeObserver(onChange);
+  ro.observe(root);
+  return () => {
+    mo?.disconnect();
+    ro.disconnect();
+  };
+}
+
 export default function OverlayApp({ qa }: OverlayAppProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const interactiveRef = useRef<HTMLDivElement | null>(null);
   const lastReportedRef = useRef<ScreenRect[]>([]);
   const rafRef = useRef<number | null>(null);
 
@@ -223,11 +266,13 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
       if (k) next[k] = { w: el.offsetWidth, h: el.offsetHeight };
     });
     const keys = Object.keys(next);
-    const same =
-      keys.length === Object.keys(sizes).length &&
-      keys.every((k) => sizes[k]?.w === next[k]?.w && sizes[k]?.h === next[k]?.h);
-    if (!same) setSizes(next);
-  });
+    setSizes((prev) => {
+      const same =
+        keys.length === Object.keys(prev).length &&
+        keys.every((k) => prev[k]?.w === next[k]?.w && prev[k]?.h === next[k]?.h);
+      return same ? prev : next;
+    });
+  }, [active, viewport]);
 
   // Sync QA harness props directly.
   useEffect(() => {
@@ -329,9 +374,9 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
-      const root = rootRef.current;
-      if (!root) return;
-      const nodes = root.querySelectorAll<HTMLElement>("[data-overlay-interactive]");
+      const container = interactiveRef.current ?? rootRef.current;
+      if (!container) return;
+      const nodes = container.querySelectorAll<HTMLElement>("[data-overlay-interactive]");
       const rects: ScreenRect[] = [];
       nodes.forEach((el) => {
         const r = el.getBoundingClientRect();
@@ -350,15 +395,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     reportInteractiveRects();
     if (qa || !isTauri() || !rootRef.current) return;
 
-    const mo = new MutationObserver(() => reportInteractiveRects());
-    mo.observe(rootRef.current, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "data-overlay-interactive"] });
-
-    const ro = new ResizeObserver(() => reportInteractiveRects());
-    ro.observe(rootRef.current);
+    const detach = attachInteractiveObservers(rootRef.current, interactiveRef.current, reportInteractiveRects);
 
     return () => {
-      mo.disconnect();
-      ro.disconnect();
+      detach();
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -596,87 +636,90 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
         );
       })}
 
-      {/* Caption pills */}
-      {captions.map(({ key, item }) => {
-        const pos = captionBoxes.get(key) ?? { x: 0, y: 0 };
-        const hasSteps = typeof item.step === "number" && typeof item.total === "number" && item.total > 0;
-        const stepCount = hasSteps ? Math.min(item.total as number, 10) : 0;
+      {/* Interactive layer: isolated from Companion mutations for hit-test observation */}
+      <div ref={interactiveRef} style={{ display: "contents" }}>
+        {/* Caption pills */}
+        {captions.map(({ key, item }) => {
+          const pos = captionBoxes.get(key) ?? { x: 0, y: 0 };
+          const hasSteps = typeof item.step === "number" && typeof item.total === "number" && item.total > 0;
+          const stepCount = hasSteps ? Math.min(item.total as number, 10) : 0;
 
-        return (
-          <div
-            key={key}
-            className={`ov-caption${item.tone === "ok" ? " ov-caption--ok" : ""}`}
-            data-measure={`cap-${key}`}
-            style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-          >
-            {hasSteps || item.badge || item.closable ? (
-              <div className="ov-caption-top">
-                <div className="ov-caption-meta">
-                  {item.badge ? (
-                    <span className="ov-caption-badge">{item.badge}</span>
-                  ) : null}
-                  {hasSteps ? (
-                    <>
-                      <span className="ov-step-dots" aria-hidden="true">
-                        {Array.from({ length: stepCount }, (_, idx) => {
-                          const n = idx + 1;
-                          const cls =
-                            n < (item.step as number)
-                              ? "ov-step-dot ov-step-dot--done"
-                              : n === item.step
-                                ? "ov-step-dot ov-step-dot--active"
-                                : "ov-step-dot";
-                          return <span key={n} className={cls} />;
-                        })}
-                      </span>
-                      <span className="ov-caption-step">
-                        Шаг {item.step} из {item.total}
-                      </span>
-                    </>
+          return (
+            <div
+              key={key}
+              className={`ov-caption${item.tone === "ok" ? " ov-caption--ok" : ""}`}
+              data-measure={`cap-${key}`}
+              style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+            >
+              {hasSteps || item.badge || item.closable ? (
+                <div className="ov-caption-top">
+                  <div className="ov-caption-meta">
+                    {item.badge ? (
+                      <span className="ov-caption-badge">{item.badge}</span>
+                    ) : null}
+                    {hasSteps ? (
+                      <>
+                        <span className="ov-step-dots" aria-hidden="true">
+                          {Array.from({ length: stepCount }, (_, idx) => {
+                            const n = idx + 1;
+                            const cls =
+                              n < (item.step as number)
+                                ? "ov-step-dot ov-step-dot--done"
+                                : n === item.step
+                                  ? "ov-step-dot ov-step-dot--active"
+                                  : "ov-step-dot";
+                            return <span key={n} className={cls} />;
+                          })}
+                        </span>
+                        <span className="ov-caption-step">
+                          Шаг {item.step} из {item.total}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                  {item.closable ? (
+                    <button
+                      type="button"
+                      className="ov-caption-close"
+                      data-overlay-interactive=""
+                      onClick={handleCancelGuide}
+                      aria-label="Остановить подсказку"
+                      title="Остановить (Esc)"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                      </svg>
+                    </button>
                   ) : null}
                 </div>
-                {item.closable ? (
-                  <button
-                    type="button"
-                    className="ov-caption-close"
-                    data-overlay-interactive=""
-                    onClick={handleCancelGuide}
-                    aria-label="Остановить подсказку"
-                    title="Остановить (Esc)"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                      <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+              ) : null}
 
-            <p className="ov-caption-text">{item.text}</p>
+              <p className="ov-caption-text">{item.text}</p>
 
-            {item.hint ? (
-              <div className="ov-caption-hint">
-                <span>{item.hint}</span>
-                <span>·</span>
-                <kbd className="ov-kbd">Esc</kbd>
-                <span>отмена</span>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
+              {item.hint ? (
+                <div className="ov-caption-hint">
+                  <span>{item.hint}</span>
+                  <span>·</span>
+                  <kbd className="ov-kbd">Esc</kbd>
+                  <span>отмена</span>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
 
-      {/* Draggable interactive cards */}
-      {cards.map(({ key, item }) => (
-        <DraggableCard
-          key={key}
-          card={item}
-          monitor={monitor}
-          viewport={viewport}
-          onClose={handleDismissCard}
-          onMoved={reportInteractiveRects}
-        />
-      ))}
+        {/* Draggable interactive cards */}
+        {cards.map(({ key, item }) => (
+          <DraggableCard
+            key={key}
+            card={item}
+            monitor={monitor}
+            viewport={viewport}
+            onClose={handleDismissCard}
+            onMoved={reportInteractiveRects}
+          />
+        ))}
+      </div>
 
       {/* The flying companion: marks, bubbles, rides the second cursor */}
       <Companion marks={marks} bubbles={bubbles} cursor={cursor} monitor={monitor} viewport={viewport} reducedMotion={reducedMotion} />

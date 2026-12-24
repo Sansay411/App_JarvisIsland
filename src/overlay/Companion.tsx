@@ -8,10 +8,17 @@
 // rAF loop; React renders only when items or the cursor change.
 
 import { useMotionValue } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { Eyes, type EyeMood } from "../island/Eyes";
 import { isTauri } from "../lib/ipc";
+import {
+  createCompanionDriver,
+  hasImmediateCompanionWork,
+  nextDelayedWakeAt,
+  readCachedBubbleSize,
+  type BubbleDimensions,
+} from "./companionLoop";
 import { physicalToCssPoint, physicalToCssRect, type ViewportSize } from "./coords";
 import { cumulative, drawMs, flightMs, homePoint, markPoints, normalizeShape, pathD, placeBubble, placeLabel, pointAt, seedOf, type Box } from "./marks";
 import type { OverlayBubbleItem, OverlayCursorState, OverlayMarkItem, OverlayMonitor, OverlayTone, Point2D } from "./types";
@@ -156,8 +163,27 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
     [bubbles],
   );
   const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const lastBubbleRef = useRef<string | null>(null);
+  const bubbleSize = useRef<BubbleDimensions>({ w: 0, h: 0 });
 
-  const cursorCss = cursor && cursor.visible ? physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor) : null;
+  useLayoutEffect(() => {
+    const b = bubbleRef.current;
+    if (!b || !bubbleText) {
+      bubbleSize.current = { w: 0, h: 0 };
+      return;
+    }
+    const measure = () => {
+      bubbleSize.current = { w: b.offsetWidth, h: b.offsetHeight };
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [bubbleText]);
+
+  const cursorVisible = Boolean(cursor && cursor.visible);
+  const cursorCss = cursorVisible && cursor ? physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor) : null;
   const cursorRef = useRef<Point2D | null>(null);
   cursorRef.current = cursorCss;
   const cursorMode = cursor?.state;
@@ -174,7 +200,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   }, [marks, bubbles]);
 
   useEffect(() => {
-    let raf = 0;
     let lastMood: EyeMood = "attentive";
     const setM = (m: EyeMood) => {
       if (m !== lastMood) {
@@ -182,7 +207,11 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
         setMood(m);
       }
     };
-    let lastBubble: string | null = null;
+
+    const scheduleDelayedIfNeeded = (now: number) => {
+      const dueAt = nextDelayedWakeAt(prepared, progress.current, bubbleList, now);
+      if (dueAt !== null) driver.scheduleWake(dueAt - now);
+    };
 
     const tick = () => {
       const now = Date.now();
@@ -256,8 +285,8 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       // 3. A bubble: stay put and talk.
       const bub = [...bubbleList].reverse().find((b) => b.showAt <= now) ?? null;
       const text = bub ? bub.text : null;
-      if (text !== lastBubble) {
-        lastBubble = text;
+      if (text !== lastBubbleRef.current) {
+        lastBubbleRef.current = text;
         setBubbleText(text);
       }
       if (text) {
@@ -273,7 +302,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       let opacity = 1;
       if (!target) {
         if (!visible.current) {
-          raf = requestAnimationFrame(tick);
+          scheduleDelayedIfNeeded(now);
           return;
         }
         if (now - lastBusy.current < HOME_IDLE_MS) {
@@ -290,7 +319,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
             rest.current = null;
             const el = buddyRef.current;
             if (el) el.style.opacity = "0";
-            raf = requestAnimationFrame(tick);
+            scheduleDelayedIfNeeded(now);
             return;
           }
         }
@@ -318,7 +347,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       const b = bubbleRef.current;
       if (b) {
         // Next to the companion, but never over what it marked.
-        const spot = placeBubble(next, { w: b.offsetWidth, h: b.offsetHeight }, prepared.map((pm) => pm.box), viewport, { w: BUDDY_W / 2, h: BUDDY_H / 2 });
+        const spot = placeBubble(next, readCachedBubbleSize(b, bubbleSize), prepared.map((pm) => pm.box), viewport, { w: BUDDY_W / 2, h: BUDDY_H / 2 });
         const right = spot.x > next.x;
         const bx = spot.x;
         const by = spot.y;
@@ -337,12 +366,30 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
         const lab = labelRefs.current.get(pm.key);
         if (lab) lab.style.opacity = pr >= 1 ? "1" : "0";
       }
-      raf = requestAnimationFrame(tick);
+      driver.requestFrame();
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+
+    const driver = createCompanionDriver(tick);
+    const now = Date.now();
+    if (
+      hasImmediateCompanionWork({
+        cursorVisible,
+        visible: visible.current,
+        phaseKind: phase.current.kind,
+        hasRenderedBubble: lastBubbleRef.current !== null,
+        marks: prepared,
+        progress: progress.current,
+        bubbles: bubbleList,
+        now,
+      })
+    ) {
+      driver.requestFrame();
+    } else {
+      scheduleDelayedIfNeeded(now);
+    }
+    return () => driver.dispose();
     // `visible` survives effect restarts; the unmount effect below tells the island.
-  }, [prepared, bubbleList, viewport, reducedMotion, cursorMode, lookX]);
+  }, [prepared, bubbleList, viewport, reducedMotion, cursorVisible, cursorMode, lookX]);
 
   useEffect(() => () => announce(false), []);
 
