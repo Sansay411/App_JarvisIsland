@@ -491,6 +491,9 @@
   flex-direction: column;
   gap: 10px;
 }
+.ws-empty-deck:not(:first-child) {
+  margin: 4px 0 0;
+}
 .ws-empty-head {
   display: flex;
   flex-direction: column;
@@ -1275,6 +1278,9 @@
   align-items: center;
   text-align: center;
   gap: 6px;
+}
+.empty:not(:first-child) {
+  margin: 4px 0 0;
 }
 .empty-title {
   margin: 0;

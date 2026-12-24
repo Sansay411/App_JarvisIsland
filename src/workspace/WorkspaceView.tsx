@@ -326,6 +326,15 @@ function ToolGroup({ tools }: { tools: ToolItem[] }) {
   );
 }
 
+/** Show the starter routine deck until the user starts a real turn
+ *  (keeping it visible below passive assistant greetings and notices). */
+export function shouldShowStarterDeck(items: readonly ChatItem[], activeTurn: string | null): boolean {
+  if (activeTurn !== null) return false;
+  return !items.some(
+    (it) => it.kind === "user" || it.kind === "tool" || (it.kind === "assistant" && it.streaming),
+  );
+}
+
 function EmptyState() {
   const status = useAgent((s) => s.status);
   if (status && !status.configured) {
@@ -384,6 +393,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     setSpeakingMsgId(id);
     void workspaceIpc.tts.speak(text, { interrupt: true });
   };
+
+  const showStarterDeck = shouldShowStarterDeck(items, active);
 
   const statusText =
     active && waitLeft > 0
@@ -481,9 +492,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {items.length === 0 ? (
-          <EmptyState />
-        ) : (
+        {items.length > 0 &&
           groupRows(items).map((row) => {
             if (row.kind === "tools") return <ToolGroup key={row.id} tools={row.tools} />;
             const it = row.item;
@@ -531,8 +540,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                   </div>
                 );
             }
-          })
-        )}
+          })}
+        {showStarterDeck && <EmptyState />}
       </div>
 
       <JobsStrip />
