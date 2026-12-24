@@ -5,20 +5,29 @@
 // that leave you stronger: the card feed, a game, a workout, ten minutes on
 // a project. Then the reward screen bridges into real work.
 
-import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isTauri } from "../lib/ipc";
+import { useCallback, useEffect, useState } from "react";
 import heroUrl from "../../installer/ui/hero.png";
-import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type Intervention, type Reward, type Step } from "../store/mentor";
-import { Feed, type FeedResult } from "./Feed";
-import { BOARD_GAME_IDS, Game, GamePicker, GAME_TITLE, GAME_TRACK, PUZZLES, type GameId } from "./Games";
-import { BoardGameView } from "./BoardGames";
 import type { BoardGameId } from "../games/types";
-import { Memory, Schulte, Sudoku } from "./Puzzles";
-import { Breath, Workout } from "./Body";
-import { ART } from "./art";
+import { isTauri } from "../lib/ipc";
+import {
+  daysRu,
+  type Intervention,
+  mentorIpc,
+  minutesRu,
+  type Reward,
+  type Step,
+  startMentorFeed,
+  useMentor,
+} from "../store/mentor";
 import { Icon, type IconName } from "../ui/Icon";
+import { ART } from "./art";
+import { BoardGameView } from "./BoardGames";
+import { Breath, Workout } from "./Body";
+import { Feed, type FeedResult } from "./Feed";
+import { BOARD_GAME_IDS, GAME_TITLE, GAME_TRACK, Game, type GameId, GamePicker, PUZZLES } from "./Games";
+import { Memory, Schulte, Sudoku } from "./Puzzles";
 import "./reset.css";
 
 type Mood = "bored" | "tired" | "avoid" | "rest" | null;
@@ -64,9 +73,18 @@ const STEP_KIND: Record<string, { label: string; icon: IconName }> = {
 
 const RECOMMEND: Record<Exclude<Mood, null>, { tile: string; line: string }> = {
   bored: { tile: "feed", line: "Скуке нужна новизна. Лента даст её за три минуты — и что-то останется в голове." },
-  tired: { tile: "workout", line: "Усталость после экрана снимает движение, а не ещё один экран. Три упражнения — и бодрее." },
-  avoid: { tile: "step", line: "Тянет туда, где нет неприятного чувства. Сделаем первый шаг крошечным: десять минут, потом можно остановиться." },
-  rest: { tile: "breath", line: "Отдых — это хорошо. Только лента не отдыхает мозг, а грузит его. Минута дыхания отдыхает лучше." },
+  tired: {
+    tile: "workout",
+    line: "Усталость после экрана снимает движение, а не ещё один экран. Три упражнения — и бодрее.",
+  },
+  avoid: {
+    tile: "step",
+    line: "Тянет туда, где нет неприятного чувства. Сделаем первый шаг крошечным: десять минут, потом можно остановиться.",
+  },
+  rest: {
+    tile: "breath",
+    line: "Отдых — это хорошо. Только лента не отдыхает мозг, а грузит его. Минута дыхания отдыхает лучше.",
+  },
 };
 
 function close() {
@@ -87,7 +105,10 @@ export default function ResetApp() {
     } catch {
       // ignore storage errors
     }
-    if (isTauri()) void getCurrentWindow().setTheme(theme).catch(() => {});
+    if (isTauri())
+      void getCurrentWindow()
+        .setTheme(theme)
+        .catch(() => {});
   }, [theme]);
 
   useEffect(() => {
@@ -123,8 +144,25 @@ export default function ResetApp() {
         setScreen({ id: "game", game: g && (Object.keys(GAME_TITLE) as GameId[]).includes(g) ? g : "sprint" });
       }
       const won = q.get("reward");
-      if (s === "done") setScreen({ id: "done", reward: { xp: 55, earnedSec: 180, level: won === "level" ? 4 : 3, levelName: won === "level" ? "Собранный" : "Практик", levelUp: won === "level", streak: 6, best: won === "record", record: 0 }, extraXp: 48, kind: "feed", note: "5 из 6 верно" });
-      if (s === "started") setScreen({ id: "started", title: "jarvis-island: открыть файл и написать заголовок функции", minutes: 10 });
+      if (s === "done")
+        setScreen({
+          id: "done",
+          reward: {
+            xp: 55,
+            earnedSec: 180,
+            level: won === "level" ? 4 : 3,
+            levelName: won === "level" ? "Собранный" : "Практик",
+            levelUp: won === "level",
+            streak: 6,
+            best: won === "record",
+            record: 0,
+          },
+          extraXp: 48,
+          kind: "feed",
+          note: "5 из 6 верно",
+        });
+      if (s === "started")
+        setScreen({ id: "started", title: "jarvis-island: открыть файл и написать заголовок функции", minutes: 10 });
       return;
     }
     const un = listen<Intervention>("mentor:reset", (e) => {
@@ -141,7 +179,17 @@ export default function ResetApp() {
 
   const afterClose = Boolean(iv && iv.reason !== "voluntary");
   const finish = useCallback(
-    async (kind: string, track: string, title: string, minutes: number, score: number, xp: number, extraXp: number, note: string, revealDelayMs = 0) => {
+    async (
+      kind: string,
+      track: string,
+      title: string,
+      minutes: number,
+      score: number,
+      xp: number,
+      extraXp: number,
+      note: string,
+      revealDelayMs = 0,
+    ) => {
       const saved = mentorIpc.complete(kind, track, title, minutes, score, xp, afterClose);
       const reward = revealDelayMs
         ? (await Promise.all([saved, new Promise<void>((resolve) => window.setTimeout(resolve, revealDelayMs))]))[0]
@@ -163,10 +211,34 @@ export default function ResetApp() {
   const learnable = Boolean(iv && iv.url && (iv.site === "youtube" || iv.site === "shorts"));
 
   const tiles = [
-    { id: "feed", title: "Лента знаний", meta: "7 карточек · 3 мин", text: "Код, английский, тело. Как лента — только после неё ты умнее.", earn: "+3 мин видео" },
-    { id: "games", title: "Игры для головы", meta: "Шахматы, шашки, морской бой, судоку", text: "Спокойная партия или быстрый рекорд. Без лишнего шума, с пользой для ума.", earn: "+2 мин видео" },
-    { id: "workout", title: "Разминка", meta: "3 упражнения · 3 мин", text: "Движение снимает тягу лучше силы воли.", earn: "+3 мин видео" },
-    { id: "step", title: "Шаг по проекту", meta: "10 минут фокуса", text: "Самое маленькое действие. Дальше пойдёт само.", earn: "+2 XP за минуту" },
+    {
+      id: "feed",
+      title: "Лента знаний",
+      meta: "7 карточек · 3 мин",
+      text: "Код, английский, тело. Как лента — только после неё ты умнее.",
+      earn: "+3 мин видео",
+    },
+    {
+      id: "games",
+      title: "Игры для головы",
+      meta: "Шахматы, шашки, морской бой, судоку",
+      text: "Спокойная партия или быстрый рекорд. Без лишнего шума, с пользой для ума.",
+      earn: "+2 мин видео",
+    },
+    {
+      id: "workout",
+      title: "Разминка",
+      meta: "3 упражнения · 3 мин",
+      text: "Движение снимает тягу лучше силы воли.",
+      earn: "+3 мин видео",
+    },
+    {
+      id: "step",
+      title: "Шаг по проекту",
+      meta: "10 минут фокуса",
+      text: "Самое маленькое действие. Дальше пойдёт само.",
+      earn: "+2 XP за минуту",
+    },
   ];
 
   return (
@@ -194,13 +266,18 @@ export default function ResetApp() {
           >
             <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
           </button>
-          <button type="button" className="win-btn" aria-label="Свернуть" onClick={() => isTauri() && void getCurrentWindow().minimize()}>
-            <svg viewBox="0 0 12 12">
+          <button
+            type="button"
+            className="win-btn"
+            aria-label="Свернуть"
+            onClick={() => isTauri() && void getCurrentWindow().minimize()}
+          >
+            <svg aria-hidden="true" viewBox="0 0 12 12">
               <path d="M2 6.5h8" />
             </svg>
           </button>
           <button type="button" className="win-btn is-close" aria-label="Закрыть" onClick={close}>
-            <svg viewBox="0 0 12 12">
+            <svg aria-hidden="true" viewBox="0 0 12 12">
               <path d="m2.5 2.5 7 7M9.5 2.5l-7 7" />
             </svg>
           </button>
@@ -220,10 +297,16 @@ export default function ResetApp() {
                 Утром ты решил: <b>«{iv.ifThen}»</b>
               </p>
             )}
+            {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
             <div className="rs-moods" role="group" aria-label="Что тянет">
               <span>Что тянет?</span>
               {MOODS.map((m) => (
-                <button key={m.id} type="button" className={`rs-mood${mood === m.id ? " is-on" : ""}`} onClick={() => setMood(mood === m.id ? null : m.id)}>
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`rs-mood${mood === m.id ? " is-on" : ""}`}
+                  onClick={() => setMood(mood === m.id ? null : m.id)}
+                >
                   <Icon name={m.icon} size={15} />
                   {m.label}
                 </button>
@@ -247,7 +330,11 @@ export default function ResetApp() {
               ))}
             </div>
             <div className="rs-links">
-              <button type="button" className={`rs-pill${recommended?.tile === "breath" ? " is-strong" : ""}`} onClick={() => setScreen({ id: "breath" })}>
+              <button
+                type="button"
+                className={`rs-pill${recommended?.tile === "breath" ? " is-strong" : ""}`}
+                onClick={() => setScreen({ id: "breath" })}
+              >
                 <img src={ART.breath} alt="" draggable={false} />
                 Минута дыхания
                 <span>+1 мин видео</span>
@@ -272,7 +359,18 @@ export default function ResetApp() {
           <section className="rs-screen">
             <Feed
               onDone={(r: FeedResult) =>
-                void finish("feed", "mix", "Лента знаний", r.minutes, r.right, 20, r.xp, r.answered ? `${r.right} из ${r.answered} верно${r.bestCombo >= 3 ? ` · серия ${r.bestCombo}` : ""}` : "")
+                void finish(
+                  "feed",
+                  "mix",
+                  "Лента знаний",
+                  r.minutes,
+                  r.right,
+                  20,
+                  r.xp,
+                  r.answered
+                    ? `${r.right} из ${r.answered} верно${r.bestCombo >= 3 ? ` · серия ${r.bestCombo}` : ""}`
+                    : "",
+                )
               }
             />
           </section>
@@ -289,23 +387,65 @@ export default function ResetApp() {
               <BoardGameView
                 game={screen.game as BoardGameId}
                 onDone={(score, note) =>
-                  void finish("game", GAME_TRACK[screen.game], GAME_TITLE[screen.game], 5, score, Math.min(70, Math.max(20, Math.round(score / 2))), 0, note)
+                  void finish(
+                    "game",
+                    GAME_TRACK[screen.game],
+                    GAME_TITLE[screen.game],
+                    5,
+                    score,
+                    Math.min(70, Math.max(20, Math.round(score / 2))),
+                    0,
+                    note,
+                  )
                 }
               />
             ) : PUZZLES.includes(screen.game) ? (
               (() => {
                 const g = screen.game;
-                const done = (score: number, note: string) => void finish("game", GAME_TRACK[g], GAME_TITLE[g], 3, score, Math.min(90, Math.round(score / 3)), 0, note, g === "schulte" ? 900 : 0);
-                return g === "sudoku" ? <Sudoku onDone={done} /> : g === "schulte" ? <Schulte onDone={done} /> : <Memory onDone={done} />;
+                const done = (score: number, note: string) =>
+                  void finish(
+                    "game",
+                    GAME_TRACK[g],
+                    GAME_TITLE[g],
+                    3,
+                    score,
+                    Math.min(90, Math.round(score / 3)),
+                    0,
+                    note,
+                    g === "schulte" ? 900 : 0,
+                  );
+                return g === "sudoku" ? (
+                  <Sudoku onDone={done} />
+                ) : g === "schulte" ? (
+                  <Schulte onDone={done} />
+                ) : (
+                  <Memory onDone={done} />
+                );
               })()
             ) : (
-              <Game game={screen.game} onDone={(score) => void finish("game", GAME_TRACK[screen.game], GAME_TITLE[screen.game], 1, score, Math.min(60, score * 2), 0, `${score} очков`)} />
+              <Game
+                game={screen.game}
+                onDone={(score) =>
+                  void finish(
+                    "game",
+                    GAME_TRACK[screen.game],
+                    GAME_TITLE[screen.game],
+                    1,
+                    score,
+                    Math.min(60, score * 2),
+                    0,
+                    `${score} очков`,
+                  )
+                }
+              />
             )}
           </section>
         )}
         {screen.id === "workout" && (
           <section className="rs-screen">
-            <Workout onDone={(n) => void finish("workout", "body", "Разминка", 3, n, n * 15, 0, `${n} из 3 упражнений`)} />
+            <Workout
+              onDone={(n) => void finish("workout", "body", "Разминка", 3, n, n * 15, 0, `${n} из 3 упражнений`)}
+            />
           </section>
         )}
         {screen.id === "breath" && (
@@ -313,7 +453,9 @@ export default function ResetApp() {
             <Breath onDone={() => void finish("breath", "body", "Дыхание", 1, 6, 15, 0, "6 циклов")} />
           </section>
         )}
-        {screen.id === "step" && <StepScreen onStarted={(title, minutes) => setScreen({ id: "started", title, minutes })} />}
+        {screen.id === "step" && (
+          <StepScreen onStarted={(title, minutes) => setScreen({ id: "started", title, minutes })} />
+        )}
         {screen.id === "started" && (
           <section className="rs-screen rs-center rs-done">
             <div className="rs-hero is-small is-art">
@@ -321,16 +463,27 @@ export default function ResetApp() {
             </div>
             <h1>Фокус пошёл</h1>
             <p className="lead">
-              «{screen.title}» — {minutesRu(screen.minutes)}. Таймер на острове, короткие видео закрыты до конца. Начать — самое трудное, дальше обычно тянет продолжить.
+              «{screen.title}» — {minutesRu(screen.minutes)}. Таймер на острове, короткие видео закрыты до конца. Начать
+              — самое трудное, дальше обычно тянет продолжить.
             </p>
           </section>
         )}
         {screen.id === "done" && (
           <section className="rs-screen rs-center rs-done">
             <div className={`rs-hero is-small${screen.reward.levelUp || screen.reward.best ? " is-art" : ""}`}>
-              <img src={screen.reward.levelUp ? ART.level : screen.reward.best ? ART.trophy : heroUrl} alt="" draggable={false} />
+              <img
+                src={screen.reward.levelUp ? ART.level : screen.reward.best ? ART.trophy : heroUrl}
+                alt=""
+                draggable={false}
+              />
             </div>
-            <h1>{screen.reward.levelUp ? `Новый уровень: ${screen.reward.levelName}` : screen.reward.best ? "Новый рекорд!" : "Готово"}</h1>
+            <h1>
+              {screen.reward.levelUp
+                ? `Новый уровень: ${screen.reward.levelName}`
+                : screen.reward.best
+                  ? "Новый рекорд!"
+                  : "Готово"}
+            </h1>
             {screen.note && <p className="lead lead-tight">{screen.note}</p>}
             <div className="rs-rewards">
               <span className="rs-reward is-xp">
@@ -359,11 +512,17 @@ export default function ResetApp() {
                   </span>
                 </div>
                 <div className="rs-level-bar">
-                  <i style={{ width: `${Math.min(100, ((state.xpTotal - state.levelFrom) / Math.max(1, state.levelTo - state.levelFrom)) * 100)}%` }} />
+                  <i
+                    style={{
+                      width: `${Math.min(100, ((state.xpTotal - state.levelFrom) / Math.max(1, state.levelTo - state.levelFrom)) * 100)}%`,
+                    }}
+                  />
                 </div>
               </div>
             )}
-            <p className="rs-bridge">{screen.kind === "step" ? "" : "Голова разогрета — самое время для дела. Десять минут на проекте?"}</p>
+            <p className="rs-bridge">
+              {screen.kind === "step" ? "" : "Голова разогрета — самое время для дела. Десять минут на проекте?"}
+            </p>
           </section>
         )}
       </main>
@@ -407,7 +566,11 @@ export default function ResetApp() {
               </button>
             </>
           )}
-          <button type="button" className={`btn ${screen.id === "intro" || screen.id === "started" ? "btn-primary" : "btn-ghost"}`} onClick={close}>
+          <button
+            type="button"
+            className={`btn ${screen.id === "intro" || screen.id === "started" ? "btn-primary" : "btn-ghost"}`}
+            onClick={close}
+          >
             {screen.id === "started" ? "Поехали" : "Закрыть"}
           </button>
         </div>
@@ -425,7 +588,7 @@ function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number)
   useEffect(() => {
     void mentorIpc.steps().then(setSteps);
   }, []);
-  const chosen = own.trim() ? null : steps?.[pick] ?? null;
+  const chosen = own.trim() ? null : (steps?.[pick] ?? null);
   const title = own.trim() || chosen?.title || "";
   const start = async () => {
     if (!title) return;
@@ -440,7 +603,19 @@ function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number)
       <div className="rs-step-list" role="radiogroup">
         {steps === null && <div className="rs-loading">Смотрю календарь, задачи и репозитории…</div>}
         {steps?.map((s, k) => (
-          <button key={k} type="button" role="radio" aria-checked={!own.trim() && pick === k} className={`rs-step-item${!own.trim() && pick === k ? " is-on" : ""}`} onClick={() => { setOwn(""); setPick(k); }}>
+          // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
+          <button
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={!own.trim() && pick === k}
+            className={`rs-step-item${!own.trim() && pick === k ? " is-on" : ""}`}
+            onClick={() => {
+              setOwn("");
+              setPick(k);
+            }}
+          >
             <span className={`rs-step-kind is-${s.kind}`}>
               <Icon name={(STEP_KIND[s.kind] ?? STEP_KIND.task!).icon} size={15} />
               {(STEP_KIND[s.kind] ?? STEP_KIND.task!).label}
@@ -451,13 +626,29 @@ function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number)
             </span>
           </button>
         ))}
-        <input className="rs-input" placeholder="Или своё: над чем поработать" value={own} onChange={(e) => setOwn(e.target.value)} />
+        <input
+          className="rs-input"
+          placeholder="Или своё: над чем поработать"
+          value={own}
+          onChange={(e) => setOwn(e.target.value)}
+        />
       </div>
       <div className="rs-step-row">
-        <input className="rs-input" placeholder="Первый крошечный шаг: например, «открыть файл и написать заголовок функции»" value={tiny} onChange={(e) => setTiny(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void start()} />
+        <input
+          className="rs-input"
+          placeholder="Первый крошечный шаг: например, «открыть файл и написать заголовок функции»"
+          value={tiny}
+          onChange={(e) => setTiny(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && void start()}
+        />
         <div className="rs-chips">
           {[10, 15, 25].map((m) => (
-            <button key={m} type="button" className={`rs-mood${minutes === m ? " is-on" : ""}`} onClick={() => setMinutes(m)}>
+            <button
+              key={m}
+              type="button"
+              className={`rs-mood${minutes === m ? " is-on" : ""}`}
+              onClick={() => setMinutes(m)}
+            >
               {m} мин
             </button>
           ))}

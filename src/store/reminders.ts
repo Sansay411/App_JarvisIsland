@@ -1,9 +1,9 @@
 // Timers and reminders mirrored from the native scheduler. Alerts (fired,
 // not dismissed) take the island until «Готово» or «Позже».
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 
 export interface RepeatRule {
   kind: "daily" | "weekdays" | "weekly" | "monthly" | "interval";

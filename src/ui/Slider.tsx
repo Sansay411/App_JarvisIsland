@@ -3,7 +3,7 @@
 // while dragging and committed on release, then the verified value read back
 // from Windows replaces the optimistic one.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import "./slider.css";
 
@@ -19,7 +19,17 @@ interface SliderProps {
   iconActive?: boolean;
 }
 
-export function Slider({ icon, label, value, disabled, disabledReason, throttleMs = 60, onChange, onIconClick, iconActive }: SliderProps) {
+export function Slider({
+  icon,
+  label,
+  value,
+  disabled,
+  disabledReason,
+  throttleMs = 60,
+  onChange,
+  onIconClick,
+  iconActive,
+}: SliderProps) {
   const track = useRef<HTMLDivElement>(null);
   const [local, setLocal] = useState<number | null>(null);
   const last = useRef(0);
@@ -86,6 +96,7 @@ export function Slider({ icon, label, value, disabled, disabledReason, throttleM
   return (
     <div className={`slider${disabled ? " is-disabled" : ""}`} title={disabled ? disabledReason : undefined}>
       <button
+        type="button"
         className={`slider-icon${iconActive ? " is-active" : ""}`}
         onClick={onIconClick}
         disabled={!onIconClick || disabled}

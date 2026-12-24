@@ -1,25 +1,25 @@
 // Conversation state for the workspace, fed by native agent events.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { errorMessage } from "../lib/ipc";
+import { create } from "zustand";
+import type { EyeMood } from "../island/Eyes";
 import type {
   AgentEvent,
   AgentPhase,
   AgentStatus,
   HistoryMessage,
+  PendingAreaPreview,
   PlanStep,
   PlanStepStatus,
   RiskLevel,
   SendResult,
 } from "../lib/agent-types";
+import { errorMessage } from "../lib/ipc";
 import { ensureWorkspaceFeeds, hasTauri, stripMarkdownForSpeech, workspaceIpc } from "../lib/workspace-ipc";
-import type { EyeMood } from "../island/Eyes";
+import { useArea } from "./area";
 import { usePrefs } from "./prefs";
 import { useVoice } from "./voice";
-import { useArea } from "./area";
-import type { PendingAreaPreview } from "../lib/agent-types";
 
 export type { PlanStep, PlanStepStatus };
 export type ToolStatus = "running" | "ok" | "failed" | "awaiting" | "declined";
@@ -158,7 +158,9 @@ export const useAgent = create<AgentStore>((set, get) => ({
           ],
         }));
         if (usePrefs.getState().autoSpeakReplies) {
-          void workspaceIpc.tts.speak(`Выполняю запрос: ${text}. Все исполнительные модули активны.`, { interrupt: true });
+          void workspaceIpc.tts.speak(`Выполняю запрос: ${text}. Все исполнительные модули активны.`, {
+            interrupt: true,
+          });
         }
       }, 450);
       return;
@@ -215,7 +217,11 @@ export const useAgent = create<AgentStore>((set, get) => ({
         set((s) => ({
           items: s.items.map((it) =>
             it.kind === "tool" && it.id === callId
-              ? { ...it, status: approved ? "ok" : "declined", summary: approved ? "Подтверждено и выполнено" : "Отклонено пользователем" }
+              ? {
+                  ...it,
+                  status: approved ? "ok" : "declined",
+                  summary: approved ? "Подтверждено и выполнено" : "Отклонено пользователем",
+                }
               : it,
           ),
         }));
@@ -294,7 +300,12 @@ export function applyAgentEvent(ev: AgentEvent) {
       break;
     case "textDelta":
       if (ambientTurns.has(ev.turnId)) {
-        set((s) => ({ activeTurn: ev.turnId, phase: "thinking", planTurnId: ev.turnId, items: revealAmbient(ev.turnId, s.items) }));
+        set((s) => ({
+          activeTurn: ev.turnId,
+          phase: "thinking",
+          planTurnId: ev.turnId,
+          items: revealAmbient(ev.turnId, s.items),
+        }));
       }
       set((s) => {
         if (s.waitUntil) s = { ...s, waitUntil: null };
@@ -304,7 +315,9 @@ export function applyAgentEvent(ev: AgentEvent) {
           items.push({ ...last, text: last.text + ev.text });
           return { items };
         }
-        return { items: [...s.items, { kind: "assistant", id: uid(), turnId: ev.turnId, text: ev.text, streaming: true }] };
+        return {
+          items: [...s.items, { kind: "assistant", id: uid(), turnId: ev.turnId, text: ev.text, streaming: true }],
+        };
       });
       break;
     case "toolStarted":
@@ -313,27 +326,48 @@ export function applyAgentEvent(ev: AgentEvent) {
       }
       set((s) => {
         // Close the current text segment so later text starts below the tool row.
-        const items = s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it));
+        const items = s.items.map((it) =>
+          it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it,
+        );
         const existing = items.find((it) => it.kind === "tool" && it.id === ev.callId);
         if (existing) {
-          return { items: items.map((it) => (it.kind === "tool" && it.id === ev.callId ? { ...it, status: "running" as const } : it)) };
+          return {
+            items: items.map((it) =>
+              it.kind === "tool" && it.id === ev.callId ? { ...it, status: "running" as const } : it,
+            ),
+          };
         }
         return {
           phase: "acting",
-          items: [...items, { kind: "tool", id: ev.callId, turnId: ev.turnId, tool: ev.tool, title: ev.title, status: "running", args: ev.args }],
+          items: [
+            ...items,
+            {
+              kind: "tool",
+              id: ev.callId,
+              turnId: ev.turnId,
+              tool: ev.tool,
+              title: ev.title,
+              status: "running",
+              args: ev.args,
+            },
+          ],
         };
       });
       break;
     case "toolProgress":
       set((s) => ({
         items: s.items.map((it) =>
-          it.kind === "tool" && it.id === ev.callId ? { ...it, progress: [...(it.progress ?? []), ev.line].slice(-4) } : it,
+          it.kind === "tool" && it.id === ev.callId
+            ? { ...it, progress: [...(it.progress ?? []), ev.line].slice(-4) }
+            : it,
         ),
       }));
       break;
     case "confirmationRequired":
       set((s) => {
-        const items = s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it));
+        const items = s.items.map((it) =>
+          it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it,
+        );
         return {
           items: [
             ...items.filter((it) => !(it.kind === "tool" && it.id === ev.callId)),
@@ -370,7 +404,10 @@ export function applyAgentEvent(ev: AgentEvent) {
     case "report": {
       window.clearTimeout(flashTimer);
       const flash = ev.tone === "ok" ? "happy" : "error";
-      set((s) => ({ flash, items: [...s.items, { kind: "assistant", id: uid(), turnId: "", text: ev.text, streaming: false }] }));
+      set((s) => ({
+        flash,
+        items: [...s.items, { kind: "assistant", id: uid(), turnId: "", text: ev.text, streaming: false }],
+      }));
       flashTimer = window.setTimeout(() => set({ flash: null }), 2200);
       break;
     }
@@ -395,7 +432,9 @@ export function applyAgentEvent(ev: AgentEvent) {
 
       const prevItems = useAgent.getState().items;
       const assistantReply = prevItems
-        .filter((it): it is Extract<ChatItem, { kind: "assistant" }> => it.kind === "assistant" && it.turnId === ev.turnId)
+        .filter(
+          (it): it is Extract<ChatItem, { kind: "assistant" }> => it.kind === "assistant" && it.turnId === ev.turnId,
+        )
         .map((it) => it.text.trim())
         .filter(Boolean)
         .join("\n\n");
@@ -408,7 +447,9 @@ export function applyAgentEvent(ev: AgentEvent) {
             ? s.planSteps.map((st) => (st.status === "running" ? { ...st, status: "done" } : st))
             : s.planSteps,
         items: [
-          ...s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it)),
+          ...s.items.map((it) =>
+            it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it,
+          ),
           ...(status === "failed" && errText
             ? [{ kind: "notice" as const, id: uid(), tone: "error" as const, text: errText }]
             : status === "cancelled"

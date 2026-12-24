@@ -1,14 +1,26 @@
 // Files dropped on the island: their facts and actions come from the native
 // side (`files_inspect`); actions run there as jobs reported by `files:job`.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { errorMessage } from "../lib/ipc";
-import { useIsland } from "./island";
 import { useAgent } from "./agent";
+import { useIsland } from "./island";
 
-export type FileKind = "image" | "video" | "audio" | "pdf" | "document" | "spreadsheet" | "presentation" | "archive" | "text" | "code" | "folder" | "other";
+export type FileKind =
+  | "image"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "document"
+  | "spreadsheet"
+  | "presentation"
+  | "archive"
+  | "text"
+  | "code"
+  | "folder"
+  | "other";
 
 export interface FileInfo {
   path: string;
@@ -56,7 +68,16 @@ interface FilesStore {
   height: number;
 }
 
-export const useFiles = create<FilesStore>(() => ({ open: false, loading: false, error: null, paths: [], files: [], actions: [], job: null, height: 0 }));
+export const useFiles = create<FilesStore>(() => ({
+  open: false,
+  loading: false,
+  error: null,
+  paths: [],
+  files: [],
+  actions: [],
+  job: null,
+  height: 0,
+}));
 
 let seq = 0;
 // A fast action can finish before `files_action` returns its id.
@@ -100,14 +121,47 @@ export async function runFileAction(id: string, paths = useFiles.getState().path
   if (id === "chat") return toChat(paths);
   if (ASK[id]) return toChat(paths, ASK[id]);
   if (id === "need_ffmpeg") {
-    useFiles.setState({ job: { jobId: "", action: id, title: "Нужен FFmpeg", state: "failed", progress: null, message: "Установите FFmpeg: winget install Gyan.FFmpeg — и перетащите файл снова.", outputs: [], text: null } });
+    useFiles.setState({
+      job: {
+        jobId: "",
+        action: id,
+        title: "Нужен FFmpeg",
+        state: "failed",
+        progress: null,
+        message: "Установите FFmpeg: winget install Gyan.FFmpeg — и перетащите файл снова.",
+        outputs: [],
+        text: null,
+      },
+    });
     return;
   }
   try {
     const jobId = await invoke<string>("files_action", { paths, action: id });
-    useFiles.setState({ job: latest.get(jobId) ?? { jobId, action: id, title: "", state: "running", progress: 0, message: null, outputs: [], text: null } });
+    useFiles.setState({
+      job: latest.get(jobId) ?? {
+        jobId,
+        action: id,
+        title: "",
+        state: "running",
+        progress: 0,
+        message: null,
+        outputs: [],
+        text: null,
+      },
+    });
   } catch (e) {
-    useFiles.setState({ job: { jobId: "", action: id, title: "", state: "failed", progress: null, message: errorMessage(e), outputs: [], text: null } });
+    useFiles.setState({
+      job: {
+        jobId: "",
+        action: id,
+        title: "",
+        state: "failed",
+        progress: null,
+        message: errorMessage(e),
+        outputs: [],
+        text: null,
+      },
+    });
   }
 }
 

@@ -3,8 +3,8 @@
 // clock. The data is real (Open-Meteo through `geo.rs`); nothing is cached here
 // beyond what is on screen.
 
-import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { ipc, isTauri } from "../lib/ipc";
 
 export type WeatherKind = "clear" | "partly" | "cloud" | "fog" | "rain" | "snow" | "storm";

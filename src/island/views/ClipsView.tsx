@@ -3,25 +3,46 @@
 // user was working in — the island never takes that window's focus unless the
 // search box needs the keyboard.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Icon } from "../../ui/Icon";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  ago,
+  type Clip,
+  clearClips,
+  closeClips,
+  moveSelection,
+  pasteClip,
+  pinClip,
+  removeClip,
+  selectRow,
+  setQuery,
+  setRecording,
+  useClips,
+} from "../../store/clips";
 import { useIsland } from "../../store/island";
-import { ago, clearClips, closeClips, moveSelection, pasteClip, pinClip, removeClip, selectRow, setQuery, setRecording, useClips, type Clip } from "../../store/clips";
+import { Icon } from "../../ui/Icon";
 
 function Row({ clip, index }: { clip: Clip; index: number }) {
   const selected = useClips((s) => s.selected === index);
   const image = clip.kind === "image";
   const meta = [clip.source, ago(clip.usedAt)].filter(Boolean).join(" · ");
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls
     <div
       role="option"
       aria-selected={selected}
+      tabIndex={-1}
       data-index={index}
       className={`clip-row${selected ? " is-selected" : ""}${image ? " is-image" : ""}`}
       onMouseMove={() => selectRow(index)}
       onClick={() => void pasteClip(clip.id)}
     >
-      <div className="clip-glyph">{image && clip.thumb ? <img src={clip.thumb} alt="" /> : <Icon name={clip.kind === "files" ? "file" : "clipboard"} size={15} />}</div>
+      <div className="clip-glyph">
+        {image && clip.thumb ? (
+          <img src={clip.thumb} alt="" />
+        ) : (
+          <Icon name={clip.kind === "files" ? "file" : "clipboard"} size={15} />
+        )}
+      </div>
       <div className="clip-text">
         <span className="clip-preview">{clip.preview}</span>
         <span className="clip-meta">
@@ -31,6 +52,7 @@ function Row({ clip, index }: { clip: Clip; index: number }) {
       </div>
       <div className="clip-actions">
         <button
+          type="button"
           className="icon-btn"
           aria-label={clip.pinned ? "Открепить" : "Закрепить"}
           title={clip.pinned ? "Открепить" : "Закрепить: не удалится сам"}
@@ -42,6 +64,7 @@ function Row({ clip, index }: { clip: Clip; index: number }) {
           <Icon name="pin" size={14} />
         </button>
         <button
+          type="button"
           className="icon-btn"
           aria-label="Удалить"
           title="Удалить из истории"
@@ -102,6 +125,7 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
   // The row Enter would paste stays in view. Only the list scrolls:
   // scrollIntoView would also scroll the island's clipped frame while it is
   // still growing and push the header out of sight.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const list = listRef.current;
     const row = list?.querySelector<HTMLElement>(`[data-index="${selected}"]`);
@@ -146,12 +170,14 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior
     <div className="view view-clips" onKeyDown={onKeyDown}>
       <div ref={cardRef} className="clips-card">
         <div className="brow">
           <span className="brow-name">Буфер обмена</span>
           <div className="brow-actions">
             <button
+              type="button"
               className="icon-btn"
               aria-label={enabled ? "Поставить запись на паузу" : "Продолжить запись"}
               title={enabled ? "Пауза: новое копирование не сохраняется" : "Продолжить запись"}
@@ -159,21 +185,37 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
             >
               <Icon name={enabled ? "pause" : "play"} size={14} />
             </button>
-            <button className="icon-btn" aria-label="Закрыть" onClick={closeClips}>
+            <button type="button" className="icon-btn" aria-label="Закрыть" onClick={closeClips}>
               <Icon name="close" size={14} />
             </button>
           </div>
         </div>
         <label className="clips-search" onMouseDown={wake}>
           <Icon name="search" size={15} />
-          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по буферу" spellCheck={false} autoComplete="off" aria-label="Поиск по буферу" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Поиск по буферу"
+            spellCheck={false}
+            autoComplete="off"
+            aria-label="Поиск по буферу"
+          />
         </label>
         {!enabled && <div className="clips-note">Запись на паузе: новое не сохраняется. Старое можно вставлять.</div>}
         <div ref={listRef} className="clips-list" role="listbox" aria-label="История буфера обмена">
           {items.map((c, i) => (
             <Row key={c.id} clip={c} index={i} />
           ))}
-          {loaded && items.length === 0 && <p className="clips-empty">{query ? "Ничего не нашлось." : enabled ? "Пока пусто. Скопируйте что-нибудь — оно появится здесь." : "Пока пусто."}</p>}
+          {loaded && items.length === 0 && (
+            <p className="clips-empty">
+              {query
+                ? "Ничего не нашлось."
+                : enabled
+                  ? "Пока пусто. Скопируйте что-нибудь — оно появится здесь."
+                  : "Пока пусто."}
+            </p>
+          )}
         </div>
         {error && <div className="clips-note is-error">{error}</div>}
         <div className="clips-foot">
@@ -190,7 +232,7 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
               )
             )}
           </span>
-          <button className="file-chip" onClick={clear} title="Закреплённые останутся">
+          <button type="button" className="file-chip" onClick={clear} title="Закреплённые останутся">
             {sure ? "Точно очистить?" : "Очистить"}
           </button>
         </div>

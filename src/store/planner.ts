@@ -3,12 +3,21 @@
 // that sit on the calendar, Google sync status and «Спланировать день»
 // proposals. Outside Tauri (visual QA) every change stays in memory.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { errorMessage, isTauri } from "../lib/ipc";
 import type { TaskItem } from "../lib/types";
-import { addDays, isoDate, isoDateTime, parseLocal, startOfDay, step, viewRange, type ViewKind } from "../planner/dates";
+import {
+  addDays,
+  isoDate,
+  isoDateTime,
+  parseLocal,
+  startOfDay,
+  step,
+  type ViewKind,
+  viewRange,
+} from "../planner/dates";
 
 export interface CalEvent {
   id: string;
@@ -39,7 +48,9 @@ export interface EventInput {
   repeat?: "none" | "daily" | "weekdays" | "weekly";
 }
 
-export type EventPatch = Partial<Pick<CalEvent, "title" | "notes" | "location" | "start" | "end" | "allDay" | "color" | "category" | "done">>;
+export type EventPatch = Partial<
+  Pick<CalEvent, "title" | "notes" | "location" | "start" | "end" | "allDay" | "color" | "category" | "done">
+>;
 
 export interface Suggestion {
   title: string;
@@ -86,7 +97,8 @@ export const CATEGORIES: Array<{ id: string; label: string; color: string }> = [
 
 export const hexOf = (color: string) => COLORS.find((c) => c.id === color)?.hex ?? "#039be5";
 export const categoryOf = (id: string) => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[4]!;
-export const eventColor = (e: Pick<CalEvent, "color" | "category">) => (e.color ? e.color : categoryOf(e.category).color);
+export const eventColor = (e: Pick<CalEvent, "color" | "category">) =>
+  e.color ? e.color : categoryOf(e.category).color;
 export const eventHex = (e: Pick<CalEvent, "color" | "category">) => hexOf(eventColor(e));
 /** Light swatches carry dark text, like Google's banana. */
 export const inkOn = (color: string) => (color === "banana" ? "#1f1f1f" : "#ffffff");
@@ -273,9 +285,10 @@ export const usePlanner = create<PlannerStore>((set, get) => ({
   remove: async (id, following = false) => {
     const before = get().events.find((e) => e.id === id);
     if (!before) return;
-    const gone = following && before.seriesId
-      ? get().events.filter((e) => e.seriesId === before.seriesId && e.start >= before.start)
-      : [before];
+    const gone =
+      following && before.seriesId
+        ? get().events.filter((e) => e.seriesId === before.seriesId && e.start >= before.start)
+        : [before];
     set((s) => ({ events: s.events.filter((e) => !gone.some((g) => g.id === e.id)) }));
     if (!isTauri()) return;
     try {
@@ -285,7 +298,16 @@ export const usePlanner = create<PlannerStore>((set, get) => ({
         run: async () => {
           for (const g of gone) {
             await invoke("planner_create", {
-              input: { title: g.title, notes: g.notes, location: g.location, start: g.start, end: g.end, allDay: g.allDay, color: g.color, category: g.category },
+              input: {
+                title: g.title,
+                notes: g.notes,
+                location: g.location,
+                start: g.start,
+                end: g.end,
+                allDay: g.allDay,
+                color: g.color,
+                category: g.category,
+              },
             }).catch(() => {});
           }
           await get().load();
@@ -298,14 +320,26 @@ export const usePlanner = create<PlannerStore>((set, get) => ({
   },
 
   toggleHidden: (category) => {
-    const hidden = get().hidden.includes(category) ? get().hidden.filter((c) => c !== category) : [...get().hidden, category];
+    const hidden = get().hidden.includes(category)
+      ? get().hidden.filter((c) => c !== category)
+      : [...get().hidden, category];
     writeJson(HIDDEN_KEY, hidden);
     set({ hidden });
   },
 
   addTask: async (title, date, time) => {
     if (!isTauri()) {
-      const t: TaskItem = { id: `t-${localSeq++}`, title, notes: "", scheduledDate: date, scheduledTime: time, color: "blue", completed: false, completedAt: null, createdAt: new Date().toISOString() };
+      const t: TaskItem = {
+        id: `t-${localSeq++}`,
+        title,
+        notes: "",
+        scheduledDate: date,
+        scheduledTime: time,
+        color: "blue",
+        completed: false,
+        completedAt: null,
+        createdAt: new Date().toISOString(),
+      };
       set((s) => ({ tasks: [...s.tasks, t] }));
       return;
     }
@@ -346,8 +380,14 @@ export const usePlanner = create<PlannerStore>((set, get) => ({
     const all = get().suggestions;
     set({ suggestions: [] });
     for (const s of all) {
-      if (isTauri()) await invoke("planner_create", { input: { title: s.title, start: s.start, end: s.end, category: s.category, notes: s.why } }).catch(() => {});
-      else set((st) => ({ events: [...st.events, localEvent({ title: s.title, start: s.start, end: s.end, category: s.category })] }));
+      if (isTauri())
+        await invoke("planner_create", {
+          input: { title: s.title, start: s.start, end: s.end, category: s.category, notes: s.why },
+        }).catch(() => {});
+      else
+        set((st) => ({
+          events: [...st.events, localEvent({ title: s.title, start: s.start, end: s.end, category: s.category })],
+        }));
     }
     await get().load();
     get().showToast(`В календарь добавлено блоков: ${all.length}`);
@@ -358,9 +398,12 @@ export const usePlanner = create<PlannerStore>((set, get) => ({
   showToast: (text, undo) => {
     const id = toastSeq++;
     set({ toast: { text, undo, id } });
-    window.setTimeout(() => {
-      if (get().toast?.id === id) set({ toast: null });
-    }, undo ? 6000 : 3500);
+    window.setTimeout(
+      () => {
+        if (get().toast?.id === id) set({ toast: null });
+      },
+      undo ? 6000 : 3500,
+    );
   },
 
   syncNow: async () => {
@@ -380,7 +423,9 @@ export async function startPlannerFeed() {
   if (fed || !isTauri()) return;
   fed = true;
   await usePlanner.getState().load();
-  invoke<SyncStatus>("planner_google_status").then((sync) => usePlanner.setState({ sync })).catch(() => {});
+  invoke<SyncStatus>("planner_google_status")
+    .then((sync) => usePlanner.setState({ sync }))
+    .catch(() => {});
   await listen("planner:changed", () => void usePlanner.getState().load());
   await listen<TaskItem[]>("hub:tasks", (e) => usePlanner.setState({ tasks: e.payload }));
   await listen<SyncStatus>("planner:sync", (e) => usePlanner.setState({ sync: e.payload }));

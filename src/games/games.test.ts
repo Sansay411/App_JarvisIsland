@@ -6,16 +6,16 @@ import {
   firePlayerShot,
   parseSpokenBattleshipShot,
   randomFleet,
-  startBattleshipMatch,
   type ShotMark,
+  startBattleshipMatch,
 } from "./battleship";
 import {
   applyCheckersMove,
+  type CheckersState,
   ckCoordToSq,
   createCheckersState,
   legalCheckersMoves,
   parseSpokenCheckersMove,
-  type CheckersState,
 } from "./checkers";
 import {
   applyChessMove,

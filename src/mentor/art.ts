@@ -16,5 +16,19 @@ import trophy from "./art/trophy.webp";
 import words from "./art/words.webp";
 import workout from "./art/workout.webp";
 
-export const ART = { feed, games: game, workout, step, breath, sprint, words, streak, trophy, level, chess, checkers, battleship } as const;
+export const ART = {
+  feed,
+  games: game,
+  workout,
+  step,
+  breath,
+  sprint,
+  words,
+  streak,
+  trophy,
+  level,
+  chess,
+  checkers,
+  battleship,
+} as const;
 export type ArtName = keyof typeof ART;

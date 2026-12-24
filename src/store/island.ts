@@ -2,9 +2,9 @@
 // (pointer, drag, voice, workspace) so every transition has one owner.
 
 import { create } from "zustand";
-import { ipc } from "../lib/ipc";
 import type { IslandMode, PeekDeck } from "../island/geometry";
 import { deckDirection } from "../island/motion";
+import { ipc } from "../lib/ipc";
 
 export interface DroppedFile {
   path: string;
@@ -94,7 +94,12 @@ export const useIsland = create<IslandStore>((set) => ({
     set((s) =>
       s.peekDeck === peekDeck
         ? { focusBannerDismissed: true, forceFocusBanner: false }
-        : { peekDeck, deckDir: deckDirection(s.peekDeck, peekDeck), focusBannerDismissed: true, forceFocusBanner: false },
+        : {
+            peekDeck,
+            deckDir: deckDirection(s.peekDeck, peekDeck),
+            focusBannerDismissed: true,
+            forceFocusBanner: false,
+          },
     ),
   addAttachments: (files) =>
     set((s) => {

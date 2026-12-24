@@ -3,13 +3,13 @@
 // week at a glance, the user's own «если потянет — то я…» plan and the
 // evening review: what went well, what I learned, tomorrow's main thing.
 
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import { isTauri } from "../lib/ipc";
-import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type ResetScreen } from "../store/mentor";
+import { ART } from "../mentor/art";
+import { daysRu, mentorIpc, minutesRu, type ResetScreen, startMentorFeed, useMentor } from "../store/mentor";
 import { usePlanner } from "../store/planner";
 import { Icon } from "../ui/Icon";
-import { ART } from "../mentor/art";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -29,9 +29,10 @@ export function MentorPanel({ now }: { now: Date }) {
   useEffect(() => {
     void startMentorFeed();
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (st) setIfThen(st.ifThen);
-  }, [st?.ifThen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st?.ifThen]);
 
   if (!st) return <aside className="pl-mentor" />;
   const levelPct = Math.min(100, ((st.xpTotal - st.levelFrom) / Math.max(1, st.levelTo - st.levelFrom)) * 100);
@@ -104,7 +105,9 @@ export function MentorPanel({ now }: { now: Date }) {
             <Icon name="reels" size={16} />
             Короткие видео
           </b>
-          <span>{st.guard ? (st.strict ? "закрыты" : `осталось ${minutesRu(Math.ceil(shortLeft / 60))}`) : "без контроля"}</span>
+          <span>
+            {st.guard ? (st.strict ? "закрыты" : `осталось ${minutesRu(Math.ceil(shortLeft / 60))}`) : "без контроля"}
+          </span>
         </div>
         <div className="pl-m-bar is-video">
           <i style={{ width: `${Math.min(100, (st.short.usedSec / Math.max(1, st.short.limitSec)) * 100)}%` }} />
@@ -117,6 +120,7 @@ export function MentorPanel({ now }: { now: Date }) {
               : "Карточки, разминка и фокус добавляют минуты."}
           {st.closesToday > 0 ? ` Закрыто сегодня: ${st.closesToday}.` : ""}
         </p>
+        {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
         <div className="pl-m-quick" role="group" aria-label="Три минуты пользы">
           {QUICK.map((q) => (
             <button key={q.screen} type="button" className="pl-m-q" onClick={() => void mentorIpc.openReset(q.screen)}>
@@ -144,7 +148,11 @@ export function MentorPanel({ now }: { now: Date }) {
             {st.week.map((d) => {
               const wd = (new Date(d.date + "T12:00").getDay() + 6) % 7;
               return (
-                <div key={d.date} className={`pl-m-day${d.growth ? " is-growth" : ""}`} title={`${d.xp} XP · фокус ${d.focusMin} мин · короткие ${d.shortMin} мин`}>
+                <div
+                  key={d.date}
+                  className={`pl-m-day${d.growth ? " is-growth" : ""}`}
+                  title={`${d.xp} XP · фокус ${d.focusMin} мин · короткие ${d.shortMin} мин`}
+                >
                   <span className="pl-m-col">
                     <i style={{ height: `${Math.max(4, (d.xp / maxXp) * 100)}%` }} />
                   </span>
@@ -171,7 +179,9 @@ export function MentorPanel({ now }: { now: Date }) {
           onBlur={() => ifThen.trim() !== st.ifThen && void saveIfThen()}
           onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
         />
-        <p className="pl-m-note">Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.</p>
+        <p className="pl-m-note">
+          Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.
+        </p>
       </div>
 
       {(evening || review) && (
@@ -189,9 +199,26 @@ export function MentorPanel({ now }: { now: Date }) {
           </div>
           {review ? (
             <>
-              <textarea className="pl-field pl-notes" rows={2} placeholder="Что получилось сегодня?" value={r.wentWell} onChange={(e) => setR({ ...r, wentWell: e.target.value })} />
-              <textarea className="pl-field pl-notes" rows={2} placeholder="Что я узнал? (своими словами — так запоминается)" value={r.learned} onChange={(e) => setR({ ...r, learned: e.target.value })} />
-              <input className="pl-field" placeholder="Главное на завтра — одно дело" value={r.tomorrow} onChange={(e) => setR({ ...r, tomorrow: e.target.value })} />
+              <textarea
+                className="pl-field pl-notes"
+                rows={2}
+                placeholder="Что получилось сегодня?"
+                value={r.wentWell}
+                onChange={(e) => setR({ ...r, wentWell: e.target.value })}
+              />
+              <textarea
+                className="pl-field pl-notes"
+                rows={2}
+                placeholder="Что я узнал? (своими словами — так запоминается)"
+                value={r.learned}
+                onChange={(e) => setR({ ...r, learned: e.target.value })}
+              />
+              <input
+                className="pl-field"
+                placeholder="Главное на завтра — одно дело"
+                value={r.tomorrow}
+                onChange={(e) => setR({ ...r, tomorrow: e.target.value })}
+              />
               <button
                 type="button"
                 className="pl-m-btn"
@@ -199,7 +226,9 @@ export function MentorPanel({ now }: { now: Date }) {
                   const reward = await mentorIpc.review(r.wentWell, r.learned, r.tomorrow);
                   setReview(false);
                   setR({ wentWell: "", learned: "", tomorrow: "" });
-                  showToast(`Итог записан: +${reward.xp} XP${r.tomorrow.trim() ? ", главное на завтра — в задачах" : ""}`);
+                  showToast(
+                    `Итог записан: +${reward.xp} XP${r.tomorrow.trim() ? ", главное на завтра — в задачах" : ""}`,
+                  );
                 }}
               >
                 Сохранить итог

@@ -3,18 +3,31 @@
 // tasks and reminders in one list by time. A block opens in the planner;
 // one on now or next starts focus right here.
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "../../lib/ipc";
+import { durationLabel, parseLocal } from "../../planner/dates";
+import { type AgendaRow, dayRows, eventsOn, focusable, inLabel, useAgenda } from "../../store/agenda";
+import { emote } from "../../store/emote";
 import { localDateIso, useHub } from "../../store/hub";
 import { reminderCancel, reminderDone, useReminders } from "../../store/reminders";
 import { useTick } from "../../store/stopwatch";
-import { dayRows, eventsOn, focusable, inLabel, useAgenda, type AgendaRow } from "../../store/agenda";
-import { durationLabel, parseLocal } from "../../planner/dates";
-import { emote } from "../../store/emote";
+import { Icon } from "../../ui/Icon";
 
-const MONTHS_SHORT = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const MONTHS_SHORT = [
+  "Январь",
+  "Февраль",
+  "Март",
+  "Апрель",
+  "Май",
+  "Июнь",
+  "Июль",
+  "Август",
+  "Сентябрь",
+  "Октябрь",
+  "Ноябрь",
+  "Декабрь",
+];
 const WEEKDAYS_SHORT = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
 
 function startOfIsoWeek(base: Date, weekOffset: number): Date {
@@ -36,13 +49,14 @@ function EventRow({ row, now }: { row: Extract<AgendaRow, { kind: "event" }>; no
   const end = parseLocal(e.end).getTime();
   const live = row.state === "now";
   const toStart = Math.ceil((start - t) / 60_000);
-  const label = row.state === "allday"
-    ? "весь день"
-    : live
-      ? `ещё ${durationLabel(Math.max(1, Math.ceil((end - t) / 60_000)))}`
-      : row.state === "next" && toStart <= 180
-        ? inLabel(toStart)
-        : row.time;
+  const label =
+    row.state === "allday"
+      ? "весь день"
+      : live
+        ? `ещё ${durationLabel(Math.max(1, Math.ceil((end - t) / 60_000)))}`
+        : row.state === "next" && toStart <= 180
+          ? inLabel(toStart)
+          : row.time;
   const canFocus = (live || row.state === "next") && focusable(e) && !focusActive && !e.done;
   const progress = live ? Math.min(100, Math.max(0, ((t - start) / Math.max(1, end - start)) * 100)) : 0;
   return (
@@ -117,7 +131,11 @@ export function WeekCalendar() {
 
   // Today opens on what is on now (or next) when the morning pushed it out of sight.
   const listRef = useRef<HTMLDivElement>(null);
-  const anchor = selectedIso === todayIso ? rows.find((r) => r.kind === "event" && (r.state === "now" || r.state === "next"))?.key ?? null : null;
+  const anchor =
+    selectedIso === todayIso
+      ? (rows.find((r) => r.kind === "event" && (r.state === "now" || r.state === "next"))?.key ?? null)
+      : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -229,8 +247,12 @@ export function WeekCalendar() {
                   type="button"
                   className="task-ring ring-amber"
                   aria-label={row.reminder.repeatLabel ? "Отменить серию напоминаний" : "Завершить напоминание"}
-                  title={row.reminder.repeatLabel ? `Отменить серию (${row.reminder.repeatLabel})` : "Завершить напоминание"}
-                  onClick={() => void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))}
+                  title={
+                    row.reminder.repeatLabel ? `Отменить серию (${row.reminder.repeatLabel})` : "Завершить напоминание"
+                  }
+                  onClick={() =>
+                    void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))
+                  }
                 >
                   <Icon name={row.reminder.repeatLabel ? "close" : "check"} size={10} />
                 </button>

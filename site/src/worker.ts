@@ -32,7 +32,12 @@ async function latestRelease(env: Env, ctx: ExecutionContext): Promise<Release |
   if (!res.ok) return null;
   const body = await res.text();
   ctx.waitUntil(
-    cache.put(api, new Response(body, { headers: { "content-type": "application/json", "cache-control": `max-age=${RELEASE_TTL}` } })),
+    cache.put(
+      api,
+      new Response(body, {
+        headers: { "content-type": "application/json", "cache-control": `max-age=${RELEASE_TTL}` },
+      }),
+    ),
   );
   return JSON.parse(body);
 }

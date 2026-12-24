@@ -83,80 +83,43 @@ const PIECE_RU_LETTER: Record<PieceKind, string> = {
 
 // Piece-square tables (from White's perspective, index 0 = a8 .. 63 = h1)
 const PST_PAWN = [
-   0,  0,  0,  0,  0,  0,  0,  0,
-  50, 50, 50, 50, 50, 50, 50, 50,
-  12, 12, 22, 32, 32, 22, 12, 12,
-   6,  6, 12, 27, 27, 12,  6,  6,
-   0,  0,  4, 24, 24,  4,  0,  0,
-   5, -4, -8,  2,  2, -8, -4,  5,
-   5, 10, 10,-20,-20, 10, 10,  5,
-   0,  0,  0,  0,  0,  0,  0,  0,
+  0, 0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 50, 50, 50, 12, 12, 22, 32, 32, 22, 12, 12, 6, 6, 12, 27, 27, 12, 6, 6, 0,
+  0, 4, 24, 24, 4, 0, 0, 5, -4, -8, 2, 2, -8, -4, 5, 5, 10, 10, -20, -20, 10, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
 const PST_KNIGHT = [
- -50,-40,-30,-30,-30,-30,-40,-50,
- -40,-20,  0,  0,  0,  0,-20,-40,
- -30,  0, 12, 16, 16, 12,  0,-30,
- -30,  6, 16, 22, 22, 16,  6,-30,
- -30,  0, 16, 22, 22, 16,  0,-30,
- -30,  6, 12, 16, 16, 12,  6,-30,
- -40,-20,  0,  5,  5,  0,-20,-40,
- -50,-40,-30,-30,-30,-30,-40,-50,
+  -50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 0, 0, 0, -20, -40, -30, 0, 12, 16, 16, 12, 0, -30, -30, 6, 16,
+  22, 22, 16, 6, -30, -30, 0, 16, 22, 22, 16, 0, -30, -30, 6, 12, 16, 16, 12, 6, -30, -40, -20, 0, 5, 5, 0, -20, -40,
+  -50, -40, -30, -30, -30, -30, -40, -50,
 ];
 
 const PST_BISHOP = [
- -20,-10,-10,-10,-10,-10,-10,-20,
- -10,  0,  0,  0,  0,  0,  0,-10,
- -10,  0,  8, 12, 12,  8,  0,-10,
- -10,  6,  6, 12, 12,  6,  6,-10,
- -10,  0, 12, 12, 12, 12,  0,-10,
- -10, 10, 10, 10, 10, 10, 10,-10,
- -10,  6,  0,  0,  0,  0,  6,-10,
- -20,-10,-10,-10,-10,-10,-10,-20,
+  -20, -10, -10, -10, -10, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 8, 12, 12, 8, 0, -10, -10, 6, 6, 12, 12,
+  6, 6, -10, -10, 0, 12, 12, 12, 12, 0, -10, -10, 10, 10, 10, 10, 10, 10, -10, -10, 6, 0, 0, 0, 0, 6, -10, -20, -10,
+  -10, -10, -10, -10, -10, -20,
 ];
 
 const PST_ROOK = [
-   0,  0,  0,  4,  4,  0,  0,  0,
-   6, 12, 12, 12, 12, 12, 12,  6,
-  -5,  0,  0,  0,  0,  0,  0, -5,
-  -5,  0,  0,  0,  0,  0,  0, -5,
-  -5,  0,  0,  0,  0,  0,  0, -5,
-  -5,  0,  0,  0,  0,  0,  0, -5,
-  -5,  0,  0,  0,  0,  0,  0, -5,
-   0,  0,  2,  8,  8,  2,  0,  0,
+  0, 0, 0, 4, 4, 0, 0, 0, 6, 12, 12, 12, 12, 12, 12, 6, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0,
+  0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 0, 0, 2, 8, 8, 2, 0, 0,
 ];
 
 const PST_QUEEN = [
- -20,-10,-10, -5, -5,-10,-10,-20,
- -10,  0,  0,  0,  0,  0,  0,-10,
- -10,  0,  5,  5,  5,  5,  0,-10,
-  -5,  0,  5,  6,  6,  5,  0, -5,
-   0,  0,  5,  6,  6,  5,  0, -5,
- -10,  5,  5,  5,  5,  5,  0,-10,
- -10,  0,  5,  0,  0,  0,  0,-10,
- -20,-10,-10, -5, -5,-10,-10,-20,
+  -20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 5, 5, 5, 0, -10, -5, 0, 5, 6, 6, 5, 0,
+  -5, 0, 0, 5, 6, 6, 5, 0, -5, -10, 5, 5, 5, 5, 5, 0, -10, -10, 0, 5, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10,
+  -20,
 ];
 
 const PST_KING_MID = [
- -30,-40,-40,-50,-50,-40,-40,-30,
- -30,-40,-40,-50,-50,-40,-40,-30,
- -30,-40,-40,-50,-50,-40,-40,-30,
- -30,-40,-40,-50,-50,-40,-40,-30,
- -20,-30,-30,-40,-40,-30,-30,-20,
- -10,-20,-20,-20,-20,-20,-20,-10,
-  20, 20,  0,  0,  0,  0, 20, 20,
-  20, 32, 12,  0,  0, 12, 32, 20,
+  -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40,
+  -30, -30, -40, -40, -50, -50, -40, -40, -30, -20, -30, -30, -40, -40, -30, -30, -20, -10, -20, -20, -20, -20, -20,
+  -20, -10, 20, 20, 0, 0, 0, 0, 20, 20, 20, 32, 12, 0, 0, 12, 32, 20,
 ];
 
 const PST_KING_END = [
- -50,-40,-30,-20,-20,-30,-40,-50,
- -30,-20,-10,  0,  0,-10,-20,-30,
- -30,-10, 20, 30, 30, 20,-10,-30,
- -30,-10, 30, 40, 40, 30,-10,-30,
- -30,-10, 30, 40, 40, 30,-10,-30,
- -30,-10, 20, 30, 30, 20,-10,-30,
- -30,-30,  0,  0,  0,  0,-30,-30,
- -50,-30,-30,-30,-30,-30,-30,-50,
+  -50, -40, -30, -20, -20, -30, -40, -50, -30, -20, -10, 0, 0, -10, -20, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30,
+  -10, 30, 40, 40, 30, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30, -30, 0, 0,
+  0, 0, -30, -30, -50, -30, -30, -30, -30, -30, -30, -50,
 ];
 
 // Recognised classic openings by UCI move prefix
@@ -183,10 +146,10 @@ const OPENINGS: Array<[string, string]> = [
 // Opening book responses for lively, varied play
 const BOOK: Record<string, string[]> = {
   "": ["e2e4", "d2d4", "c2c4", "g1f3"],
-  "e2e4": ["c7c5", "e7e5", "e7e6", "c7c6"],
-  "d2d4": ["d7d5", "g8f6"],
-  "c2c4": ["e7e5", "g8f6", "c7c5"],
-  "g1f3": ["d7d5", "g8f6", "c7c5"],
+  e2e4: ["c7c5", "e7e5", "e7e6", "c7c6"],
+  d2d4: ["d7d5", "g8f6"],
+  c2c4: ["e7e5", "g8f6", "c7c5"],
+  g1f3: ["d7d5", "g8f6", "c7c5"],
   "e2e4 e7e5": ["g1f3", "f1c4"],
   "e2e4 c7c5": ["g1f3", "b1c3"],
   "e2e4 e7e5 g1f3": ["b8c6", "g8f6"],
@@ -222,7 +185,12 @@ export function moveToUci(m: ChessMove): string {
   return `${sqToCoord(m.from)}${sqToCoord(m.to)}${m.promotion ?? ""}`;
 }
 
-function posKey(board: Array<ChessPiece | null>, turn: ChessColor, castling: CastlingRights, ep: number | null): string {
+function posKey(
+  board: Array<ChessPiece | null>,
+  turn: ChessColor,
+  castling: CastlingRights,
+  ep: number | null,
+): string {
   let s = "";
   for (let i = 0; i < 64; i++) {
     const p = board[i];
@@ -281,7 +249,9 @@ export function toFen(st: ChessState): string {
     if (empty > 0) row += String(empty);
     rows.push(row);
   }
-  const cr = `${st.castling.wk ? "K" : ""}${st.castling.wq ? "Q" : ""}${st.castling.bk ? "k" : ""}${st.castling.bq ? "q" : ""}` || "-";
+  const cr =
+    `${st.castling.wk ? "K" : ""}${st.castling.wq ? "Q" : ""}${st.castling.bk ? "k" : ""}${st.castling.bq ? "q" : ""}` ||
+    "-";
   const ep = st.ep !== null ? sqToCoord(st.ep) : "-";
   return `${rows.join("/")} ${st.turn} ${cr} ${ep} ${st.halfmove} ${st.fullmove}`;
 }
@@ -308,8 +278,14 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
 
   // Knight attacks
   const kSteps: Array<[number, number]> = [
-    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-    [1, -2], [1, 2], [2, -1], [2, 1],
+    [-2, -1],
+    [-2, 1],
+    [-1, -2],
+    [-1, 2],
+    [1, -2],
+    [1, 2],
+    [2, -1],
+    [2, 1],
   ];
   for (const [dr, dc] of kSteps) {
     const nr = r + dr;
@@ -334,7 +310,12 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
   }
 
   // Orthogonal rays (Rook / Queen)
-  const ortho: Array<[number, number]> = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  const ortho: Array<[number, number]> = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
   for (const [dr, dc] of ortho) {
     let nr = r + dr;
     let nc = c + dc;
@@ -350,7 +331,12 @@ export function isSquareAttacked(board: Array<ChessPiece | null>, sq: number, by
   }
 
   // Diagonal rays (Bishop / Queen)
-  const diag: Array<[number, number]> = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+  const diag: Array<[number, number]> = [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ];
   for (const [dr, dc] of diag) {
     let nr = r + dr;
     let nc = c + dc;
@@ -458,8 +444,14 @@ function pseudoMoves(
       }
     } else if (p.kind === "n") {
       const steps: Array<[number, number]> = [
-        [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-        [1, -2], [1, 2], [2, -1], [2, 1],
+        [-2, -1],
+        [-2, 1],
+        [-1, -2],
+        [-1, 2],
+        [1, -2],
+        [1, 2],
+        [2, -1],
+        [2, 1],
       ];
       for (const [dr, dc] of steps) {
         const nr = r + dr;
@@ -513,10 +505,29 @@ function pseudoMoves(
     } else {
       const dirs: Array<[number, number]> =
         p.kind === "b"
-          ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+          ? [
+              [-1, -1],
+              [-1, 1],
+              [1, -1],
+              [1, 1],
+            ]
           : p.kind === "r"
-            ? [[-1, 0], [1, 0], [0, -1], [0, 1]]
-            : [[-1, -1], [-1, 1], [1, -1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]];
+            ? [
+                [-1, 0],
+                [1, 0],
+                [0, -1],
+                [0, 1],
+              ]
+            : [
+                [-1, -1],
+                [-1, 1],
+                [1, -1],
+                [1, 1],
+                [-1, 0],
+                [1, 0],
+                [0, -1],
+                [0, 1],
+              ];
       for (const [dr, dc] of dirs) {
         let nr = r + dr;
         let nc = c + dc;
@@ -614,10 +625,7 @@ export function applyChessMove(st: ChessState, m: ChessMove): ChessState {
   if (m.from === 7 || m.to === 7) castling.bk = false;
   if (m.from === 0 || m.to === 0) castling.bq = false;
 
-  const ep =
-    piece.kind === "p" && Math.abs(m.to - m.from) === 16
-      ? (m.from + m.to) / 2
-      : null;
+  const ep = piece.kind === "p" && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : null;
 
   const nextTurn = enemy(st.turn);
   const halfmove = piece.kind === "p" || target ? 0 : st.halfmove + 1;
@@ -719,16 +727,26 @@ export function evaluateChess(board: Array<ChessPiece | null>): number {
     const pstSq = p.color === "w" ? sq : (7 - Math.floor(sq / 8)) * 8 + (sq % 8);
     let pst = 0;
     switch (p.kind) {
-      case "p": pst = PST_PAWN[pstSq]!; break;
-      case "n": pst = PST_KNIGHT[pstSq]!; break;
+      case "p":
+        pst = PST_PAWN[pstSq]!;
+        break;
+      case "n":
+        pst = PST_KNIGHT[pstSq]!;
+        break;
       case "b":
         pst = PST_BISHOP[pstSq]!;
         if (p.color === "w") wBishops++;
         else bBishops++;
         break;
-      case "r": pst = PST_ROOK[pstSq]!; break;
-      case "q": pst = PST_QUEEN[pstSq]!; break;
-      case "k": pst = endgame ? PST_KING_END[pstSq]! : PST_KING_MID[pstSq]!; break;
+      case "r":
+        pst = PST_ROOK[pstSq]!;
+        break;
+      case "q":
+        pst = PST_QUEEN[pstSq]!;
+        break;
+      case "k":
+        pst = endgame ? PST_KING_END[pstSq]! : PST_KING_MID[pstSq]!;
+        break;
     }
     const val = PIECE_VALUE[p.kind] + pst;
     score += p.color === "w" ? val : -val;
@@ -871,9 +889,7 @@ export function chooseChessMove(st: ChessState, difficulty: Difficulty): ChessMo
   const budgetMs = difficulty === "easy" ? 90 : difficulty === "medium" ? 220 : 420;
   const ctx: SearchCtx = { deadline: performance.now() + budgetMs, nodes: 0 };
 
-  const ordered = moves
-    .slice()
-    .sort((a, b) => moveScore(st.board, b) - moveScore(st.board, a));
+  const ordered = moves.slice().sort((a, b) => moveScore(st.board, b) - moveScore(st.board, a));
 
   let bestMove = ordered[0]!;
   const scored: Array<{ m: ChessMove; score: number }> = [];
@@ -993,10 +1009,39 @@ export function describeChessExchange(
 }
 
 const RU_FILE_MAP: Record<string, string> = {
-  а: "a", бэ: "b", бе: "b", б: "b", в: "b", цэ: "c", це: "c", с: "c", ц: "c", дэ: "d", де: "d", д: "d", е: "e", эф: "f", ф: "f", жэ: "g", же: "g", ж: "g", г: "g", аш: "h", х: "h", н: "h",
+  а: "a",
+  бэ: "b",
+  бе: "b",
+  б: "b",
+  в: "b",
+  цэ: "c",
+  це: "c",
+  с: "c",
+  ц: "c",
+  дэ: "d",
+  де: "d",
+  д: "d",
+  е: "e",
+  эф: "f",
+  ф: "f",
+  жэ: "g",
+  же: "g",
+  ж: "g",
+  г: "g",
+  аш: "h",
+  х: "h",
+  н: "h",
 };
 const RU_RANK_WORDS: Record<string, string> = {
-  один: "1", раз: "1", два: "2", три: "3", четыре: "4", пять: "5", шесть: "6", семь: "7", восемь: "8",
+  один: "1",
+  раз: "1",
+  два: "2",
+  три: "3",
+  четыре: "4",
+  пять: "5",
+  шесть: "6",
+  семь: "7",
+  восемь: "8",
 };
 
 /** Parse UCI (`e2e4`), SAN/Russian algebraic (`Nf3`, `Кf3`, `O-O`), or natural spoken Russian (`конь на f3`, `пешка е2 е4`). */
@@ -1021,9 +1066,7 @@ export function parseSpokenChessMove(st: ChessState, raw: string): ChessMove | n
     const from = coordToSq(uciMatch[1]!);
     const to = coordToSq(uciMatch[2]!);
     const promo = (uciMatch[3] as PieceKind | undefined) ?? "q";
-    return (
-      legal.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === promo)) ?? null
-    );
+    return legal.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === promo)) ?? null;
   }
 
   // Normalize spoken Russian words ("конём на е четыре" -> piece hint + squares)
@@ -1045,7 +1088,9 @@ export function parseSpokenChessMove(st: ChessState, raw: string): ChessMove | n
   else if (/кон/.test(lower) || /^N/.test(s) || /^К(?!р)/.test(s)) pieceFilter = "n";
   else if (/пешк/.test(lower)) pieceFilter = "p";
 
-  const squares = [...norm.matchAll(/([a-h][1-8])/g)].map((m) => coordToSq(m[1]!)).filter((x): x is number => x !== null);
+  const squares = [...norm.matchAll(/([a-h][1-8])/g)]
+    .map((m) => coordToSq(m[1]!))
+    .filter((x): x is number => x !== null);
   if (squares.length >= 2) {
     const [from, to] = squares;
     return legal.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === "q")) ?? null;

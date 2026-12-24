@@ -1,15 +1,23 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { errorMessage, isTauri } from "../lib/ipc";
 import {
   hitTestWindow,
   isClickGesture,
-  normalizeLogicalRect,
-  physicalSizeOf,
-  sizeLabelPosition,
   type LogicalRect,
+  normalizeLogicalRect,
   type PickerState,
   type PickerWindow,
+  physicalSizeOf,
+  sizeLabelPosition,
 } from "./selection";
 import "./areapick.css";
 

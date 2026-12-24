@@ -7,10 +7,10 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import PlannerApp from "./planner/PlannerApp";
-import { usePlanner, type CalEvent } from "./store/planner";
-import { addDays, isoDate, startOfWeek } from "./planner/dates";
 import type { TaskItem } from "./lib/types";
+import { addDays, isoDate, startOfWeek } from "./planner/dates";
+import PlannerApp from "./planner/PlannerApp";
+import { type CalEvent, usePlanner } from "./store/planner";
 
 const q = new URLSearchParams(location.search);
 const now = new Date();
@@ -18,7 +18,14 @@ now.setHours(14, 20, 0, 0);
 const week = startOfWeek(now);
 const day = (i: number) => isoDate(addDays(week, i));
 let n = 1;
-const ev = (d: number, start: string, end: string, title: string, category: string, extra: Partial<CalEvent> = {}): CalEvent => ({
+const ev = (
+  d: number,
+  start: string,
+  end: string,
+  title: string,
+  category: string,
+  extra: Partial<CalEvent> = {},
+): CalEvent => ({
   id: `qa-${n++}`,
   title,
   notes: "",
@@ -62,8 +69,28 @@ const events: CalEvent[] = [
 ];
 
 const tasks: TaskItem[] = [
-  { id: "t1", title: "Оплатить интернет", notes: "", scheduledDate: day(0), scheduledTime: null, color: "blue", completed: false, completedAt: null, createdAt: now.toISOString() },
-  { id: "t2", title: "Позвонить врачу", notes: "", scheduledDate: day(2), scheduledTime: "12:00", color: "blue", completed: true, completedAt: null, createdAt: now.toISOString() },
+  {
+    id: "t1",
+    title: "Оплатить интернет",
+    notes: "",
+    scheduledDate: day(0),
+    scheduledTime: null,
+    color: "blue",
+    completed: false,
+    completedAt: null,
+    createdAt: now.toISOString(),
+  },
+  {
+    id: "t2",
+    title: "Позвонить врачу",
+    notes: "",
+    scheduledDate: day(2),
+    scheduledTime: "12:00",
+    color: "blue",
+    completed: true,
+    completedAt: null,
+    createdAt: now.toISOString(),
+  },
 ];
 
 const view = (q.get("view") as "day" | "4day" | "week" | "month" | null) ?? "week";
@@ -73,13 +100,40 @@ usePlanner.setState({
   events,
   tasks,
   now,
-  sync: { connected: true, account: "danila@gmail.com", clientId: "x", hasSecret: true, syncing: false, connecting: false, lastSync: new Date(now.getTime() - 2 * 60_000).toISOString(), error: null },
+  sync: {
+    connected: true,
+    account: "danila@gmail.com",
+    clientId: "x",
+    hasSecret: true,
+    syncing: false,
+    connecting: false,
+    lastSync: new Date(now.getTime() - 2 * 60_000).toISOString(),
+    error: null,
+  },
   suggestions:
     q.get("plan") === "1"
       ? [
-          { title: "Глубокая работа: jarvis-island", start: `${isoDate(now)}T15:00`, end: `${isoDate(now)}T16:30`, category: "project", why: "" },
-          { title: "Английский: 20 минут", start: `${isoDate(now)}T16:40`, end: `${isoDate(now)}T17:00`, category: "study", why: "" },
-          { title: "Тренировка", start: `${isoDate(now)}T20:00`, end: `${isoDate(now)}T20:45`, category: "sport", why: "" },
+          {
+            title: "Глубокая работа: jarvis-island",
+            start: `${isoDate(now)}T15:00`,
+            end: `${isoDate(now)}T16:30`,
+            category: "project",
+            why: "",
+          },
+          {
+            title: "Английский: 20 минут",
+            start: `${isoDate(now)}T16:40`,
+            end: `${isoDate(now)}T17:00`,
+            category: "study",
+            why: "",
+          },
+          {
+            title: "Тренировка",
+            start: `${isoDate(now)}T20:00`,
+            end: `${isoDate(now)}T20:45`,
+            category: "sport",
+            why: "",
+          },
         ]
       : [],
 });

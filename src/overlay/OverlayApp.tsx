@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "../lib/ipc";
+import { startPrefsFeed, usePrefs } from "../store/prefs";
+import { Companion } from "./Companion";
 import { CardView } from "./cards/CardView";
-import { manageOverlayListeners } from "./listeners";
 import {
   clampToViewport,
   computeArrowGeometry,
@@ -15,15 +16,17 @@ import {
   rectsOverlap,
   type ViewportSize,
 } from "./coords";
+import { type ActiveItem, liveItems, mergeItems, wrapItem } from "./items";
+import { manageOverlayListeners } from "./listeners";
 import type {
   CssRect,
   OverlayArrowItem,
+  OverlayBubbleItem,
   OverlayCaptionItem,
   OverlayCardItem,
   OverlayCursorPayload,
   OverlayCursorState,
   OverlayDrawPayload,
-  OverlayBubbleItem,
   OverlayItem,
   OverlayMarkItem,
   OverlayMonitor,
@@ -33,9 +36,6 @@ import type {
   Point2D,
   ScreenRect,
 } from "./types";
-import { liveItems, mergeItems, wrapItem, type ActiveItem } from "./items";
-import { Companion } from "./Companion";
-import { startPrefsFeed, usePrefs } from "../store/prefs";
 import "./overlay.css";
 
 export interface OverlayQaProps {
@@ -105,10 +105,7 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
     [card.anchor, monitor],
   );
   const [size, setSize] = useState({ w: CARD_DEFAULT_W, h: CARD_DEFAULT_H });
-  const initial = useMemo(
-    () => placeCard(anchorCss, viewport, size.w, size.h),
-    [anchorCss, viewport, size],
-  );
+  const initial = useMemo(() => placeCard(anchorCss, viewport, size.w, size.h), [anchorCss, viewport, size]);
   const [offset, setOffset] = useState<Point2D>({ x: 0, y: 0 });
   const pos = clampToViewport(initial.x + offset.x, initial.y + offset.y, size.w, size.h, viewport, 12, 12);
   const [dragging, setDragging] = useState(false);
@@ -117,15 +114,17 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
   useLayoutEffect(() => {
     const el = shellRef.current;
     if (!el) return;
-    const measure = () => setSize((s) => s.w === el.offsetWidth && s.h === el.offsetHeight
-      ? s
-      : { w: el.offsetWidth, h: el.offsetHeight });
+    const measure = () =>
+      setSize((s) =>
+        s.w === el.offsetWidth && s.h === el.offsetHeight ? s : { w: el.offsetWidth, h: el.offsetHeight },
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     onMoved();
   }, [pos.x, pos.y, onMoved]);
@@ -194,9 +193,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
   const lastReportedRef = useRef<ScreenRect[]>([]);
   const rafRef = useRef<number | null>(null);
 
-  const [active, setActive] = useState<ActiveItem[]>(() =>
-    qa ? qa.items.map((it) => wrapItem(it, Date.now())) : [],
-  );
+  const [active, setActive] = useState<ActiveItem[]>(() => (qa ? qa.items.map((it) => wrapItem(it, Date.now())) : []));
   const [reportedMonitor, setMonitor] = useState<OverlayMonitor>(() => qa?.monitor ?? DEFAULT_MONITOR);
   const [cursor, setCursor] = useState<OverlayCursorState | null>(() => qa?.cursor ?? null);
   const [pulseSeq, setPulseSeq] = useState<number>(() => qa?.pulseSeq ?? 0);
@@ -207,9 +204,16 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     height: window.innerHeight,
     scale: window.devicePixelRatio,
   }));
-  const monitor = useMemo(() => qa || !isTauri() ? reportedMonitor : {
-    ...reportedMonitor, scale: viewport.scale || reportedMonitor.scale,
-  }, [reportedMonitor, qa, viewport.scale]);
+  const monitor = useMemo(
+    () =>
+      qa || !isTauri()
+        ? reportedMonitor
+        : {
+            ...reportedMonitor,
+            scale: viewport.scale || reportedMonitor.scale,
+          },
+    [reportedMonitor, qa, viewport.scale],
+  );
 
   // Real sizes of captions and ring labels (`data-measure`), so they are
   // placed by what they are, not by a guess.
@@ -230,6 +234,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
   });
 
   // Sync QA harness props directly.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!qa) return;
     setActive(qa.items.map((it) => wrapItem(it, Date.now())));
@@ -241,10 +246,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     if (qa?.pulseSeq !== undefined) setPulseSeq(qa.pulseSeq);
   }, [qa?.pulseSeq]);
 
-
   // Track viewport size.
   useEffect(() => {
-    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio });
+    const onResize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio });
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -346,12 +351,18 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     });
   }, [monitor, qa]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     reportInteractiveRects();
     if (qa || !isTauri() || !rootRef.current) return;
 
     const mo = new MutationObserver(() => reportInteractiveRects());
-    mo.observe(rootRef.current, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "data-overlay-interactive"] });
+    mo.observe(rootRef.current, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "data-overlay-interactive"],
+    });
 
     const ro = new ResizeObserver(() => reportInteractiveRects());
     ro.observe(rootRef.current);
@@ -401,8 +412,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     if (a.item.kind !== "card") return false;
     if (!a.item.anchor) return true;
     const box = physicalToCssRect(a.item.anchor, monitor);
-    return rectsOverlap({ ...box, w: Math.max(box.w, 1), h: Math.max(box.h, 1) },
-      { x: 0, y: 0, w: monitor.width / monitor.scale, h: monitor.height / monitor.scale });
+    return rectsOverlap(
+      { ...box, w: Math.max(box.w, 1), h: Math.max(box.h, 1) },
+      { x: 0, y: 0, w: monitor.width / monitor.scale, h: monitor.height / monitor.scale },
+    );
   });
   const lastCardId = cards.at(-1)?.item.id;
   useEffect(() => {
@@ -416,19 +429,22 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [lastCardId, handleDismissCard]);
   const marks = useMemo(
-    () => active.filter((a): a is ActiveItem & { item: OverlayMarkItem } => a.item.kind === "mark").map(({ key, item }) => ({ key, item })),
+    () =>
+      active
+        .filter((a): a is ActiveItem & { item: OverlayMarkItem } => a.item.kind === "mark")
+        .map(({ key, item }) => ({ key, item })),
     [active],
   );
   const bubbles = useMemo(
-    () => active.filter((a): a is ActiveItem & { item: OverlayBubbleItem } => a.item.kind === "bubble").map(({ key, item }) => ({ key, item })),
+    () =>
+      active
+        .filter((a): a is ActiveItem & { item: OverlayBubbleItem } => a.item.kind === "bubble")
+        .map(({ key, item }) => ({ key, item })),
     [active],
   );
 
   const primaryRingCss: CssRect | undefined = rings[0]
-    ? physicalToCssRect(
-        { x: rings[0].item.x, y: rings[0].item.y, w: rings[0].item.w, h: rings[0].item.h },
-        monitor,
-      )
+    ? physicalToCssRect({ x: rings[0].item.x, y: rings[0].item.y, w: rings[0].item.w, h: rings[0].item.h }, monitor)
     : undefined;
 
   const sizeOf = (k: string, w: number, h: number) => sizes[k] ?? { w, h };
@@ -467,14 +483,9 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
   const arrowAvoid = [...captionBoxes.values(), ...labelBoxes.values()];
 
   return (
-    <div
-      ref={rootRef}
-      className="ov-root"
-      data-reduced-motion={reducedMotion ? "true" : "false"}
-      aria-live="polite"
-    >
+    <div ref={rootRef} className="ov-root" data-reduced-motion={reducedMotion ? "true" : "false"} aria-live="polite">
       {/* Vector layer: rings and curved arrows */}
-      <svg className="ov-svg" shapeRendering="geometricPrecision">
+      <svg aria-hidden="true" className="ov-svg" shapeRendering="geometricPrecision">
         <defs>
           <filter id="ov-amber-blur" x="-40%" y="-40%" width="180%" height="180%">
             <feGaussianBlur stdDeviation="5" />
@@ -503,15 +514,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                 stroke={c.glow}
                 filter="url(#ov-amber-blur)"
               />
-              <rect
-                className="ov-ring-underlay"
-                x={x}
-                y={y}
-                width={w}
-                height={h}
-                rx={rx}
-                strokeWidth={5}
-              />
+              <rect className="ov-ring-underlay" x={x} y={y} width={w} height={h} rx={rx} strokeWidth={5} />
               <rect
                 className="ov-ring-stroke"
                 x={x}
@@ -552,9 +555,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
         {arrows.map(({ key, item }) => {
           const toCss = physicalToCssPoint(item.to, monitor);
           const fromCss = item.from ? physicalToCssPoint(item.from, monitor) : undefined;
-          const targetCss = item.targetRect
-            ? physicalToCssRect(item.targetRect, monitor)
-            : primaryRingCss;
+          const targetCss = item.targetRect ? physicalToCssRect(item.targetRect, monitor) : primaryRingCss;
           const curve = computeArrowGeometry(toCss, fromCss, targetCss, viewport, arrowAvoid);
           const c = toneColors(item.tone);
           const d = `M ${curve.start.x.toFixed(1)} ${curve.start.y.toFixed(1)} Q ${curve.control.x.toFixed(1)} ${curve.control.y.toFixed(1)} ${curve.end.x.toFixed(1)} ${curve.end.y.toFixed(1)}`;
@@ -569,7 +570,9 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                 pathLength={1}
                 style={{ filter: `drop-shadow(0 0 6px ${c.glow})` }}
               />
-              <g transform={`translate(${curve.end.x.toFixed(1)} ${curve.end.y.toFixed(1)}) rotate(${curve.angleDeg.toFixed(1)})`}>
+              <g
+                transform={`translate(${curve.end.x.toFixed(1)} ${curve.end.y.toFixed(1)}) rotate(${curve.angleDeg.toFixed(1)})`}
+              >
                 <path d="M -11 -6.5 L 0 0 L -11 6.5" className="ov-arrow-underlay" />
                 <path d="M -11 -6.5 L 0 0 L -11 6.5" className="ov-arrow-head" stroke={c.hi} />
               </g>
@@ -612,9 +615,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
             {hasSteps || item.badge || item.closable ? (
               <div className="ov-caption-top">
                 <div className="ov-caption-meta">
-                  {item.badge ? (
-                    <span className="ov-caption-badge">{item.badge}</span>
-                  ) : null}
+                  {item.badge ? <span className="ov-caption-badge">{item.badge}</span> : null}
                   {hasSteps ? (
                     <>
                       <span className="ov-step-dots" aria-hidden="true">
@@ -645,7 +646,12 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                     title="Остановить (Esc)"
                   >
                     <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                      <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                      <path
+                        d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
                     </svg>
                   </button>
                 ) : null}
@@ -679,41 +685,48 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
       ))}
 
       {/* The flying companion: marks, bubbles, rides the second cursor */}
-      <Companion marks={marks} bubbles={bubbles} cursor={cursor} monitor={monitor} viewport={viewport} reducedMotion={reducedMotion} />
+      <Companion
+        marks={marks}
+        bubbles={bubbles}
+        cursor={cursor}
+        monitor={monitor}
+        viewport={viewport}
+        reducedMotion={reducedMotion}
+      />
 
       {/* Click-through virtual second cursor for Jarvis */}
-      {cursor && cursor.visible && (() => {
-        const pt = physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor);
-        const cx = Math.max(0, Math.min(viewport.width, pt.x));
-        const cy = Math.max(0, Math.min(viewport.height, pt.y));
-        const nearRight = cx > viewport.width - 190;
-        const nearBottom = cy > viewport.height - 46;
-        return (
-          <div
-            className={`ov-vcursor ov-vcursor--${cursor.state}`}
-            style={{ transform: `translate3d(${cx}px, ${cy}px, 0)` }}
-            aria-hidden="true"
-          >
-            {cursor.clickSeq > 0 && (
-              <span key={cursor.clickSeq} className="ov-vcursor-ripple" />
-            )}
-            <svg className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M4.2 2.8L18.4 12.1L11.7 13.7L8.4 20.1L4.2 2.8Z"
-                fill="var(--amber)"
-                stroke="#121318"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <circle cx="9.6" cy="11.2" r="2.1" fill="#fff4dc" />
-            </svg>
-            <div className={`ov-vcursor-tag${nearRight ? " is-left" : ""}${nearBottom ? " is-above" : ""}`}>
-              <span className="ov-vcursor-dot" />
-              <span>{cursor.label ? `Джарвис · ${cursor.label}` : "Джарвис"}</span>
+      {cursor &&
+        cursor.visible &&
+        (() => {
+          const pt = physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor);
+          const cx = Math.max(0, Math.min(viewport.width, pt.x));
+          const cy = Math.max(0, Math.min(viewport.height, pt.y));
+          const nearRight = cx > viewport.width - 190;
+          const nearBottom = cy > viewport.height - 46;
+          return (
+            <div
+              className={`ov-vcursor ov-vcursor--${cursor.state}`}
+              style={{ transform: `translate3d(${cx}px, ${cy}px, 0)` }}
+              aria-hidden="true"
+            >
+              {cursor.clickSeq > 0 && <span key={cursor.clickSeq} className="ov-vcursor-ripple" />}
+              <svg aria-hidden="true" className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M4.2 2.8L18.4 12.1L11.7 13.7L8.4 20.1L4.2 2.8Z"
+                  fill="var(--amber)"
+                  stroke="#121318"
+                  strokeWidth="1.75"
+                  strokeLinejoin="round"
+                />
+                <circle cx="9.6" cy="11.2" r="2.1" fill="#fff4dc" />
+              </svg>
+              <div className={`ov-vcursor-tag${nearRight ? " is-left" : ""}${nearBottom ? " is-above" : ""}`}>
+                <span className="ov-vcursor-dot" />
+                <span>{cursor.label ? `Джарвис · ${cursor.label}` : "Джарвис"}</span>
+              </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
     </div>
   );
 }

@@ -59,12 +59,7 @@ export function cssToPhysicalRect(
 
 /** True when two CSS rectangles intersect (with optional spacing gap). */
 export function rectsOverlap(a: CssRect, b: CssRect, gap = 0): boolean {
-  return (
-    a.x < b.x + b.w + gap &&
-    a.x + a.w + gap > b.x &&
-    a.y < b.y + b.h + gap &&
-    a.y + a.h + gap > b.y
-  );
+  return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
 }
 
 /** Clamp a floating box inside viewport bounds with padding. */

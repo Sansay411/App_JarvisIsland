@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  type BattleshipState,
   BS_COLS,
   bsCellToCoord,
   canPlaceShip,
-  shipCells,
-  type BattleshipState,
   type Ship,
   type ShotMark,
+  shipCells,
 } from "./battleship";
 
 interface Props {
@@ -22,10 +22,12 @@ interface Props {
 function FleetPips({ ships, label }: { ships: Ship[]; label: string }) {
   const sorted = useMemo(() => ships.slice().sort((a, b) => b.size - a.size || a.id - b.id), [ships]);
   return (
-    <div className="gm-bs-fleet-bar" aria-label={label}>
+    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
+    <div className="gm-bs-fleet-bar" role="group" aria-label={label}>
       {sorted.map((s) => (
         <span key={s.id} className={`gm-bs-pip${s.sunk ? " is-sunk" : s.hits > 0 ? " is-damaged" : ""}`}>
           {Array.from({ length: s.size }, (_, k) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <i key={k} />
           ))}
         </span>
@@ -38,7 +40,7 @@ function ShotGlyph({ mark, revealShip }: { mark: ShotMark; revealShip?: boolean 
   if (mark === "sunk") {
     return (
       <span className="gm-bs-mark is-sunk" aria-hidden="true">
-        <svg viewBox="0 0 16 16">
+        <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
         </svg>
       </span>
@@ -47,7 +49,7 @@ function ShotGlyph({ mark, revealShip }: { mark: ShotMark; revealShip?: boolean 
   if (mark === "hit") {
     return (
       <span className="gm-bs-mark is-hit" aria-hidden="true">
-        <svg viewBox="0 0 16 16">
+        <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="M4 4l8 8M12 4l-8 8" />
         </svg>
       </span>
@@ -168,16 +170,13 @@ export function BattleshipBoard({
           <div>
             <h3>Расстановка вашего флота</h3>
             <p>
-              Нажмите на любой корабль, чтобы переставить или повернуть его (клавиша <kbd>R</kbd>), либо начните бой сразу.
+              Нажмите на любой корабль, чтобы переставить или повернуть его (клавиша <kbd>R</kbd>), либо начните бой
+              сразу.
             </p>
           </div>
           <div className="gm-bs-setup-actions">
             {movingShip && (
-              <button
-                type="button"
-                className="gm-btn"
-                onClick={() => setPlaceHoriz((h) => !h)}
-              >
+              <button type="button" className="gm-btn" onClick={() => setPlaceHoriz((h) => !h)}>
                 Повернуть ({placeHoriz ? "гориз." : "верт."})
               </button>
             )}
@@ -200,19 +199,19 @@ export function BattleshipBoard({
           <div className="gm-bs-body">
             <div className="gm-bs-row-headers">
               {Array.from({ length: 10 }, (_, r) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                 <span key={r}>{r + 1}</span>
               ))}
             </div>
-            <div
-              className="gm-bs-grid"
-              onMouseLeave={() => setHoverCell(null)}
-            >
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
+            <div className="gm-bs-grid" onMouseLeave={() => setHoverCell(null)}>
               {Array.from({ length: 100 }, (_, cell) => {
                 const ship = playerShipMap.get(cell);
                 const isMoving = ship?.id === movingShipId;
                 const inPreview = previewCells.cells.includes(cell);
                 return (
                   <button
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                     key={cell}
                     type="button"
                     aria-label={bsCellToCoord(cell)}
@@ -246,9 +245,7 @@ export function BattleshipBoard({
           <div className="gm-bs-pane-head">
             <span className="gm-dot is-jarvis" />
             <b>Акватория Джарвиса · Ваша цель</b>
-            <span className="gm-count-pill">
-              На плаву: {state.jarvisShips.filter((s) => !s.sunk).length}/10
-            </span>
+            <span className="gm-count-pill">На плаву: {state.jarvisShips.filter((s) => !s.sunk).length}/10</span>
           </div>
 
           <div className="gm-bs-grid-wrap">
@@ -261,20 +258,24 @@ export function BattleshipBoard({
             <div className="gm-bs-body">
               <div className="gm-bs-row-headers">
                 {Array.from({ length: 10 }, (_, r) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                   <span key={r}>{r + 1}</span>
                 ))}
               </div>
+              {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
               <div className="gm-bs-grid is-target" role="grid" aria-label="Акватория Джарвиса">
                 {Array.from({ length: 100 }, (_, cell) => {
                   const mark = state.playerShots[cell]!;
                   const coord = bsCellToCoord(cell);
-                  const canShoot = !disabled && state.phase === "playing" && state.turn === "player" && mark === "unknown";
+                  const canShoot =
+                    !disabled && state.phase === "playing" && state.turn === "player" && mark === "unknown";
                   const isLast = lastPlayerShot === coord;
                   const isHint = hintCell === cell;
                   const reveal = finished && mark === "unknown" && jarvisShipSet.has(cell);
 
                   return (
                     <button
+                      // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                       key={cell}
                       type="button"
                       disabled={!canShoot}
@@ -307,9 +308,7 @@ export function BattleshipBoard({
           <div className="gm-bs-pane-head">
             <span className="gm-dot is-user" />
             <b>Ваш флот</b>
-            <span className="gm-count-pill">
-              На плаву: {state.playerShips.filter((s) => !s.sunk).length}/10
-            </span>
+            <span className="gm-count-pill">На плаву: {state.playerShips.filter((s) => !s.sunk).length}/10</span>
           </div>
 
           <div className="gm-bs-grid-wrap">
@@ -322,9 +321,11 @@ export function BattleshipBoard({
             <div className="gm-bs-body">
               <div className="gm-bs-row-headers">
                 {Array.from({ length: 10 }, (_, r) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                   <span key={r}>{r + 1}</span>
                 ))}
               </div>
+              {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
               <div className="gm-bs-grid is-own" role="grid" aria-label="Ваш флот">
                 {Array.from({ length: 100 }, (_, cell) => {
                   const mark = state.jarvisShots[cell]!;
@@ -333,13 +334,9 @@ export function BattleshipBoard({
                   const isLast = lastJarvisShot === coord;
                   return (
                     <div
+                      // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                       key={cell}
-                      className={[
-                        "gm-bs-cell",
-                        hasShip ? "has-ship" : "",
-                        `mark-${mark}`,
-                        isLast ? "is-last" : "",
-                      ]
+                      className={["gm-bs-cell", hasShip ? "has-ship" : "", `mark-${mark}`, isLast ? "is-last" : ""]
                         .filter(Boolean)
                         .join(" ")}
                     >

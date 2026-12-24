@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import {
-  checkersScoreSummary,
-  ckSqToCoord,
-  legalCheckersMoves,
   type CheckerPiece,
   type CheckersMove,
   type CheckersState,
+  checkersScoreSummary,
+  ckSqToCoord,
+  legalCheckersMoves,
 } from "./checkers";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -101,6 +101,7 @@ export function CheckersBoard({ state, flipped, disabled, hintMove, onMove }: Pr
       </div>
 
       <div className="gm-chess-frame">
+        {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
         <div className="gm-chess-grid" role="grid" aria-label="Доска для русских шашек">
           {indices.map((sq, visualIdx) => {
             const r = Math.floor(sq / 8);
@@ -112,12 +113,12 @@ export function CheckersBoard({ state, flipped, disabled, hintMove, onMove }: Pr
             const targetMove = targets.get(sq);
             const isVia = viaSquares.has(sq);
             const isHint = hintMove?.from === sq || hintMove?.to === sq;
-            const canPick =
-              !disabled && state.turn === "w" && piece?.color === "w" && movableOrigins.has(sq);
+            const canPick = !disabled && state.turn === "w" && piece?.color === "w" && movableOrigins.has(sq);
             const showRank = visualIdx % 8 === 0;
             const showFile = visualIdx >= 56;
 
             return (
+              // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
               <button
                 key={sq}
                 type="button"
@@ -151,9 +152,7 @@ export function CheckersBoard({ state, flipped, disabled, hintMove, onMove }: Pr
         <div className="gm-strip-who">
           <span className="gm-dot is-user" />
           <b>Вы · Белые</b>
-          {mustCapture && state.turn === "w" && (
-            <span className="gm-alert-pill is-amber">Обязательный бой!</span>
-          )}
+          {mustCapture && state.turn === "w" && <span className="gm-alert-pill is-amber">Обязательный бой!</span>}
         </div>
         <div className="gm-captured-row">
           <span className="gm-count-pill">

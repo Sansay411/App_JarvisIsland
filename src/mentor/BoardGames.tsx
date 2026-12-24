@@ -2,38 +2,38 @@
 // Battleship). Light theme, all difficulty modes, zero voice/chat/LLM tokens.
 
 import { useEffect, useRef, useState } from "react";
+import { BattleshipBoard } from "../games/BattleshipBoard";
 import {
-  applyChessMove,
-  chooseChessMove,
-  createChessState,
-  hintChessMove,
-  type ChessMove,
-  type ChessState,
-} from "../games/chess";
-import {
-  applyCheckersMove,
-  chooseCheckersMove,
-  createCheckersState,
-  hintCheckersMove,
-  type CheckersMove,
-  type CheckersState,
-} from "../games/checkers";
-import {
+  type BattleshipState,
   chooseBattleshipShot,
   createBattleshipState,
   fireJarvisShot,
   firePlayerShot,
   hintBattleshipShot,
   randomFleet,
-  startBattleshipMatch,
-  type BattleshipState,
   type Ship,
+  startBattleshipMatch,
 } from "../games/battleship";
-import { ChessBoard } from "../games/ChessBoard";
 import { CheckersBoard } from "../games/CheckersBoard";
-import { BattleshipBoard } from "../games/BattleshipBoard";
+import { ChessBoard } from "../games/ChessBoard";
+import {
+  applyCheckersMove,
+  type CheckersMove,
+  type CheckersState,
+  chooseCheckersMove,
+  createCheckersState,
+  hintCheckersMove,
+} from "../games/checkers";
+import {
+  applyChessMove,
+  type ChessMove,
+  type ChessState,
+  chooseChessMove,
+  createChessState,
+  hintChessMove,
+} from "../games/chess";
 import { isSfxMuted, setSfxMuted, sfx } from "../games/sfx";
-import { DIFFICULTY_LABELS, GAME_META, type AllGameStats, type BoardGameId, type Difficulty } from "../games/types";
+import { type AllGameStats, type BoardGameId, DIFFICULTY_LABELS, type Difficulty, GAME_META } from "../games/types";
 import { Icon } from "../ui/Icon";
 
 const STATS_KEY = "jarvis.reset.boardStats";
@@ -70,11 +70,7 @@ function saveStats(stats: AllGameStats) {
   }
 }
 
-function recordResult(
-  prev: AllGameStats,
-  game: BoardGameId,
-  outcome: "win" | "loss" | "draw",
-): AllGameStats {
+function recordResult(prev: AllGameStats, game: BoardGameId, outcome: "win" | "loss" | "draw"): AllGameStats {
   const cur = prev[game];
   const nextEntry =
     outcome === "win"
@@ -133,8 +129,10 @@ export function BoardGameView({ game, onDone }: BoardGameViewProps) {
     }
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => () => clearTimers(), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     clearTimers();
     matchTokenRef.current += 1;
@@ -430,6 +428,7 @@ export function BoardGameView({ game, onDone }: BoardGameViewProps) {
         </div>
 
         <div className="rs-bg-controls">
+          {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
           <div className="rs-bg-diff" role="group" aria-label="Сложность">
             {(["easy", "medium", "hard"] as Difficulty[]).map((d) => (
               <button

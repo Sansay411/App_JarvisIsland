@@ -9,7 +9,7 @@
 // glow red hot, sleep lets them sag into puddles.
 
 import { useRef } from "react";
-import { CanvasFace, approach, arcPoint, clamp, heartPoint, mix, starPoint, type FaceFrame } from "./CanvasFace";
+import { approach, arcPoint, CanvasFace, clamp, type FaceFrame, heartPoint, mix, starPoint } from "./CanvasFace";
 import type { EyesProps } from "./types";
 import { BOX_H, BOX_W, HEIGHT_FOR, useFaceMotion } from "./useFaceMotion";
 
@@ -84,7 +84,9 @@ export function MercurySkin(props: EyesProps) {
       if (s.shape > 0.5) {
         const n = 11;
         for (let i = 0; i < n; i++) {
-          const [x, y] = f.hearts ? heartPoint(i / n, e.x, BOX_H / 2 + f.hop, 4.3) : starPoint(i / n, e.x, BOX_H / 2 + f.hop, 5.2);
+          const [x, y] = f.hearts
+            ? heartPoint(i / n, e.x, BOX_H / 2 + f.hop, 4.3)
+            : starPoint(i / n, e.x, BOX_H / 2 + f.hop, 5.2);
           balls.push({ x, y, r: 1.05, ys: 1 });
         }
         return;
@@ -234,7 +236,11 @@ export function MercurySkin(props: EyesProps) {
         g *= bright;
         b *= bright;
         const a = Math.round(cover * 255);
-        data[py * w + px] = (a << 24) | (clamp(Math.round(b), 0, 255) << 16) | (clamp(Math.round(g), 0, 255) << 8) | clamp(Math.round(r), 0, 255);
+        data[py * w + px] =
+          (a << 24) |
+          (clamp(Math.round(b), 0, 255) << 16) |
+          (clamp(Math.round(g), 0, 255) << 8) |
+          clamp(Math.round(r), 0, 255);
       }
     }
     octx.putImageData(s.img, 0, 0);

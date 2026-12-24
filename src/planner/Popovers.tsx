@@ -2,11 +2,22 @@
 // dragged, the event card with edit / delete / colour, and the full editor
 // for everything else. Plus a «Начать фокус» that Google doesn't have.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage, isTauri } from "../lib/ipc";
-import { CATEGORIES, COLORS, categoryOf, eventColor, hexOf, usePlanner, type CalEvent } from "../store/planner";
-import { addDays, addMinutes, durationLabel, isoDate, isoDateTime, minutesOfDay, parseLocal, spanLabel, startOfDay, timeLabel } from "./dates";
+import { CATEGORIES, type CalEvent, COLORS, categoryOf, eventColor, hexOf, usePlanner } from "../store/planner";
+import {
+  addDays,
+  addMinutes,
+  durationLabel,
+  isoDate,
+  isoDateTime,
+  minutesOfDay,
+  parseLocal,
+  spanLabel,
+  startOfDay,
+  timeLabel,
+} from "./dates";
 import { PIcon } from "./icons";
 import type { Draft } from "./TimeGrid";
 
@@ -61,10 +72,25 @@ function useEscape(onClose: () => void) {
 
 const QUARTERS = Array.from({ length: 96 }, (_, i) => i * 15);
 
-export function TimeSelect({ value, onChange, from, label }: { value: number; onChange: (m: number) => void; from?: number; label: string }) {
+export function TimeSelect({
+  value,
+  onChange,
+  from,
+  label,
+}: {
+  value: number;
+  onChange: (m: number) => void;
+  from?: number;
+  label: string;
+}) {
   const opts = from === undefined ? QUARTERS : QUARTERS.map((q) => q + 15).filter((q) => q > from && q <= 1440);
   return (
-    <select className="pl-select pl-time" aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+    <select
+      className="pl-select pl-time"
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+    >
       {opts.map((m) => (
         <option key={m} value={m}>
           {m === 1440 ? "24:00" : timeLabel(m)}
@@ -90,9 +116,18 @@ export function CategorySelect({ value, onChange }: { value: string; onChange: (
   );
 }
 
-export function Swatches({ value, category, onChange }: { value: string; category: string; onChange: (c: string) => void }) {
+export function Swatches({
+  value,
+  category,
+  onChange,
+}: {
+  value: string;
+  category: string;
+  onChange: (c: string) => void;
+}) {
   return (
     <div className="pl-swatches" role="radiogroup" aria-label="Цвет">
+      {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
       <button
         type="button"
         role="radio"
@@ -103,6 +138,7 @@ export function Swatches({ value, category, onChange }: { value: string; categor
         onClick={() => onChange("")}
       />
       {COLORS.map((c) => (
+        // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
         <button
           key={c.id}
           type="button"
@@ -198,7 +234,14 @@ export function QuickCreate({
           />
           <div className="pl-tabs" role="tablist">
             {(["event", "task"] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={kind === k} className={`pl-tab${kind === k ? " is-on" : ""}`} onClick={() => setKind(k)}>
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={kind === k}
+                className={`pl-tab${kind === k ? " is-on" : ""}`}
+                onClick={() => setKind(k)}
+              >
                 {k === "event" ? "Мероприятие" : "Задача"}
               </button>
             ))}
@@ -206,7 +249,13 @@ export function QuickCreate({
           <Row icon="clock">
             {editTime ? (
               <div className="pl-time-edit">
-                <input className="pl-date-input" type="date" value={isoDate(draft.start)} onChange={(e) => setDay(e.target.value)} aria-label="Дата" />
+                <input
+                  className="pl-date-input"
+                  type="date"
+                  value={isoDate(draft.start)}
+                  onChange={(e) => setDay(e.target.value)}
+                  aria-label="Дата"
+                />
                 {!draft.allDay && (
                   <>
                     <TimeSelect
@@ -219,7 +268,12 @@ export function QuickCreate({
                       }}
                     />
                     <span className="pl-dash">–</span>
-                    <TimeSelect label="Конец" value={to} from={from} onChange={(m) => onDraft({ ...draft, end: addMinutes(startOfDay(draft.start), m) })} />
+                    <TimeSelect
+                      label="Конец"
+                      value={to}
+                      from={from}
+                      onChange={(m) => onDraft({ ...draft, end: addMinutes(startOfDay(draft.start), m) })}
+                    />
                   </>
                 )}
                 <label className="pl-check">
@@ -229,7 +283,11 @@ export function QuickCreate({
                     onChange={(e) => {
                       const allDay = e.target.checked;
                       const day = startOfDay(draft.start);
-                      onDraft(allDay ? { start: day, end: addDays(day, 1), allDay } : { start: addMinutes(day, 9 * 60), end: addMinutes(day, 10 * 60), allDay });
+                      onDraft(
+                        allDay
+                          ? { start: day, end: addDays(day, 1), allDay }
+                          : { start: addMinutes(day, 9 * 60), end: addMinutes(day, 10 * 60), allDay },
+                      );
                     }}
                   />
                   <span>Весь день</span>
@@ -268,7 +326,17 @@ export function QuickCreate({
 
 // ---------- event card ----------
 
-export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; anchor: DOMRect; onClose: () => void; onEdit: (e: CalEvent) => void }) {
+export function EventCard({
+  ev,
+  anchor,
+  onClose,
+  onEdit,
+}: {
+  ev: CalEvent;
+  anchor: DOMRect;
+  onClose: () => void;
+  onEdit: (e: CalEvent) => void;
+}) {
   const update = usePlanner((s) => s.update);
   const remove = usePlanner((s) => s.remove);
   const create = usePlanner((s) => s.create);
@@ -305,7 +373,10 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
   }, [ev, remove, onClose, onEdit]);
 
   const startFocus = async () => {
-    const mins = Math.max(5, Math.min(240, Math.round(((running ? end.getTime() - now.getTime() : end.getTime() - start.getTime()) / 60_000))));
+    const mins = Math.max(
+      5,
+      Math.min(240, Math.round((running ? end.getTime() - now.getTime() : end.getTime() - start.getTime()) / 60_000)),
+    );
     try {
       if (isTauri()) await invoke("hub_focus_start", { title: ev.title, minutes: mins, taskId: null });
       showToast(`Фокус: «${ev.title}», ${durationLabel(mins)}`);
@@ -319,7 +390,13 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
     <div className="pl-pop-layer" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} className="pl-pop pl-card" style={style} role="dialog" aria-label={ev.title}>
         <div className="pl-pop-bar">
-          <button type="button" className="pl-icon-btn" aria-label="Изменить" title="Изменить (E)" onClick={() => onEdit(ev)}>
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Изменить"
+            title="Изменить (E)"
+            onClick={() => onEdit(ev)}
+          >
             <PIcon name="edit" />
           </button>
           <button
@@ -337,7 +414,13 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
           >
             <PIcon name="trash" />
           </button>
-          <button type="button" className="pl-icon-btn" aria-label="Цвет" title="Цвет" onClick={() => setColors((v) => !v)}>
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Цвет"
+            title="Цвет"
+            onClick={() => setColors((v) => !v)}
+          >
             <span className="pl-dot-btn" style={{ background: hexOf(color) }} />
           </button>
           <button
@@ -346,7 +429,16 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
             aria-label="Копировать"
             title="Создать копию"
             onClick={() => {
-              void create({ title: ev.title, notes: ev.notes, location: ev.location, start: ev.start, end: ev.end, allDay: ev.allDay, color: ev.color, category: ev.category === "google" ? "personal" : ev.category });
+              void create({
+                title: ev.title,
+                notes: ev.notes,
+                location: ev.location,
+                start: ev.start,
+                end: ev.end,
+                allDay: ev.allDay,
+                color: ev.color,
+                category: ev.category === "google" ? "personal" : ev.category,
+              });
               onClose();
             }}
           >
@@ -366,10 +458,24 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
           <div className="pl-card-ask">
             <span>Удалить повторяющееся мероприятие</span>
             <div>
-              <button type="button" className="pl-btn-text" onClick={() => { void remove(ev.id, false); onClose(); }}>
+              <button
+                type="button"
+                className="pl-btn-text"
+                onClick={() => {
+                  void remove(ev.id, false);
+                  onClose();
+                }}
+              >
                 Только это
               </button>
-              <button type="button" className="pl-btn-text" onClick={() => { void remove(ev.id, true); onClose(); }}>
+              <button
+                type="button"
+                className="pl-btn-text"
+                onClick={() => {
+                  void remove(ev.id, true);
+                  onClose();
+                }}
+              >
                 Это и следующие
               </button>
             </div>
@@ -406,7 +512,11 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
               {running ? "Фокус до конца блока" : "Начать фокус"}
             </button>
           )}
-          <button type="button" className={`pl-chip-btn${ev.done ? " is-on" : ""}`} onClick={() => void update(ev.id, { done: !ev.done })}>
+          <button
+            type="button"
+            className={`pl-chip-btn${ev.done ? " is-on" : ""}`}
+            onClick={() => void update(ev.id, { done: !ev.done })}
+          >
             <PIcon name={ev.done ? "task" : "circle"} size={18} />
             {ev.done ? "Выполнено" : "Отметить выполненным"}
           </button>
@@ -437,7 +547,9 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
   const [startDay, setStartDay] = useState(isoDate(s0));
   const [endDay, setEndDay] = useState(isoDate(allDay ? addDays(e0, -1) : e0));
   const [from, setFrom] = useState(allDay ? 9 * 60 : minutesOfDay(s0));
-  const [to, setTo] = useState(allDay ? 10 * 60 : minutesOfDay(e0) === 0 && isoDate(e0) !== isoDate(s0) ? 1440 : minutesOfDay(e0));
+  const [to, setTo] = useState(
+    allDay ? 10 * 60 : minutesOfDay(e0) === 0 && isoDate(e0) !== isoDate(s0) ? 1440 : minutesOfDay(e0),
+  );
   const [location, setLocation] = useState(ev?.location ?? "");
   const [notes, setNotes] = useState(ev?.notes ?? "");
   const [category, setCategory] = useState(ev?.category ?? init.category ?? lastCategory());
@@ -462,7 +574,8 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
   const save = async () => {
     const { start, end } = span();
     rememberCategory(category);
-    if (ev) await update(ev.id, { title: title.trim() || ev.title, start, end, allDay, location, notes, category, color });
+    if (ev)
+      await update(ev.id, { title: title.trim() || ev.title, start, end, allDay, location, notes, category, color });
     else await create({ title: title.trim(), start, end, allDay, location, notes, category, color, repeat });
     onClose();
   };
@@ -489,17 +602,41 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
         <div className="pl-editor-body">
           <Row icon="clock">
             <div className="pl-time-edit">
-              <input className="pl-date-input" type="date" value={startDay} onChange={(e) => {
-                const v = e.target.value;
-                // Keep the length when the start moves.
-                const shift = Math.round((parseLocal(v).getTime() - parseLocal(startDay).getTime()) / 86_400_000);
-                setStartDay(v);
-                if (!Number.isNaN(shift)) setEndDay(isoDate(addDays(parseLocal(endDay), shift)));
-              }} aria-label="Дата начала" />
-              {!allDay && <TimeSelect label="Начало" value={from} onChange={(m) => { setTo(Math.min(1440, m + (to - from))); setFrom(m); }} />}
+              <input
+                className="pl-date-input"
+                type="date"
+                value={startDay}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  // Keep the length when the start moves.
+                  const shift = Math.round((parseLocal(v).getTime() - parseLocal(startDay).getTime()) / 86_400_000);
+                  setStartDay(v);
+                  if (!Number.isNaN(shift)) setEndDay(isoDate(addDays(parseLocal(endDay), shift)));
+                }}
+                aria-label="Дата начала"
+              />
+              {!allDay && (
+                <TimeSelect
+                  label="Начало"
+                  value={from}
+                  onChange={(m) => {
+                    setTo(Math.min(1440, m + (to - from)));
+                    setFrom(m);
+                  }}
+                />
+              )}
               <span className="pl-dash">–</span>
-              {!allDay && <TimeSelect label="Конец" value={to} from={startDay === endDay ? from : undefined} onChange={setTo} />}
-              <input className="pl-date-input" type="date" value={endDay} min={startDay} onChange={(e) => setEndDay(e.target.value)} aria-label="Дата окончания" />
+              {!allDay && (
+                <TimeSelect label="Конец" value={to} from={startDay === endDay ? from : undefined} onChange={setTo} />
+              )}
+              <input
+                className="pl-date-input"
+                type="date"
+                value={endDay}
+                min={startDay}
+                onChange={(e) => setEndDay(e.target.value)}
+                aria-label="Дата окончания"
+              />
             </div>
             <div className="pl-time-edit">
               <label className="pl-check">
@@ -507,7 +644,12 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
                 <span>Весь день</span>
               </label>
               {!ev && (
-                <select className="pl-select" aria-label="Повтор" value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)}>
+                <select
+                  className="pl-select"
+                  aria-label="Повтор"
+                  value={repeat}
+                  onChange={(e) => setRepeat(e.target.value as typeof repeat)}
+                >
                   <option value="none">Не повторяется</option>
                   <option value="daily">Каждый день (30 дней)</option>
                   <option value="weekdays">По будням (6 недель)</option>
@@ -517,10 +659,21 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
             </div>
           </Row>
           <Row icon="place">
-            <input className="pl-field" placeholder="Добавить место" value={location} onChange={(e) => setLocation(e.target.value)} />
+            <input
+              className="pl-field"
+              placeholder="Добавить место"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+            />
           </Row>
           <Row icon="notes">
-            <textarea className="pl-field pl-notes" placeholder="Добавить описание" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea
+              className="pl-field pl-notes"
+              placeholder="Добавить описание"
+              rows={4}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
           </Row>
           <Row icon="calendar">
             <CategorySelect value={category} onChange={setCategory} />

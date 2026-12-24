@@ -2,11 +2,11 @@
 // Shared by WorkspaceView (thumbnail chip above the composer) and VoiceView
 // («Область прикреплена» chip when circling while talking).
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { isTauri } from "../lib/ipc";
+import { create } from "zustand";
 import type { PendingAreaPreview } from "../lib/agent-types";
+import { isTauri } from "../lib/ipc";
 
 export interface CircledAreaEvent {
   rect: { x: number; y: number; width: number; height: number };

@@ -68,7 +68,13 @@ const glyphs = {
   plus: <path d="M10 4.5v11M4.5 10h11" />,
   close: <path d="m5.8 5.8 8.4 8.4M14.2 5.8l-8.4 8.4" />,
   stop: <rect x="5.5" y="5.5" width="9" height="9" rx="2" fill="currentColor" stroke="none" />,
-  play: <path d="M6.8 4.8v10.4a.8.8 0 0 0 1.2.7l8.2-5.2a.8.8 0 0 0 0-1.4L8 4.1a.8.8 0 0 0-1.2.7Z" fill="currentColor" stroke="none" />,
+  play: (
+    <path
+      d="M6.8 4.8v10.4a.8.8 0 0 0 1.2.7l8.2-5.2a.8.8 0 0 0 0-1.4L8 4.1a.8.8 0 0 0-1.2.7Z"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
   chevronDown: <path d="m5.8 7.8 4.2 4.2 4.2-4.2" />,
   chevronRight: <path d="m7.8 5.8 4.2 4.2-4.2 4.2" />,
   shield: (
@@ -80,9 +86,7 @@ const glyphs = {
   trash: (
     <path d="M4.5 6h11M8 6V4.4a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M5.8 6l.6 9.1a1.2 1.2 0 0 0 1.2 1.1h4.8a1.2 1.2 0 0 0 1.2-1.1L14.2 6" />
   ),
-  edit: (
-    <path d="M13.6 3.8a1.6 1.6 0 0 1 2.3 2.3l-8.3 8.3-3.1.8.8-3.1 8.3-8.3Z" />
-  ),
+  edit: <path d="M13.6 3.8a1.6 1.6 0 0 1 2.3 2.3l-8.3 8.3-3.1.8.8-3.1 8.3-8.3Z" />,
   gauge: (
     <>
       <path d="M4.2 14.2a7 7 0 1 1 11.6 0" />

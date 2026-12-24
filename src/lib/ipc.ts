@@ -6,13 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ActivityHeatmap,
-  GithubState,
   AppErrorPayload,
   ArtworkEvent,
   AudioState,
   BtDevice,
   DisplayBrightness,
   FocusState,
+  GithubState,
   IslandCommand,
   MediaAction,
   MediaControlOutcome,
@@ -154,7 +154,12 @@ export const ipc = {
 type EventMap = {
   "island:pointer": PointerEvent;
   "island:presence": PresenceEvent;
-  "island:file-drop": { type: "enter" | "over" | "leave" | "drop"; paths: string[]; x?: number | null; y?: number | null };
+  "island:file-drop": {
+    type: "enter" | "over" | "leave" | "drop";
+    paths: string[];
+    x?: number | null;
+    y?: number | null;
+  };
   "island:context": { topCovered: boolean };
   "island:blur": null;
   "island:command": IslandCommand;

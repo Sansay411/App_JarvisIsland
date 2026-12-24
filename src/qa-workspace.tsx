@@ -1,22 +1,31 @@
 // Visual & Interactive QA Harness for WorkspaceView & SettingsApp.
 // Served at `/qa/workspace-showcase.html` for live browser verification.
 
+import { useMotionValue } from "motion/react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { useMotionValue } from "motion/react";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./island/island.css";
-import { WorkspaceView } from "./workspace/WorkspaceView";
-import SettingsApp, { type SpeechModel } from "./settings/SettingsApp";
-import type { ModelSectionQaMock } from "./settings/ModelSection";
 import { Eyes } from "./island/Eyes";
 import { BROW_H, bottomRadius, notchPath } from "./island/geometry";
-import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
-import { usePrefs } from "./store/prefs";
 import { ensureWorkspaceFeeds, useWorkspaceTts } from "./lib/workspace-ipc";
+import type { ModelSectionQaMock } from "./settings/ModelSection";
+import SettingsApp, { type SpeechModel } from "./settings/SettingsApp";
+import { type ChatItem, type PlanStep, useAgent } from "./store/agent";
+import { usePrefs } from "./store/prefs";
+import { WorkspaceView } from "./workspace/WorkspaceView";
 
-type QaScene = "workspace-active" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene =
+  | "workspace-active"
+  | "workspace-empty"
+  | "settings-voice"
+  | "settings-behaviour"
+  | "settings-skills"
+  | "settings-model"
+  | "settings-mode"
+  | "settings-persona"
+  | "settings-memory";
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
@@ -203,11 +212,7 @@ function IslandWorkspaceFrame() {
           position: "absolute",
         }}
       >
-        <svg
-          className="island-shape"
-          style={{ width: w + s * 2, height: h, left: -s }}
-          aria-hidden="true"
-        >
+        <svg className="island-shape" style={{ width: w + s * 2, height: h, left: -s }} aria-hidden="true">
           <defs>
             <linearGradient id="qa-rim" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
@@ -223,23 +228,14 @@ function IslandWorkspaceFrame() {
           <path d={d} fill="url(#qa-sheen)" stroke="url(#qa-rim)" strokeWidth={1} />
         </svg>
 
-        <div
-          className="island-clip"
-          style={{ borderBottomLeftRadius: r, borderBottomRightRadius: r }}
-        >
+        <div className="island-clip" style={{ borderBottomLeftRadius: r, borderBottomRightRadius: r }}>
           <div className="island-content" style={{ width: w, height: h }}>
             <WorkspaceView visible />
           </div>
         </div>
 
         <div className="island-eyes" style={{ height: BROW_H }}>
-          <Eyes
-            mood={ttsSpeaking ? "speaking" : "attentive"}
-            level={level}
-            lookX={zero}
-            lookY={0}
-            scale={1}
-          />
+          <Eyes mood={ttsSpeaking ? "speaking" : "attentive"} level={level} lookX={zero} lookY={0} scale={1} />
         </div>
       </div>
     </div>
@@ -294,7 +290,12 @@ function QaWorkspaceApp() {
       {scene === "workspace-active" || scene === "workspace-empty" ? (
         <IslandWorkspaceFrame />
       ) : scene === "settings-voice" ? (
-        <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />
+        <SettingsApp
+          key={scene}
+          initialSection="voice"
+          qaInitialProvider={{ mode: "cloud" }}
+          qaSpeechModels={QA_SPEECH_MODELS}
+        />
       ) : scene === "settings-mode" ? (
         <SettingsApp key={scene} initialSection="model" qaInitialProvider={{ mode: "cloud" }} />
       ) : scene === "settings-skills" ? (

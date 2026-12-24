@@ -1,8 +1,8 @@
 // Background jobs (coding agents etc.) pushed by the native job manager.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 
 export interface JobView {
   id: string;

@@ -1,8 +1,8 @@
 // A timer ran out or a reminder is due: the island stays open with it until
 // the user marks it done or puts it off.
 
-import { Icon } from "../../ui/Icon";
 import { localTime, reminderCancel, reminderDone, reminderSnooze, useAlerts } from "../../store/reminders";
+import { Icon } from "../../ui/Icon";
 
 export function NoticeView() {
   const alerts = useAlerts();
@@ -28,6 +28,7 @@ export function NoticeView() {
         <div className="notice-actions">
           {repeating && (
             <button
+              type="button"
               className="btn btn-quiet notice-stop"
               title="Остановить всю серию напоминаний"
               onClick={() => void reminderCancel(r.id)}
@@ -35,9 +36,13 @@ export function NoticeView() {
               Остановить
             </button>
           )}
-          <button className="btn btn-quiet" onClick={() => void reminderSnooze(r.id, 5)}>Через 5 мин</button>
-          <button className="btn btn-quiet" onClick={() => void reminderSnooze(r.id, 15)}>Через 15 мин</button>
-          <button className="btn btn-solid" onClick={() => void reminderDone(r.id)}>
+          <button type="button" className="btn btn-quiet" onClick={() => void reminderSnooze(r.id, 5)}>
+            Через 5 мин
+          </button>
+          <button type="button" className="btn btn-quiet" onClick={() => void reminderSnooze(r.id, 15)}>
+            Через 15 мин
+          </button>
+          <button type="button" className="btn btn-solid" onClick={() => void reminderDone(r.id)}>
             <Icon name="check" size={14} /> Готово
           </button>
         </div>

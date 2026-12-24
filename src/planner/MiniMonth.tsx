@@ -5,7 +5,19 @@ import { useEffect, useState } from "react";
 import { addDays, isoDate, MONTHS, sameDay, startOfDay, startOfMonth, startOfWeek, WEEKDAYS_MINI } from "./dates";
 import { PIcon } from "./icons";
 
-export function MiniMonth({ anchor, now, rangeStart, rangeDays, onPick }: { anchor: Date; now: Date; rangeStart: Date; rangeDays: number; onPick: (d: Date) => void }) {
+export function MiniMonth({
+  anchor,
+  now,
+  rangeStart,
+  rangeDays,
+  onPick,
+}: {
+  anchor: Date;
+  now: Date;
+  rangeStart: Date;
+  rangeDays: number;
+  onPick: (d: Date) => void;
+}) {
   const [month, setMonth] = useState(() => startOfMonth(anchor));
   useEffect(() => setMonth(startOfMonth(anchor)), [anchor]);
   const first = startOfWeek(month);
@@ -15,15 +27,26 @@ export function MiniMonth({ anchor, now, rangeStart, rangeDays, onPick }: { anch
     <div className="pl-mini">
       <div className="pl-mini-head">
         <span className="pl-mini-title">{title}</span>
-        <button type="button" className="pl-icon-btn is-sm" aria-label="Предыдущий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
+        <button
+          type="button"
+          className="pl-icon-btn is-sm"
+          aria-label="Предыдущий месяц"
+          onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+        >
           <PIcon name="left" size={18} />
         </button>
-        <button type="button" className="pl-icon-btn is-sm" aria-label="Следующий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
+        <button
+          type="button"
+          className="pl-icon-btn is-sm"
+          aria-label="Следующий месяц"
+          onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+        >
           <PIcon name="right" size={18} />
         </button>
       </div>
       <div className="pl-mini-grid">
         {WEEKDAYS_MINI.map((w, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <span key={i} className="pl-mini-dow">
             {w}
           </span>

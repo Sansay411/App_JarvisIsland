@@ -46,10 +46,14 @@ export interface BattleshipState {
 
 export function shipClassRu(size: number): string {
   switch (size) {
-    case 4: return "четырёхпалубный линкор";
-    case 3: return "трёхпалубный крейсер";
-    case 2: return "двухпалубный эсминец";
-    default: return "торпедный катер";
+    case 4:
+      return "четырёхпалубный линкор";
+    case 3:
+      return "трёхпалубный крейсер";
+    case 2:
+      return "двухпалубный эсминец";
+    default:
+      return "торпедный катер";
   }
 }
 
@@ -223,10 +227,7 @@ function resolveShotOnFleet(
   };
 }
 
-export function firePlayerShot(
-  st: BattleshipState,
-  cell: number,
-): { state: BattleshipState; outcome: ShotOutcome } {
+export function firePlayerShot(st: BattleshipState, cell: number): { state: BattleshipState; outcome: ShotOutcome } {
   if (st.phase !== "playing" || st.turn !== "player") {
     return { state: st, outcome: { cell, coord: bsCellToCoord(cell), result: "repeat" } };
   }
@@ -252,10 +253,7 @@ export function firePlayerShot(
   };
 }
 
-export function fireJarvisShot(
-  st: BattleshipState,
-  cell: number,
-): { state: BattleshipState; outcome: ShotOutcome } {
+export function fireJarvisShot(st: BattleshipState, cell: number): { state: BattleshipState; outcome: ShotOutcome } {
   if (st.phase !== "playing" || st.turn !== "jarvis") {
     return { state: st, outcome: { cell, coord: bsCellToCoord(cell), result: "repeat" } };
   }
@@ -286,11 +284,7 @@ export function fireJarvisShot(
  * Takes ONLY `shots` (what Jarvis has fired so far) and `remainingSizes`
  * (sizes of player ships not yet sunk — public knowledge in Battleship).
  */
-export function chooseBattleshipShot(
-  shots: ShotMark[],
-  remainingSizes: number[],
-  difficulty: Difficulty,
-): number {
+export function chooseBattleshipShot(shots: ShotMark[], remainingSizes: number[], difficulty: Difficulty): number {
   const unknowns: number[] = [];
   const activeHits: number[] = [];
   for (let i = 0; i < 100; i++) {
@@ -326,7 +320,12 @@ export function chooseBattleshipShot(
     for (const h of activeHits) {
       const r = Math.floor(h / 10);
       const c = h % 10;
-      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      for (const [dr, dc] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ] as const) {
         const nr = r + dr;
         const nc = c + dc;
         if (nr >= 0 && nr < 10 && nc >= 0 && nc < 10) {
