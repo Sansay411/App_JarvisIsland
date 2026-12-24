@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
+import { RadioGroup, RadioItem } from "../ui/RadioGroup";
 
 export function Row({ label, hint, children, wide }: { label: ReactNode; hint?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
@@ -178,13 +179,13 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <RadioGroup value={value} options={options.map((o) => o.id)} onChange={onChange} label={label} className="segmented">
       {options.map((o) => (
-        <button key={o.id} role="radio" aria-checked={value === o.id} className={value === o.id ? "is-on" : ""} onClick={() => onChange(o.id)}>
+        <RadioItem key={o.id} value={o.id} className={value === o.id ? "is-on" : ""}>
           {value === o.id && <motion.span layoutId={`seg-${label}`} className="segmented-thumb" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
           <span className="segmented-text">{o.label}</span>
-        </button>
+        </RadioItem>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
