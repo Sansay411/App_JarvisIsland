@@ -65,16 +65,16 @@ const CARD_DEFAULT_H = 160;
 const PILL_EST_W = 340;
 const PILL_EST_H = 92;
 
-function toneColors(tone: OverlayTone | undefined): { ink: string; hi: string; glow: string } {
+export function toneColors(tone: OverlayTone | undefined): { ink: string; hi: string; glow: string } {
   switch (tone) {
     case "ok":
-      return { ink: "#7cd992", hi: "#b8f0c5", glow: "rgba(124, 217, 146, 0.45)" };
+      return { ink: "var(--ok)", hi: "var(--ok-hi)", glow: "var(--ok-glow)" };
     case "warn":
-      return { ink: "#ffcf5a", hi: "#ffe6a3", glow: "rgba(255, 207, 90, 0.48)" };
+      return { ink: "var(--warn)", hi: "var(--warn-hi)", glow: "var(--warn-glow)" };
     case "danger":
-      return { ink: "#ff6b5a", hi: "#ffaba1", glow: "rgba(255, 107, 90, 0.48)" };
+      return { ink: "var(--danger)", hi: "var(--danger-hi)", glow: "var(--danger-glow)" };
     default:
-      return { ink: "#ffb23f", hi: "#ffd88f", glow: "rgba(255, 178, 63, 0.48)" };
+      return { ink: "var(--amber)", hi: "var(--amber-hi)", glow: "var(--amber-glow)" };
   }
 }
 

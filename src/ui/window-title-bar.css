@@ -1,0 +1,91 @@
+/* Shared window title bar for secondary desktop windows (Reset, Planner). */
+
+.wtb {
+  flex: none;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 18px;
+  color: var(--ink-1);
+  user-select: none;
+}
+
+.wtb-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wtb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wtb-mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: block;
+  border-radius: 6px;
+}
+
+.wtb-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--ink-1);
+  white-space: nowrap;
+}
+
+.wtb-subtitle {
+  font-size: 14px;
+  font-weight: 450;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.wtb-spacer {
+  flex: 1;
+  align-self: stretch;
+  min-width: 12px;
+}
+
+.wtb-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wtb-win {
+  display: flex;
+  align-items: center;
+  margin-left: 4px;
+}
+
+.wtb-win-btn {
+  width: 44px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  color: var(--ink-2);
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.wtb-win-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink-1);
+}
+
+.wtb-win-btn:active {
+  background: var(--surface-press);
+}
+
+.wtb-win-btn.is-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}

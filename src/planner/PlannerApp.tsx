@@ -6,12 +6,12 @@
 // C to create, Esc to close.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../lib/ipc";
 import { CATEGORIES, hexOf, startPlannerFeed, usePlanner, type CalEvent } from "../store/planner";
 import { addDays, addMinutes, isoDate, minutesOfDay, periodTitle, sameDay, startOfDay, viewRange, type ViewKind } from "./dates";
-import { PIcon } from "./icons";
+import { Icon } from "../ui/Icon";
+import { WindowTitleBar } from "../ui/WindowTitleBar";
 import { MiniMonth } from "./MiniMonth";
 import { MonthView } from "./MonthView";
 import { EventCard, EventEditor, QuickCreate, lastCategory, type EditorInit } from "./Popovers";
@@ -138,144 +138,128 @@ export default function PlannerApp() {
   };
 
   const planDate = view === "month" ? (sameDay(startOfDay(anchor), startOfDay(now)) ? now : anchor) : dayList.find((d) => sameDay(d, now)) ?? dayList[0] ?? anchor;
-
-  const win = (fn: (w: ReturnType<typeof getCurrentWindow>) => Promise<void>) => {
-    if (isTauri()) void fn(getCurrentWindow());
-  };
+  const theme = !isTauri() && new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
 
   return (
-    <div className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}`}>
-      <header className="pl-header" data-tauri-drag-region>
-        <div className="pl-header-left">
+    <div className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}`} data-theme={theme}>
+      <WindowTitleBar
+        className="pl-header"
+        leftClassName="pl-header-left"
+        title="Календарь"
+        leading={
           <button type="button" className="pl-icon-btn" aria-label="Главное меню" title="Главное меню" onClick={() => setSidebar((v) => !v)}>
-            <PIcon name="menu" />
+            <Icon name="menu" size={20} />
           </button>
-          <div className="pl-brand" data-tauri-drag-region>
-            <span className="pl-brand-mark" aria-hidden="true">
-              <i />
-              <i />
-            </span>
-            <span className="pl-brand-name" data-tauri-drag-region>
-              Календарь
-            </span>
-          </div>
-        </div>
+        }
+        actions={
+          <>
+            <div className="pl-plan-wrap">
+              <button
+                type="button"
+                className={`pl-plan-btn${suggesting ? " is-busy" : ""}`}
+                onClick={() => setPlanAsk((v) => !v)}
+                disabled={suggesting}
+                aria-expanded={planAsk}
+                title="Джарвис спланирует свободное время дня под ваши дела и цели"
+              >
+                <Icon name="spark" size={18} />
+                {suggesting ? "Планирую…" : "Спланировать день"}
+              </button>
+              {planAsk && (
+                <>
+                  <div className="pl-menu-layer" onPointerDown={() => setPlanAsk(false)} />
+                  <form
+                    className="pl-menu pl-plan-ask"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setPlanAsk(false);
+                      void st().suggest(planDate, wishes);
+                    }}
+                  >
+                    <label htmlFor="pl-wishes">Что важно в этот день?</label>
+                    <textarea
+                      id="pl-wishes"
+                      autoFocus
+                      rows={3}
+                      value={wishes}
+                      placeholder="Например: закончить отчёт до обеда, вечером зал, в 19:00 ужин с друзьями"
+                      onChange={(e) => setWishes(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          e.currentTarget.form?.requestSubmit();
+                        }
+                        if (e.key === "Escape") setPlanAsk(false);
+                      }}
+                    />
+                    <div className="pl-plan-ask-row">
+                      <span>Можно оставить пустым: Джарвис возьмёт задачи и цели.</span>
+                      <button type="submit" className="pl-plan-go">
+                        Спланировать
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </div>
+            {sync?.connected && (
+              <button type="button" className={`pl-icon-btn${sync.syncing ? " is-spinning" : ""}`} aria-label="Синхронизировать" title={`Google: ${ago(sync.lastSync, now)}`} onClick={() => void st().syncNow()}>
+                <Icon name="sync" size={20} />
+              </button>
+            )}
+            <div className="pl-view-switch">
+              <button type="button" className="pl-view-btn" aria-haspopup="menu" aria-expanded={viewMenu} onClick={() => setViewMenu((v) => !v)}>
+                {VIEWS.find((v) => v.id === view)?.label}
+                <Icon name="chevronDown" size={18} />
+              </button>
+              {viewMenu && (
+                <>
+                  <div className="pl-menu-layer" onPointerDown={() => setViewMenu(false)} />
+                  <div className="pl-menu" role="menu">
+                    {VIEWS.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={view === v.id}
+                        className={`pl-menu-item${view === v.id ? " is-on" : ""}`}
+                        onClick={() => {
+                          st().setView(v.id);
+                          setViewMenu(false);
+                        }}
+                      >
+                        <span>{v.label}</span>
+                        <kbd>{v.key}</kbd>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <button type="button" className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`} aria-label="Наставник" title="Наставник Джарвиса" onClick={() => setMentor((v) => !v)}>
+              <span className="pl-eyes" aria-hidden="true">
+                <i />
+                <i />
+              </span>
+            </button>
+          </>
+        }
+      >
         <button type="button" className="pl-today" onClick={() => st().goToday()} title={now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}>
           Сегодня
         </button>
         <div className="pl-arrows">
           <button type="button" className="pl-icon-btn" aria-label="Назад" title="Назад (K)" onClick={() => st().stepBy(-1)}>
-            <PIcon name="left" />
+            <Icon name="chevronLeft" size={20} />
           </button>
           <button type="button" className="pl-icon-btn" aria-label="Вперёд" title="Вперёд (J)" onClick={() => st().stepBy(1)}>
-            <PIcon name="right" />
+            <Icon name="chevron" size={20} />
           </button>
         </div>
         <h1 className="pl-period" data-tauri-drag-region>
           {periodTitle(view, anchor)}
         </h1>
-        <div className="pl-header-gap" data-tauri-drag-region />
-        <div className="pl-plan-wrap">
-          <button
-            type="button"
-            className={`pl-plan-btn${suggesting ? " is-busy" : ""}`}
-            onClick={() => setPlanAsk((v) => !v)}
-            disabled={suggesting}
-            aria-expanded={planAsk}
-            title="Джарвис спланирует свободное время дня под ваши дела и цели"
-          >
-            <PIcon name="spark" size={18} />
-            {suggesting ? "Планирую…" : "Спланировать день"}
-          </button>
-          {planAsk && (
-            <>
-              <div className="pl-menu-layer" onPointerDown={() => setPlanAsk(false)} />
-              <form
-                className="pl-menu pl-plan-ask"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setPlanAsk(false);
-                  void st().suggest(planDate, wishes);
-                }}
-              >
-                <label htmlFor="pl-wishes">Что важно в этот день?</label>
-                <textarea
-                  id="pl-wishes"
-                  autoFocus
-                  rows={3}
-                  value={wishes}
-                  placeholder="Например: закончить отчёт до обеда, вечером зал, в 19:00 ужин с друзьями"
-                  onChange={(e) => setWishes(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                    if (e.key === "Escape") setPlanAsk(false);
-                  }}
-                />
-                <div className="pl-plan-ask-row">
-                  <span>Можно оставить пустым: Джарвис возьмёт задачи и цели.</span>
-                  <button type="submit" className="pl-plan-go">
-                    Спланировать
-                  </button>
-                </div>
-              </form>
-            </>
-          )}
-        </div>
-        {sync?.connected && (
-          <button type="button" className={`pl-icon-btn${sync.syncing ? " is-spinning" : ""}`} aria-label="Синхронизировать" title={`Google: ${ago(sync.lastSync, now)}`} onClick={() => void st().syncNow()}>
-            <PIcon name="sync" />
-          </button>
-        )}
-        <div className="pl-view-switch">
-          <button type="button" className="pl-view-btn" aria-haspopup="menu" aria-expanded={viewMenu} onClick={() => setViewMenu((v) => !v)}>
-            {VIEWS.find((v) => v.id === view)?.label}
-            <PIcon name="down" size={18} />
-          </button>
-          {viewMenu && (
-            <>
-              <div className="pl-menu-layer" onPointerDown={() => setViewMenu(false)} />
-              <div className="pl-menu" role="menu">
-                {VIEWS.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={view === v.id}
-                    className={`pl-menu-item${view === v.id ? " is-on" : ""}`}
-                    onClick={() => {
-                      st().setView(v.id);
-                      setViewMenu(false);
-                    }}
-                  >
-                    <span>{v.label}</span>
-                    <kbd>{v.key}</kbd>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-        <button type="button" className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`} aria-label="Наставник" title="Наставник Джарвиса" onClick={() => setMentor((v) => !v)}>
-          <span className="pl-eyes" aria-hidden="true">
-            <i />
-            <i />
-          </span>
-        </button>
-        <div className="pl-win">
-          <button type="button" className="pl-win-btn" aria-label="Свернуть" onClick={() => win((w) => w.minimize())}>
-            <PIcon name="minimize" size={16} />
-          </button>
-          <button type="button" className="pl-win-btn" aria-label="Развернуть" onClick={() => win((w) => w.toggleMaximize())}>
-            <PIcon name="maximize" size={14} />
-          </button>
-          <button type="button" className="pl-win-btn is-close" aria-label="Закрыть" onClick={() => win((w) => w.close())}>
-            <PIcon name="close" size={16} />
-          </button>
-        </div>
-      </header>
+      </WindowTitleBar>
 
       <div className="pl-main">
         {sidebar && (
@@ -286,14 +270,14 @@ export default function PlannerApp() {
               className="pl-create"
               onClick={(e) => quickCreateAt(dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor, e.currentTarget.getBoundingClientRect())}
             >
-              <PIcon name="plus" size={24} />
+              <Icon name="plus" size={22} />
               <span>Создать</span>
             </button>
             <MiniMonth anchor={anchor} now={now} rangeStart={start} rangeDays={days} onPick={(d) => st().setAnchor(d)} />
             <div className="pl-cals">
               <button type="button" className="pl-cals-head" onClick={() => setCalsOpen((v) => !v)} aria-expanded={calsOpen}>
                 <span>Мои календари</span>
-                <PIcon name={calsOpen ? "down" : "right"} size={18} />
+                <Icon name={calsOpen ? "chevronDown" : "chevron"} size={18} />
               </button>
               {calsOpen &&
                 CATEGORIES.filter((c) => c.id !== "google" || sync?.connected || events.some((e) => e.category === "google")).map((c) => {
@@ -317,7 +301,7 @@ export default function PlannerApp() {
             <div className="pl-google">
               {sync?.connected ? (
                 <>
-                  <PIcon name="google" size={18} />
+                  <Icon name="google" size={18} />
                   <div className="pl-google-text">
                     <b>{sync.account || "Google Календарь"}</b>
                     <span className={sync.error ? "is-error" : ""}>{sync.error ?? (sync.syncing ? "синхронизация…" : ago(sync.lastSync, now))}</span>
@@ -325,7 +309,7 @@ export default function PlannerApp() {
                 </>
               ) : (
                 <button type="button" className="pl-google-connect" onClick={() => isTauri() && void invoke("settings_open")}>
-                  <PIcon name="google" size={18} />
+                  <Icon name="google" size={18} />
                   <span>Подключить Google Календарь</span>
                 </button>
               )}
@@ -336,7 +320,7 @@ export default function PlannerApp() {
         <section className="pl-surface">
           {(suggestions.length > 0 || suggesting) && (
             <div className="pl-suggest-bar">
-              <PIcon name="spark" size={18} />
+              <Icon name="spark" size={18} />
               <span>
                 {suggesting
                   ? "Джарвис ищет свободное время и составляет план…"
@@ -443,7 +427,7 @@ export default function PlannerApp() {
             </button>
           )}
           <button type="button" className="pl-toast-x" aria-label="Закрыть" onClick={() => usePlanner.setState({ toast: null })}>
-            <PIcon name="close" size={16} />
+            <Icon name="close" size={16} />
           </button>
         </div>
       )}
