@@ -406,10 +406,7 @@ export function Island() {
   const pendingArea = useArea((s) => s.pending !== null);
 
   const { emote: currentEmote, seq: emoteSeq, greet } = useEmote();
-  const runningTool = useAgent((s) => {
-    const it = s.items.findLast((i) => i.kind === "tool" && i.status === "running");
-    return it?.kind === "tool" ? it.tool : null;
-  });
+  const runningTool = useAgent((s) => s.runningTool?.tool ?? null);
   const activity = runningTool ? activityOf(runningTool) : null;
   const night = useNight();
   const companionOut = useCompanionOut();
@@ -481,7 +478,7 @@ export function Island() {
 
   const agentThinking = useAgent((s) => Boolean(s.activeTurn));
   const jobRows = Math.min(2, useRunningJobs().length);
-  const confirmPending = useAgent((s) => s.items.some((it) => it.kind === "tool" && it.status === "awaiting"));
+  const confirmPending = useAgent((s) => s.awaitingCount > 0);
   const showFocusBanner = forceFocusBanner || (focusActive && !focusBannerDismissed);
 
   const dims = useMemo(

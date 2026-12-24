@@ -140,6 +140,9 @@ function seedActiveWorkspace(withConfirm = false) {
     phase: null,
     planTurnId: "turn-qa-1",
     planSteps: SAMPLE_PLAN,
+    runningTool: null,
+    awaitingCount: withConfirm ? 1 : 0,
+    awaitingToolTitle: withConfirm && CONFIRM_ITEM.kind === "tool" ? CONFIRM_ITEM.title : null,
     items: withConfirm ? [...SAMPLE_ITEMS, CONFIRM_ITEM] : SAMPLE_ITEMS,
   });
 }
@@ -155,6 +158,9 @@ function seedEmptyWorkspace() {
     phase: null,
     planTurnId: null,
     planSteps: [],
+    runningTool: null,
+    awaitingCount: 0,
+    awaitingToolTitle: null,
     items: [],
   });
 }

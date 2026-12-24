@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../ui/Icon";
 import { useAgent, type ChatItem } from "../store/agent";
@@ -186,7 +186,7 @@ function Composer({ visible }: { visible: boolean }) {
   );
 }
 
-function AssistantMessage({
+const AssistantMessage = memo(function AssistantMessage({
   item,
   speakingId,
   onSpeakStart,
@@ -196,16 +196,17 @@ function AssistantMessage({
   onSpeakStart: (id: string, text: string) => void;
 }) {
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
-  const ttsText = useWorkspaceTts((s) => s.text);
+  const ttsText = useWorkspaceTts((s) => (s.speaking ? s.text : ""));
   const [copied, setCopied] = useState(false);
 
-  const cleaned = stripMarkdownForSpeech(item.text);
+  const cleaned = ttsSpeaking && !item.streaming ? stripMarkdownForSpeech(item.text) : "";
   const prefixMatch =
     ttsSpeaking &&
+    !item.streaming &&
     cleaned.length > 0 &&
     ttsText.length > 0 &&
     cleaned.slice(0, 28).toLowerCase() === ttsText.slice(0, 28).toLowerCase();
-  const isSpeaking = ttsSpeaking && (speakingId === item.id || prefixMatch);
+  const isSpeaking = ttsSpeaking && !item.streaming && (speakingId === item.id || prefixMatch);
 
   const handleToggleSpeak = () => {
     if (isSpeaking) {
@@ -263,14 +264,17 @@ function AssistantMessage({
       )}
     </div>
   );
-}
+});
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 type Row = { kind: "item"; item: ChatItem } | { kind: "tools"; id: string; tools: ToolItem[] };
 
+const EMPTY_ITEMS: ChatItem[] = [];
+const EMPTY_ROWS: Row[] = [];
+
 /** Consecutive finished tool steps fold into one line; a step still running,
  *  waiting for permission, or carrying an inline explanation card stays on its own. */
-function groupRows(items: ChatItem[]): Row[] {
+export function groupRows(items: ChatItem[]): Row[] {
   const rows: Row[] = [];
   let run: ToolItem[] = [];
   const flush = () => {
@@ -299,32 +303,35 @@ function plural(n: number, one: string, few: string, many: string): string {
   return many;
 }
 
-function ToolGroup({ tools }: { tools: ToolItem[] }) {
-  const [open, setOpen] = useState(false);
-  const failed = tools.filter((t) => t.status === "failed").length;
-  const titles = tools.map((t) => t.title).join(", ");
-  return (
-    <div className={`tool-group${open ? " is-open" : ""}`}>
-      <button type="button" className="tool-group-line" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="tool-group-count">
-          {tools.length} {plural(tools.length, "действие", "действия", "действий")}
-          {failed > 0 && <span className="tool-group-failed">, {failed} с ошибкой</span>}
-        </span>
-        <span className="tool-group-titles">{titles}</span>
-        <span className={`tool-chevron${open ? " is-open" : ""}`}>
-          <WsIcon name="chevronRight" size={12} />
-        </span>
-      </button>
-      {open && (
-        <div className="tool-group-list">
-          {tools.map((t) => (
-            <ToolRow key={t.id} item={t} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+const ToolGroup = memo(
+  function ToolGroup({ tools }: { tools: ToolItem[] }) {
+    const [open, setOpen] = useState(false);
+    const failed = tools.filter((t) => t.status === "failed").length;
+    const titles = tools.map((t) => t.title).join(", ");
+    return (
+      <div className={`tool-group${open ? " is-open" : ""}`}>
+        <button type="button" className="tool-group-line" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <span className="tool-group-count">
+            {tools.length} {plural(tools.length, "действие", "действия", "действий")}
+            {failed > 0 && <span className="tool-group-failed">, {failed} с ошибкой</span>}
+          </span>
+          <span className="tool-group-titles">{titles}</span>
+          <span className={`tool-chevron${open ? " is-open" : ""}`}>
+            <WsIcon name="chevronRight" size={12} />
+          </span>
+        </button>
+        {open && (
+          <div className="tool-group-list">
+            {tools.map((t) => (
+              <ToolRow key={t.id} item={t} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  },
+  (prev, next) => prev.tools.length === next.tools.length && prev.tools.every((t, i) => t === next.tools[i]),
+);
 
 function EmptyState() {
   const status = useAgent((s) => s.status);
@@ -349,7 +356,7 @@ function EmptyState() {
 }
 
 export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { visible?: boolean }) {
-  const items = useAgent((s) => s.items);
+  const items = useAgent((s) => (visible ? s.items : EMPTY_ITEMS));
   const phase = useAgent((s) => s.phase);
   const active = useAgent((s) => s.activeTurn);
   const planSteps = useAgent((s) => s.planSteps);
@@ -367,6 +374,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   const body = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
+  const rows = useMemo(() => (visible ? groupRows(items) : EMPTY_ROWS), [visible, items]);
+
   useEffect(() => {
     void ensureWorkspaceFeeds();
   }, []);
@@ -380,10 +389,10 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     if (visible && el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, planSteps, visible]);
 
-  const handleSpeakMessage = (id: string, text: string) => {
+  const handleSpeakMessage = useCallback((id: string, text: string) => {
     setSpeakingMsgId(id);
     void workspaceIpc.tts.speak(text, { interrupt: true });
-  };
+  }, []);
 
   const statusText =
     active && waitLeft > 0
@@ -477,62 +486,65 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
         ref={body}
         className="ws-body scroll"
         onScroll={(e) => {
+          if (!visible) return;
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {items.length === 0 ? (
-          <EmptyState />
-        ) : (
-          groupRows(items).map((row) => {
-            if (row.kind === "tools") return <ToolGroup key={row.id} tools={row.tools} />;
-            const it = row.item;
-            switch (it.kind) {
-              case "user":
-                return (
-                  <div key={it.id} className="msg-user">
-                    <div className="bubble">{it.text}</div>
-                    {(it.area || it.attachments.length > 0) && (
-                      <div className="msg-attachments">
-                        {it.area && (
-                          <span className="chip chip-area is-sent" title={`Область ${it.area.width}×${it.area.height}`}>
-                            <img className="chip-area-thumb" src={it.area.thumbDataUrl} alt="" />
-                            <span className="chip-area-text">
-                              Область {it.area.width}×{it.area.height}
+        {visible ? (
+          items.length === 0 ? (
+            <EmptyState />
+          ) : (
+            rows.map((row) => {
+              if (row.kind === "tools") return <ToolGroup key={row.id} tools={row.tools} />;
+              const it = row.item;
+              switch (it.kind) {
+                case "user":
+                  return (
+                    <div key={it.id} className="msg-user">
+                      <div className="bubble">{it.text}</div>
+                      {(it.area || it.attachments.length > 0) && (
+                        <div className="msg-attachments">
+                          {it.area && (
+                            <span className="chip chip-area is-sent" title={`Область ${it.area.width}×${it.area.height}`}>
+                              <img className="chip-area-thumb" src={it.area.thumbDataUrl} alt="" />
+                              <span className="chip-area-text">
+                                Область {it.area.width}×{it.area.height}
+                              </span>
                             </span>
-                          </span>
-                        )}
-                        {it.attachments.map((p) => (
-                          <span key={p} className="chip" title={p}>
-                            <Icon name="file" size={12} />
-                            {p.split(/[\\/]/).pop()}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              case "assistant":
-                return (
-                  <AssistantMessage
-                    key={it.id}
-                    item={it}
-                    speakingId={speakingMsgId}
-                    onSpeakStart={handleSpeakMessage}
-                  />
-                );
-              case "tool":
-                return <ToolRow key={it.id} item={it} />;
-              case "notice":
-                return (
-                  <div key={it.id} className={`notice notice-${it.tone}`}>
-                    {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}
-                    {it.text}
-                  </div>
-                );
-            }
-          })
-        )}
+                          )}
+                          {it.attachments.map((p) => (
+                            <span key={p} className="chip" title={p}>
+                              <Icon name="file" size={12} />
+                              {p.split(/[\\/]/).pop()}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                case "assistant":
+                  return (
+                    <AssistantMessage
+                      key={it.id}
+                      item={it}
+                      speakingId={speakingMsgId}
+                      onSpeakStart={handleSpeakMessage}
+                    />
+                  );
+                case "tool":
+                  return <ToolRow key={it.id} item={it} />;
+                case "notice":
+                  return (
+                    <div key={it.id} className={`notice notice-${it.tone}`}>
+                      {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}
+                      {it.text}
+                    </div>
+                  );
+              }
+            })
+          )
+        ) : null}
       </div>
 
       <JobsStrip />
