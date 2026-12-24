@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS hub_tasks (
     created_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS hub_tasks_order ON hub_tasks(completed, scheduled_date, scheduled_time, created_at);
+CREATE INDEX IF NOT EXISTS hub_tasks_completed_at ON hub_tasks(completed, completed_at);
 
 CREATE TABLE IF NOT EXISTS focus_sessions (
     id           TEXT PRIMARY KEY,
