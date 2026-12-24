@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../lib/ipc";
 import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type ResetScreen } from "../store/mentor";
 import { usePlanner } from "../store/planner";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Icon } from "../ui/Icon";
 import { ART } from "../mentor/art";
 
@@ -22,6 +23,9 @@ const QUICK: Array<{ screen: ResetScreen; label: string }> = [
 
 export function MentorPanel({ now }: { now: Date }) {
   const st = useMentor((s) => s.state);
+  const status = useMentor((s) => s.status);
+  const error = useMentor((s) => s.error);
+  const refresh = useMentor((s) => s.refresh);
   const showToast = usePlanner((s) => s.showToast);
   const [ifThen, setIfThen] = useState("");
   const [review, setReview] = useState(false);
@@ -33,7 +37,31 @@ export function MentorPanel({ now }: { now: Date }) {
     if (st) setIfThen(st.ifThen);
   }, [st?.ifThen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!st) return <aside className="pl-mentor" />;
+  if (!st) {
+    return (
+      <aside className="pl-mentor">
+        <div className="pl-mentor-head">
+          <span className="pl-eyes" aria-hidden="true">
+            <i />
+            <i />
+          </span>
+          <b>Наставник</b>
+        </div>
+        {status === "error" ? (
+          <AsyncErrorBanner
+            title="Не удалось загрузить данные наставника"
+            detail={error}
+            onRetry={() => void refresh()}
+            compact
+          />
+        ) : (
+          <div className="pl-m-card pl-m-note" role="status" aria-live="polite">
+            Загружаю данные наставника…
+          </div>
+        )}
+      </aside>
+    );
+  }
   const levelPct = Math.min(100, ((st.xpTotal - st.levelFrom) / Math.max(1, st.levelTo - st.levelFrom)) * 100);
   const dayPct = Math.min(100, (st.todayXp / Math.max(1, st.goalXp)) * 100);
   const shortLeft = Math.max(0, st.short.limitSec - st.short.usedSec);

@@ -4,7 +4,9 @@
 // sometimes a rare card pays triple, and the set ends (no endless scroll).
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { mentorIpc, type FeedCard } from "../store/mentor";
+import { useAsyncData } from "../lib/useAsyncData";
+import { mentorIpc } from "../store/mentor";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Icon, type IconName } from "../ui/Icon";
 
 const TRACK: Record<string, string> = { code: "Код", english: "English", mind: "Логика", body: "Тело", projects: "Проекты" };
@@ -19,7 +21,8 @@ export interface FeedResult {
 }
 
 export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
-  const [cards, setCards] = useState<FeedCard[] | null>(null);
+  const feedState = useAsyncData(() => mentorIpc.feed(7), []);
+  const cards = feedState.status === "ready" ? feedState.data : null;
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [doneCard, setDoneCard] = useState(false);
@@ -31,7 +34,6 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   const started = useRef(performance.now());
 
   useEffect(() => {
-    void mentorIpc.feed(7).then(setCards);
     // While this set is played, JARVIS writes the next ones (around the
     // last mistakes); the backend keeps it to one batch in ten minutes.
     void mentorIpc.generate().catch(() => {});
@@ -109,8 +111,15 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
 
   const dots = useMemo(() => cards?.map((_, k) => (k < i ? "is-done" : k === i ? "is-on" : "")) ?? [], [cards, i]);
 
-  if (!cards) return <div className="rs-feed rs-loading">Собираю ленту…</div>;
-  if (!card) return null;
+  if (feedState.status === "loading") return <div className="rs-feed rs-loading">Собираю ленту…</div>;
+  if (feedState.status === "error") {
+    return (
+      <div className="rs-feed">
+        <AsyncErrorBanner title="Не удалось загрузить ленту" detail={feedState.error} onRetry={feedState.retry} />
+      </div>
+    );
+  }
+  if (!cards || !card) return null;
   const d = card.data as Record<string, string>;
 
   return (

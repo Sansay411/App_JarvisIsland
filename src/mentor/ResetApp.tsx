@@ -9,8 +9,10 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "../lib/ipc";
+import { useAsyncData } from "../lib/useAsyncData";
 import heroUrl from "../../installer/ui/hero.png";
-import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type Intervention, type Reward, type Step } from "../store/mentor";
+import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type Intervention, type Reward } from "../store/mentor";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Feed, type FeedResult } from "./Feed";
 import { BOARD_GAME_IDS, Game, GamePicker, GAME_TITLE, GAME_TRACK, PUZZLES, type GameId } from "./Games";
 import { BoardGameView } from "./BoardGames";
@@ -416,15 +418,13 @@ export default function ResetApp() {
   );
 }
 
-function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number) => void }) {
-  const [steps, setSteps] = useState<Step[] | null>(null);
+export function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number) => void }) {
+  const stepsState = useAsyncData(() => mentorIpc.steps(), []);
+  const steps = stepsState.status === "ready" ? stepsState.data : null;
   const [pick, setPick] = useState(0);
   const [own, setOwn] = useState("");
   const [tiny, setTiny] = useState("");
   const [minutes, setMinutes] = useState(10);
-  useEffect(() => {
-    void mentorIpc.steps().then(setSteps);
-  }, []);
   const chosen = own.trim() ? null : steps?.[pick] ?? null;
   const title = own.trim() || chosen?.title || "";
   const start = async () => {
@@ -438,7 +438,10 @@ function StepScreen({ onStarted }: { onStarted: (title: string, minutes: number)
       <h2 className="rs-h2">Шаг по проекту</h2>
       <p className="lead lead-left">Выбери, над чем десять минут. Я запущу фокус и открою проект.</p>
       <div className="rs-step-list" role="radiogroup">
-        {steps === null && <div className="rs-loading">Смотрю календарь, задачи и репозитории…</div>}
+        {stepsState.status === "loading" && <div className="rs-loading">Смотрю календарь, задачи и репозитории…</div>}
+        {stepsState.status === "error" && (
+          <AsyncErrorBanner title="Не удалось загрузить шаги" detail={stepsState.error} onRetry={stepsState.retry} compact />
+        )}
         {steps?.map((s, k) => (
           <button key={k} type="button" role="radio" aria-checked={!own.trim() && pick === k} className={`rs-step-item${!own.trim() && pick === k ? " is-on" : ""}`} onClick={() => { setOwn(""); setPick(k); }}>
             <span className={`rs-step-kind is-${s.kind}`}>

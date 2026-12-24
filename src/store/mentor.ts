@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { isTauri } from "../lib/ipc";
+import { errorMessage, isTauri } from "../lib/ipc";
 
 export interface Budget {
   usedSec: number;
@@ -148,8 +148,12 @@ const SAMPLE_STATE: MentorState = {
   tracks: ["code", "english", "body", "projects"],
 };
 
+export type MentorStatus = "loading" | "ready" | "error";
+
 interface MentorStore {
   state: MentorState | null;
+  status: MentorStatus;
+  error: string | null;
   pending: Intervention | null;
   watching: Watching | null;
   /** A new level or a counted day, shown on the island for a few seconds. */
@@ -164,6 +168,8 @@ interface MentorStore {
 
 export const useMentor = create<MentorStore>((set, get) => ({
   state: isTauri() ? null : SAMPLE_STATE,
+  status: isTauri() ? "loading" : "ready",
+  error: null,
   pending: null,
   watching: null,
   moment: null,
@@ -180,10 +186,20 @@ export const useMentor = create<MentorStore>((set, get) => ({
   },
   refresh: async () => {
     if (!isTauri()) return;
+    if (!get().state) {
+      set({ status: "loading", error: null });
+    }
     try {
-      set({ state: await invoke<MentorState>("mentor_state") });
-    } catch {
-      /* the island keeps the last state */
+      const state = await invoke<MentorState>("mentor_state");
+      set({ state, status: "ready", error: null });
+    } catch (e) {
+      const err = errorMessage(e);
+      if (get().state) {
+        /* the island keeps the last state */
+        set({ error: err });
+      } else {
+        set({ status: "error", error: err });
+      }
     }
   },
 }));
@@ -193,7 +209,7 @@ export async function startMentorFeed() {
   if (fed || !isTauri()) return;
   fed = true;
   await useMentor.getState().refresh();
-  await listen<MentorState>("mentor:state", (e) => useMentor.setState({ state: e.payload, watching: e.payload.watching }));
+  await listen<MentorState>("mentor:state", (e) => useMentor.setState({ state: e.payload, watching: e.payload.watching, status: "ready", error: null }));
   await listen<Watching | null>("mentor:watching", (e) => useMentor.setState({ watching: e.payload }));
 }
 

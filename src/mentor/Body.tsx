@@ -3,16 +3,16 @@
 // the nose, one long exhale (Balban et al., Cell Reports Medicine 2023).
 
 import { useEffect, useState } from "react";
-import { mentorIpc, type WorkoutMove } from "../store/mentor";
+import { useAsyncData } from "../lib/useAsyncData";
+import { mentorIpc } from "../store/mentor";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 
 export function Workout({ onDone }: { onDone: (moves: number) => void }) {
-  const [moves, setMoves] = useState<WorkoutMove[] | null>(null);
+  const workoutState = useAsyncData(() => mentorIpc.workout(), []);
+  const moves = workoutState.status === "ready" ? workoutState.data : null;
   const [i, setI] = useState(0);
   const [left, setLeft] = useState<number | null>(null);
   const [done, setDone] = useState(0);
-  useEffect(() => {
-    void mentorIpc.workout().then(setMoves);
-  }, []);
   const move = moves?.[i];
   const advance = (counted: boolean) => {
     const n = done + (counted ? 1 : 0);
@@ -31,6 +31,10 @@ export function Workout({ onDone }: { onDone: (moves: number) => void }) {
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left]);
+  if (workoutState.status === "loading") return <div className="rs-loading">Готовлю разминку…</div>;
+  if (workoutState.status === "error") {
+    return <AsyncErrorBanner title="Не удалось загрузить разминку" detail={workoutState.error} onRetry={workoutState.retry} />;
+  }
   if (!moves || !move) return <div className="rs-loading">Готовлю разминку…</div>;
   const total = move.seconds ?? 0;
   return (
