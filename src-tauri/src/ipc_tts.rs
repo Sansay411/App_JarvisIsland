@@ -9,17 +9,20 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::error::AppResult;
+use crate::platform;
 use crate::voice::{TtsBenchResult, TtsSpeakOutcome, TtsStatusPayload, VoiceManager};
 
 #[tauri::command]
-pub fn tts_speak(
+pub async fn tts_speak(
     voice_mgr: State<'_, Arc<VoiceManager>>,
     text: String,
     voice: Option<String>,
     rate: Option<f32>,
     interrupt: Option<bool>,
 ) -> AppResult<TtsSpeakOutcome> {
-    voice_mgr.speak(text, voice, rate, interrupt.unwrap_or(true))
+    let vm = voice_mgr.inner().clone();
+    let interrupt = interrupt.unwrap_or(true);
+    platform::blocking(move || vm.speak(text, voice, rate, interrupt)).await
 }
 
 #[tauri::command]
