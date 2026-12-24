@@ -20,6 +20,7 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
   const allDone = doneCount === total && total > 0;
   const hasFailed = failedIdx >= 0;
   const isRunning = runningIdx >= 0;
+  const canDismiss = allDone || (hasFailed && !isRunning);
 
   const stepNumber = isRunning
     ? runningIdx + 1
@@ -73,13 +74,13 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
           </span>
         </button>
 
-        {allDone && (
+        {canDismiss && (
           <button
             type="button"
             className="mission-plan-clear"
             onClick={() => clearPlan()}
-            title="Скрыть завершённый план"
-            aria-label="Скрыть завершённый план"
+            title={allDone ? "Скрыть завершённый план" : "Скрыть план"}
+            aria-label={allDone ? "Скрыть завершённый план" : "Скрыть план"}
           >
             <WsIcon name="close" size={12} />
           </button>
