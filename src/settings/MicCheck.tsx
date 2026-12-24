@@ -3,7 +3,7 @@
 // and the guided «Проверить микрофон» test.
 
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
@@ -14,11 +14,13 @@ import {
   formatDb,
   formatGain,
   meterFraction,
+  nextMeterDisplay,
   phasePrompt,
   snrWord,
   testProgress,
   type MicGainMode,
   type MicMeter,
+  type MicMeterDisplay,
   type MicTestPhase,
   type MicTestResult,
   type NoiseMode,
@@ -72,7 +74,7 @@ function useDemoMeter(on: boolean, set: (m: MicMeter) => void) {
 export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (patch: Partial<MicSettings>) => void }) {
   const tauri = hasTauri();
   const reduced = useReducedMotion();
-  const [meter, setMeter] = useState<MicMeter | null>(null);
+  const [meter, setMeter] = useState<MicMeterDisplay | null>(null);
   const [phase, setPhase] = useState<MicTestPhase>("idle");
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<MicTestResult | null>(() =>
@@ -111,9 +113,24 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
     }
   }, [tauri, params]);
 
+  const level = useMotionValue(0);
+  const floor = useMotionValue(0);
+  const levelSpring = useSpring(level, { stiffness: 420, damping: 34, mass: 0.6 });
+  const shownLevel = reduced ? level : levelSpring;
+  const floorLeft = useTransform(floor, (f) => `${f * 100}%`);
+
+  const handleMeter = useCallback(
+    (m: MicMeter) => {
+      level.set(meterFraction(m.db));
+      floor.set(meterFraction(m.floorDb));
+      setMeter((prev) => nextMeterDisplay(prev, m));
+    },
+    [level, floor],
+  );
+
   useEffect(() => {
     if (!tauri) return;
-    const offMeter = listen<MicMeter>("voice:mic-meter", (e) => setMeter(e.payload));
+    const offMeter = listen<MicMeter>("voice:mic-meter", (e) => handleMeter(e.payload));
     const offTest = listen<{ phase: MicTestPhase; progress: number }>("voice:mic-test", (e) => {
       if (e.payload.phase === "done" || e.payload.phase === "error") return;
       setPhase(e.payload.phase);
@@ -123,19 +140,9 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
       void offMeter.then((f) => f());
       void offTest.then((f) => f());
     };
-  }, [tauri]);
+  }, [tauri, handleMeter]);
 
-  useDemoMeter(!tauri, setMeter);
-
-  const level = useMotionValue(0);
-  const floor = useMotionValue(0);
-  const levelSpring = useSpring(level, { stiffness: 420, damping: 34, mass: 0.6 });
-  const shownLevel = reduced ? level : levelSpring;
-  const floorLeft = useTransform(floor, (f) => `${f * 100}%`);
-  useEffect(() => {
-    level.set(meterFraction(meter?.db ?? -90));
-    floor.set(meterFraction(meter?.floorDb ?? -90));
-  }, [meter, level, floor]);
+  useDemoMeter(!tauri, handleMeter);
 
   const running = phase === "silence" || phase === "speech" || phase === "analyzing";
 
@@ -242,19 +249,19 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             ) : (
               <>
                 <span>
-                  уровень <b>{formatDb(meter?.db ?? -90)}</b>
+                  уровень <b>{meter?.dbText ?? formatDb(-90)}</b>
                 </span>
                 <span>
-                  шум <b>{formatDb(meter?.floorDb ?? -90)}</b>
+                  шум <b>{meter?.floorText ?? formatDb(-90)}</b>
                 </span>
                 <span>
-                  усиление <b>{formatGain(meter?.gainDb ?? 0)}</b>
+                  усиление <b>{meter?.gainText ?? formatGain(0)}</b>
                 </span>
               </>
             )}
           </span>
         </div>
-        <div className={`mic-meter${meter?.speech ? " is-speech" : ""}`} role="meter" aria-label="Уровень микрофона после обработки" aria-valuemin={-75} aria-valuemax={-5} aria-valuenow={Math.round(meter?.db ?? -75)}>
+        <div className={`mic-meter${meter?.speech ? " is-speech" : ""}`} role="meter" aria-label="Уровень микрофона после обработки" aria-valuemin={-75} aria-valuemax={-5} aria-valuenow={meter?.ariaNow ?? -75}>
           <span className="mic-meter-target" style={{ left: `${meterFraction(-20) * 100}%` }} title="Где должна быть речь" />
           <motion.span className="mic-meter-fill" style={{ scaleX: shownLevel }} />
           <motion.span className="mic-meter-floor" style={{ left: floorLeft }} title="Шум комнаты">
