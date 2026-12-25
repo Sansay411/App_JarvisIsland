@@ -186,23 +186,23 @@ export function ActivityDeck() {
             </span>
           </span>
         )}
-        <span className="streak-legend" aria-hidden="true">
-          {st?.error ? (
+        {st?.error ? (
+          <span className="streak-legend">
             <button type="button" className="streak-retry" title={st.error} onClick={() => void load(true)}>
               Повторить
             </button>
-          ) : (
-            <>
-              меньше
-              <i className="streak-cell l0" />
-              <i className="streak-cell l1" />
-              <i className="streak-cell l2" />
-              <i className="streak-cell l3" />
-              <i className="streak-cell l4" />
-              больше
-            </>
-          )}
-        </span>
+          </span>
+        ) : (
+          <span className="streak-legend" aria-hidden="true">
+            меньше
+            <i className="streak-cell l0" />
+            <i className="streak-cell l1" />
+            <i className="streak-cell l2" />
+            <i className="streak-cell l3" />
+            <i className="streak-cell l4" />
+            больше
+          </span>
+        )}
       </footer>
     </div>
   );

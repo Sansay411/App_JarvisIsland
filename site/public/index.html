@@ -103,7 +103,7 @@
     <p class="kicker" data-i18n="tour.kicker">Остров</p>
     <h2 data-i18n="tour.title">Один остров. Всё под рукой.</h2>
     <p class="lead lead-left" data-i18n="tour.lead">Наведите курсор, и остров раскроется: музыка с календарём, фокус, рост, полка и звук. Это настоящие экраны приложения.</p>
-    <div class="screen screen-xl tilt" id="tourScreen">
+    <div class="screen screen-xl tilt" id="tourScreen" role="tabpanel" aria-labelledby="tab-voice">
       <img class="shot is-on" data-tab="voice" style="--w:663" src="/img/ui/island-tts.webp" width="1988" height="726" alt="Озвучка ответа на острове" data-i18n-alt="tour.voice.alt">
       <img class="shot" data-tab="nook" style="--w:663" src="/img/ui/island-nook-events.webp" width="1988" height="642" loading="lazy" alt="Обзор: плеер и календарь" data-i18n-alt="tour.nook.alt">
       <img class="shot" data-tab="focus" style="--w:663" src="/img/ui/island-focus-cal.webp" width="1988" height="954" loading="lazy" alt="Фокус по блоку календаря" data-i18n-alt="tour.focus.alt">
@@ -113,14 +113,14 @@
       <img class="shot" data-tab="files" style="--w:516" src="/img/ui/island-files.webp" width="1548" height="561" loading="lazy" alt="Что сделать с файлом" data-i18n-alt="tour.files.alt">
       <img class="screen-art" src="/img/mic.webp" width="640" height="640" loading="lazy" alt="">
     </div>
-    <div class="tabs" role="tablist">
-      <button type="button" class="on" data-tab="voice" data-i18n="tour.voice">Голос</button>
-      <button type="button" data-tab="nook" data-i18n="tour.nook">Обзор</button>
-      <button type="button" data-tab="focus" data-i18n="tour.focus">Фокус</button>
-      <button type="button" data-tab="growth" data-i18n="tour.growth">Рост</button>
-      <button type="button" data-tab="tray" data-i18n="tour.tray">Полка</button>
-      <button type="button" data-tab="sound" data-i18n="tour.sound">Звук</button>
-      <button type="button" data-tab="files" data-i18n="tour.files">Файлы</button>
+    <div class="tabs" role="tablist" aria-label="Экраны острова">
+      <button type="button" id="tab-voice" role="tab" aria-selected="true" aria-controls="tourScreen" tabindex="0" class="on" data-tab="voice" data-i18n="tour.voice">Голос</button>
+      <button type="button" id="tab-nook" role="tab" aria-selected="false" aria-controls="tourScreen" tabindex="-1" data-tab="nook" data-i18n="tour.nook">Обзор</button>
+      <button type="button" id="tab-focus" role="tab" aria-selected="false" aria-controls="tourScreen" tabindex="-1" data-tab="focus" data-i18n="tour.focus">Фокус</button>
+      <button type="button" id="tab-growth" role="tab" aria-selected="false" aria-controls="tourScreen" tabindex="-1" data-tab="growth" data-i18n="tour.growth">Рост</button>
+      <button type="button" id="tab-tray" role="tab" aria-selected="false" aria-controls="tourScreen" tabindex="-1" data-tab="tray" data-i18n="tour.tray">Полка</button>
+      <button type="button" id="tab-sound" role="tab" aria-selected="false" aria-controls="tourScreen" tabindex="-1" data-tab="sound" data-i18n="tour.sound">Звук</button>
+      <button type="button" id="tab-files" role="tab" aria-selected="false" aria-controls="tourScreen" tabindex="-1" data-tab="files" data-i18n="tour.files">Файлы</button>
     </div>
   </section>
 
@@ -285,11 +285,11 @@
   <section class="section" id="pricing">
     <p class="kicker" data-i18n="price.kicker">Цены</p>
     <h2 data-i18n="price.title">Бесплатно навсегда. Pro, когда хочется больше.</h2>
-    <div class="period" role="tablist">
-      <button type="button" class="on" data-period="monthly" data-i18n="price.monthly">Помесячно</button>
-      <button type="button" data-period="yearly"><span data-i18n="price.yearly">За год</span> <em data-i18n="price.save">-30%</em></button>
+    <div class="period" role="tablist" aria-label="Период оплаты">
+      <button type="button" id="period-monthly" role="tab" aria-selected="true" aria-controls="pricingPlans" tabindex="0" class="on" data-period="monthly" data-i18n="price.monthly">Помесячно</button>
+      <button type="button" id="period-yearly" role="tab" aria-selected="false" aria-controls="pricingPlans" tabindex="-1" data-period="yearly"><span data-i18n="price.yearly">За год</span> <em data-i18n="price.save">-30%</em></button>
     </div>
-    <div class="plans">
+    <div class="plans" id="pricingPlans" role="tabpanel" aria-labelledby="period-monthly">
       <article class="plan tilt">
         <img class="plan-art" src="/img/app.webp" width="1100" height="1100" loading="lazy" alt="">
         <h3>Free</h3>

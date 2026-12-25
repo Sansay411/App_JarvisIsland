@@ -23,6 +23,7 @@ import {
   type MicTestResult,
 } from "../settings/micLevels";
 import { Icon } from "../ui/Icon";
+import { RadioGroup, RadioItem } from "../ui/RadioGroup";
 import {
   DEFAULT_SPEECH_DOWNLOAD_BYTES,
   STEP_LABELS,
@@ -878,55 +879,60 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
 
                 <div className="w-field-row">
                   <span className="w-label">Обращение</span>
-                  <div className="w-seg" role="radiogroup" aria-label="Обращение">
+                  <RadioGroup
+                    className="w-seg"
+                    label="Обращение"
+                    value={answers.address}
+                    options={["ty", "vy"] as const}
+                    onChange={(id) => {
+                      setAnswers((a) => ({ ...a, address: id }));
+                      pulseHappy();
+                    }}
+                  >
                     {(
                       [
                         { id: "ty", label: "На «ты»" },
                         { id: "vy", label: "На «вы»" },
                       ] as const
                     ).map((opt) => (
-                      <button
+                      <RadioItem
                         key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={answers.address === opt.id}
+                        value={opt.id}
                         className={`w-seg-btn${answers.address === opt.id ? " is-on" : ""}`}
-                        onClick={() => {
-                          markVisited(0);
-                          setAnswers((a) => ({ ...a, address: opt.id }));
-                          pulseHappy();
-                        }}
                       >
                         {opt.label}
-                      </button>
+                      </RadioItem>
                     ))}
-                  </div>
+                  </RadioGroup>
                 </div>
 
                 <div className="w-field-col">
                   <span className="w-label">Манера общения</span>
-                  <div className="w-style-grid" role="radiogroup" aria-label="Манера общения">
+                  <RadioGroup
+                    className="w-style-grid"
+                    label="Манера общения"
+                    value={answers.style}
+                    options={STYLE_OPTIONS.map((o) => o.id)}
+                    onChange={(id) => {
+                      markVisited(0);
+                      setAnswers((a) => ({ ...a, style: id }));
+                      pulseHappy(id === "witty" ? "wink" : undefined);
+                    }}
+                  >
                     {STYLE_OPTIONS.map((opt) => {
                       const on = answers.style === opt.id;
                       return (
-                        <button
+                        <RadioItem
                           key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={on}
+                          value={opt.id}
                           className={`w-style-card${on ? " is-on" : ""}`}
-                          onClick={() => {
-                            markVisited(0);
-                            setAnswers((a) => ({ ...a, style: opt.id }));
-                            pulseHappy(opt.id === "witty" ? "wink" : undefined);
-                          }}
                         >
                           <span className="w-style-title">{opt.label}</span>
                           <span className="w-style-hint">{opt.hint}</span>
-                        </button>
+                        </RadioItem>
                       );
                     })}
-                  </div>
+                  </RadioGroup>
                 </div>
               </div>
             )}

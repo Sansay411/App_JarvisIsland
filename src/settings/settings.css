@@ -2635,6 +2635,7 @@ details.more[open] {
   border-radius: 8px;
   text-align: left;
   color: var(--text-1);
+  cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
 .model-opt:hover {

@@ -301,13 +301,39 @@ function renderPrice() {
   $$(".period em").forEach((e) => (e.textContent = `-${save}%`));
 }
 
-for (const b of $$("[data-period]")) {
-  b.addEventListener("click", () => {
-    period = b.dataset.period;
-    $$("[data-period]").forEach((x) => x.classList.toggle("on", x === b));
-    renderPrice();
+function bindTablistKeys(tabButtons, onSelect) {
+  tabButtons.forEach((btn, idx) => {
+    btn.addEventListener("keydown", (e) => {
+      let next = -1;
+      if (e.key === "ArrowRight") next = (idx + 1) % tabButtons.length;
+      else if (e.key === "ArrowLeft") next = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = tabButtons.length - 1;
+      else return;
+      e.preventDefault();
+      onSelect(next);
+      tabButtons[next].focus();
+    });
   });
 }
+
+const periodTabs = $$("[data-period]");
+const pricingPlans = $("#pricingPlans");
+function selectPeriod(idx) {
+  const b = periodTabs[idx];
+  if (!b) return;
+  period = b.dataset.period;
+  periodTabs.forEach((x) => {
+    const active = x === b;
+    x.classList.toggle("on", active);
+    x.setAttribute("aria-selected", active ? "true" : "false");
+    x.tabIndex = active ? 0 : -1;
+  });
+  if (pricingPlans && b.id) pricingPlans.setAttribute("aria-labelledby", b.id);
+  renderPrice();
+}
+periodTabs.forEach((b, i) => b.addEventListener("click", () => selectPeriod(i)));
+bindTablistKeys(periodTabs, selectPeriod);
 
 /* ---------------- checkout or waitlist ---------------- */
 
@@ -384,6 +410,7 @@ for (const d of $$("dialog")) {
 /* ---------------- the island tour and cycling screens ---------------- */
 
 const TAB_MS = 3800;
+const tourScreen = $("#tourScreen");
 const tourShots = $$("#tourScreen .shot");
 const tabs = $$(".tabs button");
 const tabsWrap = $(".tabs");
@@ -392,20 +419,27 @@ let tourTimer = 0;
 let tourVisible = false;
 function showTab(i, user) {
   tourAt = (i + tabs.length) % tabs.length;
-  const id = tabs[tourAt].dataset.tab;
-  tabs.forEach((t) => t.classList.toggle("on", t.dataset.tab === id));
+  const activeTab = tabs[tourAt];
+  const id = activeTab.dataset.tab;
+  tabs.forEach((t) => {
+    const selected = t.dataset.tab === id;
+    t.classList.toggle("on", selected);
+    t.setAttribute("aria-selected", selected ? "true" : "false");
+    t.tabIndex = selected ? 0 : -1;
+  });
+  if (tourScreen && activeTab.id) tourScreen.setAttribute("aria-labelledby", activeTab.id);
   tourShots.forEach((s) => s.classList.toggle("is-on", s.dataset.tab === id));
   // Restart the progress bar on the active tab.
-  const on = tabs[tourAt];
-  on.classList.remove("on");
-  void on.offsetWidth;
-  on.classList.add("on");
+  activeTab.classList.remove("on");
+  void activeTab.offsetWidth;
+  activeTab.classList.add("on");
   clearTimeout(tourTimer);
   tourTimer = 0;
   if (!motionPaused) tourTimer = setTimeout(() => showTab(tourAt + 1), user ? TAB_MS * 2 : TAB_MS);
   tabsWrap.style.setProperty("--tab-ms", `${user ? TAB_MS * 2 : TAB_MS}ms`);
 }
 tabs.forEach((t, i) => t.addEventListener("click", () => showTab(i, true)));
+bindTablistKeys(tabs, (i) => showTab(i, true));
 
 const cycleScreens = $$("[data-cycle]").map((screen) => ({
   shots: $$(".shot", screen),
