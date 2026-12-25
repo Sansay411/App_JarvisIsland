@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Row } from "./controls";
+import type { SaveMode } from "./autoSave";
 import { isLoopbackEndpoint, type AssistantMode } from "./settingsMode";
 import {
   buildProbeBadges,
@@ -53,14 +54,14 @@ function FallbackRows({
 }: {
   provider: ProviderDraft;
   presets: ProviderPreset[];
-  onChange: (next: FallbackModel[]) => void;
+  onChange: (next: FallbackModel[], mode?: SaveMode) => void;
 }) {
   const list = provider.fallbacks ?? [];
   const options = presets.filter((p) => BACKUP_PRESETS.includes(p.id) || p.id === provider.preset);
   const rows = [...list.slice(0, 2), ...(list.length < 2 ? [{ preset: "", model: "" }] : [])];
-  const update = (i: number, patch: Partial<FallbackModel>) => {
+  const update = (i: number, patch: Partial<FallbackModel>, mode: SaveMode = "immediate") => {
     const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r)).filter((r) => r.preset);
-    onChange(next);
+    onChange(next, mode);
   };
   return (
     <>
@@ -100,7 +101,7 @@ function FallbackRows({
                   placeholder={p?.defaultModel || "модель"}
                   spellCheck={false}
                   list={row.preset === "gemini" ? "gemini-models" : undefined}
-                  onChange={(e) => update(i, { model: e.target.value })}
+                  onChange={(e) => update(i, { model: e.target.value }, "debounced")}
                 />
               )}
             </div>
@@ -231,7 +232,7 @@ function ModelCombobox({
   placeholder: string;
   models: ModelOption[];
   loading: boolean;
-  onChange: (next: string) => void;
+  onChange: (next: string, mode?: SaveMode) => void;
   onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -276,7 +277,7 @@ function ModelCombobox({
             }
           }}
           onChange={(e) => {
-            onChange(e.target.value);
+            onChange(e.target.value, "debounced");
             setShowAll(false);
             setActiveIdx(-1);
             if (models.length > 0) setOpen(true);
@@ -299,7 +300,7 @@ function ModelCombobox({
               e.preventDefault();
               const picked = visible[activeIdx];
               if (picked) {
-                onChange(picked.id);
+                onChange(picked.id, "immediate");
                 setOpen(false);
               }
             }
@@ -345,7 +346,7 @@ function ModelCombobox({
                   title={m.reason ?? undefined}
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => {
-                    onChange(m.id);
+                    onChange(m.id, "immediate");
                     setOpen(false);
                   }}
                 >
@@ -384,7 +385,7 @@ export function ModelSection({
   hasLlmKey: boolean;
   llmKeyMatchesOrigin?: boolean;
   busy: boolean;
-  onPatchProvider: (patch: Partial<ProviderDraft>) => void;
+  onPatchProvider: (patch: Partial<ProviderDraft>, mode?: SaveMode) => void;
   onTest: () => void;
   onUseOfflineModel?: (model: string) => void;
   renderKeyField: (baseUrl: string) => ReactNode;
@@ -679,7 +680,7 @@ export function ModelSection({
         value={provider.baseUrl}
         placeholder={preset.baseUrl || "http://localhost:8080/v1"}
         spellCheck={false}
-        onChange={(e) => onPatchProvider({ baseUrl: e.target.value })}
+        onChange={(e) => onPatchProvider({ baseUrl: e.target.value }, "debounced")}
       />
     </Row>
   );
@@ -710,7 +711,7 @@ export function ModelSection({
             placeholder="Выберите или введите модель"
             models={modelsList?.models ?? []}
             loading={modelsLoading}
-            onChange={(m) => onPatchProvider({ model: m })}
+            onChange={(m, mode) => onPatchProvider({ model: m }, mode ?? "debounced")}
             onRefresh={() => void fetchModels()}
           />
           {modelsError && (
@@ -726,7 +727,7 @@ export function ModelSection({
             value={provider.model}
             spellCheck={false}
             list={preset.id === "gemini" ? "gemini-models" : undefined}
-            onChange={(e) => onPatchProvider({ model: e.target.value })}
+            onChange={(e) => onPatchProvider({ model: e.target.value }, "debounced")}
           />
         </>
       )}
@@ -741,7 +742,7 @@ export function ModelSection({
           value={provider.visionModel}
           placeholder="Например qwen2.5vl:7b"
           spellCheck={false}
-          onChange={(e) => onPatchProvider({ visionModel: e.target.value })}
+          onChange={(e) => onPatchProvider({ visionModel: e.target.value }, "debounced")}
         />
         {visionModels.length > 0 && (
           <div className="vision-chips">
@@ -914,7 +915,7 @@ export function ModelSection({
         {preset.id === "auto" ? (
           <p className="probe-key-hint">Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.</p>
         ) : !cloud && provider.mode !== "local" ? (
-          <FallbackRows provider={provider} presets={presets} onChange={(fallbacks) => onPatchProvider({ fallbacks })} />
+          <FallbackRows provider={provider} presets={presets} onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)} />
         ) : null}
         <datalist id="gemini-models">
           {GEMINI_MODELS.map((m) => (

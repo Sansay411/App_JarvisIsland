@@ -5,10 +5,12 @@
 // store through `secret_set`; the UI only ever learns whether a key exists.
 
 import { AnimatePresence, MotionConfig, motion, useMotionValue, useSpring, type MotionValue } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { errorMessage } from "../lib/ipc";
+import { SettingsAutoSaver, reconcileExternalSettings, type AutoSaveSnapshot, type SaveMode } from "./autoSave";
 import { LOCAL_TTS_ID, offlineVoiceAfterPackDownload, offlineVoiceDownloadCompleted } from "./offlineVoice";
 import { apiOrigin, chooseMode, LOCAL_AUTO_VOICE, MODE_HINTS, MODES, presetsForMode, selectOfflineOllamaProvider, type AssistantMode } from "./settingsMode";
 import { filterSections, parseSectionParam, resolveInitialSection, type Section } from "./settingsNavigation";
@@ -27,7 +29,7 @@ import { Eyes, type EyeMood, type SkinId } from "../island/Eyes";
 import { DEFAULT_SKIN, normalizeSkin, skinCssVars } from "../island/skins/types";
 import "./settings.css";
 import { TitleBar } from "./TitleBar";
-import { ClampedNumberInput, Group, ListTextarea, Row, Segmented, Switch } from "./controls";
+import { ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Segmented, Switch } from "./controls";
 import { McpSection } from "./McpSection";
 import { SkillsSection } from "./SkillsSection";
 import { LessonsSection } from "./LessonsSection";
@@ -201,8 +203,8 @@ interface TaskRecord {
 export type { Section };
 type Tone = "ok" | "error" | "info";
 
-const OFFLINE_MODEL_NEEDS_PACK = "Модель выбрана. Сохраните настройки и скачайте пакет в разделе «Голос».";
-const OFFLINE_MODEL_PACK_READY = "Голосовой пакет готов. Нажмите «Сохранить» внизу.";
+const OFFLINE_MODEL_NEEDS_PACK = "Модель выбрана. Скачайте голосовой пакет в разделе «Голос».";
+const OFFLINE_MODEL_PACK_READY = "Голосовой пакет готов.";
 const CLOUD_TTS_ID = /^(edge|yandex|eleven|azure|gemini):/;
 
 const FALLBACK_SETTINGS_VIEW: SettingsView = {
@@ -772,9 +774,11 @@ function KeyField({
           <button className="btn" onClick={() => setEditing(true)}>
             Заменить
           </button>
-          <button className="btn btn-danger" onClick={() => void clear()}>
-            Удалить
-          </button>
+          <ConfirmButton
+            label="Удалить"
+            confirmLabel="Удалить?"
+            onConfirm={clear}
+          />
         </div>
       )}
     </Row>
@@ -1008,14 +1012,12 @@ function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string
               <button type="button" className="btn" onClick={() => startEdit(r)} title="Изменить">
                 Изменить
               </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => void handleRemove(r.id, r.title)}
+              <ConfirmButton
+                label="Удалить"
+                confirmLabel="Удалить?"
                 title="Удалить"
-              >
-                Удалить
-              </button>
+                onConfirm={() => handleRemove(r.id, r.title)}
+              />
             </div>
           </div>
         ))}
@@ -1116,6 +1118,7 @@ export default function SettingsApp({
   const [navQuery, setNavQuery] = useState("");
   const filteredSections = useMemo(() => filterSections(SECTIONS, navQuery), [navQuery]);
   const [status, setStatus] = useState<{ tone: Tone; text: string } | null>(null);
+  const [autoSave, setAutoSave] = useState<AutoSaveSnapshot>({ state: "idle", error: null });
   const [busy, setBusy] = useState(false);
   const [happy, setHappy] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -1132,10 +1135,10 @@ export default function SettingsApp({
   const { models, progress, offlinePackActive, offlinePackDoneIds, offlineVoiceCompletion, download, downloadOfflinePack } = useModels(qaSpeechModels);
   const handledOfflineVoiceCompletion = useRef(0);
   const statusTimer = useRef<number | undefined>(undefined);
+  const happyTimer = useRef<number | undefined>(undefined);
   const demoTimer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [confirmClipsClear, setConfirmClipsClear] = useState(false);
-  const [confirmHistoryClear, setConfirmHistoryClear] = useState(false);
+  const closingRef = useRef(false);
 
   const prevInitialSection = useRef(initialSection);
   useEffect(() => {
@@ -1146,13 +1149,12 @@ export default function SettingsApp({
   }, [initialSection]);
 
   useEffect(() => {
-    setConfirmClipsClear(false);
-    setConfirmHistoryClear(false);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [section]);
 
   useEffect(() => () => {
     window.clearTimeout(statusTimer.current);
+    window.clearTimeout(happyTimer.current);
     window.clearTimeout(demoTimer.current);
   }, []);
 
@@ -1173,6 +1175,7 @@ export default function SettingsApp({
       }
       setView(norm);
       setDraft(structuredClone(norm.settings));
+      autoSaverRef.current?.markCommitted(norm.settings);
       return;
     }
     try {
@@ -1180,12 +1183,14 @@ export default function SettingsApp({
       const norm = normalizeSettingsView(v ?? FALLBACK_SETTINGS_VIEW);
       setView(norm);
       setDraft(structuredClone(norm.settings));
+      autoSaverRef.current?.markCommitted(norm.settings);
     } catch (e) {
       notify("error", `Не удалось загрузить настройки: ${errorMessage(e)}`);
       if (!latest.current.view) {
         const norm = normalizeSettingsView(FALLBACK_SETTINGS_VIEW);
         setView(norm);
         setDraft(structuredClone(norm.settings));
+        autoSaverRef.current?.markCommitted(norm.settings);
       }
     }
   };
@@ -1234,9 +1239,105 @@ export default function SettingsApp({
   }, []);
 
   // «Юмор на восемьдесят» or a Telegram/Google bind changes the settings while this
-  // window is open: take every clean top-level section and backend-owned metadata.
+  // window is open: reconcile backend updates without overwriting active typing.
   const latest = useRef<{ view: SettingsView | null; draft: Settings | null }>({ view: null, draft: null });
   latest.current = { view, draft };
+
+  const persistSettings = useCallback(async (snapshot: Settings) => {
+    if (hasTauri()) {
+      await invoke("settings_save", { settings: snapshot });
+      setView((cur) => (cur ? { ...cur, settings: structuredClone(snapshot) } : cur));
+      void invoke<string[]>("shortcut_problems").then(setShortcutProblems).catch(() => {});
+    } else {
+      setView((cur) => (cur ? { ...cur, settings: structuredClone(snapshot) } : cur));
+      usePrefs.getState().setSkin(snapshot.appearance.skin);
+    }
+  }, []);
+
+  const autoSaverRef = useRef<SettingsAutoSaver<Settings> | null>(null);
+  if (!autoSaverRef.current) {
+    autoSaverRef.current = new SettingsAutoSaver<Settings>({
+      persist: (snapshot) => persistSettings(snapshot),
+      formatError: errorMessage,
+      onStatusChange: (next) => setAutoSave(next),
+      onCommitted: () => {
+        setHappy(true);
+        window.clearTimeout(happyTimer.current);
+        happyTimer.current = window.setTimeout(() => setHappy(false), 1600);
+      },
+    });
+  }
+
+  useEffect(() => () => {
+    autoSaverRef.current?.dispose();
+  }, []);
+
+  const flushPendingSave = useCallback(() => autoSaverRef.current?.flush() ?? Promise.resolve(true), []);
+  const retrySave = useCallback(() => autoSaverRef.current?.retry() ?? Promise.resolve(false), []);
+
+  const handleClose = useCallback(async () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    try {
+      await flushPendingSave();
+    } finally {
+      if (hasTauri()) {
+        try {
+          await getCurrentWindow().close();
+        } catch {
+          /* ignore in browser preview */
+        }
+      }
+      closingRef.current = false;
+    }
+  }, [flushPendingSave]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      if (autoSaverRef.current?.hasPendingOrInFlight()) {
+        void flushPendingSave();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+
+    if (!hasTauri()) {
+      return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    }
+
+    let unlisten: (() => void) | undefined;
+    try {
+      const win = getCurrentWindow();
+      void win
+        .onCloseRequested(async (event) => {
+          if (closingRef.current) return;
+          if (!autoSaverRef.current?.hasPendingOrInFlight()) return;
+          event.preventDefault();
+          closingRef.current = true;
+          try {
+            await flushPendingSave();
+          } finally {
+            try {
+              await win.close();
+            } catch {
+              /* ignore */
+            }
+            closingRef.current = false;
+          }
+        })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      /* ignore in browser preview */
+    }
+
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      unlisten?.();
+    };
+  }, [flushPendingSave]);
+
   useEffect(() => {
     if (!hasTauri()) return;
     const offSettings = listen("settings:changed", () => {
@@ -1244,23 +1345,25 @@ export default function SettingsApp({
         .then((v) => {
           const norm = normalizeSettingsView(v);
           const { view: old, draft: cur } = latest.current;
+          const saver = autoSaverRef.current;
+          const active = document.activeElement;
+          const hasFocusedInput =
+            active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+          const prevCommitted = saver?.getLastCommitted() ?? old?.settings ?? null;
+
           setView(norm);
-          if (!old || !cur || JSON.stringify(old.settings) === JSON.stringify(cur)) {
-            setDraft(structuredClone(norm.settings));
-            return;
+          if (!saver?.isBusy()) {
+            saver?.markCommitted(norm.settings);
           }
-          const next = structuredClone(cur);
-          const keys = Object.keys(norm.settings) as Array<keyof Settings>;
-          for (const k of keys) {
-            if (JSON.stringify(old.settings[k]) === JSON.stringify(cur[k])) {
-              (next as unknown as Record<string, unknown>)[k] = structuredClone(norm.settings[k]);
-            }
+
+          const { nextDraft, changed } = reconcileExternalSettings(prevCommitted, norm.settings, cur, {
+            hasLocalPending: saver?.isBusy() ?? false,
+            hasFocusedInput,
+          });
+          if (changed) {
+            latest.current = { ...latest.current, draft: nextDraft };
+            setDraft(nextDraft);
           }
-          next.planner.googleClientId = norm.settings.planner.googleClientId;
-          next.telegram.chatId = norm.settings.telegram.chatId;
-          next.telegram.botUsername = norm.settings.telegram.botUsername;
-          next.onboarding = structuredClone(norm.settings.onboarding);
-          setDraft(next);
         })
         .catch(() => {});
     });
@@ -1301,8 +1404,14 @@ export default function SettingsApp({
 
   const [demoMood, setDemoMood] = useState<EyeMood | null>(null);
   const [demoActivity, setDemoActivity] = useState<Activity | null>(null);
-  const dirty = useMemo(() => JSON.stringify(view?.settings) !== JSON.stringify(draft), [view, draft]);
-  const set = useCallback((patch: (s: Settings) => Settings) => setDraft((d) => (d ? patch(structuredClone(d)) : d)), []);
+  const set = useCallback((patch: (s: Settings) => Settings, mode: SaveMode = "immediate") => {
+    const cur = latest.current.draft;
+    if (!cur) return;
+    const next = patch(structuredClone(cur));
+    latest.current = { ...latest.current, draft: next };
+    setDraft(next);
+    autoSaverRef.current?.schedule(next, mode);
+  }, []);
   const offlineVoiceAssets = models.filter((m) => m.id === "gigaam-v4" || m.id === "silero-vad" || m.id === "supertonic-3");
   const offlineVoiceReady = offlineVoiceAssets.length === 3 && offlineVoiceAssets.every((m) => m.installed || offlinePackDoneIds.includes(m.id));
   const offlineVoiceSize = offlineVoiceAssets.filter((m) => !m.installed && !offlinePackDoneIds.includes(m.id)).reduce((sum, m) => sum + m.size, 0);
@@ -1336,14 +1445,15 @@ export default function SettingsApp({
       }));
       notify(
         offlineVoiceReady ? "ok" : "info",
-        offlineVoiceReady ? "Офлайн-модель выбрана. Нажмите «Сохранить» внизу." : OFFLINE_MODEL_NEEDS_PACK,
+        offlineVoiceReady ? "Офлайн-модель выбрана." : OFFLINE_MODEL_NEEDS_PACK,
       );
     },
     [notify, offlineVoiceReady, set, ttsVoices],
   );
 
   const patchProvider = useCallback(
-    (patch: Partial<Settings["provider"]>) => set((current) => ({ ...current, provider: { ...current.provider, ...patch } })),
+    (patch: Partial<Settings["provider"]>, mode: SaveMode = "immediate") =>
+      set((current) => ({ ...current, provider: { ...current.provider, ...patch } }), mode),
     [set],
   );
 
@@ -1359,13 +1469,13 @@ export default function SettingsApp({
     // the completion pending until Supertonic is visible there.
     if (!supertonicVoice) return;
     handledOfflineVoiceCompletion.current = offlineVoiceCompletion;
-    setDraft((d) => {
-      if (!d) return d;
-      const nextVoice = offlineVoiceAfterPackDownload(d.provider.model, d.voice.ttsVoice, supertonicVoice);
-      if (nextVoice === d.voice.ttsVoice) return d;
-      return { ...d, voice: { ...d.voice, ttsVoice: nextVoice } };
-    });
-  }, [offlineVoiceCompletion, ttsVoices]);
+    const cur = latest.current.draft;
+    if (!cur) return;
+    const nextVoice = offlineVoiceAfterPackDownload(cur.provider.model, cur.voice.ttsVoice, supertonicVoice);
+    if (nextVoice !== cur.voice.ttsVoice) {
+      set((d) => ({ ...d, voice: { ...d.voice, ttsVoice: nextVoice } }), "immediate");
+    }
+  }, [offlineVoiceCompletion, set, ttsVoices]);
 
   if (!view || !draft) return <div className="settings-loading" />;
 
@@ -1405,24 +1515,6 @@ export default function SettingsApp({
     }, 3200);
   };
 
-  const save = async () => {
-    try {
-      if (hasTauri()) {
-        await invoke("settings_save", { settings: draft });
-        await load();
-        setShortcutProblems(await invoke<string[]>("shortcut_problems").catch(() => []));
-      } else {
-        setView({ ...view, settings: structuredClone(draft) });
-        usePrefs.getState().setSkin(draft.appearance.skin);
-      }
-      notify("ok", "Сохранено");
-      setHappy(true);
-      window.setTimeout(() => setHappy(false), 1600);
-    } catch (e) {
-      notify("error", errorMessage(e));
-    }
-  };
-
   const useCloudVoice = (id: string) => set((s) => ({ ...s, voice: { ...s.voice, ttsVoice: id } }));
 
   const test = async () => {
@@ -1441,12 +1533,21 @@ export default function SettingsApp({
   };
 
   const toggleFullControlLive = async (enabled: boolean) => {
-    set((s) => ({ ...s, agent: { ...s.agent, fullControl: enabled } }));
+    const applyLocal = (val: boolean) => {
+      const cur = latest.current.draft;
+      if (!cur) return;
+      const next = { ...cur, agent: { ...cur.agent, fullControl: val } };
+      latest.current = { ...latest.current, draft: next };
+      setDraft(next);
+    };
+    applyLocal(enabled);
     try {
       await workspaceIpc.agent.setFullControl(enabled);
+      setView((cur) => (cur ? { ...cur, settings: { ...cur.settings, agent: { ...cur.settings.agent, fullControl: enabled } } } : cur));
+      autoSaverRef.current?.patchPending((s) => ({ ...s, agent: { ...s.agent, fullControl: enabled } }));
       notify("ok", enabled ? "Автопилот включён" : "Автопилот выключен");
     } catch (e) {
-      set((s) => ({ ...s, agent: { ...s.agent, fullControl: !enabled } }));
+      applyLocal(!enabled);
       notify("error", errorMessage(e));
     }
   };
@@ -1468,7 +1569,7 @@ export default function SettingsApp({
   return (
     <MotionConfig reducedMotion={draft.reduceMotion ? "always" : "user"}>
       <div className="settings" data-motion={draft.reduceMotion ? "reduce" : undefined} data-skin={draft.appearance.skin} style={skinCssVars(draft.appearance.skin)}>
-      <TitleBar />
+      <TitleBar onClose={() => void handleClose()} />
       <aside className="rail">
         <Face
           mood={mood}
@@ -1536,7 +1637,18 @@ export default function SettingsApp({
       </aside>
 
       <main className="page">
-        <div className="page-scroll" ref={scrollRef}>
+        <div
+          className="page-scroll"
+          ref={scrollRef}
+          onBlur={(e) => {
+            if (
+              (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) &&
+              autoSaverRef.current?.hasPendingOrInFlight()
+            ) {
+              void flushPendingSave();
+            }
+          }}
+        >
           <header className="page-head" key={section}>
             <h1>{current.label}</h1>
             <p className="says">{current.hint}</p>
@@ -1591,7 +1703,7 @@ export default function SettingsApp({
                     value={draft.persona.userName}
                     placeholder="Имя"
                     spellCheck={false}
-                    onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, userName: e.target.value } }))}
+                    onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, userName: e.target.value } }), "debounced")}
                   />
                 </Row>
                 <Row label="Обращение">
@@ -1651,7 +1763,7 @@ export default function SettingsApp({
                       step={5}
                       value={draft.persona.humor}
                       aria-label="Уровень юмора"
-                      onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, humor: Number(e.target.value) } }))}
+                      onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, humor: Number(e.target.value) } }), "debounced")}
                     />
                     <span className="slider-readout mono">{draft.persona.humor}%</span>
                   </div>
@@ -1786,7 +1898,7 @@ export default function SettingsApp({
                 </div>
 
                 <div className="tts-bench-box">
-                  <Row label="Другие голоса" hint={view.settings.provider.mode === "local" && mode !== "local" ? "Чтобы проверить облачную озвучку, сначала сохраните новый режим." : "Скачанные и подключённые голоса."}>
+                  <Row label="Другие голоса" hint={view.settings.provider.mode === "local" && mode !== "local" ? "Применяю новый режим…" : "Скачанные и подключённые голоса."}>
                     <select
                       aria-label="Другие голоса"
                       value={voiceChoices.some((v) => v.id === draft.voice.ttsVoice) ? draft.voice.ttsVoice : ""}
@@ -1851,7 +1963,7 @@ export default function SettingsApp({
                 <Row label="Голосовые модели" hint="GigaAM и Silero VAD нужны, чтобы слышать вас. Supertonic отвечает голосом без сети.">
                   <span>{offlineVoiceAssets.length === 0 ? "Статус недоступен" : offlineVoiceReady ? "Пакет скачан" : "Пакет скачан не полностью"}</span>
                 </Row>
-                <p className="note">Изменения применяются после «Сохранить». При смене режима, устройств или параметров Gemini Live текущий разговор перезапускается.</p>
+                <p className="note">Изменения сохраняются автоматически. При смене режима, устройств или параметров Gemini Live текущий разговор перезапускается.</p>
               </Group>
 
               <Group title="Речь">
@@ -1880,7 +1992,7 @@ export default function SettingsApp({
                       value={shownRate}
                       disabled={draft.voice.ttsVoice.startsWith("gemini:")}
                       aria-label="Скорость речи"
-                      onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, ttsRate: Number(e.target.value) } }))}
+                      onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, ttsRate: Number(e.target.value) } }), "debounced")}
                     />
                     <span className="slider-readout mono">{draft.voice.ttsVoice.startsWith("gemini:") ? "Gemini задаёт сам" : `${shownRate.toFixed(2).replace(".", ",")}×`}</span>
                   </div>
@@ -2143,7 +2255,7 @@ export default function SettingsApp({
                     </button>
                   </div>
                 </Row>
-                <Row label="Вывод звука" hint="Для проверки нового устройства сначала сохраните настройки.">
+                <Row label="Вывод звука" hint="Новое устройство применяется автоматически.">
                   <select
                     value={draft.voice.outputDevice}
                     onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, outputDevice: e.target.value } }))}
@@ -2168,7 +2280,7 @@ export default function SettingsApp({
                   micGainDb: draft.voice.micGainDb,
                   noiseSuppression: draft.voice.noiseSuppression,
                 }}
-                onChange={(patch) => set((s) => ({ ...s, voice: { ...s.voice, ...patch } }))}
+                onChange={(patch, mode) => set((s) => ({ ...s, voice: { ...s.voice, ...patch } }), mode)}
               />
             </>
           )}
@@ -2283,7 +2395,7 @@ export default function SettingsApp({
                     values={draft.agent.projectRoots}
                     separator={"\n"}
                     spellCheck={false}
-                    onChange={(projectRoots) => set((s) => ({ ...s, agent: { ...s.agent, projectRoots } }))}
+                    onChange={(projectRoots) => set((s) => ({ ...s, agent: { ...s.agent, projectRoots } }), "debounced")}
                   />
                 </Row>
               </Group>
@@ -2368,7 +2480,7 @@ export default function SettingsApp({
                       className="mono narrow-wide"
                       value={draft.shortcuts.workspace}
                       spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, workspace: e.target.value } }))}
+                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, workspace: e.target.value } }), "debounced")}
                     />
                     <Keycaps value={draft.shortcuts.workspace} />
                   </div>
@@ -2379,7 +2491,7 @@ export default function SettingsApp({
                       className="mono narrow-wide"
                       value={draft.shortcuts.voice}
                       spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, voice: e.target.value } }))}
+                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, voice: e.target.value } }), "debounced")}
                     />
                     <Keycaps value={draft.shortcuts.voice} />
                   </div>
@@ -2390,7 +2502,7 @@ export default function SettingsApp({
                       className="mono narrow-wide"
                       value={draft.shortcuts.clipboard}
                       spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, clipboard: e.target.value } }))}
+                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, clipboard: e.target.value } }), "debounced")}
                     />
                     <Keycaps value={draft.shortcuts.clipboard} />
                   </div>
@@ -2401,7 +2513,7 @@ export default function SettingsApp({
                       className="mono narrow-wide"
                       value={draft.shortcuts.area}
                       spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, area: e.target.value } }))}
+                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, area: e.target.value } }), "debounced")}
                     />
                     <Keycaps value={draft.shortcuts.area} />
                   </div>
@@ -2482,7 +2594,7 @@ export default function SettingsApp({
                       set((s) => ({
                         ...s,
                         clipboard: { ...s.clipboard, ignoredApps },
-                      }))
+                      }), "debounced")
                     }
                   />
                 </Row>
@@ -2497,7 +2609,7 @@ export default function SettingsApp({
                       set((s) => ({
                         ...s,
                         clipboard: { ...s.clipboard, maxItems },
-                      }))
+                      }), "debounced")
                     }
                   />
                 </Row>
@@ -2512,38 +2624,27 @@ export default function SettingsApp({
                       set((s) => ({
                         ...s,
                         clipboard: { ...s.clipboard, keepDays },
-                      }))
+                      }), "debounced")
                     }
                   />
                 </Row>
                 <div className="actions">
-                  {confirmClipsClear ? (
-                    <span className="row-pair">
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => {
-                          setConfirmClipsClear(false);
-                          if (!hasTauri()) {
-                            notify("ok", "История буфера уже пуста");
-                            return;
-                          }
-                          void invoke<number>("clips_clear", { keepPinned: true })
-                            .then((n) => notify("ok", n ? `Из истории буфера удалено: ${n}` : "История буфера уже пуста"))
-                            .catch((e) => notify("error", errorMessage(e)));
-                        }}
-                      >
-                        Точно очистить
-                      </button>
-                      <button type="button" className="btn" onClick={() => setConfirmClipsClear(false)}>
-                        Отмена
-                      </button>
-                    </span>
-                  ) : (
-                    <button type="button" className="btn btn-danger" onClick={() => setConfirmClipsClear(true)}>
-                      Очистить историю буфера
-                    </button>
-                  )}
+                  <ConfirmButton
+                    label="Очистить историю буфера"
+                    confirmLabel="Точно очистить"
+                    onConfirm={async () => {
+                      if (!hasTauri()) {
+                        notify("ok", "История буфера уже пуста");
+                        return;
+                      }
+                      try {
+                        const n = await invoke<number>("clips_clear", { keepPinned: true });
+                        notify("ok", n ? `Из истории буфера удалено: ${n}` : "История буфера уже пуста");
+                      } catch (e) {
+                        notify("error", errorMessage(e));
+                      }
+                    }}
+                  />
                 </div>
               </Group>
             </>
@@ -2559,27 +2660,28 @@ export default function SettingsApp({
                     {memories.map((m) => (
                       <li key={m.id}>
                         <span>{m.text}</span>
-                        <button
-                          type="button"
-                          className="btn btn-danger"
-                          onClick={() => {
+                        <ConfirmButton
+                          label="Забыть"
+                          confirmLabel="Забыть?"
+                          onConfirm={async () => {
                             if (!hasTauri()) {
                               setMemories((prev) => prev.filter((x) => x.id !== m.id));
                               return;
                             }
-                            void invoke("memory_delete", { id: m.id })
-                              .then(() => invoke<Memory[]>("memories_list").then(setMemories))
-                              .catch((e) => notify("error", errorMessage(e)));
+                            try {
+                              await invoke("memory_delete", { id: m.id });
+                              setMemories(await invoke<Memory[]>("memories_list"));
+                            } catch (e) {
+                              notify("error", errorMessage(e));
+                            }
                           }}
-                        >
-                          Забыть
-                        </button>
+                        />
                       </li>
                     ))}
                   </ul>
                 )}
               </Group>
-              <BrainSection brain={draft.brain ?? { enabled: false, root: "" }} onChange={(brain) => set((s) => ({ ...s, brain }))} notify={notify} vy={vy} />
+              <BrainSection brain={draft.brain ?? { enabled: false, root: "" }} onChange={(brain, mode) => set((s) => ({ ...s, brain }), mode)} notify={notify} vy={vy} />
               <LessonsSection draft={draft} set={set} notify={notify} vy={vy} />
               <Group title="Последние задачи">
                 {tasks.length === 0 ? (
@@ -2603,37 +2705,24 @@ export default function SettingsApp({
                   </ul>
                 )}
                 <div className="actions">
-                  {confirmHistoryClear ? (
-                    <span className="row-pair">
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => {
-                          setConfirmHistoryClear(false);
-                          if (!hasTauri()) {
-                            setTasks([]);
-                            notify("ok", "История очищена");
-                            return;
-                          }
-                          void invoke("history_clear")
-                            .then(() => {
-                              setTasks([]);
-                              notify("ok", "История очищена");
-                            })
-                            .catch((e) => notify("error", errorMessage(e)));
-                        }}
-                      >
-                        Точно очистить
-                      </button>
-                      <button type="button" className="btn" onClick={() => setConfirmHistoryClear(false)}>
-                        Отмена
-                      </button>
-                    </span>
-                  ) : (
-                    <button type="button" className="btn btn-danger" onClick={() => setConfirmHistoryClear(true)}>
-                      Очистить историю
-                    </button>
-                  )}
+                  <ConfirmButton
+                    label="Очистить историю"
+                    confirmLabel="Точно очистить"
+                    onConfirm={async () => {
+                      if (!hasTauri()) {
+                        setTasks([]);
+                        notify("ok", "История очищена");
+                        return;
+                      }
+                      try {
+                        await invoke("history_clear");
+                        setTasks([]);
+                        notify("ok", "История очищена");
+                      } catch (e) {
+                        notify("error", errorMessage(e));
+                      }
+                    }}
+                  />
                 </div>
               </Group>
             </>
@@ -2642,27 +2731,48 @@ export default function SettingsApp({
         </div>
 
         <AnimatePresence>
-          {(dirty || status) && (
+          {(autoSave.state === "error" || status || autoSave.state === "saving" || autoSave.state === "saved") && (
             <motion.footer
               className="savebar"
-              initial={{ y: 24, opacity: 0 }}
+              initial={{ y: 16, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 24, opacity: 0 }}
+              exit={{ y: 16, opacity: 0 }}
               transition={{ type: "spring", stiffness: 420, damping: 34 }}
             >
-              <span className={`savebar-status ${status?.tone ?? ""}`} role="status">
-                {status?.text ?? "Есть несохранённые изменения"}
-              </span>
-              {dirty && (
-                <>
-                  <button className="btn" onClick={() => setDraft(structuredClone(view.settings))}>
-                    Отменить
-                  </button>
-                  <button className="btn btn-primary" onClick={() => void save()}>
-                    Сохранить
-                  </button>
-                </>
-              )}
+              <div className={`savebar-pill${autoSave.state === "error" ? " is-error" : ""}`}>
+                {autoSave.state === "error" ? (
+                  <>
+                    <span className="savebar-dot is-error" aria-hidden="true" />
+                    <span className="savebar-status error" role="status">
+                      {autoSave.error || "Не удалось сохранить настройки"}
+                    </span>
+                    <button type="button" className="btn btn-primary" onClick={() => void retrySave()}>
+                      Повторить
+                    </button>
+                  </>
+                ) : status ? (
+                  <>
+                    <span className={`savebar-dot is-${status.tone === "ok" ? "ok" : status.tone === "error" ? "error" : "saving"}`} aria-hidden="true" />
+                    <span className={`savebar-status ${status.tone}`} role="status">
+                      {status.text}
+                    </span>
+                  </>
+                ) : autoSave.state === "saving" ? (
+                  <>
+                    <span className="savebar-dot is-saving" aria-hidden="true" />
+                    <span className="savebar-status" role="status">
+                      Сохраняю…
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="savebar-dot is-ok" aria-hidden="true" />
+                    <span className="savebar-status ok" role="status">
+                      Сохранено
+                    </span>
+                  </>
+                )}
+              </div>
             </motion.footer>
           )}
         </AnimatePresence>

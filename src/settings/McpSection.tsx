@@ -11,7 +11,7 @@ import { hasTauri } from "../lib/workspace-ipc";
 import { settingsPlatformCopy } from "../lib/platform";
 
 const platformCopy = settingsPlatformCopy();
-import { Group, Row, Segmented, Switch } from "./controls";
+import { ConfirmButton, Group, Row, Segmented, Switch } from "./controls";
 import { build, CATALOG, CATEGORIES, NEEDS_LABEL, ready, type CatalogCategory, type CatalogEntry } from "./mcpCatalog";
 
 type Transport = { type: "stdio"; command: string; args: string[]; cwd: string } | { type: "http"; url: string };
@@ -512,9 +512,12 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
               </ul>
             )}
             <div className="actions mcp-card-actions">
-              <button className="btn btn-danger" disabled={busy} onClick={() => void act(() => invoke("mcp_remove", { id }), "Сервер удалён")}>
-                Удалить
-              </button>
+              <ConfirmButton
+                label="Удалить"
+                confirmLabel="Удалить?"
+                disabled={busy}
+                onConfirm={() => act(() => invoke("mcp_remove", { id }), "Сервер удалён")}
+              />
               <button className="btn" disabled={busy} onClick={onEdit}>
                 Изменить
               </button>
