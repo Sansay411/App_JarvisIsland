@@ -3588,6 +3588,7 @@ mod tests {
             open_readme["paths"],
             serde_json::json!([readme.canonicalize().unwrap()])
         );
+        assert!(!still_confirmed("file_action", &open_readme));
         let approvals = std::collections::HashSet::from([approved]);
 
         let same_via_parent = ApprovalScope::prepare(

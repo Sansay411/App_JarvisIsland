@@ -245,7 +245,8 @@ const BUNDLE_EXTS: &[&str] = &[
 ];
 
 pub(crate) fn is_executable_path(path: &Path) -> bool {
-    target_kind(&path.to_string_lossy()) == "program"
+    let raw = path.to_string_lossy();
+    target_kind(strip_verbatim_drive_prefix(&raw)) == "program"
 }
 
 fn is_windows_drive_path(s: &str) -> bool {
@@ -330,7 +331,7 @@ fn path_extension(path: &str) -> String {
 /// Strip Windows verbatim drive prefix (`\\?\C:\...`) from `fs::canonicalize`
 /// output while preserving verbatim UNC paths (`\\?\UNC\...`) so they stay
 /// classified as UNC.
-fn strip_verbatim_drive_prefix(path: &str) -> &str {
+pub(crate) fn strip_verbatim_drive_prefix(path: &str) -> &str {
     if let Some(rest) = path.strip_prefix("\\\\?\\") {
         if is_windows_drive_path(rest) {
             return rest;
@@ -680,6 +681,7 @@ mod tests {
         for target in [
             "\\\\server\\share\\doc.pdf",
             "//server/share/doc.pdf",
+            "\\\\?\\UNC\\server\\share\\doc.pdf",
             "file:///C:/tools/setup.exe",
             "FILE:///tmp/report.pdf",
         ] {
@@ -694,6 +696,19 @@ mod tests {
                 "expected Risk::High for {target}"
             );
         }
+    }
+
+    #[test]
+    fn is_executable_path_handles_windows_verbatim_drive_and_unc_paths() {
+        assert!(!is_executable_path(Path::new(
+            r"\\?\C:\Users\runneradmin\AppData\Local\Temp\readme.txt"
+        )));
+        assert!(!is_executable_path(Path::new(r"\\?\C:\docs\report.pdf")));
+        assert!(is_executable_path(Path::new(r"\\?\C:\Temp\marker.ps1")));
+        assert!(is_executable_path(Path::new(r"\\?\C:\tools\setup.exe")));
+        assert!(is_executable_path(Path::new(
+            r"\\?\UNC\server\share\readme.txt"
+        )));
     }
 
     #[test]

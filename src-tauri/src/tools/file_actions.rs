@@ -81,7 +81,8 @@ pub(crate) fn is_high_risk_open_target(target: &str) -> bool {
     if trimmed.is_empty() {
         return true;
     }
-    match super::apps::target_kind(trimmed) {
+    let stripped = super::apps::strip_verbatim_drive_prefix(trimmed);
+    match super::apps::target_kind(stripped) {
         "program" | "url" | "settings" | "uri" => true,
         _ => match std::fs::canonicalize(trimmed) {
             Ok(canon) => super::apps::is_executable_path(&canon),
@@ -223,6 +224,14 @@ mod tests {
     fn open_executable_or_uri_or_unresolved_is_high_risk() {
         assert_eq!(
             risk(&json!({ "action": "open", "paths": ["C:\\Temp\\marker.ps1"] })),
+            Risk::High
+        );
+        assert_eq!(
+            risk(&json!({ "action": "open", "paths": [r"\\?\C:\Temp\marker.ps1"] })),
+            Risk::High
+        );
+        assert_eq!(
+            risk(&json!({ "action": "open", "paths": [r"\\?\UNC\server\share\readme.txt"] })),
             Risk::High
         );
         assert_eq!(
