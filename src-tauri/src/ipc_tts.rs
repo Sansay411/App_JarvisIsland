@@ -19,10 +19,15 @@ pub async fn tts_speak(
     voice: Option<String>,
     rate: Option<f32>,
     interrupt: Option<bool>,
+    output_device: Option<String>,
+    local_only: Option<bool>,
 ) -> AppResult<TtsSpeakOutcome> {
     let vm = voice_mgr.inner().clone();
     let interrupt = interrupt.unwrap_or(true);
-    platform::blocking(move || vm.speak(text, voice, rate, interrupt)).await
+    platform::blocking(move || {
+        vm.speak_with_options(text, voice, rate, interrupt, output_device, local_only)
+    })
+    .await
 }
 
 #[tauri::command]

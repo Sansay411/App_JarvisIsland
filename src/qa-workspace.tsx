@@ -475,6 +475,8 @@ function QaWorkspaceApp() {
     }
   };
 
+  const showDock = typeof window === "undefined" || new URLSearchParams(window.location.search).get("dock") !== "0";
+
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
       {scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty" ? (
@@ -501,6 +503,7 @@ function QaWorkspaceApp() {
           initialSection="model"
           qaInitialProvider={{ mode: "local", preset: "ollama", baseUrl: "", model: "qwen2.5:7b", visionModel: "" }}
           qaModelMock={QA_MODEL_MOCK}
+          qaSpeechModels={QA_SPEECH_MODELS}
         />
       ) : scene === "settings-persona" ? (
         <SettingsApp initialSection="persona" />
@@ -511,7 +514,7 @@ function QaWorkspaceApp() {
       )}
 
       {/* Compact QA Scene Switcher Dock */}
-      <nav
+      {showDock && <nav
         aria-label="Переключатель сцен QA"
         style={{
           position: "fixed",
@@ -538,7 +541,7 @@ function QaWorkspaceApp() {
             ["workspace-empty", "2 · Пустой чат + Сценарии"],
             ["settings-voice", "3 · Голос"],
             ["settings-behaviour", "4 · Настройки: Автопилот"],
-            ["settings-skills", "5 · Настройки: Навыки"],
+            ["settings-skills", "5 · Сценарии и навыки"],
             ["settings-model", "6 · Локальная модель"],
             ["settings-persona", "7 · Настройки: Облик и Характер"],
             ["settings-memory", "8 · Настройки: Память и уроки"],
@@ -585,7 +588,7 @@ function QaWorkspaceApp() {
             {withConfirm ? "✓ Карточка разрешения" : "+ Карточка разрешения"}
           </button>
         )}
-      </nav>
+      </nav>}
     </div>
   );
 }

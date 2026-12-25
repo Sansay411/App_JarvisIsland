@@ -143,8 +143,16 @@ export function stripMarkdownForSpeech(raw: string): string {
     .trim();
 }
 
+export interface TtsSpeakOptions {
+  voice?: string;
+  rate?: number;
+  interrupt?: boolean;
+  outputDevice?: string;
+  localOnly?: boolean;
+}
+
 interface WorkspaceTtsStore extends TtsStatePayload {
-  speak: (text: string, opts?: { voice?: string; rate?: number; interrupt?: boolean }) => Promise<TtsSpeakOutcome>;
+  speak: (text: string, opts?: TtsSpeakOptions) => Promise<TtsSpeakOutcome>;
   stop: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -171,6 +179,8 @@ export const useWorkspaceTts = create<WorkspaceTtsStore>((set) => ({
           voice: opts?.voice ?? null,
           rate: opts?.rate ?? null,
           interrupt: opts?.interrupt ?? true,
+          outputDevice: opts?.outputDevice !== undefined ? opts.outputDevice : null,
+          localOnly: opts?.localOnly !== undefined ? opts.localOnly : null,
         });
       } catch (err) {
         workspaceTtsLevel.set(0);
@@ -326,7 +336,7 @@ export const useWorkspaceRoutines = create<WorkspaceRoutinesStore>((set) => ({
 
 export const workspaceIpc = {
   tts: {
-    speak: (text: string, opts?: { voice?: string; rate?: number; interrupt?: boolean }) =>
+    speak: (text: string, opts?: TtsSpeakOptions) =>
       useWorkspaceTts.getState().speak(text, opts),
     stop: () => useWorkspaceTts.getState().stop(),
     status: () => useWorkspaceTts.getState().refresh(),
