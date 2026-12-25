@@ -3,10 +3,28 @@
 // Every puzzle is generated here and has one solution.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleBoardGrid } from "../ui/AccessibleBoardGrid";
 import { ART } from "./art";
 import { clampResetMinutes } from "./Games";
 
-const ICONS = [ART.step, ART.streak, ART.trophy, ART.level, ART.feed, ART.words, ART.games, ART.breath, ART.sprint, ART.workout];
+interface IconItem {
+  src: string;
+  name: string;
+}
+
+const ICON_ITEMS: IconItem[] = [
+  { src: ART.step, name: "Шаг" },
+  { src: ART.streak, name: "Огонёк" },
+  { src: ART.trophy, name: "Кубок" },
+  { src: ART.level, name: "Уровень" },
+  { src: ART.feed, name: "Лента" },
+  { src: ART.words, name: "Слова" },
+  { src: ART.games, name: "Игры" },
+  { src: ART.breath, name: "Дыхание" },
+  { src: ART.sprint, name: "Спринт" },
+  { src: ART.workout, name: "Разминка" },
+];
+const ICONS = ICON_ITEMS.map((item) => item.src);
 
 function shuffle<T>(a: T[]): T[] {
   const b = [...a];
@@ -142,7 +160,7 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
   const { n, box } = mode;
   const game = useMemo(() => makeSudoku(mode), [mode]);
   const peers = useMemo(() => peersOf(n, box), [n, box]);
-  const icons = useMemo(() => (mode.icons ? shuffle(ICONS).slice(0, n) : []), [mode.icons, n]);
+  const icons = useMemo(() => (mode.icons ? shuffle(ICON_ITEMS).slice(0, n) : []), [mode.icons, n]);
   const [grid, setGrid] = useState<number[]>(game.puzzle);
   const [notes, setNotes] = useState<number[][]>(() => game.puzzle.map(() => []));
   const [sel, setSel] = useState<number>(() => game.puzzle.findIndex((v) => v === 0));
@@ -205,6 +223,8 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
       else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") put(0);
       else if (e.key.toLowerCase() === "n" || e.key.toLowerCase() === "т") setPencil((p) => !p);
       else if (e.key.startsWith("Arrow")) {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('[role="grid"]')) return;
         e.preventDefault();
         const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -n, ArrowDown: n }[e.key] ?? 0;
         setSel((s) => Math.min(n * n - 1, Math.max(0, (s < 0 ? 0 : s) + d)));
@@ -215,7 +235,8 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
   }, [n, put]);
 
   const selVal = sel >= 0 ? grid[sel] : 0;
-  const face = (v: number) => (mode.icons ? <img src={icons[v - 1]} alt={String(v)} draggable={false} /> : v);
+  const valName = (v: number) => (mode.icons ? icons[v - 1]?.name ?? String(v) : String(v));
+  const face = (v: number) => (mode.icons ? <img src={icons[v - 1]!.src} alt="" aria-hidden="true" draggable={false} /> : v);
   const counts = Array.from({ length: n }, (_, k) => grid.filter((x) => x === k + 1).length);
 
   return (
@@ -228,44 +249,88 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
         <span className="pz-stat">⏱ {clock(sec)}</span>
         <span className={`pz-stat${mistakes ? " is-bad" : ""}`}>Ошибки {mistakes}</span>
       </div>
-      <div className="pz-grid" style={{ ["--n" as string]: n }} role="grid">
-        {grid.map((v, i) => {
-          const r = Math.floor(i / n), c = i % n;
+      <AccessibleBoardGrid
+        rows={n}
+        cols={n}
+        ariaLabel={`Поле судоку ${mode.label}`}
+        className="pz-grid"
+        rowClassName="pz-grid-row"
+        style={{ ["--n" as string]: n }}
+        activeIndex={sel >= 0 ? sel : 0}
+        onActiveIndexChange={setSel}
+        renderCell={(cell) => {
+          const i = cell.index;
+          const r = cell.row;
+          const c = cell.col;
+          const v = grid[i]!;
+          const isGiven = game.puzzle[i] !== 0;
+          const cellNotes = notes[i]!;
           const cls = [
             "pz-cell",
-            game.puzzle[i] ? "is-given" : "",
+            isGiven ? "is-given" : "",
             i === sel ? "is-sel" : "",
             sel >= 0 && peers[sel]!.includes(i) ? "is-peer" : "",
             v && v === selVal ? "is-same" : "",
             wrong === i ? "is-wrong" : "",
             (c + 1) % box[1] === 0 && c < n - 1 ? "edge-r" : "",
             (r + 1) % box[0] === 0 && r < n - 1 ? "edge-b" : "",
-          ].join(" ");
+          ]
+            .filter(Boolean)
+            .join(" ");
+          const labelParts = [
+            `Строка ${r + 1}, столбец ${c + 1}: ${v ? valName(v) : "пусто"}`,
+            isGiven ? "задано" : "",
+            !v && cellNotes.length > 0 ? `заметки: ${cellNotes.map(valName).join(", ")}` : "",
+            wrong === i ? "ошибка" : "",
+          ].filter(Boolean);
           return (
-            <button key={i} type="button" className={cls} style={{ ["--d" as string]: `${(r + c) * 30}ms` }} onClick={() => setSel(i)}>
+            <button
+              key={i}
+              ref={cell.ref}
+              type="button"
+              role={cell.role}
+              tabIndex={cell.tabIndex}
+              aria-selected={i === sel}
+              aria-label={labelParts.join(", ")}
+              className={cls}
+              style={{ ["--d" as string]: `${(r + c) * 30}ms` }}
+              onClick={() => setSel(i)}
+              onFocus={() => {
+                cell.onFocus();
+                setSel(i);
+              }}
+              onKeyDown={cell.onKeyDown}
+            >
               {v ? (
                 face(v)
-              ) : notes[i]!.length ? (
-                <span className="pz-notes" style={{ ["--b" as string]: box[1] }}>
+              ) : cellNotes.length ? (
+                <span className="pz-notes" style={{ ["--b" as string]: box[1] }} aria-hidden="true">
                   {Array.from({ length: n }, (_, k) => (
-                    <i key={k}>{notes[i]!.includes(k + 1) ? (mode.icons ? <img src={icons[k]} alt="" /> : k + 1) : ""}</i>
+                    <i key={k}>{cellNotes.includes(k + 1) ? (mode.icons ? <img src={icons[k]!.src} alt="" /> : k + 1) : ""}</i>
                   ))}
                 </span>
               ) : null}
             </button>
           );
-        })}
-      </div>
+        }}
+      />
       <div className="pz-pad">
         {Array.from({ length: n }, (_, k) => (
-          <button key={k} type="button" className={`pz-key${counts[k]! >= n ? " is-full" : ""}`} onClick={() => put(k + 1)} disabled={won}>
+          <button
+            key={k}
+            type="button"
+            className={`pz-key${counts[k]! >= n ? " is-full" : ""}`}
+            aria-label={`Поставить ${valName(k + 1)}`}
+            onClick={() => put(k + 1)}
+            disabled={won}
+          >
             {face(k + 1)}
             {!mode.icons && <small>{n - counts[k]!}</small>}
           </button>
         ))}
       </div>
       <div className="pz-tools">
-        <button type="button" className={`pz-tool${pencil ? " is-on" : ""}`} onClick={() => setPencil((p) => !p)}>
+        <button type="button" className={`pz-tool${pencil ? " is-on" : ""}`} aria-pressed={pencil} onClick={() => setPencil((p) => !p)}>
           ✎ Заметки {pencil ? "вкл" : "выкл"}
         </button>
         <button type="button" className="pz-tool" onClick={() => put(0)}>
@@ -321,13 +386,33 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string, minu
           ↻ Заново
         </button>
       </div>
-      <div className="pz-schulte-grid">
-        {cells.map((v) => (
-          <button key={v} type="button" className={`pz-sc${v < next ? " is-done" : ""}${bad === v ? " is-bad" : ""}`} onClick={() => tap(v)}>
-            {v}
-          </button>
-        ))}
-      </div>
+      <AccessibleBoardGrid
+        rows={5}
+        cols={5}
+        ariaLabel="Таблица Шульте 5 на 5"
+        className="pz-schulte-grid"
+        rowClassName="pz-schulte-row"
+        renderCell={(cell) => {
+          const v = cells[cell.index]!;
+          const done = v < next;
+          return (
+            <button
+              key={v}
+              ref={cell.ref}
+              type="button"
+              role={cell.role}
+              tabIndex={cell.tabIndex}
+              aria-label={`Строка ${cell.row + 1}, столбец ${cell.col + 1}, число ${v}${done ? ", найдено" : ""}`}
+              className={`pz-sc${done ? " is-done" : ""}${bad === v ? " is-bad" : ""}`}
+              onClick={() => tap(v)}
+              onFocus={cell.onFocus}
+              onKeyDown={cell.onKeyDown}
+            >
+              {v}
+            </button>
+          );
+        }}
+      />
       <p className="rs-hint">Смотри в центр и находи числа по порядку от 1 до 25. Тренирует внимание и периферийное зрение.</p>
     </div>
   );
@@ -335,8 +420,8 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string, minu
 
 /* ---------------- memory pairs ---------------- */
 
-export function Memory({ onDone }: { onDone: (score: number, note: string, minutes: number) => void }) {
-  const deck = useMemo(() => shuffle(shuffle(ICONS).slice(0, 8).flatMap((src, k) => [{ k, src }, { k, src }])), []);
+export function Memory({ onDone }: { onDone: (score: number, note: string) => void }) {
+  const deck = useMemo(() => shuffle(shuffle(ICON_ITEMS).slice(0, 8).flatMap((item, k) => [{ k, ...item }, { k, ...item }])), []);
   const [open, setOpen] = useState<number[]>([]);
   const [matched, setMatched] = useState<Set<number>>(new Set());
   const [moves, setMoves] = useState(0);
@@ -366,12 +451,37 @@ export function Memory({ onDone }: { onDone: (score: number, note: string, minut
         <span className="pz-stat">Ходы {moves}</span>
         <span className="pz-stat">⏱ {sec} с</span>
       </div>
-      <div className="pz-mem-grid">
-        {deck.map((c, i) => {
-          const up = open.includes(i) || matched.has(c.k);
+      <AccessibleBoardGrid
+        rows={4}
+        cols={4}
+        ariaLabel="Игровое поле «Память» 4 на 4"
+        className="pz-mem-grid"
+        rowClassName="pz-mem-row"
+        renderCell={(cell) => {
+          const i = cell.index;
+          const c = deck[i]!;
+          const isMatched = matched.has(c.k);
+          const up = open.includes(i) || isMatched;
+          const stateLabel = isMatched
+            ? `открыта, пара найдена, ${c.name}`
+            : up
+              ? `открыта, ${c.name}`
+              : "закрытая карта";
           return (
-            <button key={i} type="button" className={`pz-mem${up ? " is-up" : ""}${matched.has(c.k) ? " is-matched" : ""}`} onClick={() => flip(i)}>
-              <span className="pz-mem-inner">
+            <button
+              key={i}
+              ref={cell.ref}
+              type="button"
+              role={cell.role}
+              tabIndex={cell.tabIndex}
+              aria-pressed={up}
+              aria-label={`Строка ${cell.row + 1}, столбец ${cell.col + 1}: ${stateLabel}`}
+              className={`pz-mem${up ? " is-up" : ""}${isMatched ? " is-matched" : ""}`}
+              onClick={() => flip(i)}
+              onFocus={cell.onFocus}
+              onKeyDown={cell.onKeyDown}
+            >
+              <span className="pz-mem-inner" aria-hidden="true">
                 <span className="pz-mem-back">
                   <i />
                   <i />
@@ -382,8 +492,8 @@ export function Memory({ onDone }: { onDone: (score: number, note: string, minut
               </span>
             </button>
           );
-        })}
-      </div>
+        }}
+      />
       <p className="rs-hint">Открывай по две карты и запоминай, где что лежит. Меньше ходов, больше очков.</p>
     </div>
   );
