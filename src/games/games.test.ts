@@ -1,45 +1,64 @@
 import { describe, expect, it } from "vitest";
 import {
-  bsCellToCoord,
   chooseBattleshipShot,
   createBattleshipState,
   firePlayerShot,
-  parseSpokenBattleshipShot,
   randomFleet,
   startBattleshipMatch,
   type ShotMark,
 } from "./battleship";
 import {
   applyCheckersMove,
-  ckCoordToSq,
   createCheckersState,
   legalCheckersMoves,
-  parseSpokenCheckersMove,
+  type CheckersMove,
   type CheckersState,
 } from "./checkers";
 import {
   applyChessMove,
   chooseChessMove,
-  coordToSq,
   createChessState,
   legalMoves,
-  parseSpokenChessMove,
-  sqToCoord,
-  toFen,
+  type ChessMove,
+  type ChessState,
 } from "./chess";
 
-describe("Chess engine & spoken move parser", () => {
-  it("starts with 20 legal moves and canonical starting FEN", () => {
+const FILES = "abcdefgh";
+
+function coordToSq(coord: string): number {
+  const c = FILES.indexOf(coord[0]!);
+  const rank = Number(coord[1]);
+  return (8 - rank) * 8 + c;
+}
+
+function findChessMove(st: ChessState, uci: string): ChessMove | null {
+  const from = coordToSq(uci.slice(0, 2));
+  const to = coordToSq(uci.slice(2, 4));
+  const promo = uci.slice(4) || undefined;
+  return legalMoves(st).find((m) => m.from === from && m.to === to && m.promotion === promo) ?? null;
+}
+
+function findCheckersMove(st: CheckersState, fromCoord: string, toCoord: string): CheckersMove | null {
+  const from = coordToSq(fromCoord);
+  const to = coordToSq(toCoord);
+  return legalCheckersMoves(st).find((m) => m.from === from && m.to === to) ?? null;
+}
+
+describe("Chess engine", () => {
+  it("starts with 20 legal moves", () => {
     const st = createChessState();
     expect(legalMoves(st)).toHaveLength(20);
-    expect(toFen(st)).toBe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    expect(st.turn).toBe("w");
+    expect(st.fullmove).toBe(1);
+    expect(st.castling).toEqual({ wk: true, wq: true, bk: true, bq: true });
+    expect(st.ep).toBeNull();
   });
 
-  it("recognises openings, en-passant, castling, and Scholar's mate", () => {
+  it("recognises Scholar's mate", () => {
     let st = createChessState();
-    for (const raw of ["e2e4", "e7e5", "Сc4", "Кc6", "Фh5", "Кf6", "Фf7"]) {
-      const m = parseSpokenChessMove(st, raw);
-      expect(m, `move ${raw} should be legal`).not.toBeNull();
+    for (const uci of ["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6", "h5f7"]) {
+      const m = findChessMove(st, uci);
+      expect(m, `move ${uci} should be legal`).not.toBeNull();
       st = applyChessMove(st, m!);
     }
     expect(st.status).toBe("checkmate");
@@ -49,40 +68,35 @@ describe("Chess engine & spoken move parser", () => {
 
   it("handles en passant capture accurately", () => {
     let st = createChessState();
-    for (const raw of ["e2e4", "a7a6", "e4e5", "d7d5"]) {
-      st = applyChessMove(st, parseSpokenChessMove(st, raw)!);
+    for (const uci of ["e2e4", "a7a6", "e4e5", "d7d5"]) {
+      st = applyChessMove(st, findChessMove(st, uci)!);
     }
     expect(st.ep).toBe(coordToSq("d6"));
-    const epMove = parseSpokenChessMove(st, "e5d6");
+    const epMove = findChessMove(st, "e5d6");
     expect(epMove?.enPassant).toBe(true);
     st = applyChessMove(st, epMove!);
-    expect(st.board[coordToSq("d5")!]).toBeNull();
-    expect(st.board[coordToSq("d6")!]).toEqual({ color: "w", kind: "p" });
+    expect(st.board[coordToSq("d5")]).toBeNull();
+    expect(st.board[coordToSq("d6")]).toEqual({ color: "w", kind: "p" });
   });
 
-  it("parses natural Russian spoken moves and castling", () => {
+  it("detects Sicilian opening and allows kingside castling", () => {
     let st = createChessState();
-    const m1 = parseSpokenChessMove(st, "пешка е два е четыре");
-    expect(m1 && `${sqToCoord(m1.from)}${sqToCoord(m1.to)}`).toBe("e2e4");
-    st = applyChessMove(st, m1!);
-    st = applyChessMove(st, parseSpokenChessMove(st, "c7c5")!);
+    st = applyChessMove(st, findChessMove(st, "e2e4")!);
+    st = applyChessMove(st, findChessMove(st, "c7c5")!);
     expect(st.openingName).toContain("Сицилианская");
 
-    const m2 = parseSpokenChessMove(st, "конём на эф три");
-    expect(m2 && `${sqToCoord(m2.from)}${sqToCoord(m2.to)}`).toBe("g1f3");
-    st = applyChessMove(st, m2!);
-    st = applyChessMove(st, parseSpokenChessMove(st, "d7d6")!);
-    st = applyChessMove(st, parseSpokenChessMove(st, "слон с4")!);
-    st = applyChessMove(st, parseSpokenChessMove(st, "g8f6")!);
+    for (const uci of ["g1f3", "d7d6", "f1c4", "g8f6"]) {
+      st = applyChessMove(st, findChessMove(st, uci)!);
+    }
 
-    const castle = parseSpokenChessMove(st, "короткая рокировка");
+    const castle = findChessMove(st, "e1g1");
     expect(castle?.castling).toBe("k");
   });
 
   it("finds mate-in-1 immediately on hard", () => {
     let st = createChessState();
-    for (const raw of ["e2e4", "e7e5", "Сc4", "Кc6", "Фh5", "a7a6"]) {
-      st = applyChessMove(st, parseSpokenChessMove(st, raw)!);
+    for (const uci of ["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "a7a6"]) {
+      st = applyChessMove(st, findChessMove(st, uci)!);
     }
     const best = chooseChessMove(st, "hard");
     expect(best).not.toBeNull();
@@ -98,12 +112,11 @@ describe("Russian Checkers (8×8) engine", () => {
   });
 
   it("enforces mandatory backward capture and mid-chain flying king promotion", () => {
-    // Place a white man on c5 (row 3, col 2) that must capture backward over d4 -> e3,
-    // plus test mid-jump promotion on b6 -> d8(king!) -> g5!
+    // Place a white man on b6 that must capture c7 -> d8(king!) and continue capturing f6 in one turn
     const board: CheckersState["board"] = Array(64).fill(null);
-    board[ckCoordToSq("b6")!] = { color: "w", king: false };
-    board[ckCoordToSq("c7")!] = { color: "b", king: false };
-    board[ckCoordToSq("f6")!] = { color: "b", king: false };
+    board[coordToSq("b6")] = { color: "w", king: false };
+    board[coordToSq("c7")] = { color: "b", king: false };
+    board[coordToSq("f6")] = { color: "b", king: false };
 
     const st: CheckersState = {
       board,
@@ -120,9 +133,9 @@ describe("Russian Checkers (8×8) engine", () => {
     expect(moves.some((m) => m.promoted && m.captures.length === 2)).toBe(true);
   });
 
-  it("parses spoken Russian checkers moves", () => {
+  it("applies a legal opening checkers move and switches turn", () => {
     const st = createCheckersState();
-    const mv = parseSpokenCheckersMove(st, "цэ три на дэ четыре");
+    const mv = findCheckersMove(st, "c3", "d4");
     expect(mv).not.toBeNull();
     const next = applyCheckersMove(st, mv!);
     expect(next.turn).toBe("b");
@@ -188,12 +201,5 @@ describe("Battleship (10×10) engine & fair AI", () => {
     shots[45] = "hit"; // Е5
     const pick = chooseBattleshipShot(shots, [4, 3, 2, 1], "hard");
     expect([43, 46]).toContain(pick);
-  });
-
-  it("parses Russian spoken coordinates including К10 and word numbers", () => {
-    expect(bsCellToCoord(parseSpokenBattleshipShot("Б5")!)).toBe("Б5");
-    expect(bsCellToCoord(parseSpokenBattleshipShot("стреляй в г десять")!)).toBe("Г10");
-    expect(bsCellToCoord(parseSpokenBattleshipShot("пли ка 10")!)).toBe("К10");
-    expect(bsCellToCoord(parseSpokenBattleshipShot("жэ семь")!)).toBe("Ж7");
   });
 });

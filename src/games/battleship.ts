@@ -1,5 +1,4 @@
-// Classic Russian Battleship (Морской бой 10×10) engine + Fair Probability-Density AI
-// + spoken Russian/Latin coordinate parser.
+// Classic Russian Battleship (Морской бой 10×10) engine + Fair Probability-Density AI.
 // Columns: А Б В Г Д Е Ж З И К (0..9), Rows: 1..10 (0..9).
 // Fleet: 1×4 (Линкор), 2×3 (Крейсер), 3×2 (Эсминец), 4×1 (Катер) = 10 ships, 20 decks.
 // IMPORTANT: JARVIS's AI NEVER inspects `playerShips` — it sees only its own `jarvisShots`
@@ -415,24 +414,6 @@ export function chooseBattleshipShot(
   return bestCells[Math.floor(Math.random() * bestCells.length)]!;
 }
 
-export function battleshipFleetSummary(st: BattleshipState): {
-  playerAlive: number;
-  jarvisAlive: number;
-  text: string;
-  safeBoardReport: string;
-} {
-  const playerAlive = st.playerShips.filter((s) => !s.sunk).length;
-  const jarvisAlive = st.jarvisShips.filter((s) => !s.sunk).length;
-  const pDamaged = st.playerShips.filter((s) => !s.sunk && s.hits > 0).length;
-  const jDamaged = st.jarvisShips.filter((s) => !s.sunk && s.hits > 0).length;
-  const text = `Флот игрока: ${playerAlive}/10 · Флот Джарвиса: ${jarvisAlive}/10`;
-  const safeBoardReport =
-    `Кораблей на плаву — у игрока: ${playerAlive} из 10${pDamaged ? ` (ранено: ${pDamaged})` : ""}, ` +
-    `у Джарвиса: ${jarvisAlive} из 10${jDamaged ? ` (ранено: ${jDamaged})` : ""}. ` +
-    `Выстрелов сделано: ${st.history.length}.`;
-  return { playerAlive, jarvisAlive, text, safeBoardReport };
-}
-
 export function hintBattleshipShot(st: BattleshipState): { cell: number; text: string } | null {
   if (st.phase !== "playing") return null;
   const rem = st.jarvisShips.filter((s) => !s.sunk).map((s) => s.size);
@@ -443,64 +424,4 @@ export function hintBattleshipShot(st: BattleshipState): { cell: number; text: s
     ? "добивает уже подбитый корабль по линии вероятного корпуса"
     : "накрывает сектор с наибольшей плотностью оставшихся кораблей";
   return { cell, text: `Советую залп в квадрат ${coord} — он ${why}.` };
-}
-
-const COL_SYNONYMS: Array<[RegExp, number]> = [
-  [/^(а|a)/i, 0],
-  [/^(бэ|бе|б|b)/i, 1],
-  [/^(вэ|ве|в|c)/i, 2],
-  [/^(гэ|ге|г|d)/i, 3],
-  [/^(дэ|де|д|e)/i, 4],
-  [/^(е|f)/i, 5],
-  [/^(жэ|же|ж|g)/i, 6],
-  [/^(зэ|зе|з|h)/i, 7],
-  [/^(и|i)/i, 8],
-  [/^(ка|к|j|k)/i, 9],
-];
-
-const NUM_WORDS: Array<[string, number]> = [
-  ["десять", 10],
-  ["девять", 9],
-  ["восемь", 8],
-  ["семь", 7],
-  ["шесть", 6],
-  ["пять", 5],
-  ["четыре", 4],
-  ["три", 3],
-  ["два", 2],
-  ["один", 1],
-  ["раз", 1],
-];
-
-/** Parse spoken/typed Russian or Latin coordinates like "Б5", "к-10", "стреляй в г десять", "ж 7". */
-export function parseSpokenBattleshipShot(raw: string): number | null {
-  let s = raw.trim().toLowerCase().replace(/ё/g, "е");
-  for (const [w, n] of NUM_WORDS) {
-    s = s.replace(new RegExp(`(^|[^a-zа-я0-9])(${w})(?=$|[^a-zа-я0-9])`, "gi"), `$1${n}`);
-  }
-  // Remove leading command words
-  s = s.replace(/^(стреляй|пли|огонь|бей|залп|ход|ходи|квадрат|клетка|поле|в|на|по)\s+/g, "").trim();
-  s = s.replace(/^(в|на|по)\s+/g, "").trim();
-
-  // Direct regex: letter/syllable + optional separator + 1..10
-  const m = s.match(/(бэ|бе|вэ|ве|гэ|ге|дэ|де|жэ|же|зэ|зе|ка|[абвгдежзикabcdefghijk])\s*[-–—:\s]?\s*(10|[1-9])\b/i);
-  if (!m) return null;
-  const colRaw = m[1]!;
-  const rowNum = Number(m[2]!);
-  if (rowNum < 1 || rowNum > 10) return null;
-
-  let col = -1;
-  const exactIdx = BS_COLS.findIndex((ch) => ch.toLowerCase() === colRaw.toLowerCase());
-  if (exactIdx >= 0) {
-    col = exactIdx;
-  } else {
-    for (const [re, idx] of COL_SYNONYMS) {
-      if (re.test(colRaw)) {
-        col = idx;
-        break;
-      }
-    }
-  }
-  if (col < 0 || col >= 10) return null;
-  return (rowNum - 1) * 10 + col;
 }
