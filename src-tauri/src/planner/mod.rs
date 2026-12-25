@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS planner_events (
 );
 CREATE INDEX IF NOT EXISTS planner_events_range ON planner_events(deleted, start_at);
 CREATE INDEX IF NOT EXISTS planner_events_google ON planner_events(google_id);
+CREATE INDEX IF NOT EXISTS planner_events_pending ON planner_events(deleted, sync_state) WHERE sync_state != '' OR google_id IS NULL;
 "#;
 
 /// Google Calendar's event palette: name, hex, the API's `colorId`.
