@@ -6,6 +6,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { TaskItem } from "../lib/types";
 import { eventColor, hexOf, inkOn, type CalEvent } from "../store/planner";
+import { InteractiveCard } from "../ui/InteractiveCard";
 import { addDays, hm, isoDate, MONTHS_SHORT, parseLocal, sameDay, startOfDay, WEEKDAYS_SHORT } from "./dates";
 import type { Draft } from "./TimeGrid";
 import { isBanner, layoutBanners } from "./layout";
@@ -21,6 +22,7 @@ interface Props {
   selectedId: string | null;
   onCreate: (d: Draft, anchor: DOMRect) => void;
   onOpen: (e: CalEvent, anchor: DOMRect) => void;
+  onEdit?: (e: CalEvent) => void;
   onMove: (e: CalEvent, start: Date, end: Date, allDay: boolean) => void;
   onDay: (d: Date) => void;
   onTask: (t: TaskItem) => void;
@@ -129,17 +131,22 @@ export function MonthView(p: Props) {
                     <div className="pl-month-items" style={{ paddingTop: rows * ROW_H }}>
                       {shown.map((ev) => {
                         const color = eventColor(ev);
+                        const startTime = hm(parseLocal(ev.start));
                         return (
-                          <div
+                          <InteractiveCard
                             key={ev.id}
                             className={`pl-mchip${p.selectedId === ev.id ? " is-selected" : ""}${parseLocal(ev.end) < p.now ? " is-past" : ""}${ev.done ? " is-done" : ""}`}
                             onPointerDown={(e) => down(e, ev)}
+                            activateOnClick="keyboard-only"
+                            onActivate={(el) => p.onOpen(ev, el.getBoundingClientRect())}
+                            onShiftEnter={p.onEdit ? () => p.onEdit!(ev) : undefined}
                             title={ev.title}
+                            aria-label={`${ev.title}, ${startTime}`}
                           >
                             <i style={{ background: hexOf(color) }} />
-                            <span className="pl-mchip-time">{hm(parseLocal(ev.start))}</span>
+                            <span className="pl-mchip-time">{startTime}</span>
                             <span className="pl-mchip-title">{ev.title}</span>
-                          </div>
+                          </InteractiveCard>
                         );
                       })}
                       {shownTasks.map((t) => (
@@ -165,7 +172,7 @@ export function MonthView(p: Props) {
                 .map((b) => {
                   const color = eventColor(b.item);
                   return (
-                    <div
+                    <InteractiveCard
                       key={b.item.id}
                       className={`pl-mbar${p.selectedId === b.item.id ? " is-selected" : ""}${b.clippedStart ? " cut-start" : ""}${b.clippedEnd ? " cut-end" : ""}`}
                       style={{
@@ -176,10 +183,14 @@ export function MonthView(p: Props) {
                         color: inkOn(color),
                       }}
                       onPointerDown={(e) => down(e, b.item)}
+                      activateOnClick="keyboard-only"
+                      onActivate={(el) => p.onOpen(b.item, el.getBoundingClientRect())}
+                      onShiftEnter={p.onEdit ? () => p.onEdit!(b.item) : undefined}
                       title={b.item.title}
+                      aria-label={b.item.allDay ? b.item.title : `${b.item.title}, ${hm(parseLocal(b.item.start))}`}
                     >
                       {b.item.allDay ? b.item.title : `${hm(parseLocal(b.item.start))} ${b.item.title}`}
-                    </div>
+                    </InteractiveCard>
                   );
                 })}
             </div>

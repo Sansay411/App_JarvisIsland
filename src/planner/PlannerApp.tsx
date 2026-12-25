@@ -431,6 +431,10 @@ export default function PlannerApp() {
               selectedId={selectedId}
               onCreate={(draft, a) => setPop({ kind: "create", draft, anchor: a })}
               onOpen={(e, a) => setPop({ kind: "event", id: e.id, anchor: a })}
+              onEdit={(e) => {
+                setPop(null);
+                setEditor({ ev: e });
+              }}
               onMove={onMove}
               onDay={(d) => {
                 st().setAnchor(d);

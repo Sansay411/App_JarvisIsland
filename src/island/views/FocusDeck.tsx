@@ -10,6 +10,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { FOCUS_PRESETS } from "../motion";
 import { FocusDial } from "./FocusDial";
 import { Icon } from "../../ui/Icon";
+import { InteractiveCard } from "../../ui/InteractiveCard";
 import { emote } from "../../store/emote";
 import { islandInputHandlers } from "../../store/island";
 import { useHub } from "../../store/hub";
@@ -116,9 +117,10 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
   const endsLabel = fmtEndsAt(focus.endsAt, rem);
 
   return (
-    <div
+    <InteractiveCard
+      hasNestedInteractive
       className="focus-banner"
-      onClick={onExpand}
+      onActivate={onExpand}
       role="region"
       aria-label="Текущая сессия фокуса"
     >
@@ -173,7 +175,7 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
           <Icon name="check" size={15} />
         </button>
       </div>
-    </div>
+    </InteractiveCard>
   );
 }
 

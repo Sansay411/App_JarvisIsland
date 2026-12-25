@@ -64,7 +64,7 @@ function StepsView({ block }: { block: StepsBlock }) {
 
 function TableView({ block }: { block: TableBlock }) {
   return (
-    <div className="jcard-table-wrap">
+    <div className="jcard-table-wrap" tabIndex={0} role="region" aria-label="Таблица">
       <table className="jcard-table">
         {block.headers.some(Boolean) && (
           <thead>

@@ -40,6 +40,7 @@ import { beginDragOut, endDragOut, rowCapturesWheel } from "../dragGuard";
 import { runFileAction, showFiles } from "../../store/files";
 
 const TILE_SPRING = { type: "spring", stiffness: 520, damping: 34 } as const;
+const MotionInteractiveCard = motion.create(InteractiveCard);
 
 const GHOSTS: Array<{ icon: "file" | "globe" | "clipboard"; label: string }> = [
   { icon: "file", label: "Файл" },
@@ -167,7 +168,8 @@ function ShelfTile({
   };
 
   return (
-    <motion.div
+    <MotionInteractiveCard
+      hasNestedInteractive
       layout
       data-shelf-tile={item.id}
       data-exists={String(!missing)}
@@ -194,7 +196,8 @@ function ShelfTile({
       whileHover={reduced || missing ? undefined : { y: -2, zIndex: 3 }}
       whileTap={reduced || missing ? undefined : { scale: 0.96 }}
       title={item.value}
-      onClick={onSelect}
+      aria-label={item.label}
+      onActivate={onSelect}
       onDoubleClick={() => {
         if (item.kind === "file") {
           if (!missing && isTauri()) void invoke("files_action", { paths: [item.value], action: "open" });
@@ -317,7 +320,7 @@ function ShelfTile({
           <Icon name="close" size={10} />
         </button>
       </div>
-    </motion.div>
+    </MotionInteractiveCard>
   );
 }
 

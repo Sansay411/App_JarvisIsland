@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { TaskItem } from "../lib/types";
 import { eventColor, eventHex, hexOf, inkOn, categoryOf, type CalEvent, type Suggestion } from "../store/planner";
+import { InteractiveCard } from "../ui/InteractiveCard";
 import { addDays, addMinutes, dayDiff, gmtLabel, hm, isoDate, minutesOfDay, parseLocal, sameDay, startOfDay, timeLabel, WEEKDAYS_SHORT, weekdayIndex } from "./dates";
 import { isBanner, layoutBanners, layoutDay } from "./layout";
 
@@ -285,7 +286,7 @@ export function TimeGrid(p: Props) {
             const to = clamp(b.to + shift, 0, days.length - 1);
             const color = eventColor(b.item);
             return (
-              <div
+              <InteractiveCard
                 key={b.item.id}
                 data-banner={b.item.id}
                 className={`pl-banner${b.item.done ? " is-done" : ""}${p.selectedId === b.item.id ? " is-selected" : ""}${b.clippedStart ? " cut-start" : ""}${b.clippedEnd ? " cut-end" : ""}`}
@@ -297,9 +298,13 @@ export function TimeGrid(p: Props) {
                   color: inkOn(color),
                 }}
                 title={b.item.title}
+                aria-label={b.item.title}
+                activateOnClick="keyboard-only"
+                onActivate={(el) => p.onOpen(b.item, el.getBoundingClientRect())}
+                onShiftEnter={() => p.onEdit(b.item)}
               >
                 <span className="pl-banner-title">{b.item.title}</span>
-              </div>
+              </InteractiveCard>
             );
           })}
           {untimedTaskRows.map((ts, i) => {
@@ -388,6 +393,7 @@ export function TimeGrid(p: Props) {
                           cutBottom={pl.intoNext}
                           z={pl.z}
                           onDown={(e, resize) => onEvDown(e, ev, resize)}
+                          onOpen={(anchor) => p.onOpen(ev, anchor)}
                           onDouble={() => p.onEdit(ev)}
                         />
                       );
@@ -483,6 +489,7 @@ function EventBlock(props: {
   cutBottom: boolean;
   z: number;
   onDown: (e: RPointerEvent<HTMLElement>, resize: boolean) => void;
+  onOpen: (anchor: DOMRect) => void;
   onDouble: () => void;
 }) {
   const { ev } = props;
@@ -492,7 +499,7 @@ function EventBlock(props: {
   const px = Math.max(props.height * PX_PER_MIN - 2, 16);
   const compact = px < 38;
   return (
-    <div
+    <InteractiveCard
       className={`pl-ev${compact ? " is-compact" : ""}${props.past ? " is-past" : ""}${props.faded ? " is-faded" : ""}${props.selected ? " is-selected" : ""}${ev.done ? " is-done" : ""}`}
       style={{
         top: props.top * PX_PER_MIN + 1,
@@ -509,8 +516,9 @@ function EventBlock(props: {
       }}
       onPointerDown={(x) => props.onDown(x, false)}
       onDoubleClick={props.onDouble}
-      role="button"
-      tabIndex={0}
+      activateOnClick="keyboard-only"
+      onActivate={(el) => props.onOpen(el.getBoundingClientRect())}
+      onShiftEnter={props.onDouble}
       aria-label={`${ev.title}, ${hm(s)} – ${hm(e)}`}
     >
       {compact ? (
@@ -527,7 +535,7 @@ function EventBlock(props: {
         </>
       )}
       {!props.cutBottom && <span className="pl-ev-resize" onPointerDown={(x) => props.onDown(x, true)} />}
-    </div>
+    </InteractiveCard>
   );
 }
 
