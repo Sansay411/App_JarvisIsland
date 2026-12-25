@@ -798,7 +798,7 @@ impl Agent {
         self.inner.lock().active.is_some()
     }
 
-    /// Execute one tool call on behalf of the realtime voice model with the
+    /// Execute one tool call on behalf of the live voice model with the
     /// same risk policy, confirmations and audit as text turns. Returns the
     /// JSON result the model reads.
     pub async fn run_tool_external(&self, name: &str, arguments: &str, cancel: CancellationToken) -> String {

@@ -66,17 +66,13 @@ export interface Settings {
   };
   voice: {
     enabled: boolean;
-    engine: "auto" | "local" | "realtime" | "gemini-live";
+    engine: "auto" | "local" | "gemini-live";
     liveModel?: string;
     liveVoice?: string;
     ttsVoice: string;
     ttsRate: number;
     autoSpeakReplies: boolean;
     wakeWord: boolean;
-    realtimeUrl: string;
-    model: string;
-    voice: string;
-    reuseLlmKey: boolean;
     inputDevice: string;
     outputDevice: string;
     duckMedia: boolean;
@@ -129,7 +125,6 @@ interface SettingsView {
   hasLlmKey: boolean;
   llmKeyMatchesOrigin?: boolean;
   llmKeyOrigin?: string;
-  hasVoiceKey: boolean;
   hasAzureKey: boolean;
   azureRegion?: string;
   hasElevenlabsKey: boolean;
@@ -224,10 +219,6 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
       ttsRate: 1.0,
       autoSpeakReplies: true,
       wakeWord: true,
-      realtimeUrl: "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime",
-      model: "qwen-omni-turbo-realtime",
-      voice: "Alek",
-      reuseLlmKey: true,
       inputDevice: "",
       outputDevice: "",
       duckMedia: true,
@@ -357,7 +348,6 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
   ],
   hasLlmKey: false,
   llmKeyMatchesOrigin: false,
-  hasVoiceKey: false,
   hasAzureKey: false,
   azureRegion: "westeurope",
   hasElevenlabsKey: false,
@@ -747,7 +737,7 @@ function KeyField({
   baseUrl,
   notify,
 }: {
-  kind: "llm" | "voice" | "azure" | "elevenlabs" | "yandex" | "gemini";
+  kind: "llm" | "azure" | "elevenlabs" | "yandex" | "gemini";
   has: boolean;
   onSaved: () => void;
   onCleared?: () => void;
@@ -1898,7 +1888,7 @@ export default function SettingsApp({
                 >
                   <Segmented
                     label="Как разговаривать"
-                    value={draft.voice.engine === "realtime" ? "local" : draft.voice.engine}
+                    value={draft.voice.engine}
                     options={[
                       ...(!mode ? [{ id: "auto" as const, label: "Авто" }] : []),
                       { id: "local", label: "Обычный" },
@@ -1947,18 +1937,16 @@ export default function SettingsApp({
                     </div>
                   </Row>
                 )}
-                {draft.voice.engine !== "realtime" && (
-                  <Row
+                <Row
+                  label="Откликаться на имя"
+                  hint="Микрофон остаётся включённым и ждёт «Джарвис». Для этого нужны скачанные GigaAM и Silero VAD."
+                >
+                  <Switch
                     label="Откликаться на имя"
-                    hint="Микрофон остаётся включённым и ждёт «Джарвис». Для этого нужны скачанные GigaAM и Silero VAD."
-                  >
-                    <Switch
-                      label="Откликаться на имя"
-                      checked={draft.voice.wakeWord}
-                      onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, wakeWord: v } }))}
-                    />
-                  </Row>
-                )}
+                    checked={draft.voice.wakeWord}
+                    onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, wakeWord: v } }))}
+                  />
+                </Row>
                 {!liveSpeech && (
                   <Row label="Приглушать музыку" hint="Пока вы говорите с Джарвисом, остальные приложения звучат тише.">
                     <Switch

@@ -1,6 +1,5 @@
 use crate::error::{AppError, AppResult};
 pub const LLM_API_KEY: &str = "JARVIS/llm-api-key";
-pub const VOICE_API_KEY: &str = "JARVIS/voice-api-key";
 /// Microsoft Azure Speech (free F0 tier): key and its region («westeurope»).
 pub const AZURE_SPEECH_KEY: &str = "JARVIS/azure-speech-key";
 pub const AZURE_SPEECH_REGION: &str = "JARVIS/azure-speech-region";
