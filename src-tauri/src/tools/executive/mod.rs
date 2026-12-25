@@ -1,38 +1,32 @@
-use super::{handler, low, object, str_arg, Risk, Tool, ToolCtx, ToolOutput};
-use crate::error::{AppError, AppResult};
-use serde_json::{json, Value};
+//! Executive "Take-Control" tools: live multi-step mission plans, Notch Hub
+//! tasks & focus sessions, non-destructive foreground selection grab, verified
+//! multi-window layout management, real Win32 PC diagnostics, and neural TTS readout.
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as imp;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as imp;
+
 use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use super::{handler, low, object, str_arg, Risk, Tool};
+
 fn moderate(_: &Value) -> Risk {
     Risk::Moderate
 }
-async fn mission_plan(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
-async fn tasks_manage(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
-async fn focus_session(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
-async fn selection_grab(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
-async fn window_layout(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
-async fn system_diagnostics(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
-async fn speak_aloud(_ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
-    Err(AppError::unsupported("Пока не поддерживается на macOS"))
-}
+
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "mission_plan",
-            description: "Publish or update a live multi-step execution checklist on the Dynamic Island and Workspace. \
-                Call this at the start of any 3+ step task (marking the current step 'running' and upcoming steps 'pending') \
-                and update statuses ('done' / 'failed' / 'running') as you progress.",
+            description: "Publish/update live multi-step checklist on the Island & Workspace (for 5+ step tasks). Mark current 'running', upcoming 'pending', finished 'done'/'failed'.",
             schema: object(
                 json!({
                     "steps": {
@@ -58,13 +52,11 @@ pub fn tools() -> Vec<Tool> {
             },
             timeout: Duration::from_secs(5),
             parallel_safe: true,
-            handler: handler(mission_plan),
+            handler: handler(imp::mission_plan),
         },
         Tool {
             name: "tasks_manage",
-            description: "Manage the user's tasks & agenda in the Notch Hub: list tasks, create a task (with optional \
-                scheduled_date 'YYYY-MM-DD'/'today'/'tomorrow', scheduled_time 'HH:MM', color 'blue'|'amber'|'coral'|'emerald'|'violet'), \
-                complete/toggle a task by id or title, or delete a task.",
+            description: "Manage Notch Hub tasks: list, create (optional scheduled_date YYYY-MM-DD/today/tomorrow, scheduled_time HH:MM, color), complete, toggle, delete.",
             schema: object(
                 json!({
                     "action": { "type": "string", "enum": ["list", "create", "complete", "toggle", "delete"] },
@@ -87,12 +79,11 @@ pub fn tools() -> Vec<Tool> {
             },
             timeout: Duration::from_secs(8),
             parallel_safe: false,
-            handler: handler(tasks_manage),
+            handler: handler(imp::tasks_manage),
         },
         Tool {
             name: "focus_session",
-            description: "Control the Notch Hub Pomodoro / Focus timer: start (with duration `minutes` and optional `title`/`task_id`), \
-                pause, resume, complete, cancel, or read status.",
+            description: "Control focus timer (start with `minutes`, `title`, `task_id`, pause, resume, complete, cancel, status).",
             schema: object(
                 json!({
                     "action": { "type": "string", "enum": ["status", "start", "pause", "resume", "complete", "cancel"] },
@@ -113,33 +104,28 @@ pub fn tools() -> Vec<Tool> {
             },
             timeout: Duration::from_secs(8),
             parallel_safe: false,
-            handler: handler(focus_session),
+            handler: handler(imp::focus_session),
         },
         Tool {
             name: "selection_grab",
-            description: "Read the text currently highlighted/selected by the user in the active foreground window \
-                without losing their existing clipboard content (snapshots clipboard, sends Ctrl+C, reads selection, \
-                and restores the previous clipboard).",
+            description: "Read currently selected text in active window (preserves clipboard).",
             schema: object(json!({}), &[]),
             risk: low,
             title: |_| "Прочитать выделенный текст".into(),
             timeout: Duration::from_secs(6),
             parallel_safe: false,
-            handler: handler(selection_grab),
+            handler: handler(imp::selection_grab),
         },
         Tool {
             name: "window_layout",
-            description: "Executive multi-window workspace layout manager with Win32 verification: \
-                `snapshot` saves current open window positions; `restore` restores saved positions; \
-                `tile_pair` snaps two windows side-by-side (`left`/`right` queries or 2 most recent windows, `ratio` '50-50' or '65-35'); \
-                `focus_clean` minimizes non-essential windows except `keep` targets.",
+            description: "Arrange windows: snapshot, restore, tile_pair (`left`/`right`, `ratio`), focus_clean (`keep`).",
             schema: object(
                 json!({
                     "action": { "type": "string", "enum": ["snapshot", "restore", "tile_pair", "focus_clean"] },
-                    "left": { "type": "string", "description": "Window title/process query for left side (tile_pair)" },
-                    "right": { "type": "string", "description": "Window title/process query for right side (tile_pair)" },
+                    "left": { "type": "string", "description": "Left window query" },
+                    "right": { "type": "string", "description": "Right window query" },
                     "ratio": { "type": "string", "enum": ["50-50", "65-35", "60-40"] },
-                    "keep": { "type": "array", "items": { "type": "string" }, "description": "App/window names to keep open during focus_clean" }
+                    "keep": { "type": "array", "items": { "type": "string" }, "description": "Windows to keep" }
                 }),
                 &["action"],
             ),
@@ -153,22 +139,21 @@ pub fn tools() -> Vec<Tool> {
             },
             timeout: Duration::from_secs(12),
             parallel_safe: false,
-            handler: handler(window_layout),
+            handler: handler(imp::window_layout),
         },
         Tool {
             name: "system_diagnostics",
-            description: "Inspect real-time Windows PC health & telemetry: CPU load %, RAM usage (GB & %), \
-                free disk space on C:, battery/AC power status, system uptime, and top 5 processes by memory.",
+            description: "Read PC CPU %, RAM, C: free space, battery/AC, uptime, top 5 memory processes.",
             schema: object(json!({}), &[]),
             risk: low,
             title: |_| "Диагностика системы".into(),
             timeout: Duration::from_secs(10),
             parallel_safe: true,
-            handler: handler(system_diagnostics),
+            handler: handler(imp::system_diagnostics),
         },
         Tool {
             name: "speak_aloud",
-            description: "Speak a Russian message, summary, translation, or briefing out loud using neural TTS.",
+            description: "Speak Russian text out loud via TTS.",
             schema: object(
                 json!({
                     "text": { "type": "string" },
@@ -182,7 +167,44 @@ pub fn tools() -> Vec<Tool> {
             title: |_| "Озвучить вслух".into(),
             timeout: Duration::from_secs(15),
             parallel_safe: false,
-            handler: handler(speak_aloud),
+            handler: handler(imp::speak_aloud),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn executive_tools_schemas_risks_and_titles_are_valid() {
+        let list = tools();
+        let names: Vec<&str> = list.iter().map(|t| t.name).collect();
+        assert_eq!(
+            names,
+            [
+                "mission_plan",
+                "tasks_manage",
+                "focus_session",
+                "selection_grab",
+                "window_layout",
+                "system_diagnostics",
+                "speak_aloud"
+            ]
+        );
+        for t in &list {
+            assert_eq!(t.schema["type"], "object");
+            assert_eq!(t.schema["additionalProperties"], false);
+            let sample = json!({ "action": "tile_pair", "steps": [], "title": "Тест", "minutes": 25 });
+            assert!(!(t.title)(&sample).is_empty());
+        }
+        let wl = list.iter().find(|t| t.name == "window_layout").unwrap();
+        assert_eq!((wl.risk)(&json!({"action": "tile_pair"})), Risk::Moderate);
+        let mp = list.iter().find(|t| t.name == "mission_plan").unwrap();
+        assert_eq!((mp.risk)(&json!({})), Risk::Low);
+        assert!(mp.parallel_safe);
+        let sd = list.iter().find(|t| t.name == "system_diagnostics").unwrap();
+        assert_eq!((sd.risk)(&json!({})), Risk::Low);
+        assert!(sd.parallel_safe);
+    }
 }
