@@ -8,7 +8,9 @@ it("cleans up successful listeners even if a sibling fails or finishes after unm
   const listeners = manageOverlayListeners([
     Promise.resolve(early),
     Promise.reject(new Error("registration failed")),
-    new Promise((resolve) => { resolveLate = resolve; }),
+    new Promise((resolve) => {
+      resolveLate = resolve;
+    }),
   ]);
   await Promise.resolve();
   listeners.dispose();

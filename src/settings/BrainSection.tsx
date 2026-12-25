@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { settingsPlatformCopy } from "../lib/platform";
 import { tone } from "../lib/tone";

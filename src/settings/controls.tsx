@@ -73,6 +73,7 @@ export function ListTextarea({
   const joiner = separator === "," ? ", " : "\n";
   const [raw, setRaw] = useState(() => values.join(joiner));
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const parsed = parseListText(raw, separator);
     if (!sameList(parsed, values)) {
@@ -131,6 +132,7 @@ export function ClampedNumberInput({
 }) {
   const [raw, setRaw] = useState(() => String(value));
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const parsed = Math.round(Number(raw));
     if (raw.trim() === "" || !Number.isFinite(parsed) || Math.max(min, Math.min(max, parsed)) !== value) {
@@ -326,15 +328,40 @@ export function Group({ title, children }: { title?: string; children: ReactNode
   );
 }
 
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
   return (
-    <button role="switch" aria-checked={checked} aria-label={label} className={`switch${checked ? " is-on" : ""}`} onClick={() => onChange(!checked)}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`switch${checked ? " is-on" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
       <span />
     </button>
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: { id: T; label: string }[];
+  onChange: (v: T) => void;
+  label: string;
+}) {
   return (
     <RadioGroup value={value} options={options.map((o) => o.id)} onChange={onChange} label={label} className="segmented">
       {options.map((o) => (

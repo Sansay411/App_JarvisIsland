@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { endInlineInput, islandInputHandlers, resolveMode, resolveOverlayMode, useIsland } from "./island";
 import { ipc } from "../lib/ipc";
+import { endInlineInput, resolveMode, useIsland } from "./island";
 
 vi.mock("../lib/ipc", () => ({ ipc: { island: { beginInput: vi.fn(), endInput: vi.fn() } } }));
 
@@ -13,7 +14,15 @@ afterEach(() => {
 describe("pinned island", () => {
   it("stays open without the pointer and only the pin closes it", () => {
     vi.stubGlobal("localStorage", { getItem: vi.fn(), setItem: vi.fn() });
-    useIsland.setState({ pinned: false, hovered: false, inputFocused: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false });
+    useIsland.setState({
+      pinned: false,
+      hovered: false,
+      inputFocused: false,
+      dragOver: false,
+      voiceOpen: false,
+      workspaceOpen: false,
+      clipsOpen: false,
+    });
     useIsland.getState().togglePinned();
     expect(resolveMode(useIsland.getState())).toBe("peek");
     // The pointer leaving changes nothing while pinned.

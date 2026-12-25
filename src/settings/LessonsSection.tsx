@@ -5,13 +5,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { useAsyncData } from "../lib/useAsyncData";
 import { hasTauri } from "../lib/workspace-ipc";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { ConfirmButton, Group, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
-import { groupLessons, kindTitle, lessonText, SAMPLE_LESSONS, SOURCE_LABEL, type Lesson } from "./lessonsModel";
 
 type Tone = "ok" | "error" | "info";
 
@@ -89,7 +89,8 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
         />
       ) : groups.length === 0 ? (
         <p className="empty">
-          Пока ничего. {vy ? "Поправьте" : "Поправь"} меня, когда я ошибусь, — я запомню и в следующий раз пойму с полуслова.
+          Пока ничего. {vy ? "Поправьте" : "Поправь"} меня, когда я ошибусь, — я запомню и в следующий раз пойму с
+          полуслова.
         </p>
       ) : (
         groups.map((g) => (
@@ -117,7 +118,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
         ))
       )}
       <div className="actions">
-        <button className="btn" disabled={!on || reviewing} onClick={() => void review()}>
+        <button type="button" className="btn" disabled={!on || reviewing} onClick={() => void review()}>
           {reviewing ? "Разбираю…" : "Разобрать разговоры сейчас"}
         </button>
       </div>

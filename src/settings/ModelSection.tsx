@@ -1,9 +1,9 @@
 // Settings -> «Модель»: provider picker, local/custom model dropdown with
 // capability metadata, debounced probe card, and optional active check.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Row } from "./controls";
@@ -95,6 +95,7 @@ function FallbackRows({
         const p = presets.find((x) => x.id === row.preset);
         return (
           <Row
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             key={i}
             label={i === 0 ? "Запасная модель" : "Вторая запасная"}
             hint={
@@ -227,7 +228,11 @@ function localizedOllamaError(message: string): string {
   if (lower.includes("no space") || lower.includes("not enough space") || lower.includes("disk full")) {
     return "Не хватает места на диске для модели. Освободите место и попробуйте ещё раз.";
   }
-  if (lower.includes("file does not exist") || lower.includes("pull model manifest") || lower.includes("model not found")) {
+  if (
+    lower.includes("file does not exist") ||
+    lower.includes("pull model manifest") ||
+    lower.includes("model not found")
+  ) {
     return "Модель не найдена в каталоге Ollama. Обновите Ollama и попробуйте ещё раз.";
   }
   if (isOllamaConnectionError(message)) {
@@ -646,7 +651,10 @@ export function ModelSection({
     return () => window.clearTimeout(t);
   }, [isLocal, effectiveUrl, provider.model, runProbe, qaMock]);
 
-  const badges = useMemo(() => (probe ? buildProbeBadges(probe, provider.visionModel) : []), [probe, provider.visionModel]);
+  const badges = useMemo(
+    () => (probe ? buildProbeBadges(probe, provider.visionModel) : []),
+    [probe, provider.visionModel],
+  );
   const visionModels = useMemo(
     () => (modelsList?.models ?? []).filter((m) => m.vision === "yes" && m.id !== provider.model),
     [modelsList, provider.model],
@@ -669,9 +677,7 @@ export function ModelSection({
       <div className="offline-head">
         <div>
           <h3>Готовые модели Ollama</h3>
-          <p>
-            Выберите модель по объёму памяти компьютера. После первого скачивания она работает без сети.
-          </p>
+          <p>Выберите модель по объёму памяти компьютера. После первого скачивания она работает без сети.</p>
         </div>
       </div>
 
@@ -694,11 +700,21 @@ export function ModelSection({
                 {active ? (
                   <span className="ok-text">Выбрана</span>
                 ) : installed ? (
-                  <button type="button" className="btn btn-primary" disabled={pullActive} onClick={() => selectOfflineModel(profile.target)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pullActive}
+                    onClick={() => selectOfflineModel(profile.target)}
+                  >
                     Использовать
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={pullActive || invalidLocalEndpoint || !hasTauri()} onClick={() => void startOfflineDownload(profile)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pullActive || invalidLocalEndpoint || !hasTauri()}
+                    onClick={() => void startOfflineDownload(profile)}
+                  >
                     {thisPull ? "Скачиваю…" : installedModelIds.has(profile.base) ? "Настроить" : "Скачать"}
                   </button>
                 )}
@@ -757,7 +773,11 @@ export function ModelSection({
   const apiUrlRow = (
     <Row
       label="Адрес API"
-      hint={preset.baseUrl ? `Пусто — ${preset.baseUrl}` : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."}
+      hint={
+        preset.baseUrl
+          ? `Пусто — ${preset.baseUrl}`
+          : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."
+      }
     >
       <input
         className="mono"
@@ -779,13 +799,13 @@ export function ModelSection({
             ? "V4.1 Flash: быстрые ответы, понимание экрана и поиск в интернете."
             : preset.id === "gemini"
               ? "gemini-3.1-flash-lite: ответ за ~1 с. gemini-3.5-flash и gemini-3.8-flash: умнее, но дольше."
-            : preset.dashscope
-              ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
-              : preset.id === "ollama"
-                ? "Установленные модели подгружаются из Ollama автоматически."
-                : preset.id === "lmstudio"
-                  ? "Список моделей берётся из локального сервера LM Studio."
-                  : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
+              : preset.dashscope
+                ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
+                : preset.id === "ollama"
+                  ? "Установленные модели подгружаются из Ollama автоматически."
+                  : preset.id === "lmstudio"
+                    ? "Список моделей берётся из локального сервера LM Studio."
+                    : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
       }
     >
       {isLocal ? (
@@ -1004,7 +1024,9 @@ export function ModelSection({
           </select>
         </Row>}
 
-        {invalidLocalEndpoint && <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>}
+        {invalidLocalEndpoint && (
+          <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
+        )}
 
         {offlineCard}
 
@@ -1019,7 +1041,8 @@ export function ModelSection({
             )}
             {hasLlmKey && llmKeyMatchesOrigin === false && preset.id !== "custom" && preset.id !== "gemini" && (
               <p className="probe-key-hint">
-                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для {preset.label}.
+                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для{" "}
+                {preset.label}.
               </p>
             )}
           </>
@@ -1028,7 +1051,12 @@ export function ModelSection({
         {(isLocal || preset.defaultModel === "" || preset.id === "gemini") && modelInputRow}
 
         {isLocal && provider.model.trim() && (
-          <div className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`} role="region" aria-label="Проверка локальной модели">
+          // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
+          <div
+            className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`}
+            role="region"
+            aria-label="Проверка локальной модели"
+          >
             {probeLoading && !probe ? (
               <div className="probe-head">
                 <span className="probe-status">
@@ -1104,10 +1132,13 @@ export function ModelSection({
                 {probe.notes.length > 0 && (
                   <details className="probe-fixes" open={probe.verdict !== "ok"}>
                     <summary>
-                      {probe.verdict === "ok" ? `Подробности (${probe.notes.length})` : `Как исправить (${probe.notes.length})`}
+                      {probe.verdict === "ok"
+                        ? `Подробности (${probe.notes.length})`
+                        : `Как исправить (${probe.notes.length})`}
                     </summary>
                     <ul>
                       {probe.notes.map((n, i) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                         <li key={i}>{n}</li>
                       ))}
                     </ul>
@@ -1141,7 +1172,7 @@ export function ModelSection({
         </datalist>
 
         <Row label="Проверить подключение" hint="Короткий запрос к модели с текущими настройками.">
-          <button className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
+          <button type="button" className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
             {busy ? "Проверяю…" : "Проверить"}
           </button>
         </Row>

@@ -1,4 +1,3 @@
-import { afterEach, expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { applyAgentEvent, flushTextDelta, formatItemsAsMarkdown, isProviderSetupError, useAgent } from "./agent";
 import { useArea } from "./area";
@@ -44,7 +43,12 @@ afterEach(() => {
 
 test("reserves one submission before IPC replies and preserves another active turn on rejection", async () => {
   let reject!: (error: Error) => void;
-  vi.mocked(invoke).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_resolve, fail) => {
+        reject = fail;
+      }),
+  );
   const first = useAgent.getState().send("Первый", []);
   await useAgent.getState().send("Второй", []);
   expect(invoke).toHaveBeenCalledTimes(1);

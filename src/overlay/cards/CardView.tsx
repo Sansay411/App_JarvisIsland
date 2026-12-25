@@ -1,8 +1,8 @@
 // Interactive explanation card rendered both in the desktop overlay window
 // and inline inside the workspace chat transcript.
 
-import { memo, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { memo, useMemo, useState } from "react";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../workspace/Markdown";
 import { BarsChart, FlowDiagram, LineChart } from "./Charts";
@@ -48,6 +48,7 @@ function StepsView({ block }: { block: StepsBlock }) {
   return (
     <ol className="jcard-steps">
       {block.items.map((step, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <li key={i} className="jcard-step">
           <span className="jcard-step-num" aria-hidden="true">
             {i + 1}
@@ -70,6 +71,7 @@ function TableView({ block }: { block: TableBlock }) {
           <thead>
             <tr>
               {block.headers.map((h, ci) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                 <th key={ci} className={block.highlightCol === ci ? "is-hl" : undefined}>
                   {h}
                 </th>
@@ -79,8 +81,10 @@ function TableView({ block }: { block: TableBlock }) {
         )}
         <tbody>
           {block.rows.map((row, ri) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <tr key={ri}>
               {row.map((cell, ci) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                 <td key={ci} className={block.highlightCol === ci ? "is-hl" : undefined}>
                   {cell}
                 </td>
@@ -97,6 +101,7 @@ function TimelineView({ block }: { block: TimelineBlock }) {
   return (
     <ol className="jcard-timeline">
       {block.items.map((item, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <li key={i} className="jcard-tl-item">
           <span className="jcard-tl-dot" aria-hidden="true" />
           <div className="jcard-tl-body">
@@ -117,6 +122,7 @@ function CompareView({ block }: { block: CompareBlock }) {
   return (
     <div className={`jcard-compare cols-${cols}`}>
       {block.columns.map((col, ci) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <div key={ci} className={`jcard-cmp-col${col.accent ? " is-accent" : ""}`}>
           <div className="jcard-cmp-head">
             <div className="jcard-cmp-title">{col.title}</div>
@@ -127,6 +133,7 @@ function CompareView({ block }: { block: CompareBlock }) {
               const kind = it.kind ?? "neutral";
               const glyph = kind === "pro" ? "+" : kind === "con" ? "−" : "•";
               return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                 <li key={ii} className={`jcard-cmp-item is-${kind}`}>
                   <span className="jcard-cmp-glyph" aria-hidden="true">
                     {glyph}
@@ -147,6 +154,7 @@ function MathView({ block }: { block: MathBlock }) {
     <div className="jcard-math">
       <div className="jcard-math-lines">
         {block.lines.map((line, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <div key={i} className="jcard-math-line">
             <code className="jcard-math-expr">{prettyMath(line.expr)}</code>
             {line.note && <span className="jcard-math-note">{line.note}</span>}
@@ -190,6 +198,7 @@ function QuizView({ block }: { block: QuizBlock }) {
         <span className="jcard-quiz-badge">Проверка</span>
         <div className="jcard-quiz-q">{block.question}</div>
       </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
       <div className="jcard-quiz-options" role="group" aria-label={block.question}>
         {block.options.map((opt, idx) => {
           const selected = picked === idx;
@@ -202,6 +211,7 @@ function QuizView({ block }: { block: QuizBlock }) {
           }
           return (
             <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               key={idx}
               type="button"
               className={cls}
@@ -259,6 +269,7 @@ function KvView({ block }: { block: KvBlock }) {
   return (
     <dl className="jcard-kv">
       {block.items.map((it, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <div key={i} className="jcard-kv-row">
           <dt className="jcard-kv-key">{it.key}</dt>
           <dd className="jcard-kv-val">{it.value}</dd>
@@ -328,13 +339,7 @@ export const CardView = memo(function CardView({ spec: input, onClose, compact =
           </div>
         </div>
         {onClose && (
-          <button
-            type="button"
-            className="jcard-close"
-            onClick={onClose}
-            aria-label="Закрыть карточку"
-            title="Закрыть"
-          >
+          <button type="button" className="jcard-close" onClick={onClose} aria-label="Закрыть карточку" title="Закрыть">
             <Icon name="close" size={14} />
           </button>
         )}
@@ -342,6 +347,7 @@ export const CardView = memo(function CardView({ spec: input, onClose, compact =
 
       <div className="jcard-body scroll" tabIndex={0} role="region" aria-label={spec.title}>
         {spec.blocks.map((block, idx) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <div key={`${block.kind}-${idx}`} className="jcard-block">
             <BlockView block={block} />
           </div>

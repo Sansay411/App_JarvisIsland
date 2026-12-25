@@ -6,8 +6,6 @@
 
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { Icon, type IconName } from "../../ui/Icon";
-import { Slider } from "../../ui/Slider";
 import { ipc } from "../../lib/ipc";
 import type { BtDevice, BtKind, BtPart } from "../../lib/types";
 import { humanMinutes, isAudio, isCharging, levelOf, levelTone, primaryAudio, useBluetooth } from "../../store/bluetooth";
@@ -66,7 +64,13 @@ export function BatteryRing({
   return (
     <span className={`bt-ring is-${tone}${dim ? " is-dim" : ""}`} style={{ width: size, height: size }}>
       <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} aria-hidden="true">
-        <circle className={`bt-ring-track${level == null ? " is-unknown" : ""}`} cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} />
+        <circle
+          className={`bt-ring-track${level == null ? " is-unknown" : ""}`}
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          strokeWidth={stroke}
+        />
         {level != null && (
           <motion.circle
             className="bt-ring-fill"
@@ -86,7 +90,7 @@ export function BatteryRing({
         <Icon name={icon} size={Math.round(size * 0.4)} />
       </span>
       {charging && (
-        <span className="bt-ring-bolt" aria-label="Заряжается">
+        <span className="bt-ring-bolt" role="img" aria-label="Заряжается">
           <Icon name="bolt" size={Math.max(9, Math.round(size * 0.18))} />
         </span>
       )}
@@ -143,7 +147,9 @@ function SingleHero({ d }: { d: BtDevice }) {
       <div className="bt-single-text">
         <span className="bt-single-level">{level == null ? "—" : level}</span>
         {level != null && <span className="bt-single-unit">%</span>}
-        <span className="bt-single-caption">{level == null ? "заряд не сообщают" : charging ? "заряжаются" : "заряд"}</span>
+        <span className="bt-single-caption">
+          {level == null ? "заряд не сообщают" : charging ? "заряжаются" : "заряд"}
+        </span>
       </div>
     </div>
   );
@@ -166,7 +172,15 @@ function ago(ms: number): string {
 
 /** The level over the last hours as one quiet line, from the first sample
  *  (at most six hours back, at least one) to now. */
-function Sparkline({ history, width = 244, height = 26 }: { history: Array<[number, number]>; width?: number; height?: number }) {
+function Sparkline({
+  history,
+  width = 244,
+  height = 26,
+}: {
+  history: Array<[number, number]>;
+  width?: number;
+  height?: number;
+}) {
   const path = useMemo(() => {
     const now = Date.now();
     const pts = history.filter(([t]) => now - t <= 6 * 3600 * 1000);
@@ -180,7 +194,12 @@ function Sparkline({ history, width = 244, height = 26 }: { history: Array<[numb
     const area = `${line} ${tail} L${width},${height} L${x(pts[0]![0]).toFixed(1)},${height} Z`;
     return { line: `${line} ${tail}`, area, dot: { x: width, y: y(last[1]) } };
   }, [history, width, height]);
-  if (!path) return <div className="bt-spark is-empty" style={{ height }}>График появится через несколько минут</div>;
+  if (!path)
+    return (
+      <div className="bt-spark is-empty" style={{ height }}>
+        График появится через несколько минут
+      </div>
+    );
   return (
     <svg className="bt-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <defs>
@@ -190,7 +209,14 @@ function Sparkline({ history, width = 244, height = 26 }: { history: Array<[numb
         </linearGradient>
       </defs>
       <path d={path.area} fill="url(#bt-spark-fill)" />
-      <path d={path.line} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+      <path
+        d={path.line}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
       <circle cx={path.dot.x - 1.5} cy={path.dot.y} r="2.2" fill="currentColor" />
     </svg>
   );
@@ -237,13 +263,13 @@ function Facts({ d }: { d: BtDevice }) {
         </dl>
       )}
       {d.connected && (
-      <div className={`bt-spark-wrap is-${tone}`}>
-        <Sparkline history={d.history} />
-        <span className="bt-updated">
-          <span>{spanLabel(d.history)}</span>
-          <span>{`обновлено ${ago(d.updatedAt)}`}</span>
-        </span>
-      </div>
+        <div className={`bt-spark-wrap is-${tone}`}>
+          <Sparkline history={d.history} />
+          <span className="bt-updated">
+            <span>{spanLabel(d.history)}</span>
+            <span>{`обновлено ${ago(d.updatedAt)}`}</span>
+          </span>
+        </div>
       )}
     </div>
   );
@@ -281,7 +307,11 @@ function OtherDevices({ list }: { list: BtDevice[] }) {
       {list.map((d) => {
         const level = levelOf(d);
         return (
-          <span key={d.id} className={`bt-chip is-${levelTone(level)}${d.connected ? "" : " is-away"}`} title={`${d.name}${d.connected ? "" : " — не на связи"}`}>
+          <span
+            key={d.id}
+            className={`bt-chip is-${levelTone(level)}${d.connected ? "" : " is-away"}`}
+            title={`${d.name}${d.connected ? "" : " — не на связи"}`}
+          >
             <Icon name={kindIcon(d.kind)} size={12} />
             {named && <span className="bt-chip-name">{d.name}</span>}
             <span className="bt-chip-level">{level != null ? `${level}%` : d.connected ? "на связи" : "нет"}</span>
@@ -306,7 +336,9 @@ export function SoundDeck() {
   }, [refreshControls]);
   const main = primaryAudio(devices);
   const shown = main ?? devices.find((d) => isAudio(d) && d.battery != null) ?? null;
-  const others = devices.filter((d) => d.id !== main?.id && (d.connected || d.battery != null) && !(main == null && isAudio(d))).slice(0, 3);
+  const others = devices
+    .filter((d) => d.id !== main?.id && (d.connected || d.battery != null) && !(main == null && isAudio(d)))
+    .slice(0, 3);
   const pods = main && (main.left || main.right || main.case);
   const backLabel = TOP_DECK_LABELS[lastTopDeck];
   return (
@@ -418,6 +450,7 @@ export function HeadsetHello() {
   ];
   const pods = Boolean(d.left || d.right || d.case);
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls
     <div className={`view view-hello${low ? " is-low" : ""}`} onClick={dismiss} role="status">
       <div className="hello-main">
         <BatteryRing level={level} charging={isCharging(d)} icon={kindIcon(d.kind)} size={50} stroke={3.5} />

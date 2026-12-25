@@ -2,7 +2,6 @@
 // screen now) and the calls «Перезагрузка» makes. Outside Tauri (visual QA)
 // it answers with sample data so every screen can be inspected.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage, isTauri } from "../lib/ipc";
@@ -79,10 +78,15 @@ export type Moment =
 
 /** What changed between two states: a moment worth a card, and the XP
  *  gained (a short «+15 XP» in the compact island). */
-export function momentOf(prev: MentorState | null, next: MentorState, at = Date.now()): { moment: Moment | null; gain: number } {
+export function momentOf(
+  prev: MentorState | null,
+  next: MentorState,
+  at = Date.now(),
+): { moment: Moment | null; gain: number } {
   if (!prev) return { moment: null, gain: 0 };
   const gain = Math.max(0, next.xpTotal - prev.xpTotal);
-  if (next.level > prev.level) return { moment: { kind: "level", level: next.level, name: next.levelName, xp: gain, at }, gain };
+  if (next.level > prev.level)
+    return { moment: { kind: "level", level: next.level, name: next.levelName, xp: gain, at }, gain };
   const sameDay = prev.week.at(-1)?.date === next.week.at(-1)?.date;
   if (sameDay && prev.todayXp < prev.goalXp && next.todayXp >= next.goalXp) {
     return { moment: { kind: "day", streak: next.streak, best: next.streak > prev.bestStreak, xp: gain, at }, gain };
@@ -233,20 +237,47 @@ export const mentorIpc = {
   feed: (count = 7) => (isTauri() ? invoke<FeedCard[]>("mentor_feed", { count }) : Promise.resolve(SAMPLE_FEED)),
   answer: (id: string, correct: boolean, quick: boolean, xp: number) =>
     isTauri() ? invoke<void>("mentor_answer", { id, correct, quick, xp }) : Promise.resolve(),
-  complete: (kind: string, track: string, title: string, minutes: number, score: number, xp: number, afterClose: boolean) =>
+  complete: (
+    kind: string,
+    track: string,
+    title: string,
+    minutes: number,
+    score: number,
+    xp: number,
+    afterClose: boolean,
+  ) =>
     isTauri()
       ? invoke<Reward>("mentor_complete", { kind, track, title, minutes, score, xp, afterClose })
-      : Promise.resolve<Reward>({ xp: xp + (afterClose ? 15 : 0), earnedSec: kind === "game" ? 120 : 180, level: 3, levelName: "Практик", levelUp: false, streak: 6, best: score > 10, record: Math.max(score, 14) }),
+      : Promise.resolve<Reward>({
+          xp: xp + (afterClose ? 15 : 0),
+          earnedSec: kind === "game" ? 120 : 180,
+          level: 3,
+          levelName: "Практик",
+          levelUp: false,
+          streak: 6,
+          best: score > 10,
+          record: Math.max(score, 14),
+        }),
   words: () =>
     isTauri()
       ? invoke<Array<[string, string]>>("mentor_words")
       : Promise.resolve<Array<[string, string]>>([
-          ["eventually", "в конце концов"], ["actually", "на самом деле"], ["reliable", "надёжный"], ["to put off", "откладывать"],
-          ["to figure out", "разобраться"], ["outcome", "результат"], ["thorough", "тщательный"], ["feasible", "осуществимый"],
-          ["bottleneck", "узкое место"], ["trade-off", "компромисс"], ["meanwhile", "тем временем"], ["to give up", "сдаваться"],
+          ["eventually", "в конце концов"],
+          ["actually", "на самом деле"],
+          ["reliable", "надёжный"],
+          ["to put off", "откладывать"],
+          ["to figure out", "разобраться"],
+          ["outcome", "результат"],
+          ["thorough", "тщательный"],
+          ["feasible", "осуществимый"],
+          ["bottleneck", "узкое место"],
+          ["trade-off", "компромисс"],
+          ["meanwhile", "тем временем"],
+          ["to give up", "сдаваться"],
         ]),
   /** Fresh cards from the model now; how many were added. */
-  generate: (track?: string) => (isTauri() ? invoke<number>("mentor_generate", { track: track ?? null }) : Promise.resolve(0)),
+  generate: (track?: string) =>
+    isTauri() ? invoke<number>("mentor_generate", { track: track ?? null }) : Promise.resolve(0),
   best: (game: string) => (isTauri() ? invoke<number>("mentor_best", { game }) : Promise.resolve(14)),
   workout: () =>
     isTauri()
@@ -260,23 +291,108 @@ export const mentorIpc = {
     isTauri()
       ? invoke<Step[]>("mentor_steps")
       : Promise.resolve<Step[]>([
-          { kind: "event", title: "Глубокая работа: jarvis-island", subtitle: "В календаре на 15:00", path: null, minutes: 15 },
+          {
+            kind: "event",
+            title: "Глубокая работа: jarvis-island",
+            subtitle: "В календаре на 15:00",
+            path: null,
+            minutes: 15,
+          },
           { kind: "task", title: "Подготовить еженедельный отчёт", subtitle: "Задача", path: null, minutes: 10 },
-          { kind: "repo", title: "jarvis-island", subtitle: "Последний коммит: «Planner: Google-style week grid»", path: "E:\\Jarvis", minutes: 10 },
+          {
+            kind: "repo",
+            title: "jarvis-island",
+            subtitle: "Последний коммит: «Planner: Google-style week grid»",
+            path: "E:\\Jarvis",
+            minutes: 10,
+          },
         ]),
   startStep: (title: string, minutes: number, path: string | null) =>
     isTauri() ? invoke<void>("mentor_start_step", { title, minutes, path }) : Promise.resolve(),
-  allow: (title: string, url: string | null) => (isTauri() ? invoke<void>("mentor_allow", { title, url }) : Promise.resolve()),
+  allow: (title: string, url: string | null) =>
+    isTauri() ? invoke<void>("mentor_allow", { title, url }) : Promise.resolve(),
   review: (wentWell: string, learned: string, tomorrow: string) =>
-    isTauri() ? invoke<Reward>("mentor_review", { wentWell, learned, tomorrow }) : Promise.resolve<Reward>({ xp: 30, earnedSec: 0, level: 3, levelName: "Практик", levelUp: false, streak: 6, best: false, record: 0 }),
+    isTauri()
+      ? invoke<Reward>("mentor_review", { wentWell, learned, tomorrow })
+      : Promise.resolve<Reward>({
+          xp: 30,
+          earnedSec: 0,
+          level: 3,
+          levelName: "Практик",
+          levelUp: false,
+          streak: 6,
+          best: false,
+          record: 0,
+        }),
 };
 
 const SAMPLE_FEED: FeedCard[] = [
-  { id: "s1", track: "code", kind: "code", rare: false, review: false, data: { title: "В каком порядке напечатается?", code: "setTimeout(() => console.log('A'), 0)\nPromise.resolve().then(() => console.log('B'))\nconsole.log('C')", options: ["A B C", "C B A", "C A B", "B C A"], answer: 1, explain: "Сначала синхронный код (C), потом микрозадачи — промисы (B), потом таймеры (A)." } },
-  { id: "s2", track: "english", kind: "word", rare: true, review: false, data: { word: "eventually", ipa: "ɪˈventʃuəli", tr: "в конце концов", ex: "It will eventually work.", exRu: "В конце концов это заработает. (Не «эвентуально»!)", options: ["актуально", "в конце концов", "возможно", "срочно"], answer: 1 } },
-  { id: "s3", track: "body", kind: "challenge", rare: false, review: false, data: { title: "20 приседаний", body: "Медленно вниз, быстро вверх, колени смотрят туда же, куда носки.", reps: 20 } },
-  { id: "s4", track: "code", kind: "quiz", rare: false, review: true, data: { q: "Какой HTTP-статус вернуть, если пользователь не вошёл в систему?", options: ["401", "403", "404", "500"], answer: 0, explain: "401 — «кто ты?» (нет входа). 403 — «знаю, кто ты, но нельзя»." } },
-  { id: "s5", track: "body", kind: "fact", rare: false, review: false, data: { title: "Прогулка против тяги", body: "Быстрая 15-минутная ходьба снижала тягу к шоколаду и сигаретам в контролируемых исследованиях. Тяга к ленте устроена так же — её снимает движение." } },
+  {
+    id: "s1",
+    track: "code",
+    kind: "code",
+    rare: false,
+    review: false,
+    data: {
+      title: "В каком порядке напечатается?",
+      code: "setTimeout(() => console.log('A'), 0)\nPromise.resolve().then(() => console.log('B'))\nconsole.log('C')",
+      options: ["A B C", "C B A", "C A B", "B C A"],
+      answer: 1,
+      explain: "Сначала синхронный код (C), потом микрозадачи — промисы (B), потом таймеры (A).",
+    },
+  },
+  {
+    id: "s2",
+    track: "english",
+    kind: "word",
+    rare: true,
+    review: false,
+    data: {
+      word: "eventually",
+      ipa: "ɪˈventʃuəli",
+      tr: "в конце концов",
+      ex: "It will eventually work.",
+      exRu: "В конце концов это заработает. (Не «эвентуально»!)",
+      options: ["актуально", "в конце концов", "возможно", "срочно"],
+      answer: 1,
+    },
+  },
+  {
+    id: "s3",
+    track: "body",
+    kind: "challenge",
+    rare: false,
+    review: false,
+    data: {
+      title: "20 приседаний",
+      body: "Медленно вниз, быстро вверх, колени смотрят туда же, куда носки.",
+      reps: 20,
+    },
+  },
+  {
+    id: "s4",
+    track: "code",
+    kind: "quiz",
+    rare: false,
+    review: true,
+    data: {
+      q: "Какой HTTP-статус вернуть, если пользователь не вошёл в систему?",
+      options: ["401", "403", "404", "500"],
+      answer: 0,
+      explain: "401 — «кто ты?» (нет входа). 403 — «знаю, кто ты, но нельзя».",
+    },
+  },
+  {
+    id: "s5",
+    track: "body",
+    kind: "fact",
+    rare: false,
+    review: false,
+    data: {
+      title: "Прогулка против тяги",
+      body: "Быстрая 15-минутная ходьба снижала тягу к шоколаду и сигаретам в контролируемых исследованиях. Тяга к ленте устроена так же — её снимает движение.",
+    },
+  },
 ];
 
 /** «5 минут», «1 минута», «3 минуты». */

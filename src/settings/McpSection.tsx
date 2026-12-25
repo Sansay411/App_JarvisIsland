@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { useAsyncData } from "../lib/useAsyncData";
 import { hasTauri } from "../lib/workspace-ipc";
@@ -116,7 +118,12 @@ function parseSecrets(text: string, kind: Draft["kind"]): Record<string, string>
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     const at = kind === "stdio" ? line.indexOf("=") : line.indexOf(":");
-    if (at <= 0) throw new Error(kind === "stdio" ? `Строка «${line}»: нужен формат ИМЯ=значение` : `Строка «${line}»: нужен формат Имя: значение`);
+    if (at <= 0)
+      throw new Error(
+        kind === "stdio"
+          ? `Строка «${line}»: нужен формат ИМЯ=значение`
+          : `Строка «${line}»: нужен формат Имя: значение`,
+      );
     const value = line.slice(at + 1).trim();
     if (value) out[line.slice(0, at).trim()] = value;
   }
@@ -165,13 +172,19 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
         headerKeys: [],
         disabledTools: d.disabledTools,
       };
-      const secrets = values === null ? null : d.kind === "stdio" ? { env: values, headers: {} } : { env: {}, headers: values };
+      const secrets =
+        values === null ? null : d.kind === "stdio" ? { env: values, headers: {} } : { env: {}, headers: values };
       setSaving(true);
       notify("info", d.enabled ? "Запускаю сервер и читаю его инструменты…" : "Сохраняю…");
       await invoke("mcp_save", { config, secrets, previousId: d.previousId });
       if (d.enabled && hasTauri()) {
         const latest = await invoke<ServerView[]>("mcp_list").catch(() => [] as ServerView[]);
-        const savedId = d.previousId || d.name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+        const savedId =
+          d.previousId ||
+          d.name
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "-");
         const matched = latest.find((s) => s.config.id === savedId || s.config.name === d.name);
         if (matched && matched.state === "failed") {
           notify("error", matched.error ? `${d.name}: ${matched.error}` : `${d.name}: не удалось запустить сервер`);
@@ -244,7 +257,7 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
         {d.secrets === null ? (
           <div className="inline">
             <span className="ok-text">Сохранены: {d.storedKeys.join(", ")}</span>
-            <button className="btn" onClick={() => patch({ secrets: "" })}>
+            <button type="button" className="btn" onClick={() => patch({ secrets: "" })}>
               Заменить
             </button>
           </div>
@@ -266,10 +279,15 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
         )}
       </Row>
       <div className="actions mcp-form-actions">
-        <button className="btn" disabled={saving} onClick={onDone}>
+        <button type="button" className="btn" disabled={saving} onClick={onDone}>
           Отмена
         </button>
-        <button className="btn btn-primary" disabled={saving || !d.name.trim()} onClick={() => void save()}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={saving || !d.name.trim()}
+          onClick={() => void save()}
+        >
           {saving ? "Подключаюсь…" : "Сохранить"}
         </button>
       </div>
@@ -310,10 +328,10 @@ function ImportForm({ onDone, notify, vy }: { onDone: () => void; notify: (tone:
         onChange={(e) => setText(e.target.value)}
       />
       <div className="actions mcp-form-actions">
-        <button className="btn" disabled={busy} onClick={onDone}>
+        <button type="button" className="btn" disabled={busy} onClick={onDone}>
           Отмена
         </button>
-        <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
+        <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
           {busy ? "Подключаюсь…" : "Добавить"}
         </button>
       </div>
@@ -321,7 +339,17 @@ function ImportForm({ onDone, notify, vy }: { onDone: () => void; notify: (tone:
   );
 }
 
-function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry; installed: boolean; notify: (tone: Tone, text: string) => void; onDone: () => void }) {
+function CatalogCard({
+  entry,
+  installed,
+  notify,
+  onDone,
+}: {
+  entry: CatalogEntry;
+  installed: boolean;
+  notify: (tone: Tone, text: string) => void;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const platformCopy = settingsPlatformCopy();
@@ -332,7 +360,15 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
     notify("info", `${entry.name}: запускаю и читаю инструменты…`);
     try {
       const { transport, secrets } = build(entry, values);
-      const config: ServerConfig = { id: entry.id, name: entry.name, enabled: true, transport, envKeys: [], headerKeys: [], disabledTools: [] };
+      const config: ServerConfig = {
+        id: entry.id,
+        name: entry.name,
+        enabled: true,
+        transport,
+        envKeys: [],
+        headerKeys: [],
+        disabledTools: [],
+      };
       await invoke("mcp_save", { config, secrets, previousId: null });
       if (hasTauri()) {
         const latest = await invoke<ServerView[]>("mcp_list").catch(() => [] as ServerView[]);
@@ -369,6 +405,7 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
           <span className="mcp-cat-done">Подключён</span>
         ) : (
           <button
+            type="button"
             className="btn btn-primary"
             disabled={busy}
             onClick={() => (entry.fields.length === 0 ? void connect() : setOpen((v) => !v))}
@@ -416,14 +453,19 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
             </Row>
           ))}
           <div className="actions mcp-form-actions">
-            <button className="btn" disabled={busy} onClick={() => setOpen(false)}>
+            <button type="button" className="btn" disabled={busy} onClick={() => setOpen(false)}>
               Отмена
             </button>
-            <button className="btn btn-primary" disabled={busy || !ready(entry, values)} onClick={() => void connect()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !ready(entry, values)}
+              onClick={() => void connect()}
+            >
               {busy ? "Подключаю…" : "Подключить"}
             </button>
           </div>
-          {(entry.fields.some((f) => f.target === "env" || f.target === "header")) && (
+          {entry.fields.some((f) => f.target === "env" || f.target === "header") && (
             <p className="note">Ключи хранятся в {platformCopy.keyStoreLocation} и уходят только этому серверу.</p>
           )}
         </div>
@@ -432,13 +474,23 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
   );
 }
 
-function Catalog({ servers, notify, onDone }: { servers: ServerView[]; notify: (tone: Tone, text: string) => void; onDone: () => void }) {
+function Catalog({
+  servers,
+  notify,
+  onDone,
+}: {
+  servers: ServerView[];
+  notify: (tone: Tone, text: string) => void;
+  onDone: () => void;
+}) {
   const [cat, setCat] = useState<CatalogCategory | "all">("all");
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const have = new Set(servers.map((s) => s.config.id));
   const list = CATALOG.filter(
-    (e) => (cat === "all" || e.category === cat) && (!q || `${e.name} ${(e.aliases ?? []).join(" ")} ${e.description}`.toLowerCase().includes(q)),
+    (e) =>
+      (cat === "all" || e.category === cat) &&
+      (!q || `${e.name} ${(e.aliases ?? []).join(" ")} ${e.description}`.toLowerCase().includes(q)),
   );
   return (
     <div className="mcp-catalog">
@@ -499,16 +551,21 @@ function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => vo
   return (
     <li className={`mcp-server is-${s.state}`}>
       <div className="mcp-head">
-        <button className="mcp-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="mcp-title" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={`dot mcp-dot-${s.state}`} />
           <span className="mcp-name">{s.config.name}</span>
           <span className="mcp-meta">
             {STATE_LABEL[s.state]}
-            {s.tools.length > 0 && ` · ${enabledTools === s.tools.length ? s.tools.length : `${enabledTools} из ${s.tools.length}`} инстр.`}
+            {s.tools.length > 0 &&
+              ` · ${enabledTools === s.tools.length ? s.tools.length : `${enabledTools} из ${s.tools.length}`} инстр.`}
           </span>
           <span className="mcp-where mono">{where(s.config.transport)}</span>
         </button>
-        <Switch label={`Сервер ${s.config.name}`} checked={s.config.enabled} onChange={(v) => void act(() => invoke("mcp_set_enabled", { id, enabled: v }))} />
+        <Switch
+          label={`Сервер ${s.config.name}`}
+          checked={s.config.enabled}
+          onChange={(v) => void act(() => invoke("mcp_set_enabled", { id, enabled: v }))}
+        />
       </div>
       {s.error && <div className="callout mcp-error">{s.error}</div>}
       <AnimatePresence initial={false}>
@@ -532,7 +589,11 @@ function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => vo
                       <span className={`mcp-risk risk-${t.risk}`}>{RISK_LABEL[t.risk]}</span>
                       {t.description && <span className="mcp-tool-desc">{t.description}</span>}
                     </div>
-                    <Switch label={t.title} checked={t.enabled} onChange={(v) => void act(() => invoke("mcp_set_tool", { id, tool: t.name, enabled: v }))} />
+                    <Switch
+                      label={t.title}
+                      checked={t.enabled}
+                      onChange={(v) => void act(() => invoke("mcp_set_tool", { id, tool: t.name, enabled: v }))}
+                    />
                   </li>
                 ))}
               </ul>
@@ -548,9 +609,16 @@ function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => vo
                 Изменить
               </button>
               <button
+                type="button"
                 className="btn"
                 disabled={busy || !s.config.enabled}
-                onClick={() => void act(() => invoke<number>("mcp_refresh", { id }).then((n) => notify("ok", `${s.config.name}: инструментов — ${n}`)))}
+                onClick={() =>
+                  void act(() =>
+                    invoke<number>("mcp_refresh", { id }).then((n) =>
+                      notify("ok", `${s.config.name}: инструментов — ${n}`),
+                    ),
+                  )
+                }
               >
                 {busy ? "Проверяю…" : "Проверить"}
               </button>
@@ -620,10 +688,10 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
       {form === null ? (
         <Group title="Свой сервер">
           <div className="mcp-add">
-            <button className="btn" onClick={() => setForm(emptyDraft())}>
+            <button type="button" className="btn" onClick={() => setForm(emptyDraft())}>
               Новый сервер
             </button>
-            <button className="btn" onClick={() => setForm("import")}>
+            <button type="button" className="btn" onClick={() => setForm("import")}>
               Вставить JSON
             </button>
           </div>

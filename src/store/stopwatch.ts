@@ -1,10 +1,10 @@
 // The stopwatch mirrored from the native side. Nothing is sent while it
 // runs: the island counts from `startedAt` + `accumulatedMs` itself.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { create } from "zustand";
 
 export interface StopwatchStatus {
   running: boolean;

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 import { errorMessage, isTauri } from "../lib/ipc";
 import { settingsPlatformCopy } from "../lib/platform";
 import { tone } from "../lib/tone";
@@ -37,7 +38,10 @@ export function MentorSection({ draft, set }: Props) {
   return (
     <>
       <Group title="Короткие видео">
-        <Row label="Следить за короткими видео" hint="TikTok, YouTube Shorts, Reels и VK Клипы в браузере и приложении TikTok. Когда минуты кончаются, Джарвис закрывает вкладку и предлагает замену.">
+        <Row
+          label="Следить за короткими видео"
+          hint="TikTok, YouTube Shorts, Reels и VK Клипы в браузере и приложении TikTok. Когда минуты кончаются, Джарвис закрывает вкладку и предлагает замену."
+        >
           <Switch label="Следить за короткими видео" checked={m.guard} onChange={(v) => put({ guard: v })} />
         </Row>
         <Row label="Минут коротких видео в день">
@@ -46,13 +50,22 @@ export function MentorSection({ draft, set }: Props) {
         <Row label="Минут YouTube в день" hint="Учебные ролики не считаются: по словам в названии или после «Это была учёба».">
           <ClampedNumberInput min={0} max={480} value={m.youtubeMinutes} onChange={(v) => put({ youtubeMinutes: v }, "debounced")} />
         </Row>
-        <Row label="Польза добавляет минуты" hint="Лента, игра, разминка и фокус дают ещё до 20 минут в день: сначала полезное, потом приятное.">
+        <Row
+          label="Польза добавляет минуты"
+          hint="Лента, игра, разминка и фокус дают ещё до 20 минут в день: сначала полезное, потом приятное."
+        >
           <Switch label="Польза добавляет минуты" checked={m.earn} onChange={(v) => put({ earn: v })} />
         </Row>
-        <Row label="Строго во время фокуса" hint="Пока идёт фокус или блок «Работа», «Учёба», «Проекты» в календаре, короткие видео закрываются сразу.">
+        <Row
+          label="Строго во время фокуса"
+          hint="Пока идёт фокус или блок «Работа», «Учёба», «Проекты» в календаре, короткие видео закрываются сразу."
+        >
           <Switch label="Строго во время фокуса" checked={m.strictFocus} onChange={(v) => put({ strictFocus: v })} />
         </Row>
-        <Row label="Тихие часы" hint="Ночью лента крадёт сон. В эти часы короткие видео закрываются сразу. Пусто — выключено.">
+        <Row
+          label="Тихие часы"
+          hint="Ночью лента крадёт сон. В эти часы короткие видео закрываются сразу. Пусто — выключено."
+        >
           <span className="row-pair">
             <ClearableTimeInput value={m.nightFrom} ariaLabel="С" onChange={(v, mode) => put({ nightFrom: v }, mode ?? "debounced")} />
             <span>—</span>
@@ -70,7 +83,9 @@ export function MentorSection({ draft, set }: Props) {
             <Switch
               label={t.label}
               checked={m.tracks.includes(t.id)}
-              onChange={(v) => put({ tracks: v ? [...m.tracks.filter((x) => x !== t.id), t.id] : m.tracks.filter((x) => x !== t.id) })}
+              onChange={(v) =>
+                put({ tracks: v ? [...m.tracks.filter((x) => x !== t.id), t.id] : m.tracks.filter((x) => x !== t.id) })
+              }
             />
           </Row>
         ))}
@@ -170,7 +185,10 @@ export function CalendarSection({ draft, set, notify }: Props) {
         <Row label="Напоминать на острове за, мин" hint="Остров откроется с событием и кнопкой «Фокус», а в компактном виде покажет обратный отсчёт. 0 — не напоминать.">
           <ClampedNumberInput min={0} max={60} value={p.islandRemind} onChange={(v) => put({ islandRemind: v }, "debounced")} />
         </Row>
-        <Row label="Окно календаря" hint="Как в Google: неделя, день, месяц, перетаскивание и растягивание событий. Клавиши T, D, W, M, C.">
+        <Row
+          label="Окно календаря"
+          hint="Как в Google: неделя, день, месяц, перетаскивание и растягивание событий. Клавиши T, D, W, M, C."
+        >
           <button
             type="button"
             className="btn"
@@ -212,10 +230,20 @@ export function CalendarSection({ draft, set, notify }: Props) {
         >
           {st?.connected ? (
             <span className="row-pair">
-              <button type="button" className="btn" disabled={busy} onClick={() => void run("planner_google_sync", {}, "Синхронизировано")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void run("planner_google_sync", {}, "Синхронизировано")}
+              >
                 {busy || st.syncing ? "Синхронизация…" : "Синхронизировать"}
               </button>
-              <button type="button" className="btn" disabled={busy} onClick={() => void run("planner_google_disconnect", {}, "Google Календарь отключён")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void run("planner_google_disconnect", {}, "Google Календарь отключён")}
+              >
                 Отключить
               </button>
             </span>
@@ -356,7 +384,14 @@ export function TelegramSection({ draft, set, notify }: Props) {
         {!st?.hasToken && (
           <Row label="Токен от @BotFather" hint={`Хранится в ${platformCopy.keyStoreLocation}.`} wide>
             <span className="row-pair is-grow">
-              <input className="mono" type="password" value={token} spellCheck={false} placeholder="123456789:AA…" onChange={(e) => setToken(e.target.value.trim())} />
+              <input
+                className="mono"
+                type="password"
+                value={token}
+                spellCheck={false}
+                placeholder="123456789:AA…"
+                onChange={(e) => setToken(e.target.value.trim())}
+              />
               <button
                 type="button"
                 className="btn btn-solid"
@@ -377,7 +412,12 @@ export function TelegramSection({ draft, set, notify }: Props) {
             hint={st.link ? `${tone(vy, "Откройте", "Открой")} ссылку на телефоне и ${tone(vy, "нажмите", "нажми")} «Start». Ссылка одноразовая.` : `Бот отвечает только одному чату — ${tone(vy, "вашему", "твоему")}.`}
           >
             {st.bound ? (
-              <button type="button" className="btn" disabled={busy} onClick={() => void run("telegram_unbind", {}, "Чат отвязан")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => void run("telegram_unbind", {}, "Чат отвязан")}
+              >
                 Отвязать
               </button>
             ) : st.link ? (
@@ -403,7 +443,10 @@ export function TelegramSection({ draft, set, notify }: Props) {
         <Row label="Напоминать о событии за, мин" hint="0 — не напоминать. С кнопкой «Начать фокус на компьютере».">
           <ClampedNumberInput min={0} max={120} value={t.remindBefore} onChange={(v) => put({ remindBefore: v }, "debounced")} />
         </Row>
-        <Row label="Просьбы Джарвису с телефона" hint="Обычное сообщение боту — задача Джарвису на компьютере. Всё, что что-то меняет, ждёт подтверждения на компьютере.">
+        <Row
+          label="Просьбы Джарвису с телефона"
+          hint="Обычное сообщение боту — задача Джарвису на компьютере. Всё, что что-то меняет, ждёт подтверждения на компьютере."
+        >
           <Switch label="Просьбы с телефона" checked={t.agent} onChange={(v) => put({ agent: v })} />
         </Row>
       </Group>

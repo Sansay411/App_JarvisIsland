@@ -1,10 +1,10 @@
 // Settings -> «Навыки»: saved how-to playbooks, inline Markdown editor,
 // install-from-URL preview & confirmation, and the «Учиться новым навыкам» switch.
 
-import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { tone } from "../lib/tone";
 import { hasTauri } from "../lib/workspace-ipc";
@@ -20,12 +20,12 @@ import {
   looksLikeSkillUrl,
   MAX_BODY_BYTES,
   SAMPLE_SKILLS,
-  SOURCE_LABEL,
-  utf8ByteLength,
   type SkillDetail,
   type SkillInstallPreview,
   type SkillSource,
   type SkillSummary,
+  SOURCE_LABEL,
+  utf8ByteLength,
 } from "./skillsModel";
 
 type Tone = "ok" | "error" | "info";
@@ -89,9 +89,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   const [installBusy, setInstallBusy] = useState(false);
 
   const reduced = draft.reduceMotion;
-  const collapseTransition = reduced
-    ? { duration: 0 }
-    : { type: "spring" as const, stiffness: 420, damping: 38 };
+  const collapseTransition = reduced ? { duration: 0 } : { type: "spring" as const, stiffness: 420, damping: 38 };
 
   const refresh = useCallback(() => {
     if (!hasTauri()) {
@@ -172,7 +170,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
           (name
             .toLowerCase()
             .replace(/[^a-z0-9а-яё]+/gi, "-")
-            .replace(/^-|-$/g, "") || `skill-${Date.now()}`);
+            .replace(/^-|-$/g, "") ||
+            `skill-${Date.now()}`);
         const prev = fallbackDetails[slug];
         const detail: SkillDetail = {
           slug,
@@ -354,7 +353,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
       </div>
       {state.source === "installed" && state.sourceUrl && (
         <p className="note skill-source-note">
-          Источник: <span className="mono">{state.sourceUrl}</span>. Установленный навык работает только как текстовая инструкция и не даёт новых прав.
+          Источник: <span className="mono">{state.sourceUrl}</span>. Установленный навык работает только как текстовая
+          инструкция и не даёт новых прав.
         </p>
       )}
       <div className="skill-editor-actions">
@@ -443,10 +443,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
               const isOpen = editor?.slug === s.slug;
               const last = formatLastUsed(s.lastUsed);
               return (
-                <li
-                  key={s.slug}
-                  className={`skill-item${s.enabled ? "" : " is-disabled"}${isOpen ? " is-open" : ""}`}
-                >
+                <li key={s.slug} className={`skill-item${s.enabled ? "" : " is-disabled"}${isOpen ? " is-open" : ""}`}>
                   <div className="skill-row">
                     <button
                       type="button"
@@ -510,7 +507,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
       <Group title="Установить по ссылке">
         <p className="note skill-install-note">
-          Поддерживаются прямые ссылки на <code>SKILL.md</code> и ссылки GitHub на файл, папку или репозиторий. Сначала откроется предпросмотр. Установленные навыки — только текстовые инструкции, новых разрешений они не дают.
+          Поддерживаются прямые ссылки на <code>SKILL.md</code> и ссылки GitHub на файл, папку или репозиторий. Сначала
+          откроется предпросмотр. Установленные навыки — только текстовые инструкции, новых разрешений они не дают.
         </p>
         <div className="skill-install-bar">
           <input
@@ -561,7 +559,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
                 {preview.exists && (
                   <div className="callout skill-preview-warn">
-                    Навык с идентификатором <span className="mono">{preview.slug}</span> уже существует и будет обновлён.
+                    Навык с идентификатором <span className="mono">{preview.slug}</span> уже существует и будет
+                    обновлён.
                   </div>
                 )}
 
@@ -572,12 +571,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
                     {tone(vy, "Проверьте", "Проверь")} шаги перед установкой. Навык не отменяет правила безопасности и подтверждения.
                   </span>
                   <div className="skill-preview-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={installBusy}
-                      onClick={() => setPreview(null)}
-                    >
+                    <button type="button" className="btn" disabled={installBusy} onClick={() => setPreview(null)}>
                       Отмена
                     </button>
                     <button

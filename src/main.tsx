@@ -1,6 +1,6 @@
-import { StrictMode, lazy, Suspense } from "react";
-import { createRoot } from "react-dom/client";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { lazy, StrictMode, Suspense } from "react";
+import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";

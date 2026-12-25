@@ -8,7 +8,6 @@ import {
   physicalSizeOf,
   resizeRect,
   sizeLabelPosition,
-  type PickerWindow,
 } from "./selection";
 
 describe("area picker selection geometry", () => {

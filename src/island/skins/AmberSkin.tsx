@@ -9,11 +9,11 @@
 // light rim and a glint that drifts against the gaze. A very slow shimmer
 // keeps it alive.
 
-import { motion, useTransform, type MotionValue } from "motion/react";
+import { type MotionValue, motion, useTransform } from "motion/react";
 import { useId } from "react";
 import { ActivityGlyph } from "./ActivityGlyph";
 import type { EyesProps } from "./types";
-import { BOX_H, BOX_W, EYE_W, LEFT_CX, RIGHT_CX, lidClip, useFaceMotion } from "./useFaceMotion";
+import { BOX_H, BOX_W, EYE_W, LEFT_CX, lidClip, RIGHT_CX, useFaceMotion } from "./useFaceMotion";
 
 interface Ids {
   fill: string;
@@ -54,12 +54,27 @@ function Pill({
       {/* The glow is built from the eye as the lid cuts it. */}
       <g filter={`url(#${ids.glow})`}>
         <g clipPath={`url(#${clip})`}>
-          <motion.rect x={x} y={y} width={EYE_W} height={h} rx={EYE_W / 2} fill={error ? "var(--danger)" : `url(#${ids.fill})`} />
+          <motion.rect
+            x={x}
+            y={y}
+            width={EYE_W}
+            height={h}
+            rx={EYE_W / 2}
+            fill={error ? "var(--danger)" : `url(#${ids.fill})`}
+          />
         </g>
       </g>
       <g clipPath={`url(#${clip})`}>
         <motion.rect x={x} y={y} width={EYE_W} height={h} rx={EYE_W / 2} fill={`url(#${ids.shade})`} />
-        <motion.rect x={coreX} y={coreY} width={coreW} height={coreH} rx={coreW / 2} fill={error ? "#ffd2ca" : `url(#${ids.core})`} opacity={0.8} />
+        <motion.rect
+          x={coreX}
+          y={coreY}
+          width={coreW}
+          height={coreH}
+          rx={coreW / 2}
+          fill={error ? "#ffd2ca" : `url(#${ids.core})`}
+          opacity={0.8}
+        />
         <motion.rect
           x={x}
           y={y}
@@ -107,8 +122,12 @@ export function AmberSkin(props: EyesProps) {
   const clipR = `eye-lid-r-${uid}`;
 
   const m = useFaceMotion(props);
-  const lidPathL = useTransform(() => lidClip(m.leftX.get() + EYE_W / 2, m.yL.get(), m.hL.get(), m.lidL.get(), m.tiltL.get()));
-  const lidPathR = useTransform(() => lidClip(m.rightX.get() + EYE_W / 2, m.yR.get(), m.hR.get(), m.lidR.get(), m.tiltR.get()));
+  const lidPathL = useTransform(() =>
+    lidClip(m.leftX.get() + EYE_W / 2, m.yL.get(), m.hL.get(), m.lidL.get(), m.tiltL.get()),
+  );
+  const lidPathR = useTransform(() =>
+    lidClip(m.rightX.get() + EYE_W / 2, m.yR.get(), m.hR.get(), m.lidR.get(), m.tiltR.get()),
+  );
   const splitLeftX = useTransform(() => m.leftX.get() - 1.1);
   const splitRightX = useTransform(() => m.rightX.get() + 1.1);
 
@@ -175,7 +194,11 @@ export function AmberSkin(props: EyesProps) {
         </g>
       )}
 
-      <motion.g initial={false} animate={{ opacity: m.pillsHidden ? 0 : mood === "sleep" ? 0.45 : 1 }} transition={{ duration: 0.18 }}>
+      <motion.g
+        initial={false}
+        animate={{ opacity: m.pillsHidden ? 0 : mood === "sleep" ? 0.45 : 1 }}
+        transition={{ duration: 0.18 }}
+      >
         <motion.g style={{ opacity: m.life }}>
           <motion.g initial={false} animate={{ opacity: m.arcL ? 0 : 1 }} transition={{ duration: 0.12 }}>
             <Pill x={m.leftX} y={m.yL} h={m.hL} gx={m.gx} ids={ids} error={mood === "error"} clip={clipL} />
@@ -189,7 +212,11 @@ export function AmberSkin(props: EyesProps) {
       <motion.g
         filter={`url(#${ids.glow})`}
         initial={false}
-        animate={m.showStars ? { opacity: 1, scale: [0.3, 1.3, 0.95, 1.1, 1], rotate: [0, 45, 90, 90, 90] } : { opacity: 0, scale: 0.5, rotate: 0 }}
+        animate={
+          m.showStars
+            ? { opacity: 1, scale: [0.3, 1.3, 0.95, 1.1, 1], rotate: [0, 45, 90, 90, 90] }
+            : { opacity: 0, scale: 0.5, rotate: 0 }
+        }
         transition={m.showStars ? { duration: 1, times: [0, 0.35, 0.55, 0.8, 1] } : { duration: 0.2 }}
         style={{ transformOrigin: `${BOX_W / 2}px ${BOX_H / 2}px`, transformBox: "view-box" }}
         fill={fill}
@@ -209,8 +236,18 @@ export function AmberSkin(props: EyesProps) {
         strokeLinecap="round"
         fill="none"
       >
-        <motion.path d={arc(LEFT_CX)} initial={false} animate={{ opacity: m.arcL ? 1 : 0 }} transition={{ duration: 0.15 }} />
-        <motion.path d={arc(RIGHT_CX)} initial={false} animate={{ opacity: m.arcR ? 1 : 0 }} transition={{ duration: 0.15 }} />
+        <motion.path
+          d={arc(LEFT_CX)}
+          initial={false}
+          animate={{ opacity: m.arcL ? 1 : 0 }}
+          transition={{ duration: 0.15 }}
+        />
+        <motion.path
+          d={arc(RIGHT_CX)}
+          initial={false}
+          animate={{ opacity: m.arcR ? 1 : 0 }}
+          transition={{ duration: 0.15 }}
+        />
       </motion.g>
 
       <motion.g

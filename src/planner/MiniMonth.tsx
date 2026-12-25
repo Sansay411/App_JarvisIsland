@@ -11,7 +11,19 @@ const DAY_LABEL_FMT = new Intl.DateTimeFormat("ru-RU", {
   year: "numeric",
 });
 
-export function MiniMonth({ anchor, now, rangeStart, rangeDays, onPick }: { anchor: Date; now: Date; rangeStart: Date; rangeDays: number; onPick: (d: Date) => void }) {
+export function MiniMonth({
+  anchor,
+  now,
+  rangeStart,
+  rangeDays,
+  onPick,
+}: {
+  anchor: Date;
+  now: Date;
+  rangeStart: Date;
+  rangeDays: number;
+  onPick: (d: Date) => void;
+}) {
   const [month, setMonth] = useState(() => startOfMonth(anchor));
   useEffect(() => setMonth(startOfMonth(anchor)), [anchor]);
   const first = startOfWeek(month);
@@ -30,6 +42,7 @@ export function MiniMonth({ anchor, now, rangeStart, rangeDays, onPick }: { anch
       </div>
       <div className="pl-mini-grid">
         {WEEKDAYS_MINI.map((w, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <span key={i} className="pl-mini-dow">
             {w}
           </span>

@@ -11,10 +11,26 @@ import { useGithub } from "../../store/github";
 import { islandInputHandlers, useIsland } from "../../store/island";
 import { Icon } from "../../ui/Icon";
 import type { GithubActivity, GithubDay } from "../../lib/types";
+import { useGithub } from "../../store/github";
+import { localDateIso } from "../../store/hub";
+import { countUpValue, waveDelay } from "../motion";
 
 const WEEKS = 52;
 const MONTHS = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
-const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const MONTHS_GEN = [
+  "января",
+  "февраля",
+  "марта",
+  "апреля",
+  "мая",
+  "июня",
+  "июля",
+  "августа",
+  "сентября",
+  "октября",
+  "ноября",
+  "декабря",
+];
 
 function plural(n: number, one: string, few: string, many: string): string {
   const d = n % 10;
@@ -82,7 +98,12 @@ function useGrid(activity: GithubActivity | null | undefined) {
           // A month that starts in the last two columns has no room for its name.
           if (w > 0 || dt.getDate() <= 7) months.push({ col: w, label: MONTHS[lastMonth] ?? "" });
         }
-        col.push({ iso, future: dt > today, today: iso === todayIso, day: byDate.get(iso) ?? { date: iso, count: 0, level: 0 } });
+        col.push({
+          iso,
+          future: dt > today,
+          today: iso === todayIso,
+          day: byDate.get(iso) ?? { date: iso, count: 0, level: 0 },
+        });
       }
       weeks.push(col);
     }
@@ -125,7 +146,10 @@ export function ActivityDeck() {
   }
 
   return (
-    <div className={`streak-deck${hasAny ? " is-wave" : ""}`} style={{ "--flash-delay": `${waveDelay(lastPast, weeks.length) + 0.2}s` } as CSSProperties}>
+    <div
+      className={`streak-deck${hasAny ? " is-wave" : ""}`}
+      style={{ "--flash-delay": `${waveDelay(lastPast, weeks.length) + 0.2}s` } as CSSProperties}
+    >
       <header className="streak-head">
         <div className="streak-head-left">
           <button type="button" className="deck-back" onClick={() => setDeck("growth")} aria-label="Назад: Рост">
@@ -144,12 +168,17 @@ export function ActivityDeck() {
         </div>
         <span
           className="streak-total"
-          title={activity.source === "gh" ? "Включая приватные репозитории" : "Только публичные вклады: войдите в GitHub CLI (gh auth login), чтобы учитывать приватные"}
+          title={
+            activity.source === "gh"
+              ? "Включая приватные репозитории"
+              : "Только публичные вклады: войдите в GitHub CLI (gh auth login), чтобы учитывать приватные"
+          }
         >
           <strong>{fmt(total)}</strong> {plural(activity.total, "вклад", "вклада", "вкладов")} за год
         </span>
       </header>
 
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
       <div className="streak-matrix" onMouseLeave={() => setHovered(null)}>
         <div className="streak-months" aria-hidden="true">
           {months.map((m) => (
@@ -160,8 +189,14 @@ export function ActivityDeck() {
         </div>
         <div className="streak-grid" role="img" aria-label={`Календарь вкладов GitHub: ${fmt(activity.total)} за год`}>
           {weeks.map((col, w) => (
-            <div key={w} className="streak-col" style={{ "--wave-delay": `${waveDelay(w, weeks.length)}s` } as CSSProperties}>
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+              key={w}
+              className="streak-col"
+              style={{ "--wave-delay": `${waveDelay(w, weeks.length)}s` } as CSSProperties}
+            >
               {col.map((c) => (
+                // biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior
                 <span
                   key={c.iso}
                   className={`streak-cell ${c.future ? "is-future" : `l${Math.min(4, Math.max(0, c.day.level))}`}${c.today ? " is-today" : ""}`}

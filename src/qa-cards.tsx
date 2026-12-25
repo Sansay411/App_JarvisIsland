@@ -160,16 +160,25 @@ const DEMO_CARDS: DemoCard[] = [
         {
           kind: "timeline",
           items: [
-            { date: "1991", label: "Python 0.9.0", note: "Гвидо ван Россум публикует первый релиз с классами и исключениями." },
+            {
+              date: "1991",
+              label: "Python 0.9.0",
+              note: "Гвидо ван Россум публикует первый релиз с классами и исключениями.",
+            },
             { date: "2000", label: "Python 2.0", note: "Появляются генераторы списков и сборщик циклов." },
             { date: "2008", label: "Python 3.0", note: "Юникод для строк по умолчанию, чистка синтаксиса." },
-            { date: "2024+", label: "Python 3.13", note: "Экспериментальный free-threaded режим без GIL и базовый JIT." },
+            {
+              date: "2024+",
+              label: "Python 3.13",
+              note: "Экспериментальный free-threaded режим без GIL и базовый JIT.",
+            },
           ],
         },
         {
           kind: "definition",
           term: "GIL (Global Interpreter Lock)",
-          meaning: "Глобальная блокировка в CPython, позволяющая выполнять байт-код Python только одному потоку одновременно.",
+          meaning:
+            "Глобальная блокировка в CPython, позволяющая выполнять байт-код Python только одному потоку одновременно.",
           example: "Для CPU-задач используют multiprocessing или модули на Rust/C.",
         },
         {
@@ -243,9 +252,19 @@ const DEMO_CARDS: DemoCard[] = [
     spec: normalizeCard({
       heading: "Как устроен TLS",
       blocks: JSON.stringify([
-        { type: "diagram", edges: ["Клиент -> Сервер: ClientHello", "Сервер -> Клиент: сертификат", "Клиент -> Ключи: обмен"] },
+        {
+          type: "diagram",
+          edges: ["Клиент -> Сервер: ClientHello", "Сервер -> Клиент: сертификат", "Клиент -> Ключи: обмен"],
+        },
         { type: "facts", items: [["Порт", 443], { label: "Версия", value: "1.3" }] },
-        { type: "chart", data: [{ name: "TLS 1.2", value: "2 RTT" }, { name: "TLS 1.3", value: "1 RTT", highlight: "true" }], unit: "RTT" },
+        {
+          type: "chart",
+          data: [
+            { name: "TLS 1.2", value: "2 RTT" },
+            { name: "TLS 1.3", value: "1 RTT", highlight: "true" },
+          ],
+          unit: "RTT",
+        },
         { question: "Сколько обменов нужно TLS 1.3?", options: ["Один", "Два", "Три"], answer: "Один" },
       ]),
     })!,
@@ -291,13 +310,22 @@ function QaCardsApp() {
     >
       {/* Realistic backdrop text to verify glass contrast over light/dark reading */}
       <header style={{ maxWidth: 1360, margin: "0 auto 22px" }}>
-        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+          }}
+        >
           <div>
             <h1 style={{ margin: 0, fontSize: 18, fontWeight: 640, letterSpacing: "-0.02em" }}>
               JARVIS · Пояснительные карточки (QA)
             </h1>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, opacity: 0.68 }}>
-              Все 13 типов блоков · фон: {isLight ? "светлая страница" : "тёмный экран"} · режим: {compact ? "встроенный в чат" : "поверх окна"}
+              Все 13 типов блоков · фон: {isLight ? "светлая страница" : "тёмный экран"} · режим:{" "}
+              {compact ? "встроенный в чат" : "поверх окна"}
             </p>
           </div>
           {closedCount > 0 && (

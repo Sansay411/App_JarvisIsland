@@ -12,7 +12,14 @@ const presets = [
 ];
 
 const legacy: Pick<Settings, "provider" | "voice"> = {
-  provider: { preset: "auto", baseUrl: "https://example.com", model: "old", visionModel: "old", temperature: 0.3, fallbacks: [{ preset: "jarvis-cloud", model: "deepseek-flash" }] },
+  provider: {
+    preset: "auto",
+    baseUrl: "https://example.com",
+    model: "old",
+    visionModel: "old",
+    temperature: 0.3,
+    fallbacks: [{ preset: "jarvis-cloud", model: "deepseek-flash" }],
+  },
   voice: {
     enabled: true, engine: "gemini-live", ttsVoice: "gemini:Charon", ttsRate: 1.2, autoSpeakReplies: false,
     wakeWord: true,
@@ -23,26 +30,56 @@ const legacy: Pick<Settings, "provider" | "voice"> = {
 
 describe("settings modes", () => {
   it("keeps the Ollama endpoint and screen model when selecting a ready chat model", () => {
-    const provider = { ...legacy.provider, preset: "ollama", baseUrl: "http://127.0.0.1:21434/v1", visionModel: "llava:7b" };
+    const provider = {
+      ...legacy.provider,
+      preset: "ollama",
+      baseUrl: "http://127.0.0.1:21434/v1",
+      visionModel: "llava:7b",
+    };
     expect(selectOfflineOllamaProvider(provider, "jarvis-qwen3.5:2b")).toMatchObject({
-      mode: "local", preset: "ollama", model: "jarvis-qwen3.5:2b", baseUrl: provider.baseUrl, visionModel: "llava:7b",
+      mode: "local",
+      preset: "ollama",
+      model: "jarvis-qwen3.5:2b",
+      baseUrl: provider.baseUrl,
+      visionModel: "llava:7b",
     });
     expect(selectOfflineOllamaProvider(legacy.provider, "jarvis-qwen3.5:2b")).toMatchObject({
-      mode: "local", preset: "ollama", baseUrl: "", visionModel: "",
+      mode: "local",
+      preset: "ollama",
+      baseUrl: "",
+      visionModel: "",
     });
   });
 
   it("falls back to the local Ollama preset address if the prior host is not loopback", () => {
     const provider = { ...legacy.provider, preset: "ollama", baseUrl: "http://MYPC:11434/v1", visionModel: "llava:7b" };
     expect(selectOfflineOllamaProvider(provider, "jarvis-qwen3.5:2b")).toMatchObject({
-      mode: "local", preset: "ollama", model: "jarvis-qwen3.5:2b", baseUrl: "", visionModel: "",
+      mode: "local",
+      preset: "ollama",
+      model: "jarvis-qwen3.5:2b",
+      baseUrl: "",
+      visionModel: "",
     });
   });
 
   it("switches the text model and speech together without resetting hardware preferences", () => {
     const local = chooseMode(legacy, "local", presets);
-    expect(local.provider).toMatchObject({ mode: "local", preset: "ollama", baseUrl: "", model: "", visionModel: "", fallbacks: [] });
-    expect(local.voice).toMatchObject({ engine: "local", cloudStt: false, ttsVoice: "local:auto", wakeWord: true, inputDevice: "USB", micGainDb: 8 });
+    expect(local.provider).toMatchObject({
+      mode: "local",
+      preset: "ollama",
+      baseUrl: "",
+      model: "",
+      visionModel: "",
+      fallbacks: [],
+    });
+    expect(local.voice).toMatchObject({
+      engine: "local",
+      cloudStt: false,
+      ttsVoice: "local:auto",
+      wakeWord: true,
+      inputDevice: "USB",
+      micGainDb: 8,
+    });
     expect(chooseMode(local, "local", presets)).toBe(local);
     const cloud = chooseMode(local, "cloud", presets);
     expect(cloud.provider).toMatchObject({ preset: "jarvis-cloud", model: "deepseek-flash" });

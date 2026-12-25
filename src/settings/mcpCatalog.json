@@ -90,7 +90,21 @@
   {
     "id": "zapier",
     "name": "Zapier: почта, Telegram, WhatsApp",
-    "aliases": ["запир", "zapier", "телега", "телеграм", "telegram", "почта", "gmail", "гмейл", "whatsapp", "ватсап", "вотсап", "гугл таблицы", "google sheets"],
+    "aliases": [
+      "запир",
+      "zapier",
+      "телега",
+      "телеграм",
+      "telegram",
+      "почта",
+      "gmail",
+      "гмейл",
+      "whatsapp",
+      "ватсап",
+      "вотсап",
+      "гугл таблицы",
+      "google sheets"
+    ],
     "category": "talk",
     "description": "Тысячи сервисов через Zapier: отправить письмо в Gmail, сообщение в Telegram или WhatsApp, строку в Google Таблицу.",
     "transport": {
@@ -442,7 +456,17 @@
   {
     "id": "home-assistant",
     "name": "Home Assistant",
-    "aliases": ["умный дом", "home assistant", "хом ассистант", "хоум ассистант", "свет", "розетки", "климат", "шторы", "датчики"],
+    "aliases": [
+      "умный дом",
+      "home assistant",
+      "хом ассистант",
+      "хоум ассистант",
+      "свет",
+      "розетки",
+      "климат",
+      "шторы",
+      "датчики"
+    ],
     "category": "home",
     "description": "Свет, розетки, климат, шторы и сценарии умного дома голосом.",
     "transport": {

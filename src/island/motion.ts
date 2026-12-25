@@ -77,7 +77,7 @@ export function waveDelay(weekIndex: number, _totalWeeks: number): number {
 export function countUpValue(target: number, t: number): number {
   if (t >= 1) return target;
   if (t <= 0 || target === 0) return 0;
-  const e = 1 - Math.pow(1 - t, 3);
+  const e = 1 - (1 - t) ** 3;
   return Math.round(target * e);
 }
 

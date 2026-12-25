@@ -2,16 +2,11 @@
 // and First Try — so new users reach JARVIS voice and chat value within a minute.
 // Every step is skippable and unvisited steps never mutate settings or memory.
 
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, type MotionValue } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage, ipc } from "../lib/ipc";
 import type { ShortcutProblem } from "../lib/types";
 import { hasTauri } from "../lib/workspace-ipc";
-import { Eyes, type EyeMood } from "../island/Eyes";
-import type { Emote } from "../store/emote";
-import { TitleBar } from "../settings/TitleBar";
 import type { Settings } from "../settings/SettingsApp";
   const { announce } = useLiveAnnouncer();
 
@@ -96,11 +91,26 @@ const FALLBACK_SETTINGS: Settings = {
   shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
   privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: false },
   clipboard: { enabled: true, maxItems: 100, keepDays: 7, skipSecrets: true, ignoredApps: [] },
-  agent: { maxSteps: 24, confirmModerate: true, fullControl: false, virtualCursor: true, projectRoots: [], learnSkills: true, selfLearning: true },
+  agent: {
+    maxSteps: 24,
+    confirmModerate: true,
+    fullControl: false,
+    virtualCursor: true,
+    projectRoots: [],
+    learnSkills: true,
+    selfLearning: true,
+  },
   launchAtStartup: false,
   reduceMotion: false,
   updates: { autoCheck: true },
-  planner: { workStart: "09:00", workEnd: "18:00", dayStartHour: 8, googleClientId: "", googleCalendarId: "primary", islandRemind: 10 },
+  planner: {
+    workStart: "09:00",
+    workEnd: "18:00",
+    dayStartHour: 8,
+    googleClientId: "",
+    googleCalendarId: "primary",
+    islandRemind: 10,
+  },
   mentor: {
     guard: true,
     shortMinutes: 10,
@@ -114,7 +124,15 @@ const FALLBACK_SETTINGS: Settings = {
     nightTo: "",
     ifThen: "",
   },
-  telegram: { enabled: true, chatId: 0, botUsername: "", morning: "08:30", evening: "21:30", remindBefore: 10, agent: true },
+  telegram: {
+    enabled: true,
+    chatId: 0,
+    botUsername: "",
+    morning: "08:30",
+    evening: "21:30",
+    remindBefore: 10,
+    agent: true,
+  },
   onboarding: { done: false, version: 0, dismissedCount: 0 },
 };
 
@@ -144,6 +162,7 @@ function Keycaps({ value }: { value: string }) {
   return (
     <span className="w-keycaps" aria-hidden="true">
       {keys.map((k, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <kbd key={`${k}-${i}`}>{k}</kbd>
       ))}
     </span>
@@ -178,6 +197,7 @@ function MicMeter({ level, active }: { level: MotionValue<number>; active: boole
   return (
     <div className={`w-meter${active ? " is-active" : ""}`} ref={barsRef} aria-hidden="true">
       {Array.from({ length: 16 }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <span key={i} className="w-meter-bar" data-lit="0" />
       ))}
     </div>
@@ -265,10 +285,13 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       setEyeEmote(kind);
       setEyeEmoteSeq((n) => n + 1);
     }
-    reactTimer.current = window.setTimeout(() => {
-      setEyeMood("attentive");
-      setEyeEmote(null);
-    }, kind ? 1200 : 950);
+    reactTimer.current = window.setTimeout(
+      () => {
+        setEyeMood("attentive");
+        setEyeEmote(null);
+      },
+      kind ? 1200 : 950,
+    );
   }, []);
 
   // Sync external initialStep changes in QA harness.
@@ -873,7 +896,9 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     className="w-input"
                     value={answers.userName}
                     placeholder="Например, Алексей"
-                    autoFocus={!qaMode}
+                    ref={(el) => {
+                      if (!qaMode) el?.focus();
+                    }}
                     spellCheck={false}
                     onChange={(e) => {
                       markVisited(0);

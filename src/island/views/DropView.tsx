@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
-import { Icon } from "../../ui/Icon";
 import { useIsland } from "../../store/island";
+import { Icon } from "../../ui/Icon";
 
 /** A file is dragged over the island: drop on the left to work with it
  *  (or onto the shelf), on the right to send it to Telegram «Избранное». */

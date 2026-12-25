@@ -14,11 +14,18 @@ import {
   useWorkspaceTts,
   workspaceIpc,
 } from "../lib/workspace-ipc";
+import { type ChatItem, useAgent } from "../store/agent";
+import { useArea } from "../store/area";
+import { useIsland } from "../store/island";
+import { usePrefs } from "../store/prefs";
+import { toggleVoice, useVoice } from "../store/voice";
+import { Icon } from "../ui/Icon";
 import { Markdown } from "./Markdown";
 import { HistoryDrawer } from "./HistoryDrawer";
 import { ToolRow } from "./ToolRow";
 import { MissionPlanCard } from "./MissionPlanCard";
 import { RoutinesBar } from "./RoutinesBar";
+import { ToolRow } from "./ToolRow";
 import { LiveAudioBars, WsIcon } from "./WorkspaceIcons";
 import {
   formatCountdown,
@@ -71,6 +78,7 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
   const voiceState = useVoice((s) => s.state);
   const listeningInChat = voiceState === "listening" || voiceState === "hearing" || voiceState === "connecting";
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!visible) return;
     const focus = () => ref.current?.focus();
@@ -256,7 +264,13 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
           <Icon name="mic" size={16} />
         </button>
         {active ? (
-          <button type="button" className="send-btn is-stop" onClick={() => void cancel()} aria-label="Остановить" title="Остановить выполнение">
+          <button
+            type="button"
+            className="send-btn is-stop"
+            onClick={() => void cancel()}
+            aria-label="Остановить"
+            title="Остановить выполнение"
+          >
             <Icon name="stop" size={14} />
           </button>
         ) : (
@@ -462,7 +476,8 @@ export function groupRows(items: ChatItem[]): Row[] {
     run = [];
   };
   for (const it of items) {
-    const inlineCard = it.kind === "tool" && it.status === "ok" && (it.tool === "explain_card" || it.card !== undefined);
+    const inlineCard =
+      it.kind === "tool" && it.status === "ok" && (it.tool === "explain_card" || it.card !== undefined);
     if (it.kind === "tool" && it.status !== "running" && it.status !== "awaiting" && !inlineCard) {
       run.push(it);
       continue;
@@ -796,11 +811,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   };
 
   const statusText =
-    active && waitLeft > 0
-      ? `Лимит · ${waitLeft} с`
-      : active && phase
-        ? `${PHASE_LABEL[phase]}…`
-        : "Думает…";
+    active && waitLeft > 0 ? `Лимит · ${waitLeft} с` : active && phase ? `${PHASE_LABEL[phase]}…` : "Думает…";
 
   return (
     <div className="view view-workspace">

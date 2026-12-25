@@ -145,19 +145,27 @@ export type Kind = "chat" | "tts" | "stt" | "reg" | "usd" | "tenge";
 export type Counters = Partial<Record<Kind, number>>;
 
 /** What blocks a request, or null when it may go. */
-export function overLimit(kind: "chat" | "tts" | "stt", device: Counters, global: Counters, l: Limits, units = 0, cost = 0): string | null {
+export function overLimit(
+  kind: "chat" | "tts" | "stt",
+  device: Counters,
+  global: Counters,
+  l: Limits,
+  units = 0,
+  cost = 0,
+): string | null {
   const own = { chat: l.chat, tts: l.tts, stt: l.sttSeconds }[kind];
   const used = device[kind] ?? 0;
-  const total = kind === "stt"
-    ? Math.round((used + units) * STT_BYTES_PER_SECOND) / STT_BYTES_PER_SECOND
-    : used + units;
+  const total =
+    kind === "stt" ? Math.round((used + units) * STT_BYTES_PER_SECOND) / STT_BYTES_PER_SECOND : used + units;
   if (used >= own || total > own) {
     const what = { chat: "запросов к модели", tts: "озвучек", stt: "распознавания речи" }[kind];
     return `Дневной лимит Jarvis Cloud для этого устройства (${what}) исчерпан. Он обновится в 00:00 UTC, или добавьте свой ключ в настройках.`;
   }
   const spent = (kind === "chat" ? global.usd : global.tenge) ?? 0;
   const budget = kind === "chat" ? l.usd : l.tenge;
-  return spent >= budget || spent + cost > budget ? "Общий дневной бюджет Jarvis Cloud на сегодня исчерпан. Он обновится в 00:00 UTC, или добавьте свой ключ в настройках." : null;
+  return spent >= budget || spent + cost > budget
+    ? "Общий дневной бюджет Jarvis Cloud на сегодня исчерпан. Он обновится в 00:00 UTC, или добавьте свой ключ в настройках."
+    : null;
 }
 
 export const day = (now: Date) => now.toISOString().slice(0, 10);
@@ -167,7 +175,9 @@ export function secondsToMidnight(now: Date): number {
   return Math.max(1, Math.ceil((next - now.getTime()) / 1000));
 }
 
-interface Alternative { text?: string }
+interface Alternative {
+  text?: string;
+}
 interface SttMessage {
   channelTag?: string;
   final?: { alternatives?: Alternative[]; channelTag?: string };
@@ -193,5 +203,8 @@ export function sttText(body: string): string {
     const t = r.final?.alternatives?.[0]?.text;
     if (t !== undefined) raw.push(t);
   }
-  return (refined.length ? refined : raw).map((s) => s.trim()).filter(Boolean).join(" ");
+  return (refined.length ? refined : raw)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(" ");
 }

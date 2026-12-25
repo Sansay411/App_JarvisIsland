@@ -112,9 +112,13 @@ export default function PlannerApp() {
 
   const visible = useMemo(() => events.filter((e) => !hidden.includes(e.category)), [events, hidden]);
   const { start, days } = viewRange(view, anchor);
-  const dayList = useMemo(() => (view === "month" ? [] : Array.from({ length: days }, (_, i) => addDays(start, i))), [view, start.getTime(), days]); // eslint-disable-line react-hooks/exhaustive-deps
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
+  const dayList = useMemo(
+    () => (view === "month" ? [] : Array.from({ length: days }, (_, i) => addDays(start, i))),
+    [view, start.getTime(), days],
+  );
   const selectedId = pop?.kind === "event" ? pop.id : null;
-  const selected = selectedId ? events.find((e) => e.id === selectedId) ?? null : null;
+  const selected = selectedId ? (events.find((e) => e.id === selectedId) ?? null) : null;
 
   const quickCreateAt = useCallback(
     (day: Date, anchorRect: DOMRect) => {
@@ -211,7 +215,10 @@ export default function PlannerApp() {
   }, [pop, editor, viewMenu, planAsk, mentor, isNarrow, sidebar, view, anchor, now, dayList, quickCreateAt, selectManualView, closeMentor, st]);
 
   const onMove = (ev: CalEvent, s: Date, e: Date, allDay: boolean) => {
-    const fmt = (d: Date) => (allDay ? isoDate(d) : `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
+    const fmt = (d: Date) =>
+      allDay
+        ? isoDate(d)
+        : `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     void st().update(ev.id, { start: fmt(s), end: fmt(e), allDay }, { undoLabel: "Мероприятие перенесено" });
   };
 
@@ -356,21 +363,34 @@ export default function PlannerApp() {
               <Icon name="plus" size={22} />
               <span>Создать</span>
             </button>
-            <MiniMonth anchor={anchor} now={now} rangeStart={start} rangeDays={days} onPick={(d) => st().setAnchor(d)} />
+            <MiniMonth
+              anchor={anchor}
+              now={now}
+              rangeStart={start}
+              rangeDays={days}
+              onPick={(d) => st().setAnchor(d)}
+            />
             <div className="pl-cals">
-              <button type="button" className="pl-cals-head" onClick={() => setCalsOpen((v) => !v)} aria-expanded={calsOpen}>
+              <button
+                type="button"
+                className="pl-cals-head"
+                onClick={() => setCalsOpen((v) => !v)}
+                aria-expanded={calsOpen}
+              >
                 <span>Мои календари</span>
                 <Icon name={calsOpen ? "chevronDown" : "chevron"} size={18} />
               </button>
               {calsOpen &&
-                CATEGORIES.filter((c) => c.id !== "google" || sync?.connected || events.some((e) => e.category === "google")).map((c) => {
+                CATEGORIES.filter(
+                  (c) => c.id !== "google" || sync?.connected || events.some((e) => e.category === "google"),
+                ).map((c) => {
                   const on = !hidden.includes(c.id);
                   return (
                     <label key={c.id} className="pl-cal">
                       <input type="checkbox" checked={on} onChange={() => st().toggleHidden(c.id)} />
                       <span className="pl-cal-box" style={{ ["--c" as string]: hexOf(c.color) }} aria-hidden="true">
                         {on && (
-                          <svg viewBox="0 0 12 12">
+                          <svg aria-hidden="true" viewBox="0 0 12 12">
                             <path d="m2.4 6.2 2.4 2.3 4.8-5" />
                           </svg>
                         )}
@@ -387,7 +407,9 @@ export default function PlannerApp() {
                   <Icon name="google" size={18} />
                   <div className="pl-google-text">
                     <b>{sync.account || "Google Календарь"}</b>
-                    <span className={sync.error ? "is-error" : ""}>{sync.error ?? (sync.syncing ? "синхронизация…" : ago(sync.lastSync, now))}</span>
+                    <span className={sync.error ? "is-error" : ""}>
+                      {sync.error ?? (sync.syncing ? "синхронизация…" : ago(sync.lastSync, now))}
+                    </span>
                   </div>
                 </>
               ) : (

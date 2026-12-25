@@ -71,8 +71,10 @@ export const SUDOKU_MODES: SudokuMode[] = [
 function peersOf(n: number, box: [number, number]) {
   const all: number[][] = [];
   for (let i = 0; i < n * n; i++) {
-    const r = Math.floor(i / n), c = i % n;
-    const br = Math.floor(r / box[0]) * box[0], bc = Math.floor(c / box[1]) * box[1];
+    const r = Math.floor(i / n),
+      c = i % n;
+    const br = Math.floor(r / box[0]) * box[0],
+      bc = Math.floor(c / box[1]) * box[1];
     const set = new Set<number>();
     for (let k = 0; k < n; k++) {
       set.add(r * n + k);
@@ -87,7 +89,8 @@ function peersOf(n: number, box: [number, number]) {
 
 /** Count solutions of `g` (0 = empty), stopping at `limit`. */
 function solve(g: number[], n: number, peers: number[][], limit: number, randomize: boolean): number {
-  let best = -1, bestCount = n + 1;
+  let best = -1,
+    bestCount = n + 1;
   for (let i = 0; i < g.length; i++) {
     if (g[i]) continue;
     let count = 0;
@@ -200,7 +203,9 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
     (v: number) => {
       if (won || sel < 0 || game.puzzle[sel] !== 0) return;
       if (pencil && v > 0) {
-        setNotes((ns) => ns.map((x, k) => (k === sel ? (x.includes(v) ? x.filter((y) => y !== v) : [...x, v].sort()) : x)));
+        setNotes((ns) =>
+          ns.map((x, k) => (k === sel ? (x.includes(v) ? x.filter((y) => y !== v) : [...x, v].sort()) : x)),
+        );
         return;
       }
       if (v !== 0 && v !== game.solution[sel]) {
@@ -211,7 +216,8 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
       }
       const next = grid.map((x, k) => (k === sel ? v : x));
       setGrid(next);
-      if (v) setNotes((ns) => ns.map((x, k) => (k === sel ? [] : peers[sel]!.includes(k) ? x.filter((y) => y !== v) : x)));
+      if (v)
+        setNotes((ns) => ns.map((x, k) => (k === sel ? [] : peers[sel]!.includes(k) ? x.filter((y) => y !== v) : x)));
       if (next.every((x, k) => x === game.solution[k])) finish();
       else if (v) {
         // Jump to the next empty cell: no mouse trips between moves.
@@ -402,7 +408,9 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string, minu
   return (
     <div className="pz-schulte">
       <div className="pz-bar">
-        <span className="pz-stat">Найди: <b className="pz-next">{next <= 25 ? next : "✓"}</b></span>
+        <span className="pz-stat">
+          Найди: <b className="pz-next">{next <= 25 ? next : "✓"}</b>
+        </span>
         <span className="pz-stat">⏱ {sec} с</span>
         <button type="button" className="pz-back" onClick={restart} disabled={next > 25}>
           ↻ Заново

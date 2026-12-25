@@ -5,10 +5,10 @@
 // via `hub_routine_save`.
 
 import { useEffect, useState } from "react";
+import { type RoutineItem, useWorkspaceRoutines, workspaceIpc } from "../lib/workspace-ipc";
 import { useAgent } from "../store/agent";
 import { usePrefs } from "../store/prefs";
-import { formatNextDue, reminderCancel, useScheduledJobs, type Reminder } from "../store/reminders";
-import { useWorkspaceRoutines, workspaceIpc, type RoutineItem } from "../lib/workspace-ipc";
+import { formatNextDue, type Reminder, reminderCancel, useScheduledJobs } from "../store/reminders";
 import { routineIconName, WsIcon } from "./WorkspaceIcons";
 
 const ICON_OPTIONS = [
@@ -26,7 +26,8 @@ const SPEAK_SELECTION_PROMPT =
 function ScheduledList({ jobs, compact = false }: { jobs: Reminder[]; compact?: boolean }) {
   if (jobs.length === 0) return null;
   return (
-    <div className={`scheduled-box${compact ? " is-compact" : ""}`} aria-label="Задачи по расписанию">
+    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
+    <div className={`scheduled-box${compact ? " is-compact" : ""}`} role="region" aria-label="Задачи по расписанию">
       <div className="scheduled-head">
         <WsIcon name="repeat" size={11} className="scheduled-head-icon" />
         <span>По расписанию</span>
@@ -36,7 +37,9 @@ function ScheduledList({ jobs, compact = false }: { jobs: Reminder[]; compact?: 
         {jobs.map((job) => (
           <div key={job.id} className="scheduled-row">
             <div className="scheduled-main">
-              <span className="scheduled-text" title={job.text}>{job.text}</span>
+              <span className="scheduled-text" title={job.text}>
+                {job.text}
+              </span>
               <span className="scheduled-meta">
                 {job.repeatLabel && <span className="scheduled-rule">{job.repeatLabel}</span>}
                 <span className="scheduled-next">след. {formatNextDue(job.dueAt)}</span>

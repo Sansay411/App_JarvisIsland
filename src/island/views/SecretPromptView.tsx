@@ -8,6 +8,8 @@ import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { WsIcon } from "../../workspace/WorkspaceIcons";
 import { ipc } from "../../lib/ipc";
 import { useMcpPrompt } from "../../store/mcpPrompt";
+import { Icon } from "../../ui/Icon";
+import { WsIcon } from "../../workspace/WorkspaceIcons";
 
 export function SecretPromptView({ interactive }: { interactive: boolean }) {
   const prompt = useMcpPrompt((s) => s.prompt);
@@ -29,11 +31,13 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
     }
   }, [error, announce]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     setValues({});
     setRevealed({});
   }, [prompt?.promptId]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!interactive) return;
     const focus = () => firstInputRef.current?.focus();
@@ -45,6 +49,7 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
     };
   }, [interactive, prompt?.promptId]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
@@ -72,7 +77,12 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
   };
 
   return (
-    <form ref={rootRef} className="view view-secret" onSubmit={onSubmit} aria-label={`Ключ доступа для ${prompt.serviceName}`}>
+    <form
+      ref={rootRef}
+      className="view view-secret"
+      onSubmit={onSubmit}
+      aria-label={`Ключ доступа для ${prompt.serviceName}`}
+    >
       <div className="brow secret-brow">
         <div className="secret-brow-left">
           <WsIcon name="shield" size={13} className="secret-shield" />

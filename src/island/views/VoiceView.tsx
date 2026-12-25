@@ -1,16 +1,16 @@
 // Voice conversation, built around the face: the eyes stay in the centre of
 // the brow and the sound spreads from them as two short wings.
 
-import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
+import { useEffect, useRef } from "react";
 import { ipc, isTauri } from "../../lib/ipc";
-import { inputLevel, outputLevel, useVoice, type VoiceState } from "../../store/voice";
-import { useIsland } from "../../store/island";
 import { useAgent } from "../../store/agent";
 import { useArea } from "../../store/area";
-import { useNextTimer, type Reminder } from "../../store/reminders";
+import { useIsland } from "../../store/island";
+import { type Reminder, useNextTimer } from "../../store/reminders";
 import { clock, elapsedMs, useStopwatch, useTick } from "../../store/stopwatch";
+import { inputLevel, outputLevel, useVoice, type VoiceState } from "../../store/voice";
+import { Icon } from "../../ui/Icon";
 
 const WING = 4;
 const LABEL: Record<VoiceState, string> = {
@@ -29,7 +29,8 @@ function Wings({ state }: { state: VoiceState }) {
   const bars = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
-    const signal = state === "speaking" ? outputLevel : state === "hearing" || state === "listening" ? inputLevel : null;
+    const signal =
+      state === "speaking" ? outputLevel : state === "hearing" || state === "listening" ? inputLevel : null;
     let frame: number | null = null;
     const paint = () => {
       frame = null;
@@ -52,7 +53,16 @@ function Wings({ state }: { state: VoiceState }) {
     };
   }, [state]);
 
-  const bar = (i: number) => <span key={i} ref={(el) => void (bars.current[i] = el)} className="wing-bar" style={{ opacity: 1 - (i < WING ? WING - 1 - i : i - WING) * 0.18 }} />;
+  const bar = (i: number) => (
+    <span
+      key={i}
+      ref={(el) => {
+        bars.current[i] = el;
+      }}
+      className="wing-bar"
+      style={{ opacity: 1 - (i < WING ? WING - 1 - i : i - WING) * 0.18 }}
+    />
+  );
   return (
     <div className={`wings is-${state}`} aria-hidden="true">
       <div className="wing">{Array.from({ length: WING }, (_, i) => bar(i))}</div>
@@ -72,7 +82,14 @@ function TimerPill({ t }: { t: Reminder }) {
     <div className={`voice-clock${left <= 10_000 ? " is-urgent" : ""}`}>
       <svg className="timer-ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r="6" className="timer-ring-track" />
-        <circle cx="8" cy="8" r="6" className="timer-ring-fill" strokeDasharray={C} strokeDashoffset={C * (1 - left / total)} />
+        <circle
+          cx="8"
+          cy="8"
+          r="6"
+          className="timer-ring-fill"
+          strokeDasharray={C}
+          strokeDashoffset={C * (1 - left / total)}
+        />
       </svg>
       <span className="voice-clock-digits">{clock(left + 999)}</span>
       <span className="voice-clock-label">{t.text || "Таймер"}</span>
@@ -117,12 +134,7 @@ function VoiceAreaPill() {
       <span className="voice-area-dims">
         {area.width}×{area.height}
       </span>
-      <button
-        type="button"
-        className="voice-area-clear"
-        aria-label="Убрать область"
-        onClick={() => void clear()}
-      >
+      <button type="button" className="voice-area-clear" aria-label="Убрать область" onClick={() => void clear()}>
         <Icon name="close" size={11} />
       </button>
     </div>
@@ -134,12 +146,13 @@ function VoiceConfirm() {
   const confirm = useAgent((s) => s.confirm);
   if (!pending || pending.kind !== "tool") return null;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
     <div className={`voice-confirm risk-${pending.risk ?? "moderate"}`} role="group" aria-label="Нужно подтверждение">
       <span className="voice-confirm-title">{pending.title}</span>
-      <button className="btn btn-quiet" onClick={() => void confirm(pending.id, false)}>
+      <button type="button" className="btn btn-quiet" onClick={() => void confirm(pending.id, false)}>
         Отклонить
       </button>
-      <button className="btn btn-solid" onClick={() => void confirm(pending.id, true)}>
+      <button type="button" className="btn btn-solid" onClick={() => void confirm(pending.id, true)}>
         Разрешить
       </button>
     </div>
@@ -148,7 +161,12 @@ function VoiceConfirm() {
 
 export function VoiceView() {
   const { state, error, userLine, assistantLine } = useVoice();
-  const line = state === "error" ? error : state === "speaking" || (state === "listening" && assistantLine) ? assistantLine : userLine;
+  const line =
+    state === "error"
+      ? error
+      : state === "speaking" || (state === "listening" && assistantLine)
+        ? assistantLine
+        : userLine;
   const words = (line ?? "").trim().split(/\s+/).filter(Boolean).slice(-18);
   const mine = !(state === "speaking" || (state === "listening" && assistantLine));
 
@@ -164,6 +182,7 @@ export function VoiceView() {
             </button>
           )}
           <button
+            type="button"
             className="stop-ring"
             aria-label="Завершить голосовой режим"
             onClick={() => {
@@ -186,7 +205,11 @@ export function VoiceView() {
           <span className="voice-hint">{state === "thinking" ? "Секунду…" : "Говорите — я слушаю"}</span>
         ) : (
           words.map((w, i) => (
-            <span key={`${words.length}-${i}`} className={i === words.length - 1 && state !== "error" ? "word is-new" : "word"}>
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
+              key={`${words.length}-${i}`}
+              className={i === words.length - 1 && state !== "error" ? "word is-new" : "word"}
+            >
               {w}{" "}
             </span>
           ))

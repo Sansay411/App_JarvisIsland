@@ -4,9 +4,9 @@
 import { create } from "zustand";
 import { errorMessage, ipc, isTauri, on } from "../lib/ipc";
 import type { AudioState, DisplayBrightness, MediaState } from "../lib/types";
+import { startBluetoothFeed } from "./bluetooth";
 import { startHubFeed } from "./hub";
 import { startTtsFeed } from "./tts";
-import { startBluetoothFeed } from "./bluetooth";
 import { startUpdatesFeed } from "./updates";
 
 interface SystemStore {
@@ -90,7 +90,7 @@ export const useSystem = create<SystemStore>((set, get) => ({
     const [audio, brightness] = await Promise.allSettled([ipc.audio.get(), ipc.brightness.list()]);
     set({
       audio: audio.status === "fulfilled" ? audio.value : get().audio,
-      brightness: brightness.status === "fulfilled" ? brightness.value : get().brightness ?? [],
+      brightness: brightness.status === "fulfilled" ? brightness.value : (get().brightness ?? []),
     });
   },
 
@@ -128,9 +128,11 @@ export const useSystem = create<SystemStore>((set, get) => ({
     const v = Math.max(0, Math.min(100, Math.round(percent)));
     if (!isTauri()) {
       set((s) => ({
-        brightness: (s.brightness ?? [{ id: "internal", name: "Встроенный дисплей", kind: "internal", brightness: v, supported: true }]).map(
-          (d, idx) => (idx === 0 ? { ...d, brightness: v } : d),
-        ),
+        brightness: (
+          s.brightness ?? [
+            { id: "internal", name: "Встроенный дисплей", kind: "internal", brightness: v, supported: true },
+          ]
+        ).map((d, idx) => (idx === 0 ? { ...d, brightness: v } : d)),
       }));
       return;
     }
@@ -240,15 +242,21 @@ useSystem.subscribe((state) => {
   const m = state.media;
   if (!m || !m.available || !(m.title || m.artist) || isOwnSession(m.artist, m.sourceApp)) return;
   const art = state.artwork && state.artwork.trackKey === m.trackKey ? state.artwork.dataUrl : null;
-  const next: LastTrack = { title: m.title, artist: m.artist, sourceApp: m.sourceApp, art: art ?? (lastTrack?.title === m.title ? lastTrack.art : null) };
-  if (lastTrack && lastTrack.title === next.title && lastTrack.artist === next.artist && lastTrack.art === next.art) return;
+  const next: LastTrack = {
+    title: m.title,
+    artist: m.artist,
+    sourceApp: m.sourceApp,
+    art: art ?? (lastTrack?.title === m.title ? lastTrack.art : null),
+  };
+  if (lastTrack && lastTrack.title === next.title && lastTrack.artist === next.artist && lastTrack.art === next.art)
+    return;
   lastTrack = next;
   try {
     localStorage.setItem(LAST_KEY, JSON.stringify(next));
   } catch {
     /* storage unavailable: remembered for this session only */
   }
-  lastListeners.forEach((f) => f());
+  for (const f of lastListeners) f();
 });
 
 export function hasActiveMedia(m: MediaState | null): m is MediaState {

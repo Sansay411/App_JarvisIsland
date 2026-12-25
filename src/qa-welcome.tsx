@@ -12,6 +12,8 @@ import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import WelcomeApp from "./welcome/WelcomeApp";
 import type { OnboardingStep } from "./welcome/onboarding";
 import type { Settings } from "./settings/SettingsApp";
+import type { OnboardingStep } from "./welcome/onboarding";
+import WelcomeApp from "./welcome/WelcomeApp";
 
 const LABELS: Array<[OnboardingStep, string]> = [
   [0, "1 · Имя и тон"],

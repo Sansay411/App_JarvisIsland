@@ -21,14 +21,24 @@ import {
   CURATED_EDGE_VOICES,
   ensureWorkspaceFeeds,
   hasTauri,
+  type RoutineItem,
   useWorkspaceRoutines,
   useWorkspaceTts,
   workspaceIpc,
   workspaceTtsLevel,
   type RoutineItem,
 } from "../lib/workspace-ipc";
-import { Eyes, type EyeMood, type SkinId } from "../island/Eyes";
-import { DEFAULT_SKIN, normalizeSkin, skinCssVars } from "../island/skins/types";
+import { LOCAL_TTS_ID, offlineVoiceAfterPackDownload, offlineVoiceDownloadCompleted } from "./offlineVoice";
+import {
+  type AssistantMode,
+  apiOrigin,
+  chooseMode,
+  LOCAL_AUTO_VOICE,
+  MODE_HINTS,
+  MODES,
+  presetsForMode,
+  selectOfflineOllamaProvider,
+} from "./settingsMode";
 import "./settings.css";
 import { TitleBar } from "./TitleBar";
 import { ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Segmented, Switch } from "./controls";
@@ -121,7 +131,14 @@ export interface Settings {
   launchAtStartup: boolean;
   reduceMotion: boolean;
   updates: { autoCheck: boolean };
-  planner: { workStart: string; workEnd: string; dayStartHour: number; googleClientId: string; googleCalendarId: string; islandRemind: number };
+  planner: {
+    workStart: string;
+    workEnd: string;
+    dayStartHour: number;
+    googleClientId: string;
+    googleCalendarId: string;
+    islandRemind: number;
+  };
   mentor: {
     guard: boolean;
     shortMinutes: number;
@@ -135,7 +152,15 @@ export interface Settings {
     nightTo: string;
     ifThen: string;
   };
-  telegram: { enabled: boolean; chatId: number; botUsername: string; morning: string; evening: string; remindBefore: number; agent: boolean };
+  telegram: {
+    enabled: boolean;
+    chatId: number;
+    botUsername: string;
+    morning: string;
+    evening: string;
+    remindBefore: number;
+    agent: boolean;
+  };
   onboarding: { done: boolean; version: number; dismissedCount: number };
   brain?: BrainSettings;
 }
@@ -269,7 +294,14 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
     launchAtStartup: true,
     reduceMotion: false,
     updates: { autoCheck: true },
-    planner: { workStart: "09:00", workEnd: "18:00", dayStartHour: 8, googleClientId: "", googleCalendarId: "primary", islandRemind: 10 },
+    planner: {
+      workStart: "09:00",
+      workEnd: "18:00",
+      dayStartHour: 8,
+      googleClientId: "",
+      googleCalendarId: "primary",
+      islandRemind: 10,
+    },
     mentor: {
       guard: true,
       shortMinutes: 10,
@@ -283,7 +315,15 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
       nightTo: "",
       ifThen: "",
     },
-    telegram: { enabled: true, chatId: 0, botUsername: "", morning: "08:30", evening: "21:30", remindBefore: 10, agent: true },
+    telegram: {
+      enabled: true,
+      chatId: 0,
+      botUsername: "",
+      morning: "08:30",
+      evening: "21:30",
+      remindBefore: 10,
+      agent: true,
+    },
     onboarding: { done: false, version: 0, dismissedCount: 0 },
     brain: { enabled: false, root: "" },
   },
@@ -408,12 +448,16 @@ function normalizeSettingsView(v: SettingsView): SettingsView {
       onboarding: {
         done: Boolean(v.settings.onboarding?.done),
         version: typeof v.settings.onboarding?.version === "number" ? v.settings.onboarding.version : 0,
-        dismissedCount: typeof v.settings.onboarding?.dismissedCount === "number" ? v.settings.onboarding.dismissedCount : 0,
+        dismissedCount:
+          typeof v.settings.onboarding?.dismissedCount === "number" ? v.settings.onboarding.dismissedCount : 0,
       },
       voice: {
         ...v.settings.voice,
         // Qwen realtime left the settings (2026-11-23); Gemini Live is the live engine now.
-        engine: v.settings.voice.engine === "gemini-live" || v.settings.voice.engine === "auto" ? v.settings.voice.engine : "local",
+        engine:
+          v.settings.voice.engine === "gemini-live" || v.settings.voice.engine === "auto"
+            ? v.settings.voice.engine
+            : "local",
         liveModel: v.settings.voice.liveModel || "gemini-4-live",
         liveVoice: v.settings.voice.liveVoice || "Charon",
         ttsVoice: v.settings.voice.ttsVoice ?? "",
@@ -474,14 +518,32 @@ const AUTOMATION_SUBTABS: readonly { id: AutomationSubTab; label: string }[] = [
 ];
 
 const STYLES: { id: PersonaStyle; label: string; sample: [string, string] }[] = [
-  { id: "witty", label: "С юмором", sample: ["Кухня в темноте. Холодильник теперь за главного.", "Кухня в темноте. Холодильник теперь за главного."] },
+  {
+    id: "witty",
+    label: "С юмором",
+    sample: ["Кухня в темноте. Холодильник теперь за главного.", "Кухня в темноте. Холодильник теперь за главного."],
+  },
   {
     id: "sarcastic",
     label: "Сарказм",
-    sample: ["Открыл ютуб. Одно коротенькое видео, конечно. Засекаю.", "Открыл ютуб. Одно коротенькое видео, конечно. Засекаю."],
+    sample: [
+      "Открыл ютуб. Одно коротенькое видео, конечно. Засекаю.",
+      "Открыл ютуб. Одно коротенькое видео, конечно. Засекаю.",
+    ],
   },
-  { id: "playful", label: "Балагур", sample: ["Погнали! Диджей Джарвис за пультом.", "Погнали! Диджей Джарвис за пультом."] },
-  { id: "warm", label: "Тёплая", sample: ["Готово, громкость тридцать. Как ты сегодня — не устал?", "Готово, громкость тридцать. Как вы сегодня — не устали?"] },
+  {
+    id: "playful",
+    label: "Балагур",
+    sample: ["Погнали! Диджей Джарвис за пультом.", "Погнали! Диджей Джарвис за пультом."],
+  },
+  {
+    id: "warm",
+    label: "Тёплая",
+    sample: [
+      "Готово, громкость тридцать. Как ты сегодня — не устал?",
+      "Готово, громкость тридцать. Как вы сегодня — не устали?",
+    ],
+  },
   { id: "concise", label: "Деловая", sample: ["Громкость тридцать процентов.", "Громкость тридцать процентов."] },
 ];
 
@@ -600,8 +662,7 @@ function useVoicePreview() {
       stop();
       setError(null);
       setPlaying(`tts:${key}`);
-      const phrase =
-        text?.trim() || "Доброе утро. Все системы Джарвиса работают штатно, задержка синтеза минимальна.";
+      const phrase = text?.trim() || "Доброе утро. Все системы Джарвиса работают штатно, задержка синтеза минимальна.";
       try {
         await workspaceIpc.tts.speak(phrase, {
           voice: voice || undefined,
@@ -666,7 +727,8 @@ function ElevenVoice({
   return (
     <>
       <p className="note">
-        Опциональный коммерческий облачный движок ElevenLabs v4 Turbo. Наружу уходит только текст ответа. Без интернета или когда кредиты кончились, автоматически включается бесплатный Edge Neural HD или локальный голос.
+        Опциональный коммерческий облачный движок ElevenLabs v4 Turbo. Наружу уходит только текст ответа. Без интернета
+        или когда кредиты кончились, автоматически включается бесплатный Edge Neural HD или локальный голос.
       </p>
       <KeyField
         kind="elevenlabs"
@@ -700,7 +762,8 @@ function AzureVoice({
   return (
     <>
       <p className="note">
-        Дополнительное подключение через личный ключ Azure Speech (тариф Free F0 — 500 000 символов в месяц). Не требуется для работы встроенных голосов Edge Neural HD.
+        Дополнительное подключение через личный ключ Azure Speech (тариф Free F0 — 500 000 символов в месяц). Не
+        требуется для работы встроенных голосов Edge Neural HD.
       </p>
       <Row label="Регион" hint="Как в Azure, латиницей: westeurope, eastus, swedencentral…">
         {({ id, hintId }) => (
@@ -787,7 +850,7 @@ function KeyField({
       ) : (
         <div className="inline">
           <span className="ok-text">Ключ сохранён</span>
-          <button className="btn" onClick={() => setEditing(true)}>
+          <button type="button" className="btn" onClick={() => setEditing(true)}>
             Заменить
           </button>
           <ConfirmButton
@@ -811,7 +874,9 @@ function useModels(qaModels?: SpeechModel[]) {
   const offlinePackRequested = useRef(false);
   const refresh = useCallback(() => {
     if (!hasTauri()) return;
-    void invoke<SpeechModel[]>("stt_models").then(setModels).catch(() => {});
+    void invoke<SpeechModel[]>("stt_models")
+      .then(setModels)
+      .catch(() => {});
   }, []);
   useEffect(() => {
     refresh();
@@ -863,7 +928,15 @@ function useModels(qaModels?: SpeechModel[]) {
       }
     }
   };
-  return { models, progress, offlinePackActive, offlinePackDoneIds, offlineVoiceCompletion, download, downloadOfflinePack };
+  return {
+    models,
+    progress,
+    offlinePackActive,
+    offlinePackDoneIds,
+    offlineVoiceCompletion,
+    download,
+    downloadOfflinePack,
+  };
 }
 
 function speechDownloadErrorText(message: string): string {
@@ -897,7 +970,7 @@ function DownloadControl({
           <i style={{ width: `${pct}%` }} />
         </span>
         <span className="progress-text">{pct >= 100 ? "Распаковка" : `${Math.floor(pct)}%`}</span>
-        <button className="btn" onClick={() => void invoke("stt_download_cancel")}>
+        <button type="button" className="btn" onClick={() => void invoke("stt_download_cancel")}>
           Отмена
         </button>
       </span>
@@ -906,7 +979,7 @@ function DownloadControl({
   return (
     <span className="inline">
       {mine?.state === "error" && <span className="error-text">{speechDownloadErrorText(mine.error ?? "")}</span>}
-      <button className="btn" disabled={progress?.state === "downloading"} onClick={onDownload}>
+      <button type="button" className="btn" disabled={progress?.state === "downloading"} onClick={onDownload}>
         Скачать, {mb(model.size)}
       </button>
     </span>
@@ -1132,7 +1205,10 @@ function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string
               />
             )}
           </Row>
-          <Row label="Выполнять в режиме Автопилота" hint="Разрешить умеренные действия с окнами и таймером без лишних вопросов.">
+          <Row
+            label="Выполнять в режиме Автопилота"
+            hint="Разрешить умеренные действия с окнами и таймером без лишних вопросов."
+          >
             <Switch
               label="Выполнять в режиме Автопилота"
               checked={editing.autonomy}
@@ -1237,7 +1313,15 @@ export default function SettingsApp({
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
 
   const preview = useVoicePreview();
-  const { models, progress, offlinePackActive, offlinePackDoneIds, offlineVoiceCompletion, download, downloadOfflinePack } = useModels(qaSpeechModels);
+  const {
+    models,
+    progress,
+    offlinePackActive,
+    offlinePackDoneIds,
+    offlineVoiceCompletion,
+    download,
+    downloadOfflinePack,
+  } = useModels(qaSpeechModels);
   const handledOfflineVoiceCompletion = useRef(0);
   const statusTimer = useRef<number | undefined>(undefined);
   const happyTimer = useRef<number | undefined>(undefined);
@@ -1257,6 +1341,7 @@ export default function SettingsApp({
     if (scrollRef.current && focusTarget !== "shortcuts") scrollRef.current.scrollTop = 0;
   }, [section, focusTarget]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (section !== "general" || focusTarget !== "shortcuts" || !draft) return;
     const frame = window.requestAnimationFrame(() => {
@@ -1674,6 +1759,7 @@ export default function SettingsApp({
     }
   }, [section, refreshDevices, loadMemories, loadTasks]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (progress?.state === "done") loadVoices();
   }, [progress]);
@@ -1695,7 +1781,8 @@ export default function SettingsApp({
   const offlineVoiceTotalSize = offlineVoiceAssets.reduce((sum, m) => sum + m.size, 0);
   const offlineVoiceDoneSize = offlineVoiceAssets.reduce((sum, m) => {
     if (m.installed || offlinePackDoneIds.includes(m.id)) return sum + m.size;
-    if (offlinePackActive && progress?.id === m.id && progress.state === "downloading") return sum + Math.min(progress.done, m.size);
+    if (offlinePackActive && progress?.id === m.id && progress.state === "downloading")
+      return sum + Math.min(progress.done, m.size);
     return sum;
   }, 0);
   const offlineVoicePercent =
@@ -1736,7 +1823,9 @@ export default function SettingsApp({
 
   useEffect(() => {
     if (!offlineVoiceReady) return;
-    setStatus((current) => (current?.text === OFFLINE_MODEL_NEEDS_PACK ? { tone: "info", text: OFFLINE_MODEL_PACK_READY } : current));
+    setStatus((current) =>
+      current?.text === OFFLINE_MODEL_NEEDS_PACK ? { tone: "info", text: OFFLINE_MODEL_PACK_READY } : current,
+    );
   }, [offlineVoiceReady]);
 
   useEffect(() => {
@@ -1797,21 +1886,33 @@ export default function SettingsApp({
   const preset = view.presets.find((p) => p.id === draft.provider.preset) ?? view.presets[0]!;
   const mode = draft.provider.mode;
   const providerOrigin = apiOrigin(draft.provider.baseUrl.trim() || preset.baseUrl);
-  const sharedGeminiKey = draft.provider.preset === "auto" || (draft.provider.preset === "gemini" && providerOrigin === "https://generativelanguage.googleapis.com");
+  const sharedGeminiKey =
+    draft.provider.preset === "auto" ||
+    (draft.provider.preset === "gemini" && providerOrigin === "https://generativelanguage.googleapis.com");
   const compact = draft.provider.model.trim().toLowerCase().startsWith("jarvis-qwen");
   const offlineSpeech = mode === "local" || compact;
-  const liveSpeech = !offlineSpeech && (draft.voice.engine === "gemini-live" || (draft.voice.engine === "auto" && view.hasGeminiKey));
+  const liveSpeech =
+    !offlineSpeech && (draft.voice.engine === "gemini-live" || (draft.voice.engine === "auto" && view.hasGeminiKey));
   const current = SECTIONS.find((s) => s.id === section)!;
 
   const activeCurated = CURATED_EDGE_VOICES.find((v) => v.id === draft.voice.ttsVoice);
-  const selectedOfflineVoice = activeCurated ? undefined : ttsVoices.find((v) => v.id === draft.voice.ttsVoice && !CLOUD_TTS_ID.test(v.id));
+  const selectedOfflineVoice = activeCurated
+    ? undefined
+    : ttsVoices.find((v) => v.id === draft.voice.ttsVoice && !CLOUD_TTS_ID.test(v.id));
   const voiceName =
     activeCurated?.shortName ??
     ttsVoices.find((v) => v.id === draft.voice.ttsVoice)?.name ??
     (draft.voice.ttsVoice === LOCAL_AUTO_VOICE ? "Автовыбор на компьютере" : draft.voice.ttsVoice || "Автовыбор");
 
   const mood: EyeMood =
-    demoMood ?? (preview.playing || ttsSpeaking ? "speaking" : happy ? "happy" : busy || updates.checking ? "thinking" : "attentive");
+    demoMood ??
+    (preview.playing || ttsSpeaking
+      ? "speaking"
+      : happy
+        ? "happy"
+        : busy || updates.checking
+          ? "thinking"
+          : "attentive");
 
   const showMood = (m: EyeMood) => {
     window.clearTimeout(demoTimer.current);
@@ -1835,10 +1936,15 @@ export default function SettingsApp({
     setBusy(true);
     notify("info", "Проверяю подключение…");
     try {
-      const r = await invoke<{ latencyMs: number; model: string; reply: string | null }>("provider_test", { settings: draft });
-      notify("ok", r.reply === null
-        ? `Подключение к ${r.model} подтверждено (${r.latencyMs} мс): модель израсходовала лимит проверки на рассуждение.`
-        : `Модель ${r.model} ответила «${r.reply}» за ${r.latencyMs} мс`);
+      const r = await invoke<{ latencyMs: number; model: string; reply: string | null }>("provider_test", {
+        settings: draft,
+      });
+      notify(
+        "ok",
+        r.reply === null
+          ? `Подключение к ${r.model} подтверждено (${r.latencyMs} мс): модель израсходовала лимит проверки на рассуждение.`
+          : `Модель ${r.model} ответила «${r.reply}» за ${r.latencyMs} мс`,
+      );
     } catch (e) {
       notify("error", errorMessage(e));
     } finally {
@@ -1867,17 +1973,26 @@ export default function SettingsApp({
   };
 
   const ttsModels = models.filter((m) => m.kind === "tts");
-  const sttModels = models.filter((m) => m.kind === "vad" || (m.kind === "stt" && (m.id !== "gigaam-v3" || m.installed)));
+  const sttModels = models.filter(
+    (m) => m.kind === "vad" || (m.kind === "stt" && (m.id !== "gigaam-v3" || m.installed)),
+  );
   const nonEdgeVoices = [
     { id: LOCAL_AUTO_VOICE, name: "Автовыбор на компьютере" },
     ...ttsVoices.filter((v) => LOCAL_TTS_ID.test(v.id)),
   ];
-  const extraVoiceChoices = ttsVoices.filter((v) => !CURATED_EDGE_VOICES.some((edge) => edge.id === v.id)
-    && !LOCAL_TTS_ID.test(v.id)
-    && (!mode || mode === "own" && /^(gemini|azure|eleven):/.test(v.id)));
+  const extraVoiceChoices = ttsVoices.filter(
+    (v) =>
+      !CURATED_EDGE_VOICES.some((edge) => edge.id === v.id) &&
+      !LOCAL_TTS_ID.test(v.id) &&
+      (!mode || (mode === "own" && /^(gemini|azure|eleven):/.test(v.id))),
+  );
   const voiceChoices = [...nonEdgeVoices, ...(!offlineSpeech ? extraVoiceChoices : [])];
   const rateMin = /^(eleven|yandex):/.test(draft.voice.ttsVoice) ? 0.7 : 0.6;
-  const rateMax = draft.voice.ttsVoice.startsWith("eleven:") ? 1.2 : draft.voice.ttsVoice.startsWith("yandex:") ? 1.4 : 1.8;
+  const rateMax = draft.voice.ttsVoice.startsWith("eleven:")
+    ? 1.2
+    : draft.voice.ttsVoice.startsWith("yandex:")
+      ? 1.4
+      : 1.8;
   const shownRate = Math.max(rateMin, Math.min(rateMax, draft.voice.ttsRate));
   const previewOpts = { outputDevice: draft.voice.outputDevice, localOnly: offlineSpeech };
   const samplePreviewBlocked = !samplePhrase.trim() || (offlineSpeech && CLOUD_TTS_ID.test(draft.voice.ttsVoice));
@@ -2029,16 +2144,28 @@ export default function SettingsApp({
                     spellCheck={false}
                     onChange={(e) => set((s) => ({ ...s, persona: { ...s.persona, userName: e.target.value } }), "debounced")}
                   />
-                </Row>
-                <Row label="Обращение">
-                  <Segmented
-                    label="Обращение"
-                    value={draft.persona.address}
-                    options={[
-                      { id: "ty", label: "на «ты»" },
-                      { id: "vy", label: "на «вы»" },
-                    ]}
-                    onChange={(v) => set((s) => ({ ...s, persona: { ...s.persona, address: v } }))}
+                )}
+                <Icon name={s.icon} size={16} className="nav-icon" />
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <main className="page">
+          <div className="page-scroll" ref={scrollRef}>
+            <header className="page-head" key={section}>
+              <h1>{current.label}</h1>
+              <p className="says">{current.hint}</p>
+            </header>
+
+            {section === "persona" && (
+              <>
+                <Group title="Облик">
+                  <SkinGallery
+                    value={draft.appearance.skin}
+                    reduceMotion={draft.reduceMotion}
+                    onChange={(skin) => set((s) => ({ ...s, appearance: { ...s.appearance, skin } }))}
                   />
                 </Row>
               </Group>
@@ -2468,24 +2595,28 @@ export default function SettingsApp({
                   </Group>
 
                   <Group title="Распознавание речи">
-                    {!mode && !offlineSpeech && !liveSpeech && <Row
-                      label="Распознавание Яндекса"
-                      hint="Готовая просьба уходит ещё и в SpeechKit через Jarvis Cloud, это бесплатно. Имя «Джарвис» слушает модель на компьютере, и она же отвечает, если сети нет."
-                    >
-                      <Switch
+                    {!mode && !offlineSpeech && !liveSpeech && (
+                      <Row
                         label="Распознавание Яндекса"
-                        checked={draft.voice.cloudStt}
-                        onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, cloudStt: v } }))}
-                      />
-                    </Row>}
+                        hint="Готовая просьба уходит ещё и в SpeechKit через Jarvis Cloud, это бесплатно. Имя «Джарвис» слушает модель на компьютере, и она же отвечает, если сети нет."
+                      >
+                        <Switch
+                          label="Распознавание Яндекса"
+                          checked={draft.voice.cloudStt}
+                          onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, cloudStt: v } }))}
+                        />
+                      </Row>
+                    )}
                     {sttModels.map((m) => (
                       <Row
                         key={m.id}
                         label={m.label}
                         hint={
-                          m.kind === "vad" ? "Определяет начало и конец фразы на этом компьютере." : m.id === "gigaam-v4"
-                            ? "Лучшее локальное распознавание русской и английской речи. Нужна для голосового режима без интернета."
-                            : "Запасная модель для старых установок; для новых лучше GigaAM v4."
+                          m.kind === "vad"
+                            ? "Определяет начало и конец фразы на этом компьютере."
+                            : m.id === "gigaam-v4"
+                              ? "Лучшее локальное распознавание русской и английской речи. Нужна для голосового режима без интернета."
+                              : "Запасная модель для старых установок; для новых лучше GigaAM v4."
                         }
                       >
                         <DownloadControl model={m} progress={progress} onDownload={() => void download(m.id)} />
@@ -2509,65 +2640,74 @@ export default function SettingsApp({
                     )}
                   </details>
 
-                  {!offlineSpeech && mode !== "cloud" && <details className="more">
-                    <summary>Облачная озвучка</summary>
-                    {!mode && <YandexVoice
-                      has={view.hasYandexKey}
-                      notify={notify}
-                      onSaved={(id) => {
-                        loadVoices();
-                        void refreshStored();
-                        void useCloudVoice(id);
-                      }}
-                      onCleared={() => {
-                        loadVoices();
-                        void refreshStored();
-                      }}
-                    />}
-                    {sharedGeminiKey ? (
-                      <p className="note">Ключ Gemini для модели, разговора и озвучки общий. Изменить его можно в разделе «Режим работы».</p>
-                    ) : <KeyField
-                      kind="gemini"
-                      has={!!view.hasGeminiKey}
-                      notify={notify}
-                      onSaved={() => {
-                        loadVoices();
-                        void refreshStored();
-                        useCloudVoice("gemini:Charon");
-                      }}
-                      onCleared={() => {
-                        loadVoices();
-                        void refreshStored();
-                      }}
-                    />}
-                    <ElevenVoice
-                      has={view.hasElevenlabsKey}
-                      notify={notify}
-                      onSaved={(id) => {
-                        loadVoices();
-                        void refreshStored();
-                        void useCloudVoice(id);
-                      }}
-                      onCleared={() => {
-                        loadVoices();
-                        void refreshStored();
-                      }}
-                    />
-                    <AzureVoice
-                      has={view.hasAzureKey}
-                      azureRegion={view.azureRegion}
-                      notify={notify}
-                      onSaved={(id) => {
-                        loadVoices();
-                        void refreshStored();
-                        void useCloudVoice(id);
-                      }}
-                      onCleared={() => {
-                        loadVoices();
-                        void refreshStored();
-                      }}
-                    />
-                  </details>}
+                  {!offlineSpeech && mode !== "cloud" && (
+                    <details className="more">
+                      <summary>Облачная озвучка</summary>
+                      {!mode && (
+                        <YandexVoice
+                          has={view.hasYandexKey}
+                          notify={notify}
+                          onSaved={(id) => {
+                            loadVoices();
+                            void refreshStored();
+                            void selectCloudVoice(id);
+                          }}
+                          onCleared={() => {
+                            loadVoices();
+                            void refreshStored();
+                          }}
+                        />
+                      )}
+                      {sharedGeminiKey ? (
+                        <p className="note">
+                          Ключ Gemini для модели, разговора и озвучки общий. Изменить его можно в разделе «Режим
+                          работы».
+                        </p>
+                      ) : (
+                        <KeyField
+                          kind="gemini"
+                          has={!!view.hasGeminiKey}
+                          notify={notify}
+                          onSaved={() => {
+                            loadVoices();
+                            void refreshStored();
+                            selectCloudVoice("gemini:Charon");
+                          }}
+                          onCleared={() => {
+                            loadVoices();
+                            void refreshStored();
+                          }}
+                        />
+                      )}
+                      <ElevenVoice
+                        has={view.hasElevenlabsKey}
+                        notify={notify}
+                        onSaved={(id) => {
+                          loadVoices();
+                          void refreshStored();
+                          void selectCloudVoice(id);
+                        }}
+                        onCleared={() => {
+                          loadVoices();
+                          void refreshStored();
+                        }}
+                      />
+                      <AzureVoice
+                        has={view.hasAzureKey}
+                        azureRegion={view.azureRegion}
+                        notify={notify}
+                        onSaved={(id) => {
+                          loadVoices();
+                          void refreshStored();
+                          void selectCloudVoice(id);
+                        }}
+                        onCleared={() => {
+                          loadVoices();
+                          void refreshStored();
+                        }}
+                      />
+                    </details>
+                  )}
                 </>
               )}
 
@@ -2714,11 +2854,8 @@ export default function SettingsApp({
                   onCleared={() => void refreshStored()}
                   notify={notify}
                 />
-                )
-              }
-            />
-            </>
-          )}
+              </>
+            )}
 
           {section === "behaviour" && (
             <>
@@ -2746,13 +2883,20 @@ export default function SettingsApp({
               <Group title="Разрешения">
                 {!draft.agent.fullControl && (
                   <Row
-                    label="Спрашивать перед изменениями"
-                    hint="Чтение файлов, команды, меняющие проект, закрытие окон. Отправка сообщений, удаление и покупки подтверждаются всегда."
+                    label="Где работает Джарвис"
+                    hint={
+                      mode
+                        ? MODE_HINTS[mode]
+                        : "Выберите режим, чтобы настроить модель и голос вместе, или оставьте текущие настройки."
+                    }
                   >
-                    <Switch
-                      label="Спрашивать перед изменениями"
-                      checked={draft.agent.confirmModerate}
-                      onChange={(v) => set((s) => ({ ...s, agent: { ...s.agent, confirmModerate: v } }))}
+                    <Segmented<AssistantMode | "">
+                      label="Режим работы"
+                      value={mode ?? ""}
+                      options={[...MODES]}
+                      onChange={(next) => {
+                        if (next) set((s) => chooseMode(s, next, view.presets));
+                      }}
                     />
                   </Row>
                 )}
@@ -2847,32 +2991,70 @@ export default function SettingsApp({
                           ? "Установлена последняя версия"
                           : "Проверка обновлений не выполнялась"
                   }
-                  hint={
-                    updates.error ??
-                    (updates.progress
-                      ? updates.progress.total
-                        ? `Скачиваю — ${Math.round((updates.progress.downloaded / updates.progress.total) * 100)}%`
-                        : "Скачиваю…"
-                      : updates.status?.available
-                        ? "Скачается, проверится подписью и установится, затем Джарвис перезапустится."
-                        : updates.status
-                          ? `Сейчас ${updates.status.current}${updates.status.checkedAt ? `, проверено в ${new Date(updates.status.checkedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}` : ""}`
-                          : undefined)
+                  busy={busy}
+                  onPatchProvider={patchProvider}
+                  onTest={() => void test()}
+                  onUseOfflineModel={useOfflineModel}
+                  qaMock={qaModelMock}
+                  renderKeyField={(baseUrl) =>
+                    sharedGeminiKey ? (
+                      <KeyField
+                        kind="gemini"
+                        has={!!view.hasGeminiKey}
+                        onSaved={() => void refreshStored()}
+                        onCleared={() => void refreshStored()}
+                        notify={notify}
+                      />
+                    ) : (
+                      <KeyField
+                        kind="llm"
+                        has={view.hasLlmKey}
+                        baseUrl={baseUrl}
+                        onSaved={() => void refreshStored()}
+                        onCleared={() => void refreshStored()}
+                        notify={notify}
+                      />
+                    )
                   }
-                >
-                  {updates.status?.available ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={updates.progress !== null || updates.status.installing}
-                      onClick={() => void updates.install()}
+                />
+              </>
+            )}
+
+            {section === "behaviour" && (
+              <>
+                <section className={`autopilot-hero-card${draft.agent.fullControl ? " is-on" : ""}`}>
+                  <div className="autopilot-hero-main">
+                    <div className="autopilot-hero-badge">
+                      <WsIcon name="bolt" size={12} />
+                      <span>Автопилот</span>
+                    </div>
+                    <h2>Полное управление</h2>
+                    <p>
+                      Окна, программы, файлы и таймеры без лишних вопросов. Удаление, покупки и отправку сообщений
+                      Джарвис всё равно сначала покажет {vy ? "вам" : "тебе"}.
+                    </p>
+                  </div>
+                  <div className="autopilot-hero-switch">
+                    <Switch
+                      label="Полное управление (Автопилот)"
+                      checked={draft.agent.fullControl}
+                      onChange={(v) => void toggleFullControlLive(v)}
+                    />
+                  </div>
+                </section>
+
+                <Group title="Разрешения">
+                  {!draft.agent.fullControl && (
+                    <Row
+                      label="Спрашивать перед изменениями"
+                      hint="Чтение файлов, команды, меняющие проект, закрытие окон. Отправка сообщений, удаление и покупки подтверждаются всегда."
                     >
-                      {updates.progress || updates.status.installing ? "Устанавливаю…" : "Обновить и перезапустить"}
-                    </button>
-                  ) : (
-                    <button type="button" className="btn" disabled={updates.checking} onClick={() => void updates.check()}>
-                      {updates.checking ? "Проверяю…" : "Проверить"}
-                    </button>
+                      <Switch
+                        label="Спрашивать перед изменениями"
+                        checked={draft.agent.confirmModerate}
+                        onChange={(v) => set((s) => ({ ...s, agent: { ...s.agent, confirmModerate: v } }))}
+                      />
+                    </Row>
                   )}
                 </Row>
                 <Row label="Проверять автоматически" hint={`Раз в шесть часов. Устанавливается только по ${tone(vy, "вашей", "твоей")} команде.`}>
@@ -3270,7 +3452,7 @@ export default function SettingsApp({
                           confirmLabel="Забыть?"
                           onConfirm={async () => {
                             if (!hasTauri()) {
-                              setMemories((prev) => prev.filter((x) => x.id !== m.id));
+                              notify("ok", "История буфера уже пуста");
                               return;
                             }
                             try {

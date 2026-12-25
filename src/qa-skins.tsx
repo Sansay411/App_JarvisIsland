@@ -10,11 +10,26 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import { JarvisFace } from "./island/skins/JarvisFace";
-import { SKINS, normalizeSkin, type EyeMood, type SkinId } from "./island/skins/types";
+import { type EyeMood, normalizeSkin, SKINS, type SkinId } from "./island/skins/types";
 import { ACTIVITIES, type Activity, type Emote } from "./store/emote";
 
 const MOODS: EyeMood[] = ["idle", "attentive", "thinking", "listening", "speaking", "happy", "error", "sleep"];
-const EMOTES: Emote[] = ["wink", "heart", "laugh", "surprised", "shake", "boop", "star", "sad", "determined", "squint", "confused", "dizzy", "yawn", "wake"];
+const EMOTES: Emote[] = [
+  "wink",
+  "heart",
+  "laugh",
+  "surprised",
+  "shake",
+  "boop",
+  "star",
+  "sad",
+  "determined",
+  "squint",
+  "confused",
+  "dizzy",
+  "yawn",
+  "wake",
+];
 
 function App() {
   const q = new URLSearchParams(location.search);
@@ -38,7 +53,10 @@ function App() {
     const t0 = performance.now();
     const tick = (now: number) => {
       const t = (now - t0) / 1000;
-      const v = mood === "speaking" ? 0.36 + 0.3 * Math.sin(t * 9.5) + 0.16 * Math.sin(t * 4.1) : 0.24 + 0.22 * Math.sin(t * 6.2) + 0.12 * Math.cos(t * 3.1);
+      const v =
+        mood === "speaking"
+          ? 0.36 + 0.3 * Math.sin(t * 9.5) + 0.16 * Math.sin(t * 4.1)
+          : 0.24 + 0.22 * Math.sin(t * 6.2) + 0.12 * Math.cos(t * 3.1);
       level.set(Math.max(0.04, Math.min(0.95, v)));
       raf = requestAnimationFrame(tick);
     };
@@ -65,44 +83,65 @@ function App() {
   const face = { mood, emote, emoteSeq: seq, activity, level, bob, lookX };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#000", color: "#ccc", padding: 20, font: "13px Onest Variable, sans-serif" }}>
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "#000",
+        color: "#ccc",
+        padding: 20,
+        font: "13px Onest Variable, sans-serif",
+      }}
+    >
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {SKINS.map((s) => (
-          <button key={s.id} data-skin={s.id} style={chip(skin === s.id)} onClick={() => setSkin(s.id)}>
+          <button type="button" key={s.id} data-skin={s.id} style={chip(skin === s.id)} onClick={() => setSkin(s.id)}>
             {s.label}
           </button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {MOODS.map((md) => (
-          <button key={md} data-mood={md} style={chip(mood === md)} onClick={() => setMood(md)}>
+          <button type="button" key={md} data-mood={md} style={chip(mood === md)} onClick={() => setMood(md)}>
             {md}
           </button>
         ))}
-        <button style={chip(bob)} onClick={() => setBob((b) => !b)}>
+        <button type="button" style={chip(bob)} onClick={() => setBob((b) => !b)}>
           music
         </button>
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {EMOTES.map((e) => (
-          <button key={e} data-emote={e} style={chip(emote === e)} onClick={() => fire(e)}>
+          <button type="button" key={e} data-emote={e} style={chip(emote === e)} onClick={() => fire(e)}>
             {e}
           </button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-        <button style={chip(activity === null)} onClick={() => setActivity(null)}>
+        <button type="button" style={chip(activity === null)} onClick={() => setActivity(null)}>
           без работы
         </button>
         {ACTIVITIES.map((a) => (
-          <button key={a.id} data-activity={a.id} style={chip(activity === a.id)} onClick={() => setActivity(a.id)}>
+          <button
+            type="button"
+            key={a.id}
+            data-activity={a.id}
+            style={chip(activity === a.id)}
+            onClick={() => setActivity(a.id)}
+          >
             {a.id}
           </button>
         ))}
       </div>
 
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
       <div
-        style={{ display: "grid", placeItems: "center", height: 30 * big + 120, borderRadius: 20, background: "radial-gradient(80% 90% at 50% 40%, #0b0b10, #000)" }}
+        style={{
+          display: "grid",
+          placeItems: "center",
+          height: 30 * big + 120,
+          borderRadius: 20,
+          background: "radial-gradient(80% 90% at 50% 40%, #0b0b10, #000)",
+        }}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           lookX.set(((e.clientX - r.left) / r.width) * 2 - 1);
@@ -125,7 +164,17 @@ function App() {
       {grid && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
           {SKINS.map((s) => (
-            <div key={s.id} style={{ display: "grid", placeItems: "center", height: 140, borderRadius: 14, background: "#050507", border: "1px solid #1a1a1f" }}>
+            <div
+              key={s.id}
+              style={{
+                display: "grid",
+                placeItems: "center",
+                height: 140,
+                borderRadius: 14,
+                background: "#050507",
+                border: "1px solid #1a1a1f",
+              }}
+            >
               <JarvisFace skin={s.id} scale={2.6} {...face} />
               <span style={{ fontSize: 12 }}>{s.label}</span>
             </div>

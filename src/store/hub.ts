@@ -6,8 +6,8 @@
 // browser (`!isTauri()`), actions mutate local state cleanly so QA harnesses
 // remain 100% interactive without console errors.
 
-import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { ipc, isTauri, on } from "../lib/ipc";
 import { mergeShelf } from "../lib/shelf";
 import type {
@@ -18,6 +18,7 @@ import type {
   TaskColor,
   TaskItem,
 } from "../lib/types";
+import { usePrefs } from "./prefs";
 
 export const EMPTY_FOCUS: FocusState = {
   active: false,
@@ -266,7 +267,10 @@ export const useHub = create<HubStore>((set, get) => ({
   focusComplete: async () => {
     if (!isTauri()) {
       const cur = get().focus;
-      const elapsedMin = Math.max(1, Math.round((cur.totalSec - cur.remainingSec) / 60) || Math.round(cur.totalSec / 60));
+      const elapsedMin = Math.max(
+        1,
+        Math.round((cur.totalSec - cur.remainingSec) / 60) || Math.round(cur.totalSec / 60),
+      );
       set((s) => ({
         focus: {
           ...EMPTY_FOCUS,
@@ -274,7 +278,9 @@ export const useHub = create<HubStore>((set, get) => ({
           minutesToday: cur.minutesToday + elapsedMin,
         },
         tasks: cur.taskId
-          ? s.tasks.map((t) => (t.id === cur.taskId ? { ...t, completed: true, completedAt: new Date().toISOString() } : t))
+          ? s.tasks.map((t) =>
+              t.id === cur.taskId ? { ...t, completed: true, completedAt: new Date().toISOString() } : t,
+            )
           : s.tasks,
       }));
       syncBrowserFocusTicker();

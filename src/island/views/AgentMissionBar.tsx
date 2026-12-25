@@ -1,11 +1,11 @@
 // Compact live executive strip rendered in PeekView whenever Jarvis is
 // actively executing tools or a multi-step `mission_plan` in the background.
 
-import { Icon } from "../../ui/Icon";
+import type { MissionPlanStep } from "../../lib/types";
 import { useAgent } from "../../store/agent";
 import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
-import type { MissionPlanStep } from "../../lib/types";
+import { Icon } from "../../ui/Icon";
 
 export function useMissionActive(): boolean {
   const activeTurn = useAgent((s) => s.activeTurn);
@@ -30,15 +30,13 @@ export function AgentMissionBar() {
 
   const doneCount = steps.filter((s) => s.status === "done").length;
   const currentStep =
-    steps.find((s) => s.status === "running") ??
-    steps.find((s) => s.status === "pending") ??
-    steps[steps.length - 1];
+    steps.find((s) => s.status === "running") ?? steps.find((s) => s.status === "pending") ?? steps[steps.length - 1];
 
   const headline = awaiting
     ? `Ждёт подтверждения: ${awaitingToolTitle ?? runningToolTitle ?? "действие"}`
     : currentStep
       ? currentStep.title
-      : runningToolTitle ?? "Джарвис выполняет задачу…";
+      : (runningToolTitle ?? "Джарвис выполняет задачу…");
 
   return (
     <div className={`mission-strip${awaiting ? " is-awaiting" : ""}`}>

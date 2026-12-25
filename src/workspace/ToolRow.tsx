@@ -3,6 +3,8 @@ import { Icon, type IconName } from "../ui/Icon";
 import { useAgent, type ChatItem } from "../store/agent";
 import { CardView } from "../overlay/cards/CardView";
 import { normalizeCard } from "../overlay/cards/normalize";
+import { type ChatItem, useAgent } from "../store/agent";
+import { Icon, type IconName } from "../ui/Icon";
 import { WsIcon } from "./WorkspaceIcons";
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
@@ -17,7 +19,12 @@ function iconFor(tool: string): IconName {
   if (tool === "selection_grab" || tool.startsWith("clip")) return "clipboard";
   if (tool === "tasks_manage" || tool === "mission_plan") return "check";
   if (tool.startsWith("browser") || tool.startsWith("web") || tool === "open_url") return "globe";
-  if (tool === "system_diagnostics" || tool.startsWith("shell") || tool.startsWith("dev") || tool.startsWith("process")) {
+  if (
+    tool === "system_diagnostics" ||
+    tool.startsWith("shell") ||
+    tool.startsWith("dev") ||
+    tool.startsWith("process")
+  ) {
     return "terminal";
   }
   if (tool.startsWith("screen") || tool.startsWith("ui")) return "eye";
@@ -26,7 +33,7 @@ function iconFor(tool: string): IconName {
 }
 
 function StatusGlyph({ status, hasDetails, open }: { status: ToolItem["status"]; hasDetails: boolean; open: boolean }) {
-  if (status === "running") return <span className="spinner" aria-label="Выполняется" />;
+  if (status === "running") return <span className="spinner" role="status" aria-label="Выполняется" />;
   return (
     <span className="tool-status-group">
       {status === "ok" && <Icon name="check" size={14} style={{ color: "var(--ok)" }} />}
@@ -101,12 +108,7 @@ export function ToolRow({ item }: { item: ToolItem }) {
   const hasDetails = (item.args !== null && item.args !== undefined) || !!item.summary || !!item.error;
   return (
     <div className={`tool-row is-${item.status}${open ? " is-open" : ""}`}>
-      <button
-        type="button"
-        className="tool-line"
-        onClick={() => hasDetails && setOpen((o) => !o)}
-        aria-expanded={open}
-      >
+      <button type="button" className="tool-line" onClick={() => hasDetails && setOpen((o) => !o)} aria-expanded={open}>
         <Icon name={iconFor(item.tool)} size={14} className="tool-icon" />
         <span className="tool-title">{item.title}</span>
         {item.status === "running" ? (
@@ -124,7 +126,9 @@ export function ToolRow({ item }: { item: ToolItem }) {
           {item.args !== null && item.args !== undefined && (
             <pre>{typeof item.args === "string" ? item.args : JSON.stringify(item.args, null, 2)}</pre>
           )}
-          {(item.error || item.summary) && <p className={item.error ? "tool-detail-error" : ""}>{item.error ?? item.summary}</p>}
+          {(item.error || item.summary) && (
+            <p className={item.error ? "tool-detail-error" : ""}>{item.error ?? item.summary}</p>
+          )}
         </div>
       )}
       {inlineCard && (

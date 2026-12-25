@@ -114,12 +114,7 @@ export interface OverlayBubbleItem {
 }
 
 export type OverlayItem =
-  | OverlayRingItem
-  | OverlayArrowItem
-  | OverlayCaptionItem
-  | OverlayCardItem
-  | OverlayMarkItem
-  | OverlayBubbleItem;
+  OverlayRingItem | OverlayArrowItem | OverlayCaptionItem | OverlayCardItem | OverlayMarkItem | OverlayBubbleItem;
 
 export type OverlayCursorMode = "moving" | "click" | "typing" | "busy";
 

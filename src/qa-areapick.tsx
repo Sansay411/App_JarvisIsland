@@ -70,8 +70,7 @@ function QaDesktop() {
       style={{
         position: "fixed",
         inset: 0,
-        background:
-          "radial-gradient(900px 600px at 18% 15%, #1d2638 0%, #10141f 48%, #0a0c12 100%)",
+        background: "radial-gradient(900px 600px at 18% 15%, #1d2638 0%, #10141f 48%, #0a0c12 100%)",
         color: "#e6e8ef",
         fontFamily: "var(--font-ui)",
       }}
@@ -193,9 +192,7 @@ test result: ok. 6 passed; 0 failed`}
             `Выбрана область ${phys.width}×${phys.height} физ. px (${Math.round(rect.x)}, ${Math.round(rect.y)})`,
           )
         }
-        onQaConfirmWindow={(win) =>
-          setToast(`Выбрано окно «${win.title}» (${win.rect.width}×${win.rect.height})`)
-        }
+        onQaConfirmWindow={(win) => setToast(`Выбрано окно «${win.title}» (${win.rect.width}×${win.rect.height})`)}
         onQaCancel={() => setToast("Отменено (Esc / правый клик)")}
       />
 

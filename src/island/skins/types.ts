@@ -1,7 +1,7 @@
 // Skin definitions, palette tokens and shared face types.
 
-import type { CSSProperties } from "react";
 import type { MotionValue } from "motion/react";
+import type { CSSProperties } from "react";
 import type { Activity, Emote } from "../../store/emote";
 
 export type EyeMood = "idle" | "attentive" | "thinking" | "listening" | "speaking" | "happy" | "error" | "sleep";

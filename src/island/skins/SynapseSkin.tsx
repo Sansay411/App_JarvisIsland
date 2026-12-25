@@ -9,8 +9,28 @@
 // into the shape.
 
 import { useRef } from "react";
-import { CanvasFace, approach, arcPoint, clamp, heartPoint, mix, starPoint, wobble, type FaceFrame } from "./CanvasFace";
-import { DUST_COUNT, NODE_COUNT, SPHERE_R, makeDust, makeEdges, makeNodes, project, rand, rotate } from "./synapseGeometry";
+import {
+  approach,
+  arcPoint,
+  CanvasFace,
+  clamp,
+  type FaceFrame,
+  heartPoint,
+  mix,
+  starPoint,
+  wobble,
+} from "./CanvasFace";
+import {
+  DUST_COUNT,
+  makeDust,
+  makeEdges,
+  makeNodes,
+  NODE_COUNT,
+  project,
+  rand,
+  rotate,
+  SPHERE_R,
+} from "./synapseGeometry";
 import type { EyesProps } from "./types";
 import { BOX_H, BOX_W, useFaceMotion } from "./useFaceMotion";
 
@@ -63,7 +83,11 @@ export function SynapseSkin(props: EyesProps) {
       shape: 0,
       shapeKind: "arc",
       ring: 0,
-      sparks: Array.from({ length: SPARKS }, (_, i) => ({ edge: Math.floor(rand(i * 5) * EDGES.length), t: rand(i * 9), speed: 1.4 + rand(i) })),
+      sparks: Array.from({ length: SPARKS }, (_, i) => ({
+        edge: Math.floor(rand(i * 5) * EDGES.length),
+        t: rand(i * 9),
+        speed: 1.4 + rand(i),
+      })),
       sx: new Float32Array(NODE_COUNT),
       sy: new Float32Array(NODE_COUNT),
       sz: new Float32Array(NODE_COUNT),
@@ -80,7 +104,22 @@ export function SynapseSkin(props: EyesProps) {
     else if (f.stars) s.shapeKind = "star";
     else if (f.arcL || f.arcR) s.shapeKind = "arc";
 
-    s.spin = approach(s.spin, f.mood === "sleep" ? 0.06 : busy ? 1.15 : voice ? 0.5 : f.mood === "attentive" ? 0.35 : f.mood === "error" ? 0.9 : 0.2, 2, dt);
+    s.spin = approach(
+      s.spin,
+      f.mood === "sleep"
+        ? 0.06
+        : busy
+          ? 1.15
+          : voice
+            ? 0.5
+            : f.mood === "attentive"
+              ? 0.35
+              : f.mood === "error"
+                ? 0.9
+                : 0.2,
+      2,
+      dt,
+    );
     s.radius = approach(s.radius, f.mood === "sleep" ? 0.72 : busy ? 0.92 : f.mood === "attentive" ? 1.06 : 1, 4, dt);
     s.bright = approach(s.bright, f.mood === "sleep" ? 0.4 : f.mood === "attentive" || voice || busy ? 1.15 : 1, 3, dt);
     s.err = approach(s.err, f.mood === "error" ? 1 : 0, 5, dt);
@@ -124,7 +163,11 @@ export function SynapseSkin(props: EyesProps) {
         const ex = left ? f.lx : f.rx;
         const ey = BOX_H / 2 + f.hop;
         const [tx, ty] =
-          s.shapeKind === "heart" ? heartPoint(u, ex, ey, 5.6) : s.shapeKind === "star" ? starPoint(u, ex, ey, 6.4) : arcPoint(u, ex, (left ? f.ly : f.ry) - 0.5, 9.5);
+          s.shapeKind === "heart"
+            ? heartPoint(u, ex, ey, 5.6)
+            : s.shapeKind === "star"
+              ? starPoint(u, ex, ey, 6.4)
+              : arcPoint(u, ex, (left ? f.ly : f.ry) - 0.5, 9.5);
         // Each node flies on its own delay: the sphere comes apart, not fades.
         const k = clamp(s.shape * 1.6 - n.seed * 0.6, 0, 1);
         const e = k * k * (3 - 2 * k);
@@ -216,7 +259,12 @@ export function SynapseSkin(props: EyesProps) {
         ctx.strokeStyle = `rgba(${rgb},${(0.22 * depth * life * sphereA).toFixed(3)})`;
         ctx.beginPath();
         ctx.moveTo(x0, y0);
-        ctx.quadraticCurveTo(x0 + dx * len * 0.5 + Math.cos(t + i) * 2.4, y0 + dy * len * 0.5 + Math.sin(t * 1.2 + i) * 2.4, x1, y1);
+        ctx.quadraticCurveTo(
+          x0 + dx * len * 0.5 + Math.cos(t + i) * 2.4,
+          y0 + dy * len * 0.5 + Math.sin(t * 1.2 + i) * 2.4,
+          x1,
+          y1,
+        );
         ctx.stroke();
       }
     }
@@ -227,9 +275,16 @@ export function SynapseSkin(props: EyesProps) {
       for (const side of [0, 1]) {
         ctx.beginPath();
         const order = Array.from({ length: half }, (_, k) => side * half + k);
-        order.sort((p, q) => Math.atan2(s.sy[p]! - BOX_H / 2, s.sx[p]! - (side ? f.rx : f.lx)) - Math.atan2(s.sy[q]! - BOX_H / 2, s.sx[q]! - (side ? f.rx : f.lx)));
+        order.sort(
+          (p, q) =>
+            Math.atan2(s.sy[p]! - BOX_H / 2, s.sx[p]! - (side ? f.rx : f.lx)) -
+            Math.atan2(s.sy[q]! - BOX_H / 2, s.sx[q]! - (side ? f.rx : f.lx)),
+        );
         if (s.shapeKind === "arc") order.sort((p, q) => s.sx[p]! - s.sx[q]!);
-        order.forEach((k, j) => (j === 0 ? ctx.moveTo(s.sx[k]!, s.sy[k]!) : ctx.lineTo(s.sx[k]!, s.sy[k]!)));
+        order.forEach((k, j) => {
+          if (j === 0) ctx.moveTo(s.sx[k]!, s.sy[k]!);
+          else ctx.lineTo(s.sx[k]!, s.sy[k]!);
+        });
         if (s.shapeKind !== "arc") ctx.closePath();
         ctx.strokeStyle = `rgba(${rgb},${(0.2 * s.shape * life).toFixed(3)})`;
         ctx.lineWidth = 1.6;

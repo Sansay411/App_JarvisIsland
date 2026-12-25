@@ -5,8 +5,15 @@
 // 2. `FocusDeck`: expanded two-column Bento (`FocusHeroCard` on left + color-ring
 //    task queue & inline `+ Добавить задачу` composer on right).
 
-import { useMemo, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { type FormEvent, useMemo, useState } from "react";
+import type { TaskItem } from "../../lib/types";
+import { focusBlock, useAgenda } from "../../store/agenda";
+import { emote } from "../../store/emote";
+import { useHub } from "../../store/hub";
+import { islandInputHandlers } from "../../store/island";
+import { useTick } from "../../store/stopwatch";
+import { Icon } from "../../ui/Icon";
 import { FOCUS_PRESETS } from "../motion";
 import { FocusDial } from "./FocusDial";
 import { Icon } from "../../ui/Icon";
@@ -76,7 +83,10 @@ function FocusRingSvg({
   const c = 2 * Math.PI * r;
   const clamped = Math.min(1, Math.max(0, fraction));
   return (
-    <div className={`focus-ring-wrap${paused ? " is-paused" : ""}${live ? " is-live" : ""}${big ? " is-big" : ""}`} style={{ width: size, height: size }}>
+    <div
+      className={`focus-ring-wrap${paused ? " is-paused" : ""}${live ? " is-live" : ""}${big ? " is-big" : ""}`}
+      style={{ width: size, height: size }}
+    >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="focus-ring-svg" aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} className="focus-ring-track" />
         <circle
@@ -89,7 +99,9 @@ function FocusRingSvg({
           className="focus-ring-arc"
         />
       </svg>
-      <span className="focus-ring-num">{typeof centerLabel === "number" ? <FlipNumber value={centerLabel} /> : centerLabel}</span>
+      <span className="focus-ring-num">
+        {typeof centerLabel === "number" ? <FlipNumber value={centerLabel} /> : centerLabel}
+      </span>
     </div>
   );
 }
@@ -102,10 +114,7 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
   const complete = useHub((s) => s.focusComplete);
 
   const nextTask = useMemo(
-    () =>
-      tasks.find((t) => !t.completed && t.id !== focus.taskId) ??
-      tasks.find((t) => !t.completed) ??
-      null,
+    () => tasks.find((t) => !t.completed && t.id !== focus.taskId) ?? tasks.find((t) => !t.completed) ?? null,
     [tasks, focus.taskId],
   );
 
@@ -142,7 +151,8 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
 
         <div className="focus-banner-meta">
           <span>
-            осталось {fmtRemaining(rem)}{!focus.paused && endsLabel ? ` · до ${endsLabel}` : ""}
+            осталось {fmtRemaining(rem)}
+            {!focus.paused && endsLabel ? ` · до ${endsLabel}` : ""}
           </span>
           <span className="focus-banner-next">
             {nextTask
@@ -152,6 +162,8 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
         </div>
       </div>
 
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls */}
       <div className="focus-banner-actions" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
@@ -274,7 +286,9 @@ export function FocusDeck() {
               >
                 <Icon name="calendar" size={11} />
                 <span>{block.event.title}</span>
-                <em>{block.started ? `до ${block.event.end.slice(11, 16)}` : `в ${block.event.start.slice(11, 16)}`}</em>
+                <em>
+                  {block.started ? `до ${block.event.end.slice(11, 16)}` : `в ${block.event.start.slice(11, 16)}`}
+                </em>
               </button>
             )}
           </div>
@@ -285,7 +299,8 @@ export function FocusDeck() {
                 {focus.title}
               </div>
               <div className="focus-card-sub">
-                осталось {fmtRemaining(remSec)}{!focus.paused && endsLabel ? ` · до ${endsLabel}` : ""}
+                осталось {fmtRemaining(remSec)}
+                {!focus.paused && endsLabel ? ` · до ${endsLabel}` : ""}
               </div>
             </>
           ) : (
@@ -305,6 +320,7 @@ export function FocusDeck() {
                 }}
                 {...inputProps}
               />
+              {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
               <div className="focus-presets" role="group" aria-label="Длительность фокуса">
                 {PRESETS.map((m) => (
                   <button
@@ -403,21 +419,27 @@ export function FocusDeck() {
                   aria-label={t.completed ? "Снять отметку" : "Выполнить задачу"}
                   onClick={() => void taskToggle(t.id)}
                 >
-                  {t.completed && <Icon name="check" size={10} />}
-                </button>
+                  <button
+                    type="button"
+                    className={`task-ring ring-${t.color || "blue"}${t.completed ? " is-checked" : ""}`}
+                    aria-label={t.completed ? "Снять отметку" : "Выполнить задачу"}
+                    onClick={() => void taskToggle(t.id)}
+                  >
+                    {t.completed && <Icon name="check" size={10} />}
+                  </button>
 
-                <button
-                  type="button"
-                  className="focus-task-title"
-                  title={t.completed ? t.title : `Запустить фокус: ${t.title}`}
-                  onClick={() => {
-                    if (!t.completed) startForTask(t);
-                  }}
-                >
-                  {t.title}
-                </button>
+                  <button
+                    type="button"
+                    className="focus-task-title"
+                    title={t.completed ? t.title : `Запустить фокус: ${t.title}`}
+                    onClick={() => {
+                      if (!t.completed) startForTask(t);
+                    }}
+                  >
+                    {t.title}
+                  </button>
 
-                {t.scheduledTime && <span className="focus-task-time">{t.scheduledTime}</span>}
+                  {t.scheduledTime && <span className="focus-task-time">{t.scheduledTime}</span>}
 
                 <button
                   type="button"

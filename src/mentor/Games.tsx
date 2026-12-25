@@ -28,7 +28,12 @@ const GAMES: Array<{ id: GameId; art: ArtName; meta: string; text: string }> = [
   { id: "sudoku", art: "level", meta: "4×4 и 6×6 · 1–3 мин", text: "Быстрое судоку с моими 3D-иконками. Подсказка, если застрял." },
   { id: "sprint", art: "sprint", meta: "60 секунд", text: "Примеры в уме на время. Каждый верный: очко, сложность растёт." },
   { id: "words", art: "words", meta: "60 секунд", text: "Слово и перевод. Чем быстрее, тем больше слов." },
-  { id: "schulte", art: "streak", meta: "25 чисел", text: "Найди числа по порядку как можно быстрее. Внимание как у пилота." },
+  {
+    id: "schulte",
+    art: "streak",
+    meta: "25 чисел",
+    text: "Найди числа по порядку как можно быстрее. Внимание как у пилота.",
+  },
   { id: "memory", art: "feed", meta: "8 пар", text: "Открывай карты и запоминай. Меньше ходов, больше очков." },
 ];
 /** Games with their own screen and finish rule (not the 60-second clock). */
@@ -153,6 +158,7 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
   const [p, setP] = useState(() => problem(level));
   const [value, setValue] = useState("");
   const ref = useRef<HTMLInputElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => ref.current?.focus(), [p]);
   return (
     <form
@@ -166,7 +172,14 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
       }}
     >
       <div className="rs-sprint-q">{p.text} =</div>
-      <input ref={ref} className="rs-sprint-input" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/[^\d-]/g, ""))} aria-label="Ответ" autoFocus />
+      <input
+        ref={ref}
+        className="rs-sprint-input"
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => setValue(e.target.value.replace(/[^\d-]/g, ""))}
+        aria-label="Ответ"
+      />
       <span className="rs-hint">Ответ и Enter</span>
     </form>
   );
@@ -180,7 +193,11 @@ function Words({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
   useEffect(() => {
     if (pairs.length < 4) return;
     const right = pairs[k % pairs.length]![1];
-    const others = pairs.filter((_, j) => j !== k % pairs.length).sort(() => Math.random() - 0.5).slice(0, 3).map((x) => x[1]);
+    const others = pairs
+      .filter((_, j) => j !== k % pairs.length)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3)
+      .map((x) => x[1]);
     setOpts([right, ...others].sort(() => Math.random() - 0.5));
   }, [pairs, k]);
   useEffect(() => {

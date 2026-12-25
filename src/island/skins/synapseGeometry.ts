@@ -68,7 +68,7 @@ export function makeEdges(nodes: Node[], k = 3, fibres = 7): [number, number][] 
       .filter((e) => e.j !== i)
       .sort((a, b) => a.d - b.d)
       .slice(0, k);
-    near.forEach((e) => add(i, e.j));
+    for (const e of near) add(i, e.j);
   });
   for (let f = 0; f < fibres; f++) {
     const a = Math.floor(rand(f * 17 + 5) * nodes.length);
@@ -101,7 +101,13 @@ export function rotate(x: number, y: number, z: number, yaw: number, pitch: numb
 
 /** Perspective projection of a unit-sphere point to face units; `s` is the
  *  depth scale (bigger in front). */
-export function project(x: number, y: number, z: number, radius: number, focal = FOCAL): { px: number; py: number; s: number } {
+export function project(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  focal = FOCAL,
+): { px: number; py: number; s: number } {
   const s = focal / (focal - z);
   return { px: x * radius * s, py: y * radius * s, s };
 }

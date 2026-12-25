@@ -2,9 +2,9 @@
 // (pointer, drag, voice, workspace) so every transition has one owner.
 
 import { create } from "zustand";
-import { ipc } from "../lib/ipc";
 import type { IslandMode, PeekDeck } from "../island/geometry";
 import { deckDirection } from "../island/motion";
+import { ipc } from "../lib/ipc";
 
 export type TopLevelDeck = "nook" | "focus" | "growth" | "tray";
 

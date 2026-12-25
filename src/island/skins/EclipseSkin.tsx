@@ -8,7 +8,18 @@
 // crescents; hearts and stars are black shapes eclipsing the light.
 
 import { useRef } from "react";
-import { CanvasFace, approach, arcPoint, clamp, hash01, heartPoint, mix, starPoint, wobble, type FaceFrame } from "./CanvasFace";
+import {
+  approach,
+  arcPoint,
+  CanvasFace,
+  clamp,
+  type FaceFrame,
+  hash01,
+  heartPoint,
+  mix,
+  starPoint,
+  wobble,
+} from "./CanvasFace";
 import type { EyesProps } from "./types";
 import { BOX_H, BOX_W, HEIGHT_FOR, useFaceMotion } from "./useFaceMotion";
 
@@ -48,7 +59,18 @@ type Rim = (u: number) => { x: number; y: number; nx: number; ny: number };
 
 export function EclipseSkin(props: EyesProps) {
   const m = useFaceMotion(props, { calmness: 0.9 });
-  const st = useRef<State>({ spin: 0, reach: 1, bright: 1, err: 0, sleep: 0, sweep: 0, shape: 0, flare: 0, lastBlink: 1, spec: new Float32Array(RAYS * 2) });
+  const st = useRef<State>({
+    spin: 0,
+    reach: 1,
+    bright: 1,
+    err: 0,
+    sleep: 0,
+    sweep: 0,
+    shape: 0,
+    flare: 0,
+    lastBlink: 1,
+    spec: new Float32Array(RAYS * 2),
+  });
 
   const draw = (f: FaceFrame) => {
     const { ctx, dt, t } = f;
@@ -56,7 +78,12 @@ export function EclipseSkin(props: EyesProps) {
     const voice = f.mood === "listening" || f.mood === "speaking";
     const busy = f.mood === "thinking" || Boolean(f.activity);
     s.spin += (f.reduced ? 0 : busy ? 0.9 : f.mood === "sleep" ? 0.02 : 0.08) * dt;
-    s.reach = approach(s.reach, f.mood === "sleep" ? 0.25 : f.mood === "attentive" ? 1.2 : f.mood === "error" ? 1.4 : 1, 3, dt);
+    s.reach = approach(
+      s.reach,
+      f.mood === "sleep" ? 0.25 : f.mood === "attentive" ? 1.2 : f.mood === "error" ? 1.4 : 1,
+      3,
+      dt,
+    );
     s.bright = approach(s.bright, f.mood === "sleep" ? 0.38 : 1, 3, dt);
     s.err = approach(s.err, f.mood === "error" ? 1 : 0, 6, dt);
     s.sleep = approach(s.sleep, f.mood === "sleep" ? 1 : 0, 2, dt);
@@ -82,7 +109,8 @@ export function EclipseSkin(props: EyesProps) {
     // A few faint stars far behind.
     ctx.fillStyle = "#fff";
     for (const star of STARS) {
-      ctx.globalAlpha = (0.18 + 0.3 * (f.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.3 + star.ph))) * (0.5 + 0.5 * s.bright);
+      ctx.globalAlpha =
+        (0.18 + 0.3 * (f.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.3 + star.ph))) * (0.5 + 0.5 * s.bright);
       ctx.fillRect(star.x - star.s / 2, star.y - star.s / 2, star.s, star.s);
     }
     ctx.globalAlpha = 1;
@@ -116,7 +144,9 @@ export function EclipseSkin(props: EyesProps) {
         return { x: e.x + ca * rx, y: e.y + sa * ry, nx: nx / nl, ny: ny / nl };
       };
       const shapeRim: Rim = (u) => {
-        const [x, y] = f.hearts ? heartPoint(u, e.x, BOX_H / 2 + f.hop, 4.6) : starPoint(u, e.x, BOX_H / 2 + f.hop, 5.4);
+        const [x, y] = f.hearts
+          ? heartPoint(u, e.x, BOX_H / 2 + f.hop, 4.6)
+          : starPoint(u, e.x, BOX_H / 2 + f.hop, 5.4);
         const dx = x - e.x;
         const dy = y - (BOX_H / 2 + f.hop);
         const l = Math.hypot(dx, dy) || 1;
@@ -250,7 +280,15 @@ export function EclipseSkin(props: EyesProps) {
 }
 
 /** Joy: a thin crescent of the sun peeking over the moon (∩). */
-function drawCrescent(ctx: CanvasRenderingContext2D, x: number, y: number, corona: Rgb, rim: Rgb, life: number, px: number) {
+function drawCrescent(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  corona: Rgb,
+  rim: Rgb,
+  life: number,
+  px: number,
+) {
   ctx.globalCompositeOperation = "lighter";
   ctx.lineCap = "round";
   const path = () => {

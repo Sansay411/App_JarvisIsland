@@ -7,9 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "../../ui/Icon";
 import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { isTauri } from "../../lib/ipc";
-import { useIsland } from "../../store/island";
 import { emote } from "../../store/emote";
-import { daysRu, mentorIpc, minutesRu, useMentor, type FeedCard, type ResetScreen } from "../../store/mentor";
+import { useIsland } from "../../store/island";
+import { daysRu, type FeedCard, mentorIpc, minutesRu, type ResetScreen, useMentor } from "../../store/mentor";
+import { Icon, type IconName } from "../../ui/Icon";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -32,7 +33,10 @@ function DayRing({ xp, goal }: { xp: number; goal: number }) {
   const c = 2 * Math.PI * r;
   const done = xp >= goal;
   return (
-    <div className={`growth-ring${done ? " is-done" : ""}`} title={done ? `Сегодня ${xp} XP — день засчитан` : `Сегодня ${xp} из ${goal} XP`}>
+    <div
+      className={`growth-ring${done ? " is-done" : ""}`}
+      title={done ? `Сегодня ${xp} XP — день засчитан` : `Сегодня ${xp} из ${goal} XP`}
+    >
       <svg className="growth-ring-svg" viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} className="growth-ring-track" />
         <circle
@@ -94,6 +98,7 @@ function QuickCard({ onClose }: { onClose: () => void }) {
     setPicked(null);
     shownAt.current = performance.now();
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     void load();
   }, []);
@@ -161,9 +166,11 @@ function QuickCard({ onClose }: { onClose: () => void }) {
       ) : (
         <div className="growth-card-q">{String(card.data.q ?? "")}</div>
       )}
+      {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
       <div className="growth-card-options" role="group" aria-label="Варианты ответа">
         {options.map((o, k) => (
           <button
+            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             key={k}
             type="button"
             disabled={picked !== null}
@@ -229,7 +236,10 @@ export function GrowthDeck() {
         <div className="growth-col growth-me">
           <DayRing xp={st.todayXp} goal={st.goalXp} />
           <div className="growth-facts">
-            <div className={`growth-streak${counted ? " is-lit" : ""}`} title={counted ? "Сегодня засчитан" : `До зачёта дня ${st.goalXp - st.todayXp} XP`}>
+            <div
+              className={`growth-streak${counted ? " is-lit" : ""}`}
+              title={counted ? "Сегодня засчитан" : `До зачёта дня ${st.goalXp - st.todayXp} XP`}
+            >
               <Icon name="flame" size={17} />
               <b>{st.streak}</b>
               <span>
@@ -242,7 +252,7 @@ export function GrowthDeck() {
                 <Icon name="rank" size={13} />
                 Уровень {st.level} · {st.levelName}
               </span>
-              <div className="growth-bar" aria-label="Прогресс уровня">
+              <div className="growth-bar" role="img" aria-label="Прогресс уровня">
                 <i style={{ width: `${levelPct}%` }} />
               </div>
               <span className="growth-level-next">{Math.max(0, st.levelTo - st.xpTotal)} XP до следующего</span>
@@ -260,7 +270,9 @@ export function GrowthDeck() {
             </span>
             <b className={st.guard && !st.strict && left < 60 ? "is-low" : undefined}>{videoValue}</b>
           </div>
-          <div className={`growth-budget${!st.guard ? " is-off" : st.strict ? " is-closed" : left < 60 ? " is-low" : ""}`}>
+          <div
+            className={`growth-budget${!st.guard ? " is-off" : st.strict ? " is-closed" : left < 60 ? " is-low" : ""}`}
+          >
             <i style={{ width: `${st.guard && !st.strict ? usedPct : 100}%` }} />
           </div>
           <span className="growth-sub">{videoSub}</span>
