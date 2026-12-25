@@ -29,7 +29,7 @@ use crate::ai::types::{ChatMessage, Part, Role, StreamDelta, ToolCall};
 use crate::ai::{self, OpenAiCompatible};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::store::settings::Settings;
+use crate::store::{settings::Settings, Store};
 use crate::tools::{compact_offline_spec, compact_online_spec, Registry, Risk, ToolCtx, ToolOutput, ToolVision, COMPACT_OFFLINE_TOOLS};
 use events::{AgentEvent, EVT_AGENT};
 
@@ -237,6 +237,22 @@ impl ApprovalScope {
 
     fn is_cacheable(&self) -> bool {
         !matches!(self, Self::FileAction { paths, .. } if paths.is_empty())
+    }
+
+    async fn prepare_async(tool: &str, args: &mut Value, attachments: Arc<Vec<String>>) -> AppResult<Self> {
+        if !matches!(tool, "file_read" | "file_action") {
+            return Ok(Self::Tool(tool.to_string()));
+        }
+        let tool_owned = tool.to_string();
+        let mut owned_args = args.clone();
+        let (updated_args, scope) = tokio::task::spawn_blocking(move || {
+            let scope = Self::prepare_with_attachments(&tool_owned, &mut owned_args, &attachments);
+            (owned_args, scope)
+        })
+        .await
+        .map_err(|e| AppError::internal(format!("Фоновая задача завершилась аварийно: {e}")))?;
+        *args = updated_args;
+        scope
     }
 
     fn is_approved(scope: &AppResult<Self>, approvals: &HashSet<Self>) -> bool {
@@ -487,6 +503,99 @@ fn build_user_message(text: &str, attachments: &[String], area: Option<&crate::a
     ChatMessage { role: Role::User, parts, tool_calls: vec![], tool_call_id: None }
 }
 
+async fn build_user_message_async(
+    text: String,
+    attachments: Arc<Vec<String>>,
+    area: Option<crate::area::PendingArea>,
+) -> ChatMessage {
+    let fallback_text = text.clone();
+    match tokio::task::spawn_blocking(move || build_user_message(&text, &attachments, area.as_ref())).await {
+        Ok(msg) => msg,
+        Err(e) => {
+            tracing::error!("build_user_message blocking task failed: {e}");
+            ChatMessage::text(Role::User, fallback_text)
+        }
+    }
+}
+
+struct HistoryPersist {
+    deferred: Option<(String, ChatMessage)>,
+    conversation_id: String,
+    message: ChatMessage,
+    tool_title: Option<String>,
+    tool_ok: Option<bool>,
+}
+
+fn record_history_in_memory(
+    inner: &Mutex<Inner>,
+    conversation_id: &str,
+    msg: ChatMessage,
+    tool_title: Option<&str>,
+    tool_ok: Option<bool>,
+    persist: bool,
+) -> Option<HistoryPersist> {
+    let mut i = inner.lock();
+    let work = if persist {
+        // The ambient request goes to disk just before its first answer.
+        let deferred = i.deferred_user.take();
+        // Screenshots and other images are not written to disk.
+        let mut stored = msg.clone();
+        if stored.has_images() {
+            stored.parts.retain(|p| matches!(p, Part::Text { .. }));
+        }
+        Some(HistoryPersist {
+            deferred,
+            conversation_id: conversation_id.to_string(),
+            message: stored,
+            tool_title: tool_title.map(str::to_string),
+            tool_ok,
+        })
+    } else {
+        None
+    };
+    // Keep up to the two newest images (e.g. a circled area + follow-up screen).
+    if msg.has_images() {
+        let img_idxs: Vec<usize> = i.history.iter().enumerate().filter(|(_, m)| m.has_images()).map(|(idx, _)| idx).collect();
+        for idx in img_idxs.into_iter().rev().skip(1) {
+            let m = &mut i.history[idx];
+            m.parts.retain(|p| matches!(p, Part::Text { .. }));
+            m.parts.push(Part::Text { text: " [изображение опущено]".into() });
+        }
+    }
+    i.history.push(msg);
+    trim_history(&mut i.history);
+    work
+}
+
+fn persist_history_blocking(store: &Store, work: HistoryPersist) {
+    if let Some((conv, user)) = work.deferred {
+        if let Err(e) = store.append_message(&conv, &user, None, None) {
+            tracing::warn!("history write failed: {e}");
+        }
+    }
+    if let Err(e) = store.append_message(&work.conversation_id, &work.message, work.tool_title.as_deref(), work.tool_ok) {
+        tracing::warn!("history write failed: {e}");
+    }
+}
+
+async fn is_attached_file(path: PathBuf, attachments: Arc<Vec<String>>) -> bool {
+    tokio::task::spawn_blocking(move || {
+        attachments
+            .iter()
+            .filter_map(|a| std::fs::canonicalize(a).ok())
+            .any(|a| path == a || (a.is_dir() && path.starts_with(&a)))
+    })
+    .await
+    .unwrap_or(false)
+}
+
+enum LearnOutcome {
+    Success,
+    Declined,
+    RetryableFailure,
+    OtherError,
+}
+
 fn strip_area_marker(text: &str) -> String {
     if let Some(idx) = text.find("\n\n[Прикреплена выделенная область экрана ") {
         text[..idx].to_string()
@@ -731,7 +840,44 @@ impl Agent {
         if persist {
             let _ = self.state().store.create_conversation(&conv);
         }
-        self.push_history(&conv, ChatMessage::text(Role::Assistant, text.clone()), None, None, persist);
+        self.push_history_sync(&conv, ChatMessage::text(Role::Assistant, text.clone()), None, None, persist);
+        self.emit(AgentEvent::Report { text, tone: if ok { "ok" } else { "error" } });
+    }
+
+    async fn post_report_async(&self, text: String, ok: bool) {
+        let (needs_load, conv) = {
+            let mut i = self.inner.lock();
+            if i.active.is_some() {
+                i.pending_reports.push((text, ok));
+                return;
+            }
+            (!i.loaded, i.conversation_id.clone())
+        };
+        let store = self.state().store.clone();
+        let conv_for_db = conv.clone();
+        let (loaded_msgs, persist) = tokio::task::spawn_blocking(move || {
+            let msgs = if needs_load {
+                Some(store.messages(&conv_for_db).unwrap_or_default())
+            } else {
+                None
+            };
+            let persist = store.settings().privacy.store_history;
+            if persist {
+                let _ = store.create_conversation(&conv_for_db);
+            }
+            (msgs, persist)
+        })
+        .await
+        .unwrap_or((None, false));
+        if let Some(msgs) = loaded_msgs {
+            let mut i = self.inner.lock();
+            if !i.loaded {
+                i.history = msgs.into_iter().map(|m| m.message).collect();
+                trim_history(&mut i.history);
+                i.loaded = true;
+            }
+        }
+        self.push_history(&conv, ChatMessage::text(Role::Assistant, text.clone()), None, None, persist).await;
         self.emit(AgentEvent::Report { text, tone: if ok { "ok" } else { "error" } });
     }
 
@@ -755,7 +901,7 @@ impl Agent {
         if persist {
             let _ = self.state().store.create_conversation(&conv);
         }
-        self.push_history(&conv, msg, None, None, persist);
+        self.push_history_sync(&conv, msg, None, None, persist);
     }
 
     /// Run a full agent turn for a task and wait for its verified final answer
@@ -802,7 +948,8 @@ impl Agent {
     /// same risk policy, confirmations and audit as text turns. Returns the
     /// JSON result the model reads.
     pub async fn run_tool_external(&self, name: &str, arguments: &str, cancel: CancellationToken) -> String {
-        let settings = self.state().store.settings();
+        let store = self.state().store.clone();
+        let settings = tokio::task::spawn_blocking(move || store.settings()).await.unwrap_or_default();
         let turn = Turn {
             id: format!("voice-{}", uuid::Uuid::new_v4().simple()),
             cancel,
@@ -818,7 +965,7 @@ impl Agent {
             Ok(v) => v,
             Err(e) => return json!({ "ok": false, "error": format!("invalid JSON arguments: {e}") }).to_string(),
         };
-        let scope = ApprovalScope::prepare_with_attachments(name, &mut args, &turn.attachments);
+        let scope = ApprovalScope::prepare_async(name, &mut args, Arc::clone(&turn.attachments)).await;
         let risk = match self.registry.describe(name, &args) {
             Some(t) => self.effective_risk(&turn, &scope, &t.name, t.risk, &args).await,
             None => return json!({ "ok": false, "error": format!("unknown tool {name}") }).to_string(),
@@ -974,10 +1121,6 @@ impl Agent {
         Ok(result)
     }
 
-    fn user_message(&self, text: &str, attachments: &[String], area: Option<&crate::area::PendingArea>) -> ChatMessage {
-        build_user_message(text, attachments, area)
-    }
-
     /// History window for the model: starts at a user message (never at an
     /// orphaned tool result) and keeps images only in the current turn.
     /// `turn_context` is attached to the request that started the turn, so
@@ -1024,37 +1167,19 @@ impl Agent {
         answer_dangling_calls(out)
     }
 
-    fn push_history(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
-        if persist {
-            let store = &self.state().store;
-            // The ambient request goes to disk just before its first answer.
-            let deferred = self.inner.lock().deferred_user.take();
-            if let Some((conv, user)) = deferred {
-                if let Err(e) = store.append_message(&conv, &user, None, None) {
-                    tracing::warn!("history write failed: {e}");
-                }
-            }
-            // Screenshots and other images are not written to disk.
-            let mut stored = msg.clone();
-            if stored.has_images() {
-                stored.parts.retain(|p| matches!(p, Part::Text { .. }));
-            }
-            if let Err(e) = store.append_message(conversation_id, &stored, tool_title, tool_ok) {
-                tracing::warn!("history write failed: {e}");
+    fn push_history_sync(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
+        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, tool_title, tool_ok, persist) {
+            persist_history_blocking(&self.state().store, work);
+        }
+    }
+
+    async fn push_history(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
+        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, tool_title, tool_ok, persist) {
+            let store = self.state().store.clone();
+            if let Err(e) = tokio::task::spawn_blocking(move || persist_history_blocking(&store, work)).await {
+                tracing::warn!("history write task failed: {e}");
             }
         }
-        let mut i = self.inner.lock();
-        // Keep up to the two newest images (e.g. a circled area + follow-up screen).
-        if msg.has_images() {
-            let img_idxs: Vec<usize> = i.history.iter().enumerate().filter(|(_, m)| m.has_images()).map(|(idx, _)| idx).collect();
-            for idx in img_idxs.into_iter().rev().skip(1) {
-                let m = &mut i.history[idx];
-                m.parts.retain(|p| matches!(p, Part::Text { .. }));
-                m.parts.push(Part::Text { text: " [изображение опущено]".into() });
-            }
-        }
-        i.history.push(msg);
-        trim_history(&mut i.history);
     }
 
     async fn run_turn(self: Arc<Self>, turn: Turn, conversation_id: String, text: String, client: OpenAiCompatible) {
@@ -1070,16 +1195,23 @@ impl Agent {
         let persist = turn.settings.privacy.store_history;
         let store = self.state().store.clone();
         if persist {
-            let _ = store.create_conversation(&conversation_id);
-            let _ = store.task_started(&turn.id, &conversation_id, &text);
+            let store = store.clone();
+            let conv = conversation_id.clone();
+            let turn_id = turn.id.clone();
+            let req_text = text.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = store.create_conversation(&conv);
+                let _ = store.task_started(&turn_id, &conv, &req_text);
+            })
+            .await;
         }
-        let user = self.user_message(&text, &turn.attachments, turn.area.as_ref());
+        let user = build_user_message_async(text.clone(), Arc::clone(&turn.attachments), turn.area.clone()).await;
         if turn.heard.may_be_silent() {
             // Kept in memory for the model; on disk only if it answers.
             self.inner.lock().deferred_user = persist.then(|| (conversation_id.clone(), user.clone()));
-            self.push_history(&conversation_id, user, None, None, false);
+            self.push_history(&conversation_id, user, None, None, false).await;
         } else {
-            self.push_history(&conversation_id, user, None, None, persist);
+            self.push_history(&conversation_id, user, None, None, persist).await;
         }
 
         let mut steps = 0u32;
@@ -1109,7 +1241,13 @@ impl Agent {
             Err(e) => ("failed", Some(e.to_string())),
         };
         if persist {
-            let _ = store.task_finished(&turn.id, status, steps, error.as_deref());
+            let store = store.clone();
+            let turn_id = turn.id.clone();
+            let err = error.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = store.task_finished(&turn_id, status, steps, err.as_deref());
+            })
+            .await;
         }
         tracing::info!(turn = %turn.id, status, steps, ms = started.elapsed().as_millis() as u64, "turn finished");
         if outcome.is_err() {
@@ -1126,7 +1264,7 @@ impl Agent {
             };
             for call in unanswered {
                 let title = self.title_for(&call);
-                self.push_history(&conversation_id, ChatMessage::tool_result(&call.id, NOT_EXECUTED), Some(&title), Some(false), persist);
+                self.push_history(&conversation_id, ChatMessage::tool_result(&call.id, NOT_EXECUTED), Some(&title), Some(false), persist).await;
             }
         }
         let final_text = {
@@ -1156,31 +1294,34 @@ impl Agent {
         }
         self.emit(AgentEvent::TurnFinished { turn_id: turn.id.clone(), status, error });
         for m in pending_msgs {
-            self.push_history(&conversation_id, m, None, None, persist);
+            self.push_history(&conversation_id, m, None, None, persist).await;
         }
         for (text, ok) in pending {
-            self.post_report(text, ok);
+            self.post_report_async(text, ok).await;
         }
     }
 
     /// Today's plan for the first addressed turn of the day, once a day.
-    fn morning_brief(&self, turn: &Turn) -> Option<String> {
+    async fn morning_brief(&self, turn: &Turn) -> Option<String> {
         if !turn.settings.agent.morning_brief || turn.heard.may_be_silent() {
             return None;
         }
-        let store = &self.state().store;
-        let now = chrono::Local::now().naive_local();
-        if !crate::brief::due(now, store.kv_get(crate::brief::KV_LAST).as_deref()) {
-            return None;
-        }
-        let events = self
-            .app
-            .try_state::<Arc<crate::planner::Planner>>()
-            .and_then(|p| p.day(now.date()).ok())
-            .unwrap_or_default();
-        let reminders = self.app.try_state::<Arc<crate::reminders::Reminders>>().map(|r| r.list()).unwrap_or_default();
-        let _ = store.kv_set(crate::brief::KV_LAST, &crate::brief::brief_day(now).format("%Y-%m-%d").to_string());
-        Some(crate::brief::block(now, &events, &reminders))
+        let store = self.state().store.clone();
+        let planner = self.app.try_state::<Arc<crate::planner::Planner>>().map(|p| Arc::clone(&*p));
+        let reminders = self.app.try_state::<Arc<crate::reminders::Reminders>>().map(|r| Arc::clone(&*r));
+        tokio::task::spawn_blocking(move || {
+            let now = chrono::Local::now().naive_local();
+            if !crate::brief::due(now, store.kv_get(crate::brief::KV_LAST).as_deref()) {
+                return None;
+            }
+            let events = planner.and_then(|p| p.day(now.date()).ok()).unwrap_or_default();
+            let reminders = reminders.map(|r| r.list()).unwrap_or_default();
+            let _ = store.kv_set(crate::brief::KV_LAST, &crate::brief::brief_day(now).format("%Y-%m-%d").to_string());
+            Some(crate::brief::block(now, &events, &reminders))
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// `Ok(true)`: an ambient turn the model judged not meant for JARVIS.
@@ -1202,7 +1343,7 @@ impl Agent {
                 };
                 if let Some(tx) = turn.deltas.as_ref() { let _ = tx.send(answer.clone()); }
                 self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
                 return Ok(false);
             }
             if let Some(cmd) = fast::command(&text) {
@@ -1212,7 +1353,7 @@ impl Agent {
                             let _ = tx.send(answer.clone());
                         }
                         self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
                         return Ok(false);
                     }
                     fast::Fast::SmallTalk(emote) if !turn.heard.may_be_silent() => {
@@ -1221,7 +1362,7 @@ impl Agent {
                             let answer = fast::small_talk_answer(&text, emote);
                             if let Some(tx) = turn.deltas.as_ref() { let _ = tx.send(answer.clone()); }
                             self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                            self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                            self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
                             return Ok(false);
                         }
                         return self.run_smalltalk_turn(turn, conversation_id, client, steps).await;
@@ -1230,11 +1371,11 @@ impl Agent {
                         *steps += 1;
                         let mut req_msg = ChatMessage::text(Role::Assistant, "");
                         req_msg.tool_calls.push(call.clone());
-                        self.push_history(conversation_id, req_msg, None, None, persist);
+                        self.push_history(conversation_id, req_msg, None, None, persist).await;
                         self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "acting" });
                         let batch = self.execute_calls(turn, &[call], None).await;
                         if !batch.cancelled {
-                            self.learn_from(turn, &text, &mut failed, &batch.results);
+                            self.learn_from(turn, &text, &mut failed, &batch.results).await;
                         }
                         for (call, result) in batch.results {
                             let title = self.title_for(&call);
@@ -1244,7 +1385,7 @@ impl Agent {
                                 Err(e) => ToolOutput::fail(e.to_string(), json!({})),
                             };
                             let body = json!({"ok":output.ok,"summary":output.summary,"data":output.data});
-                            self.push_history(conversation_id, ChatMessage::tool_result(&call.id, body.to_string()), Some(&title), Some(output.ok), persist);
+                            self.push_history(conversation_id, ChatMessage::tool_result(&call.id, body.to_string()), Some(&title), Some(output.ok), persist).await;
                             if batch.cancelled || turn.cancel.is_cancelled() {
                                 return Err(AppError::Cancelled);
                             }
@@ -1260,7 +1401,7 @@ impl Agent {
                                 let quiet = output.ok && call.name == "media_control" && action.as_deref() != Some("status");
                                 if let Some(tx) = turn.deltas.as_ref().filter(|_| !quiet) { let _ = tx.send(answer.clone()); }
                                 self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist);
+                                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
                                 return Ok(false);
                             }
                         }
@@ -1327,23 +1468,29 @@ impl Agent {
         let home = self.app.try_state::<Arc<crate::mcp::Hub>>().and_then(|h| h.home());
         let mut extra = String::new();
         if turn.settings.agent.self_learning {
-            if let Some(line) = crate::learn::habits::summary(&self.state().store, chrono::Local::now()) {
+            let store = self.state().store.clone();
+            let now = chrono::Local::now();
+            if let Ok(Some(line)) = tokio::task::spawn_blocking(move || crate::learn::habits::summary(&store, now)).await {
                 extra.push_str(&line);
             }
         }
         if let Some(line) = home.as_ref().and_then(|h| crate::mcp::home::now_block(h, chrono::Utc::now())) {
             extra.push_str(&line);
         }
-        if let Some(line) = self.morning_brief(turn) {
+        if let Some(line) = self.morning_brief(turn).await {
             extra.push_str(&line);
         }
         let turn_context = prompt::turn_context(&turn.settings, &self.state().history, turn.heard, &extra, turn.voice);
         let skills_index = self.app.state::<Arc<crate::skills::SkillStore>>().index_entries();
         let vision_model = ai::vision_model(&turn.settings);
         let max_steps = turn.settings.agent.max_steps.max(1);
+        let memories = {
+            let store = self.state().store.clone();
+            tokio::task::spawn_blocking(move || store.memories().unwrap_or_default())
+                .await
+                .unwrap_or_default()
+        };
         let system = {
-            let st = self.state();
-            let memories = st.store.memories().unwrap_or_default();
             let lessons = if turn.settings.agent.self_learning { crate::learn::cached() } else { Vec::new() };
             let mut system = prompt::system_prompt(&prompt::PromptInputs {
                 settings: &turn.settings,
@@ -1400,7 +1547,7 @@ impl Agent {
                     let _ = tx.send(hint.clone());
                 }
                 self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: hint.clone() });
-                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist);
+                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist).await;
                 return Ok(false);
             }
             let vision_no_tools = if use_vision && !on_backup {
@@ -1461,12 +1608,20 @@ impl Agent {
                             let _ = tx.send(hint.into());
                         }
                         self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: hint.into() });
-                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist);
+                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist).await;
                         return Ok(false);
                     }
                     Err(e) if ai::can_fallback(&turn.settings, &model, &e) && !produced.load(std::sync::atomic::Ordering::Relaxed) && !turn.cancel.is_cancelled() => {
-                        let queue = backups.get_or_insert_with(|| ai::fallback_clients(&turn.settings, &self.state().store, &client).into_iter());
-                        let Some((label, next)) = queue.next() else { return Err(e) };
+                        if backups.is_none() {
+                            let settings = turn.settings.clone();
+                            let store = self.state().store.clone();
+                            let primary = client.clone();
+                            let list = tokio::task::spawn_blocking(move || ai::fallback_clients(&settings, &store, &primary))
+                                .await
+                                .unwrap_or_default();
+                            backups = Some(list.into_iter());
+                        }
+                        let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(e) };
                         tracing::warn!(from = %model.model, to = %next.model, "model failed, switching to backup: {e}");
                         self.fallback_notice(&label);
                         client = next;
@@ -1499,7 +1654,7 @@ impl Agent {
                 // Silence after acting (or with tools) is no answer to keep.
                 msg.parts.retain(|p| !matches!(p, Part::Text { .. }));
             }
-            self.push_history(conversation_id, msg, None, None, persist);
+            self.push_history(conversation_id, msg, None, None, persist).await;
 
             if original_calls.is_empty() {
                 return Ok(false);
@@ -1544,7 +1699,7 @@ impl Agent {
                 })
                 .collect();
             if !cancelled {
-                self.learn_from(turn, &request, &mut failed, &results);
+                self.learn_from(turn, &request, &mut failed, &results).await;
             }
             let mut images = Vec::new();
             let mut step_results: Vec<(String, String, String)> = Vec::with_capacity(results.len());
@@ -1588,7 +1743,7 @@ impl Agent {
                     }
                 };
                 step_results.push((call.name.clone(), call.arguments.clone(), content.clone()));
-                self.push_history(conversation_id, ChatMessage::tool_result(&call.id, content), Some(&title), Some(ok), persist);
+                self.push_history(conversation_id, ChatMessage::tool_result(&call.id, content), Some(&title), Some(ok), persist).await;
             }
             if cancelled || turn.cancel.is_cancelled() {
                 return Err(AppError::Cancelled);
@@ -1610,7 +1765,8 @@ impl Agent {
                     None,
                     None,
                     persist,
-                );
+                )
+                .await;
             }
             // No early exit after successful actions: only the model knows
             // whether the request needs more steps ("open X *and* compute Y").
@@ -1648,13 +1804,18 @@ impl Agent {
         while tail.first().is_some_and(|m| m.role != Role::User) {
             tail.remove(0);
         }
-        let memories = self.state().store.memories().unwrap_or_default();
+        let memories = {
+            let store = self.state().store.clone();
+            tokio::task::spawn_blocking(move || store.memories().unwrap_or_default())
+                .await
+                .unwrap_or_default()
+        };
         let mut messages = Vec::with_capacity(tail.len() + 1);
         messages.push(ChatMessage::text(Role::System, prompt::knowledge_system_prompt(&turn.settings, &memories, turn.voice)));
         messages.extend(tail);
 
         let max_out = if turn.voice { Some(512) } else { Some(1536) };
-        let mut backups = None;
+        let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
         let mut active = client.clone();
         let completion = loop {
             let turn_id = turn.id.clone();
@@ -1682,8 +1843,16 @@ impl Agent {
             match result {
                 Ok(completion) => break completion,
                 Err(error) if !produced && !turn.cancel.is_cancelled() && ai::can_fallback(&turn.settings, &active, &error) => {
-                    let queue = backups.get_or_insert_with(|| ai::fallback_clients(&turn.settings, &self.state().store, client).into_iter());
-                    let Some((label, next)) = queue.next() else { return Err(error) };
+                    if backups.is_none() {
+                        let settings = turn.settings.clone();
+                        let store = self.state().store.clone();
+                        let primary = client.clone();
+                        let list = tokio::task::spawn_blocking(move || ai::fallback_clients(&settings, &store, &primary))
+                            .await
+                            .unwrap_or_default();
+                        backups = Some(list.into_iter());
+                    }
+                    let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(error) };
                     tracing::warn!(from = %active.model, to = %next.model, "knowledge model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
                     active = next;
@@ -1692,7 +1861,7 @@ impl Agent {
             }
         };
 
-        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history);
+        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history).await;
         Ok(false)
     }
 
@@ -1734,7 +1903,7 @@ impl Agent {
         messages.push(ChatMessage::text(Role::System, prompt::smalltalk_system_prompt(&turn.settings, turn.voice)));
         messages.extend(tail);
 
-        let mut backups = None;
+        let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
         let mut active = client.clone();
         let completion = loop {
             let turn_id = turn.id.clone();
@@ -1761,8 +1930,16 @@ impl Agent {
             match result {
                 Ok(completion) => break completion,
                 Err(error) if !produced && !turn.cancel.is_cancelled() && ai::can_fallback(&turn.settings, &active, &error) => {
-                    let queue = backups.get_or_insert_with(|| ai::fallback_clients(&turn.settings, &self.state().store, client).into_iter());
-                    let Some((label, next)) = queue.next() else { return Err(error) };
+                    if backups.is_none() {
+                        let settings = turn.settings.clone();
+                        let store = self.state().store.clone();
+                        let primary = client.clone();
+                        let list = tokio::task::spawn_blocking(move || ai::fallback_clients(&settings, &store, &primary))
+                            .await
+                            .unwrap_or_default();
+                        backups = Some(list.into_iter());
+                    }
+                    let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(error) };
                     tracing::warn!(from = %active.model, to = %next.model, "smalltalk model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
                     active = next;
@@ -1771,7 +1948,7 @@ impl Agent {
             }
         };
 
-        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history);
+        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history).await;
         Ok(false)
     }
 
@@ -1784,33 +1961,53 @@ impl Agent {
     /// a failed call that then worked with another name. `failed` holds the
     /// failures of earlier steps; parallel calls of one step never teach
     /// each other.
-    fn learn_from(&self, turn: &Turn, request: &str, failed: &mut Vec<(String, Value)>, results: &[(ToolCall, AppResult<ToolOutput>)]) {
+    async fn learn_from(&self, turn: &Turn, request: &str, failed: &mut Vec<(String, Value)>, results: &[(ToolCall, AppResult<ToolOutput>)]) {
         if !turn.settings.agent.self_learning {
             return;
         }
         let store = self.state().store.clone();
-        let mut fresh = Vec::new();
-        let mut learned = false;
-        for (call, res) in results {
-            let args: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
-            match res {
-                Ok(out) if out.ok => {
-                    crate::learn::habits::record(&store, &call.name, &args, chrono::Local::now());
-                    let Some((scope, from, to)) = crate::learn::infer_alias(failed, &call.name, &args, request) else { continue };
-                    if crate::learn::save(&store, crate::learn::Kind::Alias, &from, &to, &scope, "", "auto").is_ok() {
-                        tracing::info!(tool = %call.name, "alias learned from a retry");
-                        learned = true;
+        let request = request.to_string();
+        let items: Vec<(String, Value, LearnOutcome)> = results
+            .iter()
+            .map(|(call, res)| {
+                let args: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
+                let outcome = match res {
+                    Ok(out) if out.ok => LearnOutcome::Success,
+                    Ok(out) if out.data.get("declined").is_some() => LearnOutcome::Declined,
+                    Ok(_) | Err(AppError::NotFound(_)) | Err(AppError::Platform(_)) | Err(AppError::Provider(_)) => LearnOutcome::RetryableFailure,
+                    Err(_) => LearnOutcome::OtherError,
+                };
+                (call.name.clone(), args, outcome)
+            })
+            .collect();
+        let mut failed_owned = std::mem::take(failed);
+        let outcome = tokio::task::spawn_blocking(move || {
+            let mut fresh = Vec::new();
+            let mut learned = false;
+            for (tool_name, args, status) in items {
+                match status {
+                    LearnOutcome::Success => {
+                        crate::learn::habits::record(&store, &tool_name, &args, chrono::Local::now());
+                        let Some((scope, from, to)) = crate::learn::infer_alias(&failed_owned, &tool_name, &args, &request) else { continue };
+                        if crate::learn::save(&store, crate::learn::Kind::Alias, &from, &to, &scope, "", "auto").is_ok() {
+                            tracing::info!(tool = %tool_name, "alias learned from a retry");
+                            learned = true;
+                        }
+                        failed_owned.retain(|(t, a)| !(t == &tool_name && a.as_object().is_some_and(|o| o.values().any(|v| v.as_str().map(str::trim) == Some(from.as_str())))));
                     }
-                    failed.retain(|(t, a)| !(t == &call.name && a.as_object().is_some_and(|o| o.values().any(|v| v.as_str().map(str::trim) == Some(from.as_str())))));
+                    LearnOutcome::Declined | LearnOutcome::OtherError => {}
+                    LearnOutcome::RetryableFailure => fresh.push((tool_name, args)),
                 }
-                Ok(out) if out.data.get("declined").is_some() => {}
-                Ok(_) | Err(AppError::NotFound(_)) | Err(AppError::Platform(_)) | Err(AppError::Provider(_)) => fresh.push((call.name.clone(), args)),
-                Err(_) => {}
             }
-        }
-        failed.extend(fresh);
-        if learned {
-            let _ = self.app.emit(crate::learn::EVT, ());
+            failed_owned.extend(fresh);
+            (failed_owned, learned)
+        })
+        .await;
+        if let Ok((failed_updated, learned)) = outcome {
+            *failed = failed_updated;
+            if learned {
+                let _ = self.app.emit(crate::learn::EVT, ());
+            }
         }
     }
 
@@ -1823,12 +2020,8 @@ impl Agent {
                 let Ok(ApprovalScope::FileRead(p)) = scope else {
                     return base;
                 };
-                let allowed = canonicalize_allowed(&turn.attachments);
-                if path_in_allowed(p, &allowed) { Risk::Low } else { base }
-            }
-            "file_action" => {
-                let shown = crate::filekit::SHOWN.lock().clone();
-                file_action_effective_risk(scope, base, &turn.attachments, &shown)
+                let attached = is_attached_file(p.clone(), Arc::clone(&turn.attachments)).await;
+                if attached { Risk::Low } else { base }
             }
             "file_action" if args.get("action").and_then(Value::as_str) == Some("open") => {
                 if scope.is_err() {
@@ -1838,6 +2031,10 @@ impl Agent {
                     Ok(paths) => crate::tools::file_actions::open_paths_risk(&paths),
                     Err(_) => Risk::High,
                 }
+            }
+            "file_action" => {
+                let shown = crate::filekit::SHOWN.lock().clone();
+                file_action_effective_risk(scope, base, &turn.attachments, &shown)
             }
             "clipboard_read" if turn.settings.privacy.allow_clipboard_read => Risk::Low,
             // Reading the history is reading the clipboard; pasting types into
@@ -1955,17 +2152,23 @@ impl Agent {
                 if let Some((fixed, used)) = args.as_ref().ok().and_then(|a| crate::learn::rewrite_alias(&call.name, a)) {
                     tracing::info!(tool = %call.name, "learned alias applied");
                     let store = self.state().store.clone();
-                    for id in used {
-                        crate::learn::bump(&store, id);
-                    }
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for id in used {
+                            crate::learn::bump(&store, id);
+                        }
+                    })
+                    .await;
                     call.arguments = fixed.to_string();
                     args = Ok(fixed);
                 }
             }
-            let args = args.map(|mut a| {
-                    let scope = ApprovalScope::prepare_with_attachments(&call.name, &mut a, &turn.attachments);
-                    (a, scope)
-                });
+            let args = match args {
+                Ok(mut a) => {
+                    let scope = ApprovalScope::prepare_async(&call.name, &mut a, Arc::clone(&turn.attachments)).await;
+                    Ok((a, scope))
+                }
+                Err(e) => Err(e),
+            };
             let tool = args.as_ref().ok().and_then(|(a, _)| self.registry.describe(&call.name, a));
             let (risk, parallel) = match (&tool, &args) {
                 (Some(t), Ok((a, scope))) => (self.effective_risk(turn, scope, &t.name, t.risk, a).await, t.parallel_safe),
@@ -2150,7 +2353,18 @@ impl Agent {
                 }
                 result => result?,
             };
-            store.audit(Some(&turn.id), &tool.name, risk.as_str(), &args_text, if approved { "approved" } else { "declined" }, None);
+            {
+                let store = store.clone();
+                let turn_id = turn.id.clone();
+                let tool_name = tool.name.clone();
+                let risk_str = risk.as_str();
+                let args_text = args_text.clone();
+                let decision = if approved { "approved" } else { "declined" };
+                let _ = tokio::task::spawn_blocking(move || {
+                    store.audit(Some(&turn_id), &tool_name, risk_str, &args_text, decision, None);
+                })
+                .await;
+            }
             if !approved {
                 self.emit(AgentEvent::ToolFinished {
                     turn_id: turn.id.clone(),
@@ -2210,7 +2424,16 @@ impl Agent {
             Err(e) => (false, String::new(), Some(e.to_string())),
         };
         if risk >= Risk::Moderate {
-            store.audit(Some(&turn.id), &tool.name, risk.as_str(), &args_text, "executed", Some(if ok { &summary } else { error.as_deref().unwrap_or(&summary) }));
+            let store = store.clone();
+            let turn_id = turn.id.clone();
+            let tool_name = tool.name.clone();
+            let risk_str = risk.as_str();
+            let args_text = args_text.clone();
+            let outcome = if ok { summary.clone() } else { error.clone().unwrap_or_else(|| summary.clone()) };
+            let _ = tokio::task::spawn_blocking(move || {
+                store.audit(Some(&turn_id), &tool_name, risk_str, &args_text, "executed", Some(&outcome));
+            })
+            .await;
         }
         let card = if call.name == "explain_card" && ok { crate::cards::card_json(&call.arguments) } else { None };
         self.emit(AgentEvent::ToolFinished { turn_id: turn.id.clone(), call_id: call.id.clone(), ok, summary, error, card });
@@ -2635,5 +2858,152 @@ mod tests {
         assert!(c1.get("data").is_none());
         assert!(history[2].joined_text().contains("Коротко"));
         assert_eq!(history[3].joined_text(), "Вот результат.");
+    }
+
+    #[test]
+    fn build_user_message_async_keeps_tokio_worker_responsive_for_large_images() {
+        let dir = std::env::temp_dir().join(format!("jarvis-offload-img-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img_path = dir.join("large_screenshot.png");
+
+        // Build a large synthetic PNG (>1568px) so decode + thumbnail + JPEG encode does real CPU work.
+        let mut img = image::RgbImage::new(2200, 1600);
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            *pixel = image::Rgb([
+                ((x * 3 + y) % 256) as u8,
+                ((x + y * 5) % 256) as u8,
+                ((x ^ y) % 256) as u8,
+            ]);
+        }
+        img.save(&img_path).unwrap();
+
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let msg = rt.block_on(async {
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let ticks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let done_probe = std::sync::Arc::clone(&done);
+            let ticks_probe = std::sync::Arc::clone(&ticks);
+
+            let probe = tokio::spawn(async move {
+                while !done_probe.load(std::sync::atomic::Ordering::Relaxed) {
+                    ticks_probe.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+                }
+            });
+
+            // Let the probe start before launching attachment preprocessing.
+            tokio::task::yield_now().await;
+            let before = ticks.load(std::sync::atomic::Ordering::Relaxed);
+
+            let attachments = std::sync::Arc::new(vec![
+                img_path.to_string_lossy().into_owned(),
+                img_path.to_string_lossy().into_owned(),
+            ]);
+            let msg = super::build_user_message_async("проверь скриншот".into(), attachments, None).await;
+
+            let during = ticks.load(std::sync::atomic::Ordering::Relaxed).saturating_sub(before);
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            probe.await.unwrap();
+
+            assert!(
+                during >= 1,
+                "single-threaded Tokio worker was stalled during attachment preprocessing (probe ticks during work: {during})"
+            );
+            msg
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(msg.role, Role::User);
+        assert!(msg.joined_text().contains("проверь скриншот"));
+        let image_parts = msg
+            .parts
+            .iter()
+            .filter(|p| matches!(p, crate::ai::types::Part::Image { data_url } if data_url.starts_with("data:image/jpeg;base64,")))
+            .count();
+        assert_eq!(image_parts, 2);
+    }
+
+    #[test]
+    fn push_history_preserves_deferred_user_order_and_strips_images_off_worker() {
+        let store = std::sync::Arc::new(crate::store::Store::in_memory().unwrap());
+        store.create_conversation("c1").unwrap();
+
+        let inner = parking_lot::Mutex::new(super::Inner {
+            conversation_id: "c1".into(),
+            history: Vec::new(),
+            loaded: true,
+            active: None,
+            confirms: std::collections::HashMap::new(),
+            approvals: std::collections::HashSet::new(),
+            pending_reports: Vec::new(),
+            pending_messages: Vec::new(),
+            waiters: std::collections::HashMap::new(),
+            deferred_user: Some(("c1".into(), ChatMessage::text(Role::User, "тихий вопрос"))),
+            warned_models: std::collections::HashSet::new(),
+        });
+
+        // persist=false must leave deferred_user intact and schedule no disk write.
+        let skipped = super::record_history_in_memory(&inner, "c1", ChatMessage::text(Role::User, "тихий вопрос"), None, None, false);
+        assert!(skipped.is_none());
+        assert!(inner.lock().deferred_user.is_some());
+
+        // persist=true must take deferred_user, keep image in memory, and strip image for disk.
+        let assistant_with_image = ChatMessage {
+            role: Role::Assistant,
+            parts: vec![
+                crate::ai::types::Part::Text { text: "ответ с картинкой".into() },
+                crate::ai::types::Part::Image { data_url: "data:image/jpeg;base64,AAAA".into() },
+            ],
+            tool_calls: vec![],
+            tool_call_id: None,
+        };
+        let work = super::record_history_in_memory(&inner, "c1", assistant_with_image, None, None, true)
+            .expect("expected persistence work");
+        assert!(inner.lock().deferred_user.is_none());
+        assert!(inner.lock().history.last().unwrap().has_images());
+        assert!(!work.message.has_images());
+
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let store_bg = std::sync::Arc::clone(&store);
+        rt.block_on(async move {
+            tokio::task::spawn_blocking(move || super::persist_history_blocking(&store_bg, work))
+                .await
+                .unwrap();
+        });
+
+        let saved = store.messages("c1").unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0].message.role, Role::User);
+        assert_eq!(saved[0].message.joined_text(), "тихий вопрос");
+        assert_eq!(saved[1].message.role, Role::Assistant);
+        assert_eq!(saved[1].message.joined_text(), "ответ с картинкой");
+        assert!(!saved[1].message.has_images());
+    }
+
+    #[test]
+    fn is_attached_file_resolves_paths_off_tokio_worker() {
+        let dir = std::env::temp_dir().join(format!("jarvis-attached-{}", uuid::Uuid::new_v4()));
+        let sub = dir.join("nested");
+        std::fs::create_dir_all(&sub).unwrap();
+        let file = sub.join("note.txt");
+        let other = dir.join("other.txt");
+        std::fs::write(&file, "hello").unwrap();
+        std::fs::write(&other, "world").unwrap();
+
+        let canonical_file = file.canonicalize().unwrap();
+        let canonical_other = other.canonicalize().unwrap();
+
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        rt.block_on(async {
+            let attached_dir = std::sync::Arc::new(vec![sub.to_string_lossy().into_owned()]);
+            assert!(super::is_attached_file(canonical_file.clone(), std::sync::Arc::clone(&attached_dir)).await);
+            assert!(!super::is_attached_file(canonical_other.clone(), attached_dir).await);
+
+            let attached_exact = std::sync::Arc::new(vec![file.to_string_lossy().into_owned()]);
+            assert!(super::is_attached_file(canonical_file, attached_exact).await);
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
