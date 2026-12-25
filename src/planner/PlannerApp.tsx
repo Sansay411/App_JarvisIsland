@@ -17,6 +17,7 @@ import { MonthView } from "./MonthView";
 import { EventCard, EventEditor, QuickCreate, lastCategory, type EditorInit } from "./Popovers";
 import { TimeGrid, useNow, type Draft } from "./TimeGrid";
 import { MentorPanel } from "./MentorPanel";
+import { MENTOR_COLLAPSE_WIDTH, NARROW_LAYOUT_WIDTH, initialMentorOpen, plannerShortcutAction, viewForNarrowTransition } from "./shortcuts";
 import "./planner.css";
 
 const VIEWS: Array<{ id: ViewKind; label: string; key: string }> = [
@@ -53,24 +54,55 @@ export default function PlannerApp() {
   const st = usePlanner.getState;
   const now = useNow(frozen);
 
-  const [sidebar, setSidebar] = useState(true);
+  const [isBelow1200, setIsBelow1200] = useState(() => (typeof window !== "undefined" ? window.innerWidth < MENTOR_COLLAPSE_WIDTH : false));
+  const [isNarrow, setIsNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth < NARROW_LAYOUT_WIDTH : false));
+  const [sidebar, setSidebar] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= NARROW_LAYOUT_WIDTH : true));
+  const desktopSidebarRef = useRef(true);
+  const autoFourDayRef = useRef(false);
   const [mentor, setMentorState] = useState(() => {
     try {
-      return localStorage.getItem("jarvis.planner.mentor") !== "0";
+      const width = typeof window !== "undefined" ? window.innerWidth : MENTOR_COLLAPSE_WIDTH;
+      return initialMentorOpen(localStorage.getItem("jarvis.planner.mentor"), width);
     } catch {
-      return true;
+      return false;
     }
   });
-  const setMentor = (fn: (v: boolean) => boolean) =>
-    setMentorState((v) => {
-      const next = fn(v);
-      try {
-        localStorage.setItem("jarvis.planner.mentor", next ? "1" : "0");
-      } catch {
-        /* session only */
-      }
+  const setMentor = useCallback(
+    (fn: (v: boolean) => boolean) =>
+      setMentorState((v) => {
+        const next = fn(v);
+        try {
+          localStorage.setItem("jarvis.planner.mentor", next ? "1" : "0");
+        } catch {
+          /* session only */
+        }
+        return next;
+      }),
+    [],
+  );
+  const selectManualView = useCallback(
+    (next: ViewKind) => {
+      autoFourDayRef.current = false;
+      st().setView(next);
+    },
+    [st],
+  );
+  const toggleSidebar = useCallback(() => {
+    setSidebar((v) => {
+      const next = !v;
+      if (!isNarrow) desktopSidebarRef.current = next;
+      if (isNarrow && next) setMentorState(false);
       return next;
     });
+  }, [isNarrow]);
+  const toggleMentor = useCallback(() => {
+    setMentor((v) => {
+      const next = !v;
+      if (isNarrow && next) setSidebar(false);
+      return next;
+    });
+  }, [isNarrow, setMentor]);
+  const closeMentor = useCallback(() => setMentor(() => false), [setMentor]);
   const [viewMenu, setViewMenu] = useState(false);
   const [planAsk, setPlanAsk] = useState(false);
   const [wishes, setWishes] = useState("");
@@ -96,41 +128,88 @@ export default function PlannerApp() {
     [now],
   );
 
-  // Google Calendar's keyboard shortcuts.
+  // Responsive breakpoints:
+  // - < 1200px: auto-close an open Mentor drawer on narrow transitions
+  // - < 960px: collapse sidebar into an overlay drawer and switch week -> 4day without persisting
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq1200 = window.matchMedia(`(max-width: ${MENTOR_COLLAPSE_WIDTH - 1}px)`);
+    const mq960 = window.matchMedia(`(max-width: ${NARROW_LAYOUT_WIDTH - 1}px)`);
+
+    const on1200 = (matches: boolean) => {
+      setIsBelow1200(matches);
+      if (matches) setMentorState(false);
+    };
+    const on960 = (matches: boolean) => {
+      setIsNarrow(matches);
+      setSidebar(matches ? false : desktopSidebarRef.current);
+      const { nextView, autoFourDay } = viewForNarrowTransition(matches, st().view, autoFourDayRef.current);
+      autoFourDayRef.current = autoFourDay;
+      if (nextView) st().setView(nextView, { persist: false });
+    };
+
+    // Apply initial narrow fallback on mount if already < 960px.
+    if (mq960.matches && st().view === "week") {
+      autoFourDayRef.current = true;
+      st().setView("4day", { persist: false });
+    }
+
+    const handle1200 = (e: MediaQueryListEvent) => on1200(e.matches);
+    const handle960 = (e: MediaQueryListEvent) => on960(e.matches);
+    mq1200.addEventListener("change", handle1200);
+    mq960.addEventListener("change", handle960);
+    return () => {
+      mq1200.removeEventListener("change", handle1200);
+      mq960.removeEventListener("change", handle960);
+    };
+  }, [st]);
+
+  // Google Calendar's keyboard shortcuts (physical e.code for RU/EN layout parity) + Escape for drawers.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape") {
+        if (pop || editor) return;
+        if (viewMenu) {
+          e.preventDefault();
+          setViewMenu(false);
+          return;
+        }
+        if (planAsk) {
+          e.preventDefault();
+          setPlanAsk(false);
+          return;
+        }
+        if (mentor) {
+          e.preventDefault();
+          closeMentor();
+          return;
+        }
+        if (isNarrow && sidebar) {
+          e.preventDefault();
+          setSidebar(false);
+          return;
+        }
+        return;
+      }
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
       if (pop || editor) return;
-      const k = e.key.toLowerCase();
-      const map: Record<string, () => void> = {
-        t: () => st().goToday(),
-        "е": () => st().goToday(),
-        d: () => st().setView("day"),
-        w: () => st().setView("week"),
-        m: () => st().setView("month"),
-        x: () => st().setView("4day"),
-        j: () => st().stepBy(1),
-        n: () => st().stepBy(1),
-        k: () => st().stepBy(-1),
-        p: () => st().stepBy(-1),
-        arrowright: () => st().stepBy(1),
-        arrowleft: () => st().stepBy(-1),
-        c: () =>
-          quickCreateAt(
-            dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor,
-            createRef.current?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2 - 200, 120, 0, 0),
-          ),
-      };
-      const fn = map[k];
-      if (fn) {
-        e.preventDefault();
-        fn();
+      const action = plannerShortcutAction(e.code);
+      if (!action) return;
+      e.preventDefault();
+      if (action.type === "today") st().goToday();
+      else if (action.type === "view") selectManualView(action.view);
+      else if (action.type === "step") st().stepBy(action.dir);
+      else if (action.type === "create") {
+        quickCreateAt(
+          dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor,
+          createRef.current?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2 - 200, 120, 0, 0),
+        );
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pop, editor, view, anchor, now, dayList, quickCreateAt, st]);
+  }, [pop, editor, viewMenu, planAsk, mentor, isNarrow, sidebar, view, anchor, now, dayList, quickCreateAt, selectManualView, closeMentor, st]);
 
   const onMove = (ev: CalEvent, s: Date, e: Date, allDay: boolean) => {
     const fmt = (d: Date) => (allDay ? isoDate(d) : `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
@@ -144,10 +223,10 @@ export default function PlannerApp() {
   };
 
   return (
-    <div className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}`}>
+    <div className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}${isBelow1200 ? " is-compact" : ""}${isNarrow ? " is-narrow" : ""}`}>
       <header className="pl-header" data-tauri-drag-region>
         <div className="pl-header-left">
-          <button type="button" className="pl-icon-btn" aria-label="Главное меню" title="Главное меню" onClick={() => setSidebar((v) => !v)}>
+          <button type="button" className="pl-icon-btn" aria-label="Главное меню" aria-expanded={sidebar} title="Главное меню" onClick={toggleSidebar}>
             <PIcon name="menu" />
           </button>
           <div className="pl-brand" data-tauri-drag-region>
@@ -246,7 +325,7 @@ export default function PlannerApp() {
                     aria-checked={view === v.id}
                     className={`pl-menu-item${view === v.id ? " is-on" : ""}`}
                     onClick={() => {
-                      st().setView(v.id);
+                      selectManualView(v.id);
                       setViewMenu(false);
                     }}
                   >
@@ -258,7 +337,7 @@ export default function PlannerApp() {
             </>
           )}
         </div>
-        <button type="button" className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`} aria-label="Наставник" title="Наставник Джарвиса" onClick={() => setMentor((v) => !v)}>
+        <button type="button" className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`} aria-label="Наставник" aria-expanded={mentor} title="Наставник Джарвиса" onClick={toggleMentor}>
           <span className="pl-eyes" aria-hidden="true">
             <i />
             <i />
@@ -278,13 +357,18 @@ export default function PlannerApp() {
       </header>
 
       <div className="pl-main">
+        {isNarrow && sidebar && <div className="pl-drawer-backdrop" aria-hidden="true" onPointerDown={() => setSidebar(false)} />}
         {sidebar && (
           <aside className="pl-side">
             <button
               ref={createRef}
               type="button"
               className="pl-create"
-              onClick={(e) => quickCreateAt(dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor, e.currentTarget.getBoundingClientRect())}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (isNarrow) setSidebar(false);
+                quickCreateAt(dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor, rect);
+              }}
             >
               <PIcon name="plus" size={24} />
               <span>Создать</span>
@@ -367,7 +451,7 @@ export default function PlannerApp() {
               onMove={onMove}
               onDay={(d) => {
                 st().setAnchor(d);
-                st().setView("day");
+                selectManualView("day");
               }}
               onTask={(t) => void st().toggleTask(t.id)}
             />
@@ -391,7 +475,7 @@ export default function PlannerApp() {
               onMove={onMove}
               onDay={(d) => {
                 st().setAnchor(d);
-                st().setView("day");
+                selectManualView("day");
               }}
               onTask={(t) => void st().toggleTask(t.id)}
               onAccept={(s) => void st().accept(s)}
@@ -399,7 +483,12 @@ export default function PlannerApp() {
           )}
         </section>
 
-        {mentor && <MentorPanel now={now} />}
+        {mentor && (
+          <>
+            <div className="pl-drawer-backdrop" aria-hidden="true" onPointerDown={closeMentor} />
+            <MentorPanel now={now} onClose={closeMentor} />
+          </>
+        )}
       </div>
 
       {pop?.kind === "create" && (

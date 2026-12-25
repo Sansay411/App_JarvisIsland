@@ -9,6 +9,7 @@ import { isTauri } from "../lib/ipc";
 import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type ResetScreen } from "../store/mentor";
 import { usePlanner } from "../store/planner";
 import { Icon } from "../ui/Icon";
+import { PIcon } from "./icons";
 import { ART } from "../mentor/art";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
@@ -20,7 +21,7 @@ const QUICK: Array<{ screen: ResetScreen; label: string }> = [
   { screen: "step", label: "Шаг" },
 ];
 
-export function MentorPanel({ now }: { now: Date }) {
+export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void }) {
   const st = useMentor((s) => s.state);
   const showToast = usePlanner((s) => s.showToast);
   const [ifThen, setIfThen] = useState("");
@@ -33,7 +34,7 @@ export function MentorPanel({ now }: { now: Date }) {
     if (st) setIfThen(st.ifThen);
   }, [st?.ifThen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!st) return <aside className="pl-mentor" />;
+  if (!st) return <aside className="pl-mentor" aria-label="Наставник" />;
   const levelPct = Math.min(100, ((st.xpTotal - st.levelFrom) / Math.max(1, st.levelTo - st.levelFrom)) * 100);
   const dayPct = Math.min(100, (st.todayXp / Math.max(1, st.goalXp)) * 100);
   const shortLeft = Math.max(0, st.short.limitSec - st.short.usedSec);
@@ -53,13 +54,18 @@ export function MentorPanel({ now }: { now: Date }) {
   };
 
   return (
-    <aside className="pl-mentor">
+    <aside className="pl-mentor" aria-label="Наставник">
       <div className="pl-mentor-head">
         <span className="pl-eyes" aria-hidden="true">
           <i />
           <i />
         </span>
         <b>Наставник</b>
+        {onClose && (
+          <button type="button" className="pl-icon-btn is-sm pl-mentor-close" aria-label="Закрыть наставника" title="Закрыть (Esc)" onClick={onClose}>
+            <PIcon name="close" size={18} />
+          </button>
+        )}
       </div>
 
       <div className="pl-m-card">
