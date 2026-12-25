@@ -21,13 +21,14 @@ import { Memory, Schulte, Sudoku } from "./Puzzles";
 import { Breath, Workout } from "./Body";
 import { ART } from "./art";
 import { Icon, type IconName } from "../ui/Icon";
+import { WindowTitleBar } from "../ui/WindowTitleBar";
 import "./reset.css";
 
 type Mood = "bored" | "tired" | "avoid" | "rest" | null;
-type ResetTheme = "dark" | "light";
+export type ResetTheme = "dark" | "light";
 const THEME_KEY = "jarvis.reset.theme";
 
-function initialTheme(): ResetTheme {
+export function initialTheme(): ResetTheme {
   if (!isTauri()) {
     const q = new URLSearchParams(location.search).get("theme");
     if (q === "light" || q === "dark") return q;
@@ -38,7 +39,7 @@ function initialTheme(): ResetTheme {
   } catch {
     // ignore storage errors
   }
-  return "dark";
+  return "light";
 }
 type Screen =
   | { id: "intro" }
@@ -173,41 +174,22 @@ export default function ResetApp() {
 
   return (
     <div className="reset" data-theme={theme}>
-      <header className="bar" data-tauri-drag-region>
-        <div className="brand" data-tauri-drag-region>
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-          </span>
-          <span className="brand-name" data-tauri-drag-region>
-            jarvis
-          </span>
-          <span className="brand-sub" data-tauri-drag-region>
-            перезагрузка
-          </span>
-        </div>
-        <div className="win">
+      <WindowTitleBar
+        title="jarvis"
+        subtitle="перезагрузка"
+        onClose={close}
+        actions={
           <button
             type="button"
-            className="win-btn rs-theme-btn"
+            className="wtb-win-btn rs-theme-btn"
             aria-label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
             title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
             onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           >
-            <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />
           </button>
-          <button type="button" className="win-btn" aria-label="Свернуть" onClick={() => isTauri() && void getCurrentWindow().minimize()}>
-            <svg viewBox="0 0 12 12">
-              <path d="M2 6.5h8" />
-            </svg>
-          </button>
-          <button type="button" className="win-btn is-close" aria-label="Закрыть" onClick={close}>
-            <svg viewBox="0 0 12 12">
-              <path d="m2.5 2.5 7 7M9.5 2.5l-7 7" />
-            </svg>
-          </button>
-        </div>
-      </header>
+        }
+      />
 
       <main className="rs-main">
         {screen.id === "intro" && (

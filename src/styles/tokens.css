@@ -3,9 +3,12 @@
  * The island is hardware-like and always dark, independent of the Windows
  * theme. Amber belongs to JARVIS's presence (eyes, live states) only —
  * never decoration.
+ *
+ * Secondary windows (Reset, Planner) consume the shared semantic token layer
+ * below via `[data-theme="light"]` or `[data-theme="dark"]`.
  */
 :root {
-  /* Surfaces */
+  /* Hardware / dark primitive surfaces (Island is always dark) */
   --obsidian-deep: #040406;
   --obsidian: #08080a;
   --graphite-1: #101013;
@@ -13,12 +16,12 @@
   --graphite-3: #202026;
   --graphite-4: #2a2a31;
 
-  /* Lines */
+  /* Hardware lines */
   --line: rgba(255, 255, 255, 0.065);
   --line-strong: rgba(255, 255, 255, 0.12);
   --rim: rgba(255, 255, 255, 0.14);
 
-  /* Text */
+  /* Hardware text */
   --text-1: #f2f2f0;
   --text-2: #a4a4aa;
   --text-3: #6c6c74;
@@ -28,7 +31,7 @@
   --amber: #ffb23f;
   --amber-hi: #ffd88f;
   --amber-lo: #e2861c;
-  --amber-glow: rgba(255, 178, 63, 0.5);
+  --amber-glow: rgba(255, 178, 63, 0.48);
 
   /* Active skin presence accent (defaults match Amber pixel for pixel) */
   --skin-accent: var(--amber);
@@ -43,18 +46,9 @@
   --bone: #ecebe6;
   --bone-hi: #ffffff;
   --on-bone: #0a0a0c;
-  --cobalt: var(--bone);
-  --cobalt-hi: var(--bone-hi);
-  --cobalt-glow: transparent;
-  --emerald: var(--amber);
-  --emerald-hi: var(--amber);
 
-  /* Task rings: one quiet ring for every task */
-  --ring-blue: #5d5d66;
-  --ring-amber: #5d5d66;
-  --ring-coral: #5d5d66;
-  --ring-emerald: #5d5d66;
-  --ring-violet: #5d5d66;
+  /* Task rings: one quiet neutral ring for every task */
+  --ring-neutral: #5d5d66;
 
   /* Contribution calendar: graphite to amber */
   --heat-0: #17161a;
@@ -62,11 +56,6 @@
   --heat-2: #7a4f15;
   --heat-3: #c47a1a;
   --heat-4: #ffb23f;
-
-  /* Outcomes */
-  --ok: #7cd992;
-  --warn: #ffcf5a;
-  --danger: #ff6b5a;
 
   /* Type */
   --font-ui: "Onest Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -89,4 +78,119 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
   --dur-med: 220ms;
+}
+
+/* Shared semantic token layer — dark defaults (also used by Island & Overlay) */
+:root,
+[data-theme="dark"] {
+  /* Semantic surfaces */
+  --surface-page: #0b0c10;
+  --surface-page-top: #101218;
+  --surface-card: #141720;
+  --surface-card-hover: #181c27;
+  --surface-elevated: #1a1e29;
+  --surface-subtle: #151820;
+  --surface-inset: #0d1017;
+  --surface-control: #1d212d;
+  --surface-control-hover: #242938;
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --surface-press: rgba(255, 255, 255, 0.12);
+  --surface-inverse: #f0f1f5;
+  --on-inverse: #111318;
+
+  /* Semantic text */
+  --ink-1: #f0f1f5;
+  --ink-2: #a8acb8;
+  --ink-3: #6f7482;
+  --amber-ink: #ffca73;
+  --on-amber: #1a1204;
+
+  /* Semantic borders */
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Semantic shadows */
+  --shadow-card: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-card-hover: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 14px 32px rgba(0, 0, 0, 0.5);
+  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-pill: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 4px 14px rgba(0, 0, 0, 0.3);
+  --shadow-pill-hover: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 10px 22px rgba(0, 0, 0, 0.42);
+  --shadow-dialog: 0 24px 38px 3px rgba(0, 0, 0, 0.45), 0 9px 46px 8px rgba(0, 0, 0, 0.36);
+
+  /* Status colors & overlay highlights */
+  --ok: #7cd992;
+  --ok-hi: #b8f0c5;
+  --ok-glow: rgba(124, 217, 146, 0.45);
+  --ok-soft: rgba(56, 193, 114, 0.16);
+  --ok-line: rgba(56, 193, 114, 0.26);
+
+  --warn: #ffcf5a;
+  --warn-hi: #ffe6a3;
+  --warn-glow: rgba(255, 207, 90, 0.48);
+
+  --danger: #ff6b5a;
+  --danger-hi: #ffaba1;
+  --danger-glow: rgba(255, 107, 90, 0.48);
+  --danger-soft: rgba(240, 101, 91, 0.16);
+  --danger-line: rgba(240, 101, 91, 0.26);
+
+  --amber-soft: rgba(255, 178, 63, 0.14);
+  --amber-line: rgba(255, 178, 63, 0.28);
+}
+
+/* Shared semantic token layer — light theme (default for Reset & Planner) */
+[data-theme="light"] {
+  /* Semantic surfaces */
+  --surface-page: #f3f4f6;
+  --surface-page-top: #f7f7f9;
+  --surface-card: #ffffff;
+  --surface-card-hover: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #f4f5f7;
+  --surface-inset: #f3f4f6;
+  --surface-control: #f2f3f5;
+  --surface-control-hover: #e6e8ec;
+  --surface-hover: rgba(22, 22, 26, 0.06);
+  --surface-press: rgba(22, 22, 26, 0.11);
+  --surface-inverse: #16161a;
+  --on-inverse: #ffffff;
+
+  /* Semantic text */
+  --ink-1: #16161a;
+  --ink-2: #4a4b52;
+  --ink-3: #85868e;
+  --amber-ink: #b86a07;
+  --on-amber: #1d1405;
+
+  /* Semantic borders */
+  --border-subtle: rgba(22, 22, 26, 0.09);
+  --border-strong: rgba(22, 22, 26, 0.18);
+
+  /* Semantic shadows */
+  --shadow-card: 0 1px 2px rgba(22, 22, 26, 0.06), 0 6px 20px rgba(22, 22, 26, 0.06);
+  --shadow-card-hover: 0 2px 4px rgba(22, 22, 26, 0.08), 0 12px 28px rgba(22, 22, 26, 0.1);
+  --shadow-panel: 0 1px 2px rgba(22, 22, 26, 0.06), 0 10px 30px rgba(22, 22, 26, 0.07);
+  --shadow-pill: 0 1px 2px rgba(22, 22, 26, 0.06), 0 4px 14px rgba(22, 22, 26, 0.06);
+  --shadow-pill-hover: 0 2px 4px rgba(22, 22, 26, 0.08), 0 10px 22px rgba(22, 22, 26, 0.1);
+  --shadow-dialog: 0 24px 38px 3px rgba(0, 0, 0, 0.14), 0 9px 46px 8px rgba(0, 0, 0, 0.12), 0 11px 15px -7px rgba(0, 0, 0, 0.2);
+
+  /* Status colors tuned for light surfaces */
+  --ok: #1f8a4c;
+  --ok-hi: #38c172;
+  --ok-glow: rgba(31, 138, 76, 0.32);
+  --ok-soft: rgba(31, 138, 76, 0.1);
+  --ok-line: rgba(31, 138, 76, 0.22);
+
+  --warn: #b86a07;
+  --warn-hi: #e2861c;
+  --warn-glow: rgba(226, 134, 28, 0.35);
+
+  --danger: #c2362b;
+  --danger-hi: #e05a50;
+  --danger-glow: rgba(194, 54, 43, 0.35);
+  --danger-soft: rgba(194, 54, 43, 0.09);
+  --danger-line: rgba(194, 54, 43, 0.2);
+
+  --amber-soft: rgba(255, 178, 63, 0.14);
+  --amber-line: rgba(255, 178, 63, 0.3);
 }

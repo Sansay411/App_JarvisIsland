@@ -475,7 +475,7 @@
   background: var(--skin-accent);
 }
 .eq-bars.tone-cobalt .eq-bar {
-  background: var(--cobalt-hi);
+  background: var(--bone-hi);
 }
 .eq-bars.is-playing .eq-bar {
   background: var(--text-1);
@@ -1065,42 +1065,12 @@
   flex: none;
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--ring-blue);
+  border: 1.5px solid var(--ring-neutral);
   color: var(--on-bone);
   transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .task-ring:hover {
   transform: scale(1.08);
-}
-.task-ring.ring-blue {
-  border-color: var(--ring-blue);
-}
-.task-ring.ring-amber {
-  border-color: var(--ring-amber);
-}
-.task-ring.ring-coral {
-  border-color: var(--ring-coral);
-}
-.task-ring.ring-emerald {
-  border-color: var(--ring-emerald);
-}
-.task-ring.ring-violet {
-  border-color: var(--ring-violet);
-}
-.task-ring.is-checked.ring-blue {
-  background: var(--ring-blue);
-}
-.task-ring.is-checked.ring-amber {
-  background: var(--ring-amber);
-}
-.task-ring.is-checked.ring-coral {
-  background: var(--ring-coral);
-}
-.task-ring.is-checked.ring-emerald {
-  background: var(--ring-emerald);
-}
-.task-ring.is-checked.ring-violet {
-  background: var(--ring-violet);
 }
 .task-ring.is-checked {
   background: var(--text-2);
@@ -1277,7 +1247,7 @@
   color: var(--on-bone);
 }
 .focus-circle-btn.is-cobalt:hover {
-  background: var(--cobalt-hi);
+  background: var(--bone-hi);
 }
 
 /* Needt Expanded FocusDeck Bento */
@@ -1697,7 +1667,7 @@
   color: var(--on-bone);
 }
 .focus-pill-btn.is-cobalt:hover {
-  background: var(--cobalt-hi);
+  background: var(--bone-hi);
 }
 
 .focus-queue {
@@ -1828,21 +1798,9 @@
   display: grid;
   place-items: center;
   background: var(--graphite-3);
-  border: 1.5px solid var(--ring-blue);
+  border: 1.5px solid var(--ring-neutral);
   color: var(--text-2);
   flex: none;
-}
-.focus-color-pick.ring-amber {
-  border-color: var(--ring-amber);
-}
-.focus-color-pick.ring-coral {
-  border-color: var(--ring-coral);
-}
-.focus-color-pick.ring-emerald {
-  border-color: var(--ring-emerald);
-}
-.focus-color-pick.ring-violet {
-  border-color: var(--ring-violet);
 }
 .focus-add-bar input {
   flex: 1;
@@ -3189,7 +3147,7 @@
   transition: stroke-dashoffset 250ms linear;
 }
 .timer-ring-fill.is-cobalt {
-  stroke: var(--cobalt-hi);
+  stroke: var(--bone-hi);
 }
 .compact-timer.is-urgent,
 .clock-row.is-urgent .clock-digits {

@@ -18,7 +18,7 @@ body.overlay-window {
   user-select: none;
   --ov-ink: var(--amber);
   --ov-ink-hi: var(--amber-hi);
-  --ov-ink-glow: rgba(255, 178, 63, 0.48);
+  --ov-ink-glow: var(--amber-glow);
 }
 
 .ov-svg {

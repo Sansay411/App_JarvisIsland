@@ -3,28 +3,38 @@
    JARVIS shows only in its mark, the plan button and the mentor panel. */
 
 body.planner-window {
-  background: #f8fafd;
+  background: var(--surface-page);
 }
 
 .planner {
-  --pl-page: #f8fafd;
-  --pl-sheet: #ffffff;
-  --pl-line: #dadce0;
-  --pl-line-soft: #ecedef;
-  --pl-ink: #1f1f1f;
-  --pl-ink-2: #444746;
-  --pl-ink-3: #70757a;
-  --pl-blue: #0b57d0;
-  --pl-blue-soft: #c2e7ff;
-  --pl-blue-tint: #e9eef6;
-  --pl-hover: rgba(68, 71, 70, 0.08);
-  --pl-press: rgba(68, 71, 70, 0.12);
-  --pl-red: #ea4335;
-  --pl-amber: #ffb23f;
-  --pl-amber-ink: #b86a07;
-  --pl-shadow-1: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
-  --pl-shadow-2: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
-  --pl-shadow-dialog: 0 24px 38px 3px rgba(0, 0, 0, 0.14), 0 9px 46px 8px rgba(0, 0, 0, 0.12), 0 11px 15px -7px rgba(0, 0, 0, 0.2);
+  /* Semantic tokens from src/styles/tokens.css + scoped Google Calendar accents */
+  --pl-page: var(--surface-page);
+  --pl-sheet: var(--surface-card);
+  --pl-surface-soft: var(--surface-subtle);
+  --pl-surface-ctrl: var(--surface-control);
+  --pl-surface-ctrl-hover: var(--surface-control-hover);
+  --pl-line: var(--border-strong);
+  --pl-line-soft: var(--border-subtle);
+  --pl-border-btn: var(--border-strong);
+  --pl-ink: var(--ink-1);
+  --pl-ink-2: var(--ink-2);
+  --pl-ink-3: var(--ink-3);
+  --pl-hover: var(--surface-hover);
+  --pl-press: var(--surface-press);
+  --pl-amber: var(--amber);
+  --pl-amber-ink: var(--amber-ink);
+  --pl-amber-soft: var(--amber-soft);
+  --pl-amber-soft-hover: rgba(255, 178, 63, 0.24);
+  --pl-amber-text: var(--amber-ink);
+  --pl-blue: #8ab4f8;
+  --pl-blue-soft: rgba(138, 180, 248, 0.24);
+  --pl-blue-tint: rgba(138, 180, 248, 0.14);
+  --pl-blue-ink: #d2e3fc;
+  --pl-red: #f28b82;
+  --pl-danger: var(--danger);
+  --pl-shadow-1: 0 1px 2px 0 rgba(0, 0, 0, 0.4), 0 1px 3px 1px rgba(0, 0, 0, 0.28);
+  --pl-shadow-2: 0 1px 3px 0 rgba(0, 0, 0, 0.45), 0 4px 10px 3px rgba(0, 0, 0, 0.3);
+  --pl-shadow-dialog: var(--shadow-dialog);
   position: fixed;
   inset: 0;
   display: flex;
@@ -35,6 +45,28 @@ body.planner-window {
   font-size: 14px;
   font-feature-settings: "tnum";
   user-select: none;
+}
+
+/* Google Calendar-inspired light layout accents (default for Planner) */
+.planner[data-theme="light"] {
+  --pl-page: #f8fafd;
+  --pl-sheet: var(--surface-card);
+  --pl-surface-soft: #f0f4f9;
+  --pl-surface-ctrl: #e1e5ea;
+  --pl-surface-ctrl-hover: #d8dde3;
+  --pl-line: #dadce0;
+  --pl-line-soft: #ecedef;
+  --pl-border-btn: #747775;
+  --pl-blue: #0b57d0;
+  --pl-blue-soft: #c2e7ff;
+  --pl-blue-tint: #e9eef6;
+  --pl-blue-ink: #001d35;
+  --pl-red: #ea4335;
+  --pl-amber-soft: #fff4e0;
+  --pl-amber-soft-hover: #ffe9c2;
+  --pl-amber-text: #6b3d00;
+  --pl-shadow-1: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+  --pl-shadow-2: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
 }
 .planner button:focus-visible,
 .planner input:focus-visible,
@@ -50,48 +82,19 @@ body.planner-window {
 /* ---------- header ---------- */
 
 .pl-header {
-  flex: none;
-  height: 64px;
-  display: flex;
-  align-items: center;
   gap: 4px;
-  padding: 0 0 0 8px;
+  padding: 0 6px 0 8px;
 }
 .pl-header-left {
   width: 248px;
-  display: flex;
-  align-items: center;
   gap: 6px;
 }
 .planner.no-sidebar .pl-header-left {
   width: auto;
   margin-right: 16px;
 }
-.pl-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-left: 4px;
-}
-.pl-brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 34px;
-  height: 20px;
-  border-radius: 999px;
-  background: #0b0b0d;
-}
-.pl-brand-mark i {
-  width: 3.5px;
-  height: 9px;
-  border-radius: 3px;
-  background: var(--pl-amber);
-  box-shadow: 0 0 5px rgba(255, 178, 63, 0.7);
-}
-.pl-brand-name {
-  font-size: 22px;
+.pl-header .wtb-title {
+  font-size: 21px;
   font-weight: 450;
   letter-spacing: -0.01em;
   color: var(--pl-ink-2);
@@ -129,7 +132,7 @@ body.planner-window {
   padding: 0 20px;
   margin-right: 8px;
   border-radius: 18px;
-  box-shadow: inset 0 0 0 1px #747775;
+  box-shadow: inset 0 0 0 1px var(--pl-border-btn);
   font-size: 14px;
   font-weight: 560;
   color: var(--pl-ink);
@@ -148,10 +151,6 @@ body.planner-window {
   white-space: nowrap;
   color: var(--pl-ink);
 }
-.pl-header-gap {
-  flex: 1;
-  align-self: stretch;
-}
 .pl-plan-btn {
   height: 36px;
   display: inline-flex;
@@ -160,8 +159,8 @@ body.planner-window {
   padding: 0 16px 0 12px;
   margin-right: 6px;
   border-radius: 18px;
-  background: #fff4e0;
-  color: #6b3d00;
+  background: var(--pl-amber-soft);
+  color: var(--pl-amber-text);
   font-size: 14px;
   font-weight: 560;
   transition: background 120ms ease;
@@ -170,7 +169,7 @@ body.planner-window {
   color: var(--pl-amber-ink);
 }
 .pl-plan-btn:hover:not(:disabled) {
-  background: #ffe9c2;
+  background: var(--pl-amber-soft-hover);
 }
 .pl-plan-wrap {
   position: relative;
@@ -191,7 +190,7 @@ body.planner-window {
   resize: none;
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--pl-line);
   font: inherit;
   font-size: 14px;
   line-height: 1.4;
@@ -215,13 +214,13 @@ body.planner-window {
   height: 34px;
   padding: 0 14px;
   border-radius: 17px;
-  background: #ffb23f;
-  color: #1d1405;
+  background: var(--amber);
+  color: var(--on-amber);
   font-size: 14px;
   font-weight: 600;
 }
 .pl-plan-go:hover {
-  background: #ffc566;
+  background: var(--amber-hi);
 }
 .pl-plan-btn.is-busy svg {
   animation: pl-pulse 1.2s ease-in-out infinite;
@@ -242,7 +241,7 @@ body.planner-window {
   gap: 6px;
   padding: 0 10px 0 16px;
   border-radius: 18px;
-  box-shadow: inset 0 0 0 1px #747775;
+  box-shadow: inset 0 0 0 1px var(--pl-border-btn);
   font-size: 14px;
   font-weight: 560;
 }
@@ -262,7 +261,7 @@ body.planner-window {
   min-width: 180px;
   padding: 8px 0;
   border-radius: 8px;
-  background: #fff;
+  background: var(--pl-sheet);
   color: var(--pl-ink);
   box-shadow: var(--pl-shadow-2);
 }
@@ -304,26 +303,7 @@ body.planner-window {
   background: var(--pl-amber);
 }
 .pl-mentor-toggle.is-on {
-  background: #fff4e0;
-}
-.pl-win {
-  display: flex;
-  align-self: flex-start;
-  margin-left: 6px;
-}
-.pl-win-btn {
-  width: 46px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  color: var(--pl-ink-2);
-}
-.pl-win-btn:hover {
-  background: var(--pl-hover);
-}
-.pl-win-btn.is-close:hover {
-  background: #e81123;
-  color: #fff;
+  background: var(--pl-amber-soft);
 }
 
 /* ---------- body ---------- */
@@ -382,7 +362,7 @@ body.planner-window {
   padding: 0 24px 0 16px;
   margin: 8px 0 20px 0;
   border-radius: 16px;
-  background: #fff;
+  background: var(--pl-sheet);
   box-shadow: var(--pl-shadow-1);
   font-size: 14px;
   font-weight: 560;
@@ -394,7 +374,7 @@ body.planner-window {
 }
 .pl-create:hover {
   box-shadow: var(--pl-shadow-2);
-  background: #f6f9fe;
+  background: var(--pl-blue-tint);
 }
 
 .pl-mini {
@@ -445,7 +425,7 @@ body.planner-window {
 }
 .pl-mini-day.is-anchor {
   background: var(--pl-blue-soft);
-  color: #001d35;
+  color: var(--pl-blue-ink);
 }
 .pl-mini-day.is-today {
   background: var(--pl-blue);
@@ -526,7 +506,7 @@ body.planner-window {
   margin: 0 4px;
   padding: 12px 14px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--pl-sheet);
   box-shadow: inset 0 0 0 1px var(--pl-line-soft);
 }
 .pl-google-text {
@@ -546,7 +526,7 @@ body.planner-window {
   color: var(--pl-ink-3);
 }
 .pl-google-text .is-error {
-  color: #b3261e;
+  color: var(--pl-danger);
 }
 .pl-google-connect {
   display: flex;
@@ -581,9 +561,9 @@ body.planner-window {
   align-items: center;
   gap: 12px;
   padding: 10px 12px 10px 18px;
-  background: #fff8ec;
-  border-bottom: 1px solid #f6e2bd;
-  color: #5b3a07;
+  background: var(--pl-amber-soft);
+  border-bottom: 1px solid var(--amber-line);
+  color: var(--pl-amber-text);
   font-size: 13.5px;
 }
 .pl-suggest-bar > svg {
@@ -793,7 +773,7 @@ body.planner-window {
   line-height: 15px;
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 0 0 1px #fff;
+  box-shadow: 0 0 0 1px var(--pl-sheet);
   transition: box-shadow 120ms ease, opacity 120ms ease, filter 120ms ease;
   z-index: 1;
 }
@@ -836,7 +816,7 @@ body.planner-window {
   text-decoration: line-through;
 }
 .pl-ev.is-selected {
-  box-shadow: 0 0 0 1px #fff, var(--pl-shadow-2);
+  box-shadow: 0 0 0 1px var(--pl-sheet), var(--pl-shadow-2);
   z-index: 3;
 }
 .pl-ev.is-faded {
@@ -844,14 +824,14 @@ body.planner-window {
 }
 .pl-ev.is-ghost {
   z-index: 60 !important;
-  box-shadow: 0 0 0 1px #fff, var(--pl-shadow-2);
+  box-shadow: 0 0 0 1px var(--pl-sheet), var(--pl-shadow-2);
   cursor: grabbing;
 }
 .pl-ev-draft {
   background: var(--pl-blue);
   color: #fff;
   z-index: 60;
-  box-shadow: 0 0 0 1px #fff, var(--pl-shadow-2);
+  box-shadow: 0 0 0 1px var(--pl-sheet), var(--pl-shadow-2);
 }
 .pl-ev-resize {
   position: absolute;
@@ -904,8 +884,8 @@ body.planner-window {
   gap: 6px;
   padding: 0 8px 0 6px;
   border-radius: 6px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px #a8c7fa;
+  background: var(--pl-sheet);
+  box-shadow: inset 0 0 0 1px var(--pl-blue-soft);
   color: var(--pl-blue);
   font-size: 12px;
   font-weight: 560;
@@ -918,7 +898,7 @@ body.planner-window {
   text-overflow: ellipsis;
 }
 .pl-task:hover {
-  background: #f3f7fe;
+  background: var(--pl-blue-tint);
 }
 .pl-task-mark {
   flex: none;
@@ -968,8 +948,8 @@ body.planner-window {
   padding: 3px 26px 3px 8px;
   border-radius: 6px;
   border: 1.5px dashed var(--c);
-  background: color-mix(in srgb, var(--c) 10%, #fff);
-  color: color-mix(in srgb, var(--c) 78%, #000);
+  background: color-mix(in srgb, var(--c) 12%, var(--pl-sheet));
+  color: color-mix(in srgb, var(--c) 78%, var(--pl-ink));
   font-size: 12px;
   line-height: 15px;
   text-align: left;
@@ -984,7 +964,7 @@ body.planner-window {
   }
 }
 .pl-sug:hover {
-  background: color-mix(in srgb, var(--c) 18%, #fff);
+  background: color-mix(in srgb, var(--c) 20%, var(--pl-sheet));
 }
 .pl-sug-title {
   font-weight: 600;
@@ -1187,7 +1167,7 @@ body.planner-window {
   width: 448px;
   max-width: calc(100vw - 24px);
   border-radius: 16px;
-  background: #f0f4f9;
+  background: var(--pl-surface-soft);
   box-shadow: var(--pl-shadow-dialog);
   animation: pl-pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   user-select: text;
@@ -1221,7 +1201,7 @@ body.planner-window {
   margin: 0 0 12px 0;
   padding: 6px 0 8px 48px;
   border: 0;
-  border-bottom: 1px solid #c4c7c5;
+  border-bottom: 1px solid var(--pl-line);
   background: transparent;
   font-size: 22px;
   font-weight: 400;
@@ -1252,7 +1232,7 @@ body.planner-window {
 }
 .pl-tab.is-on {
   background: var(--pl-blue-soft);
-  color: #001d35;
+  color: var(--pl-blue-ink);
 }
 .pl-row {
   display: flex;
@@ -1307,7 +1287,7 @@ body.planner-window {
   padding: 0 10px;
   border: 0;
   border-radius: 6px;
-  background: #e1e5ea;
+  background: var(--pl-surface-ctrl);
   font: inherit;
   font-size: 14px;
   color: var(--pl-ink);
@@ -1315,7 +1295,7 @@ body.planner-window {
 .pl-select:hover,
 .pl-date-input:hover,
 .pl-field:hover {
-  background: #d8dde3;
+  background: var(--pl-surface-ctrl-hover);
 }
 .pl-field {
   width: 100%;
@@ -1388,7 +1368,7 @@ body.planner-window {
   background: rgba(11, 87, 208, 0.08);
 }
 .pl-btn-text.is-danger {
-  color: #b3261e;
+  color: var(--pl-danger);
 }
 .pl-btn-text.is-danger:hover {
   background: rgba(179, 38, 30, 0.08);
@@ -1442,7 +1422,7 @@ body.planner-window {
   margin: 4px 16px 8px;
   padding: 12px 12px 6px 16px;
   border-radius: 12px;
-  background: #fff;
+  background: var(--pl-sheet);
   font-size: 14px;
 }
 .pl-card-ask > div {
@@ -1462,7 +1442,7 @@ body.planner-window {
   gap: 8px;
   padding: 0 14px 0 10px;
   border-radius: 8px;
-  box-shadow: inset 0 0 0 1px #747775;
+  box-shadow: inset 0 0 0 1px var(--pl-border-btn);
   font-size: 13px;
   font-weight: 560;
   color: var(--pl-ink-2);
@@ -1473,10 +1453,10 @@ body.planner-window {
 .pl-chip-btn.is-on {
   background: var(--pl-blue-soft);
   box-shadow: none;
-  color: #001d35;
+  color: var(--pl-blue-ink);
 }
 .pl-chip-btn.is-accent {
-  background: #fff4e0;
+  background: var(--pl-amber-soft);
   box-shadow: none;
   color: #6b3d00;
 }
@@ -1521,7 +1501,7 @@ body.planner-window {
   display: flex;
   flex-direction: column;
   border-radius: 28px;
-  background: #f0f4f9;
+  background: var(--pl-surface-soft);
   box-shadow: var(--pl-shadow-dialog);
   animation: pl-pop-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
   overflow: hidden;
@@ -1540,7 +1520,7 @@ body.planner-window {
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #e1e5ea;
+  background: var(--pl-surface-ctrl);
   font-size: 22px;
   color: var(--pl-ink);
 }
@@ -1674,7 +1654,7 @@ body.planner-window {
   gap: 8px;
   padding: 14px 16px;
   border-radius: 16px;
-  background: #fff;
+  background: var(--pl-sheet);
 }
 .pl-m-row {
   display: flex;
@@ -1692,7 +1672,7 @@ body.planner-window {
 .pl-m-bar {
   height: 6px;
   border-radius: 3px;
-  background: #eceef1;
+  background: var(--pl-surface-ctrl);
   overflow: hidden;
 }
 .pl-m-bar i {
@@ -1752,8 +1732,8 @@ body.planner-window {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #fff4e0;
-  color: #b86a07;
+  background: var(--pl-amber-soft);
+  color: var(--pl-amber-ink);
 }
 .pl-m-stats b {
   font-size: 17px;
@@ -1786,14 +1766,14 @@ body.planner-window {
   gap: 3px;
   padding: 8px 2px 7px;
   border-radius: 12px;
-  background: #f7f8f9;
+  background: var(--pl-surface-soft);
   font-size: 11.5px;
   font-weight: 560;
   color: var(--pl-ink-2);
   transition: background 140ms ease, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .pl-m-q:hover {
-  background: #fff4e0;
+  background: var(--pl-amber-soft);
   transform: translateY(-1px);
 }
 .pl-m-q img {
@@ -1815,13 +1795,13 @@ body.planner-window {
   justify-content: center;
   gap: 7px;
   border-radius: 18px;
-  background: #fff4e0;
-  color: #6b3d00;
+  background: var(--pl-amber-soft);
+  color: var(--pl-amber-text);
   font-size: 13.5px;
   font-weight: 600;
 }
 .pl-m-btn:hover {
-  background: #ffe9c2;
+  background: var(--pl-amber-soft-hover);
 }
 .pl-m-week {
   display: grid;
@@ -1843,7 +1823,7 @@ body.planner-window {
   display: flex;
   align-items: flex-end;
   border-radius: 6px;
-  background: #f1f3f4;
+  background: var(--pl-surface-soft);
   overflow: hidden;
 }
 .pl-m-col i {
@@ -1860,7 +1840,7 @@ body.planner-window {
   font-size: 13px;
 }
 .pl-mentor .pl-field {
-  background: #f1f3f4;
+  background: var(--pl-surface-soft);
 }
 
 /* ---------- responsive breakpoints ---------- */
