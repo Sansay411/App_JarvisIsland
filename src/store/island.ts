@@ -167,6 +167,7 @@ export interface OverlayFlags {
   eventCard?: boolean;
   helloCard?: boolean;
   updateCard?: boolean;
+  shortcutConflictCard?: boolean;
   greetCard?: boolean;
   momentCard?: boolean;
   inputFocused?: boolean;
@@ -181,7 +182,7 @@ export function resolveOverlayMode(base: IslandMode, flags: OverlayFlags): Islan
   if (flags.alerting) return "notice";
   if (flags.eventCard && (base === "compact" || base === "peek")) return "event";
   if (flags.updateCard && (base === "compact" || (base === "peek" && !flags.inputFocused))) return "hello";
-  if ((flags.helloCard || flags.greetCard) && base === "compact") return "hello";
+  if ((flags.helloCard || flags.shortcutConflictCard || flags.greetCard) && base === "compact") return "hello";
   if (flags.momentCard && base === "compact") return "moment";
   return base;
 }

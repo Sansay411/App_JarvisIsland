@@ -57,6 +57,9 @@ import {
   type DiagnosticsSnapshot,
   type ExportLogsResult,
 } from "./support";
+import type { SettingsNavigatePayload, ShortcutAction, ShortcutProbeResult, ShortcutProblem, ShortcutSettings } from "../lib/types";
+import { ShortcutRecorder } from "./ShortcutRecorder";
+import { DEFAULT_SHORTCUTS } from "./shortcuts";
 
 export type { Section } from "./settingsNav";
 
@@ -619,21 +622,6 @@ function useVoicePreview() {
 
 // ---------- building blocks ----------
 
-function Keycaps({ value }: { value: string }) {
-  const keys = value
-    .split("+")
-    .map((k) => k.trim())
-    .filter(Boolean);
-  if (keys.length === 0) return null;
-  return (
-    <span className="keycaps" aria-hidden="true">
-      {keys.map((k, i) => (
-        <kbd key={`${k}-${i}`}>{k}</kbd>
-      ))}
-    </span>
-  );
-}
-
 /** Yandex SpeechKit through the user's own Yandex Cloud: native Russian voices, streamed. */
 function YandexVoice({
   has,
@@ -1174,6 +1162,8 @@ export default function SettingsApp({
   qaTasks,
   qaDiagnostics,
   qaPaths,
+  qaShortcutProblems,
+  qaShortcutProbe,
 }: {
   initialSection?: Section;
   qaInitialProvider?: Partial<Settings["provider"]>;
@@ -1182,13 +1172,25 @@ export default function SettingsApp({
   qaTasks?: TaskRecord[];
   qaDiagnostics?: DiagnosticsSnapshot | null;
   qaPaths?: { logPath: string; dataPath: string };
+  qaShortcutProblems?: ShortcutProblem[];
+  qaShortcutProbe?: (action: ShortcutAction, value: string, all: ShortcutSettings) => Promise<ShortcutProbeResult>;
 } = {}) {
+  const initialQuery = useMemo(() => {
+    if (typeof window === "undefined") return { section: null as Section | null, focus: null as string | null };
+    const params = new URLSearchParams(window.location.search);
+    const sec = params.get("section");
+    const validSec = SECTIONS.some((s) => s.id === sec) ? (sec as Section) : null;
+    const focus = params.get("focus");
+    return { section: validSec, focus };
+  }, []);
   const [view, setView] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
   const platformCopy = settingsPlatformCopy();
   const [section, setSection] = useState<Section>(() =>
-    resolveInitialSection(typeof window !== "undefined" ? window.location.search : "", initialSection),
+    initialQuery.section ?? resolveInitialSection(typeof window !== "undefined" ? window.location.search : "", initialSection),
   );
+  const [focusTarget, setFocusTarget] = useState<string | null>(initialQuery.focus);
+  const [shortcutsHighlight, setShortcutsHighlight] = useState(false);
   const [navQuery, setNavQuery] = useState("");
   const [voiceTab, setVoiceTab] = useState<VoiceSubTab>("playback");
   const [automationTab, setAutomationTab] = useState<AutomationSubTab>("routines");
@@ -1206,8 +1208,10 @@ export default function SettingsApp({
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsSnapshot | null>(() => qaDiagnostics ?? null);
   const [diagError, setDiagError] = useState<string | null>(null);
-  const [shortcutProblems, setShortcutProblems] = useState<string[]>([]);
+  const [shortcutProblems, setShortcutProblems] = useState<ShortcutProblem[]>(qaShortcutProblems ?? []);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const shortcutsGroupRef = useRef<HTMLDivElement>(null);
+  const shortcutPadRefs = useRef<Partial<Record<ShortcutAction, HTMLButtonElement | null>>>({});
   const memoriesReq = useRef(0);
   const tasksReq = useRef(0);
   const shortcutReq = useRef(0);
@@ -1231,13 +1235,30 @@ export default function SettingsApp({
   useEffect(() => {
     if (prevInitialSection.current !== initialSection) {
       prevInitialSection.current = initialSection;
-      setSection(initialSection);
+      if (!initialQuery.section) setSection(initialSection);
     }
-  }, [initialSection]);
+  }, [initialSection, initialQuery.section]);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [section]);
+    if (scrollRef.current && focusTarget !== "shortcuts") scrollRef.current.scrollTop = 0;
+  }, [section, focusTarget]);
+
+  useEffect(() => {
+    if (section !== "general" || focusTarget !== "shortcuts" || !draft) return;
+    const frame = window.requestAnimationFrame(() => {
+      shortcutsGroupRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const firstBlocked = shortcutProblems[0]?.action as ShortcutAction | undefined;
+      const pad = (firstBlocked && shortcutPadRefs.current[firstBlocked]) || shortcutPadRefs.current.workspace;
+      pad?.focus();
+      setShortcutsHighlight(true);
+      setFocusTarget(null);
+    });
+    const clear = window.setTimeout(() => setShortcutsHighlight(false), 1800);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(clear);
+    };
+  }, [section, focusTarget, draft, shortcutProblems]);
 
   useEffect(() => () => {
     window.clearTimeout(statusTimer.current);
@@ -1419,10 +1440,10 @@ export default function SettingsApp({
   const loadShortcutProblems = useCallback(() => {
     if (!hasTauri()) return;
     const seq = ++shortcutReq.current;
-    void invoke<string[]>("shortcut_problems")
+    void invoke<ShortcutProblem[]>("shortcut_problems")
       .then((list) => {
         if (seq !== shortcutReq.current) return;
-        setShortcutProblems(list);
+        setShortcutProblems(Array.isArray(list) ? list : []);
         setShortcutError(null);
       })
       .catch((e) => {
@@ -1604,16 +1625,26 @@ export default function SettingsApp({
     const offGeminiUsage = listen<GeminiUsage>("voice:gemini-usage", ({ payload }) => {
       setView((current) => current && { ...current, geminiUsage: payload });
     });
-    const offNavigate = listen<string>("settings:navigate", ({ payload }) => {
-      const target = parseSectionParam(payload);
-      if (!target) return;
-      setNavQuery("");
-      setSection(target);
+    const offShortcutProblems = listen<ShortcutProblem[]>("shortcuts:problems", ({ payload }) => {
+      setShortcutProblems(Array.isArray(payload) ? payload : []);
+      setShortcutError(null);
+    });
+    const offNavigate = listen<string | SettingsNavigatePayload>("settings:navigate", ({ payload }) => {
+      const rawSection = typeof payload === "string" ? payload : payload?.section ?? null;
+      const target = rawSection ? parseSectionParam(rawSection) : null;
+      if (target) {
+        setNavQuery("");
+        setSection(target);
+      }
+      if (typeof payload !== "string" && payload?.focus) {
+        setFocusTarget(payload.focus);
+      }
     });
     return () => {
       void offSettings.then((f) => f());
       void offLearn.then((f) => f());
       void offGeminiUsage.then((f) => f());
+      void offShortcutProblems.then((f) => f());
       void offNavigate.then((f) => f());
     };
   }, [notify, loadMemories]);
@@ -2811,52 +2842,70 @@ export default function SettingsApp({
                 </Row>
               </Group>
 
-              <Group title="Сочетания клавиш">
-                <Row label="Открыть или свернуть чат" hint={`Например, Ctrl+Alt+J. Сочетания с ${platformCopy.shortcutReservedKey} заняты системой.`}>
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
+              <div ref={shortcutsGroupRef} className={shortcutsHighlight ? "shortcuts-focus-ring" : undefined}>
+                <Group title="Сочетания клавиш">
+                  <Row label="Открыть или свернуть чат" hint={`${tone(vy, "Нажмите", "Нажми")} на поле и ${tone(vy, "задайте", "задай")} сочетание. Сочетания с ${platformCopy.shortcutReservedKey} заняты системой.`}>
+                    <ShortcutRecorder
+                      action="workspace"
+                      label="Открыть или свернуть чат"
                       value={draft.shortcuts.workspace}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, workspace: e.target.value } }), "debounced")}
+                      defaultValue={DEFAULT_SHORTCUTS.workspace}
+                      allShortcuts={draft.shortcuts}
+                      activeProblem={shortcutProblems.find((p) => p.action === "workspace") ?? null}
+                      onProbe={qaShortcutProbe}
+                      inputRef={(el) => {
+                        shortcutPadRefs.current.workspace = el;
+                      }}
+                      onChange={(next) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, workspace: next } }))}
                     />
-                    <Keycaps value={draft.shortcuts.workspace} />
-                  </div>
-                </Row>
-                <Row label="Голосовой режим">
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
+                  </Row>
+                  <Row label="Голосовой режим">
+                    <ShortcutRecorder
+                      action="voice"
+                      label="Голосовой режим"
                       value={draft.shortcuts.voice}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, voice: e.target.value } }), "debounced")}
+                      defaultValue={DEFAULT_SHORTCUTS.voice}
+                      allShortcuts={draft.shortcuts}
+                      activeProblem={shortcutProblems.find((p) => p.action === "voice") ?? null}
+                      onProbe={qaShortcutProbe}
+                      inputRef={(el) => {
+                        shortcutPadRefs.current.voice = el;
+                      }}
+                      onChange={(next) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, voice: next } }))}
                     />
-                    <Keycaps value={draft.shortcuts.voice} />
-                  </div>
-                </Row>
-                <Row label="История буфера обмена" hint="Открывает историю с поиском: Enter вставляет, Esc закрывает.">
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
+                  </Row>
+                  <Row label="История буфера обмена" hint="Открывает историю с поиском: Enter вставляет, Esc закрывает.">
+                    <ShortcutRecorder
+                      action="clipboard"
+                      label="История буфера обмена"
                       value={draft.shortcuts.clipboard}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, clipboard: e.target.value } }), "debounced")}
+                      defaultValue={DEFAULT_SHORTCUTS.clipboard}
+                      allShortcuts={draft.shortcuts}
+                      activeProblem={shortcutProblems.find((p) => p.action === "clipboard") ?? null}
+                      onProbe={qaShortcutProbe}
+                      inputRef={(el) => {
+                        shortcutPadRefs.current.clipboard = el;
+                      }}
+                      onChange={(next) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, clipboard: next } }))}
                     />
-                    <Keycaps value={draft.shortcuts.clipboard} />
-                  </div>
-                </Row>
-                <Row label="Спроси про область" hint={`${tone(vy, "Выделите", "Выдели")} область экрана или ${tone(vy, "кликните", "кликни")} по окну, чтобы сразу задать вопрос.`}>
-                  <div className="inline">
-                    <input
-                      className="mono narrow-wide"
+                  </Row>
+                  <Row label="Спроси про область" hint={`${tone(vy, "Выделите", "Выдели")} область экрана или ${tone(vy, "кликните", "кликни")} по окну, чтобы сразу задать вопрос.`}>
+                    <ShortcutRecorder
+                      action="area"
+                      label="Спроси про область"
                       value={draft.shortcuts.area}
-                      spellCheck={false}
-                      onChange={(e) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, area: e.target.value } }), "debounced")}
+                      defaultValue={DEFAULT_SHORTCUTS.area}
+                      allShortcuts={draft.shortcuts}
+                      activeProblem={shortcutProblems.find((p) => p.action === "area") ?? null}
+                      onProbe={qaShortcutProbe}
+                      inputRef={(el) => {
+                        shortcutPadRefs.current.area = el;
+                      }}
+                      onChange={(next) => set((s) => ({ ...s, shortcuts: { ...s.shortcuts, area: next } }))}
                     />
-                    <Keycaps value={draft.shortcuts.area} />
-                  </div>
-                </Row>
-              </Group>
+                  </Row>
+                </Group>
+              </div>
               {shortcutError && (
                 <AsyncErrorBanner
                   title="Не удалось проверить горячие клавиши"
@@ -2868,7 +2917,9 @@ export default function SettingsApp({
               {!shortcutError && shortcutProblems.length > 0 && (
                 <div className="callout">
                   {shortcutProblems.map((p) => (
-                    <div key={p}>{p}</div>
+                    <div key={`${p.action}:${p.shortcut}`}>
+                      <strong>{p.label}:</strong> {p.reason}
+                    </div>
                   ))}
                 </div>
               )}

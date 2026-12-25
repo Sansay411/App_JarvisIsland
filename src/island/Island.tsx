@@ -42,6 +42,8 @@ import { HeadsetHello } from "./views/SoundDeck";
 import { useBluetooth } from "../store/bluetooth";
 import { UpdateCard } from "./views/UpdateCard";
 import { useUpdates } from "../store/updates";
+import { ShortcutConflictCard } from "./views/ShortcutConflictCard";
+import { useShortcuts } from "../store/shortcuts";
 import { useMentor } from "../store/mentor";
 import { useAgenda } from "../store/agenda";
 import { useArea } from "../store/area";
@@ -432,6 +434,7 @@ export function Island() {
   const weatherCard = useWeather((s) => s.card !== null);
   const helloCard = useBluetooth((s) => s.hello !== null);
   const updateCard = useUpdates((s) => s.card && s.status?.available != null);
+  const shortcutConflictCard = useShortcuts((s) => s.card && s.problems.length > 0);
   const greetCard = greet !== null;
   // Calendar reminders and update cards hold under the pointer so their buttons can be used;
   // passive banners and growth moments give way to PeekView as soon as the pointer comes.
@@ -443,6 +446,7 @@ export function Island() {
     eventCard,
     helloCard,
     updateCard,
+    shortcutConflictCard,
     greetCard,
     momentCard,
     inputFocused,
@@ -651,6 +655,8 @@ export function Island() {
                     <HeadsetHello />
                   ) : updateCard ? (
                     <UpdateCard />
+                  ) : shortcutConflictCard ? (
+                    <ShortcutConflictCard />
                   ) : greet ? (
                     <div className="view view-hello" role="status" onClick={dismissGreet}>
                       <div className="hello-main">

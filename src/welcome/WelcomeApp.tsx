@@ -6,7 +6,8 @@ import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, t
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { errorMessage } from "../lib/ipc";
+import { errorMessage, ipc } from "../lib/ipc";
+import type { ShortcutProblem } from "../lib/types";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Eyes, type EyeMood } from "../island/Eyes";
 import type { Emote } from "../store/emote";
@@ -178,10 +179,11 @@ export interface WelcomeAppProps {
   initialStep?: OnboardingStep;
   initialModelsReady?: boolean;
   qaMode?: boolean;
+  qaShortcutProblems?: ShortcutProblem[];
   onQaSaved?: (payload: { settings: Settings; facts: string[] }) => void;
 }
 
-export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode = false, onQaSaved }: WelcomeAppProps = {}) {
+export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode = false, qaShortcutProblems, onQaSaved }: WelcomeAppProps = {}) {
   const isLiveTauri = hasTauri() && !qaMode;
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -196,6 +198,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   const [speechDownloadBytes, setSpeechDownloadBytes] = useState<number>(DEFAULT_SPEECH_DOWNLOAD_BYTES);
   const [modelProgress, setModelProgress] = useState<ModelProgress | null>(null);
   const [wakeWordAfterDownload, setWakeWordAfterDownload] = useState(false);
+  const [shortcutProblems, setShortcutProblems] = useState<ShortcutProblem[]>(qaShortcutProblems ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<BannerError | null>(null);
 
@@ -337,8 +340,17 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       .catch(() => {});
     void loadAudioDevices();
     refreshModels();
+    void invoke<ShortcutProblem[]>("shortcut_problems")
+      .then((list) => {
+        if (active && Array.isArray(list)) setShortcutProblems(list);
+      })
+      .catch(() => {});
+    const offProblems = listen<ShortcutProblem[]>("shortcuts:problems", ({ payload }) => {
+      if (active && Array.isArray(payload)) setShortcutProblems(payload);
+    });
     return () => {
       active = false;
+      void offProblems.then((f) => f());
     };
   }, [loadAudioDevices, qaMode, refreshModels]);
 
@@ -1154,14 +1166,45 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                   </li>
                   <li>
                     <span className="w-tip-icon">
-                      <Icon name="settings" size={16} />
+                      <Icon name="clipboard" size={16} />
                     </span>
                     <div className="w-tip-body">
-                      <strong>Настройки и память</strong>
-                      <span>Иконка в трее или шестерёнка на острове — там можно изменить всё</span>
+                      <strong>История буфера обмена</strong>
+                      <span>Поиск по скопированным текстам и вставка по Enter</span>
                     </div>
+                    <Keycaps value={baseSettings.shortcuts.clipboard} />
+                  </li>
+                  <li>
+                    <span className="w-tip-icon">
+                      <Icon name="area" size={16} />
+                    </span>
+                    <div className="w-tip-body">
+                      <strong>Спроси про область</strong>
+                      <span>Выделите область экрана или окно, чтобы задать вопрос</span>
+                    </div>
+                    <Keycaps value={baseSettings.shortcuts.area} />
                   </li>
                 </ul>
+
+                {shortcutProblems.length > 0 && (
+                  <div className="w-shortcut-warn" role="status">
+                    <span className="w-shortcut-warn-icon" aria-hidden="true">
+                      <Icon name="alert" size={15} />
+                    </span>
+                    <span className="w-shortcut-warn-text">
+                      {shortcutProblems.length === 1
+                        ? `«${shortcutProblems[0]!.shortcut}» (${shortcutProblems[0]!.label}) занято другой программой.`
+                        : `Занято сочетаний: ${shortcutProblems.length} (${shortcutProblems.map((p) => p.shortcut || p.label).join(", ")}).`}
+                    </span>
+                    <button
+                      type="button"
+                      className="w-shortcut-warn-btn"
+                      onClick={() => void ipc.settings.open({ section: "general", focus: "shortcuts" })}
+                    >
+                      Настройки
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </motion.section>

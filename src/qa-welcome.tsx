@@ -18,6 +18,15 @@ const LABELS: Array<[OnboardingStep, string]> = [
   [2, "3 · Первый запуск"],
 ];
 
+const QA_SHORTCUT_PROBLEMS = [
+  {
+    action: "clipboard" as const,
+    label: "История буфера",
+    shortcut: "Ctrl+Alt+V",
+    reason: "«Ctrl+Alt+V» уже занято другой программой",
+  },
+];
+
 function readInitialStep(): OnboardingStep {
   if (typeof window === "undefined") return 0;
   const raw = new URLSearchParams(window.location.search).get("step");
@@ -34,9 +43,15 @@ function readInitialModelsReady(): boolean {
   return true;
 }
 
+function readShowConflicts(): boolean {
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("conflicts") === "1";
+}
+
 function QaWelcome() {
   const [step, setStep] = useState<OnboardingStep>(readInitialStep);
   const [modelsReady, setModelsReady] = useState<boolean>(readInitialModelsReady);
+  const [showConflicts] = useState<boolean>(readShowConflicts);
   const [saved, setSaved] = useState<{ settings: Settings; facts: string[] } | null>(null);
 
   const pick = (s: OnboardingStep) => {
@@ -81,7 +96,13 @@ function QaWelcome() {
           position: "relative",
         }}
       >
-        <WelcomeApp initialStep={step} initialModelsReady={modelsReady} qaMode onQaSaved={setSaved} />
+        <WelcomeApp
+          initialStep={step}
+          initialModelsReady={modelsReady}
+          qaMode
+          qaShortcutProblems={showConflicts ? QA_SHORTCUT_PROBLEMS : undefined}
+          onQaSaved={setSaved}
+        />
       </div>
 
       {saved && (

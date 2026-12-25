@@ -937,18 +937,35 @@ fn settings_window_url(section: Option<&str>) -> String {
 }
 
 #[tauri::command]
-pub async fn settings_open(app: AppHandle, section: Option<String>) -> AppResult<()> {
+pub async fn settings_open(app: AppHandle, section: Option<String>, focus: Option<String>) -> AppResult<()> {
     let target = normalize_settings_section(section.as_deref());
+    let focus = focus.filter(|s| !s.trim().is_empty());
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         w.show()?;
         w.set_focus()?;
-        if let Some(id) = target {
-            let _ = app.emit_to("settings", "settings:navigate", id);
+        if target.is_some() || focus.is_some() {
+            let _ = app.emit_to(
+                "settings",
+                "settings:navigate",
+                serde_json::json!({ "section": target, "focus": focus }),
+            );
         }
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(settings_window_url(target).into()))
+    let mut query = Vec::new();
+    if let Some(sec) = target {
+        query.push(format!("section={sec}"));
+    }
+    if let Some(f) = focus {
+        query.push(format!("focus={f}"));
+    }
+    let url = if query.is_empty() {
+        "index.html".to_string()
+    } else {
+        format!("index.html?{}", query.join("&"))
+    };
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url.into()))
         .title("JARVIS — настройки")
         .inner_size(960.0, 700.0)
         .min_inner_size(780.0, 560.0)

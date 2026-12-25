@@ -278,3 +278,33 @@ export interface BtDevice {
   drainPerHour: number | null;
   updatedAt: number;
 }
+
+export type ShortcutAction = "workspace" | "voice" | "clipboard" | "area";
+
+export interface ShortcutSettings {
+  workspace: string;
+  voice: string;
+  clipboard: string;
+  area: string;
+}
+
+export interface ShortcutProblem {
+  action: ShortcutAction | string;
+  label: string;
+  shortcut: string;
+  reason: string;
+}
+
+export type ShortcutProbeStatus = "ok" | "empty" | "invalid" | "reserved" | "duplicate" | "conflict";
+
+export interface ShortcutProbeResult {
+  ok: boolean;
+  normalized: string;
+  status: ShortcutProbeStatus | string;
+  message: string | null;
+}
+
+export interface SettingsNavigatePayload {
+  section?: string | null;
+  focus?: string | null;
+}

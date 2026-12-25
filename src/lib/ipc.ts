@@ -20,8 +20,13 @@ import type {
   MediaState,
   PointerEvent,
   PresenceEvent,
+  SettingsNavigatePayload,
   ShapeRect,
   ShelfItem,
+  ShortcutAction,
+  ShortcutProbeResult,
+  ShortcutProblem,
+  ShortcutSettings,
   TaskColor,
   TaskItem,
   TtsSpeakOptions,
@@ -70,8 +75,20 @@ export const ipc = {
     endInput: (restore: boolean) => (isTauri() ? invoke<void>("island_end_input", { restore }) : noopAsync()),
   },
   settings: {
-    open: (section?: SettingsSection) =>
-      isTauri() ? invoke<void>("settings_open", { section: section ?? null }) : noopAsync(),
+    open: (target?: SettingsSection | { section?: SettingsSection | string; focus?: string }) => {
+      const section = typeof target === "string" ? target : (target?.section ?? null);
+      const focus = typeof target === "string" ? null : (target?.focus ?? null);
+      return isTauri() ? invoke<void>("settings_open", { section, focus }) : noopAsync();
+    },
+  },
+  shortcuts: {
+    problems: () => (isTauri() ? invoke<ShortcutProblem[]>("shortcut_problems") : Promise.resolve<ShortcutProblem[]>([])),
+    pause: () => (isTauri() ? invoke<void>("shortcut_pause") : noopAsync()),
+    resume: () => (isTauri() ? invoke<void>("shortcut_resume") : noopAsync()),
+    probe: (action: ShortcutAction, shortcut: string, all: ShortcutSettings) =>
+      isTauri()
+        ? invoke<ShortcutProbeResult>("shortcut_probe", { action, shortcut, all })
+        : Promise.resolve<ShortcutProbeResult>({ ok: true, normalized: shortcut.trim(), status: shortcut.trim() ? "ok" : "empty", message: null }),
   },
   audio: {
     get: () => invoke<AudioState>("audio_get"),
@@ -169,6 +186,8 @@ type EventMap = {
   "hub:focus": FocusState;
   "hub:shelf": ShelfItem[];
   "settings:changed": unknown;
+  "settings:navigate": SettingsNavigatePayload;
+  "shortcuts:problems": ShortcutProblem[];
 };
 
 export function on<K extends keyof EventMap>(event: K, handler: (payload: EventMap[K]) => void): Promise<UnlistenFn> {

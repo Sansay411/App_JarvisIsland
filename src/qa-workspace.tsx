@@ -79,6 +79,15 @@ const QA_TASKS: TaskRecord[] = [
   },
 ];
 
+const QA_SHORTCUT_PROBLEMS = [
+  {
+    action: "clipboard" as const,
+    label: "История буфера",
+    shortcut: "Ctrl+Alt+V",
+    reason: "«Ctrl+Alt+V» уже занято другой программой",
+  },
+];
+
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
   { id: "silero-vad", kind: "vad", label: "Silero VAD", size: 1_800_000, installed: true },
@@ -524,6 +533,7 @@ function QaWorkspaceApp() {
         <SettingsApp
           key={scene}
           initialSection="general"
+          qaShortcutProblems={QA_SHORTCUT_PROBLEMS}
           qaDiagnostics={QA_DIAGNOSTICS}
           qaPaths={{
             logPath: "C:\\Users\\User\\AppData\\Local\\dev.jarvis.desktop\\logs\\jarvis.log",
@@ -578,7 +588,8 @@ function QaWorkspaceApp() {
             ["workspace-active", "1 · Чат + План + TTS"],
             ["workspace-resilience", "1b · Ошибки и полировка"],
             ["workspace-empty", "2 · Пустой чат + Сценарии"],
-            ["settings-voice", "3 · Голос"],
+            ["settings-general", "3 · Основное (Клавиши)"],
+            ["settings-voice", "4 · Голос"],
             ["settings-behaviour", "4 · Настройки: Автопилот"],
             ["settings-skills", "5 · Сценарии и навыки"],
             ["settings-model", "6 · Локальная модель"],
