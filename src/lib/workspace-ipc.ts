@@ -3,6 +3,7 @@
 // `src/lib/ipc.ts` (owned by ui-island) merges with zero conflicts.
 
 import { create } from "zustand";
+import { motionValue } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { SendResult } from "./agent-types";
@@ -142,18 +143,18 @@ export function stripMarkdownForSpeech(raw: string): string {
 }
 
 interface WorkspaceTtsStore extends TtsStatePayload {
-  level: number;
   speak: (text: string, opts?: { voice?: string; rate?: number; interrupt?: boolean }) => Promise<TtsSpeakOutcome>;
   stop: () => Promise<void>;
   refresh: () => Promise<void>;
 }
+
+export const workspaceTtsLevel = motionValue(0);
 
 export const useWorkspaceTts = create<WorkspaceTtsStore>((set) => ({
   speaking: false,
   text: "",
   voice: "edge:ru-RU-DmitryNeural",
   latencyMs: null,
-  level: 0,
 
   speak: async (text, opts) => {
     const cleaned = stripMarkdownForSpeech(text) || text.trim();
@@ -162,36 +163,47 @@ export const useWorkspaceTts = create<WorkspaceTtsStore>((set) => ({
     set({ speaking: true, text: cleaned, voice, latencyMs: null });
 
     if (hasTauri()) {
-      const res = await invoke<TtsSpeakOutcome | null>("tts_speak", {
-        text: cleaned,
-        voice: opts?.voice ?? null,
-        rate: opts?.rate ?? null,
-        interrupt: opts?.interrupt ?? true,
-      });
+      let res: TtsSpeakOutcome | null;
+      try {
+        res = await invoke<TtsSpeakOutcome | null>("tts_speak", {
+          text: cleaned,
+          voice: opts?.voice ?? null,
+          rate: opts?.rate ?? null,
+          interrupt: opts?.interrupt ?? true,
+        });
+      } catch (err) {
+        workspaceTtsLevel.set(0);
+        set({ speaking: false, text: "" });
+        throw err;
+      }
       if (res && typeof res === "object" && "started" in res) {
         if (!res.started) {
-          set({ speaking: false, text: "", level: 0 });
+          workspaceTtsLevel.set(0);
+          set({ speaking: false, text: "" });
         }
         return res;
       }
-      set({ speaking: false, text: "", level: 0 });
+      workspaceTtsLevel.set(0);
+      set({ speaking: false, text: "" });
       return { started: false, voice };
     }
 
     // Browser preview simulation when running outside native Tauri runtime
     window.clearTimeout(browserSpeechTimer);
     window.clearInterval(browserLevelTimer);
-    set({ speaking: true, text: cleaned, voice, latencyMs: 174, level: 0.45 });
+    workspaceTtsLevel.set(0.45);
+    set({ speaking: true, text: cleaned, voice, latencyMs: 174 });
     let t = 0;
     browserLevelTimer = window.setInterval(() => {
       t += 1;
       const lvl = 0.25 + 0.55 * Math.abs(Math.sin(t * 0.65)) * Math.abs(Math.cos(t * 0.28));
-      useWorkspaceTts.setState({ level: lvl });
+      workspaceTtsLevel.set(lvl);
     }, 60);
     const dur = Math.min(9000, Math.max(1800, cleaned.length * 48));
     browserSpeechTimer = window.setTimeout(() => {
       window.clearInterval(browserLevelTimer);
-      useWorkspaceTts.setState({ speaking: false, text: "", level: 0 });
+      workspaceTtsLevel.set(0);
+      useWorkspaceTts.setState({ speaking: false, text: "" });
     }, dur);
 
     return { started: true, voice };
@@ -200,7 +212,8 @@ export const useWorkspaceTts = create<WorkspaceTtsStore>((set) => ({
   stop: async () => {
     window.clearTimeout(browserSpeechTimer);
     window.clearInterval(browserLevelTimer);
-    set({ speaking: false, text: "", level: 0 });
+    workspaceTtsLevel.set(0);
+    set({ speaking: false, text: "" });
     if (hasTauri()) {
       try {
         await invoke("tts_stop");
@@ -215,6 +228,9 @@ export const useWorkspaceTts = create<WorkspaceTtsStore>((set) => ({
     try {
       const st = await invoke<TtsStatePayload | null>("tts_status");
       if (st && typeof st === "object" && "speaking" in st) {
+        if (!st.speaking) {
+          workspaceTtsLevel.set(0);
+        }
         set({
           speaking: st.speaking,
           text: st.text ?? "",
@@ -340,17 +356,19 @@ export async function ensureWorkspaceFeeds(): Promise<void> {
     await listen<TtsStatePayload>("tts:state", (e) => {
       const p = e.payload;
       if (!p) return;
+      if (!p.speaking) {
+        workspaceTtsLevel.set(0);
+      }
       useWorkspaceTts.setState({
         speaking: !!p.speaking,
         text: p.text ?? "",
         voice: p.voice ?? "edge:ru-RU-DmitryNeural",
         latencyMs: p.latencyMs ?? null,
-        ...(p.speaking ? {} : { level: 0 }),
       });
     });
     await listen<{ input: number; output: number }>("voice:level", (e) => {
       if (useWorkspaceTts.getState().speaking) {
-        useWorkspaceTts.setState({ level: e.payload.output });
+        workspaceTtsLevel.set(e.payload.output);
       }
     });
     await listen<RoutineItem[]>("hub:routines", (e) => {

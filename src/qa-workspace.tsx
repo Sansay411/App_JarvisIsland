@@ -14,7 +14,7 @@ import { Eyes } from "./island/Eyes";
 import { BROW_H, bottomRadius, notchPath } from "./island/geometry";
 import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
 import { usePrefs } from "./store/prefs";
-import { ensureWorkspaceFeeds, useWorkspaceTts } from "./lib/workspace-ipc";
+import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
 
 type QaScene = "workspace-active" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
 
@@ -161,7 +161,6 @@ function seedEmptyWorkspace() {
 
 function IslandWorkspaceFrame() {
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
-  const ttsLevel = useWorkspaceTts((s) => s.level);
   const level = useMotionValue(0);
   const zero = useMotionValue(0);
   const [vw, setVw] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
@@ -173,8 +172,15 @@ function IslandWorkspaceFrame() {
   }, []);
 
   useEffect(() => {
-    level.set(ttsSpeaking ? Math.max(0.28, ttsLevel) : 0);
-  }, [ttsSpeaking, ttsLevel, level]);
+    if (!ttsSpeaking) {
+      level.set(0);
+      return;
+    }
+    level.set(Math.max(0.28, workspaceTtsLevel.get()));
+    return workspaceTtsLevel.on("change", (v) => {
+      level.set(Math.max(0.28, v));
+    });
+  }, [ttsSpeaking, level]);
 
   const w = Math.min(548, Math.max(432, vw - 28));
   const h = 516;
