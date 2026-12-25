@@ -282,23 +282,6 @@ pub async fn tts_voices() -> AppResult<Vec<crate::voice::tts::TtsVoice>> {
     platform::blocking(crate::voice::tts::voices).await
 }
 
-/// Speak a sample phrase with `voice` (Settings → Voice → «Прослушать»);
-/// returns a WAV data URL the settings page plays itself.
-#[tauri::command]
-pub async fn tts_preview(state: State<'_, AppState>, voice: String, rate: f32, text: Option<String>) -> AppResult<String> {
-    use base64::Engine;
-    let settings = state.store.settings();
-    let voice = crate::voice::tts::voice_for_model(&voice, settings.local_speech_only());
-    platform::blocking(move || {
-        let sp = crate::voice::tts::Speaker::new(&voice, rate as f64)?;
-        let text = text.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Добрый день. Я Джарвис. Громкость тридцать процентов, браузер открыт — чем ещё помочь?".into());
-        let pcm = sp.synthesize(&text, 24_000)?;
-        let wav = crate::voice::tts::wav_bytes(&pcm, 24_000);
-        Ok(format!("data:audio/wav;base64,{}", base64::engine::general_purpose::STANDARD.encode(wav)))
-    })
-    .await
-}
-
 #[tauri::command]
 pub fn island_context(state: State<'_, AppState>) -> serde_json::Value {
     serde_json::json!({ "topCovered": state.island.top_covered() })

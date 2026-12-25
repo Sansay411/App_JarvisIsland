@@ -439,7 +439,6 @@ pub fn run() {
             ipc::stt_download_offline_pack,
             ipc::stt_download_cancel,
             ipc::tts_voices,
-            ipc::tts_preview,
             ipc::job_cancel,
             ipc_files::files_inspect,
             ipc_files::files_action,
