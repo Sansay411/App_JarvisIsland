@@ -383,6 +383,9 @@ struct Turn {
     /// unsure, the model may answer with `SILENT` (nothing is said, nothing
     /// is kept).
     heard: Heard,
+    /// Optional human-readable label shown in chat and task history instead of
+    /// the internal execution prompt sent to the model.
+    display_text: Option<String>,
 }
 
 /// How sure the voice pipeline is that a spoken phrase was meant for JARVIS.
@@ -558,6 +561,7 @@ fn record_history_in_memory(
     inner: &Mutex<Inner>,
     conversation_id: &str,
     msg: ChatMessage,
+    stored_override: Option<ChatMessage>,
     tool_title: Option<&str>,
     tool_ok: Option<bool>,
     persist: bool,
@@ -567,7 +571,7 @@ fn record_history_in_memory(
         // The ambient request goes to disk just before its first answer.
         let deferred = i.deferred_user.take();
         // Screenshots and other images are not written to disk.
-        let mut stored = msg.clone();
+        let mut stored = stored_override.unwrap_or_else(|| msg.clone());
         if stored.has_images() {
             stored.parts.retain(|p| matches!(p, Part::Text { .. }));
         }
@@ -1001,7 +1005,7 @@ impl Agent {
 
     pub async fn delegate_cancellable(self: &Arc<Self>, task: String, cancel: CancellationToken) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
-        self.start_turn_with_settings(task, Vec::new(), Some(tx), true, None, None, Heard::Addressed, true, self.state().store.settings(), None, cancel)?;
+        self.start_turn_with_settings(task, Vec::new(), Some(tx), true, None, None, Heard::Addressed, true, self.state().store.settings(), None, cancel, None)?;
         rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
@@ -1016,7 +1020,7 @@ impl Agent {
         if gemini_fallback {
             ai::use_auto_provider(&mut settings);
         }
-        self.start_turn_with_settings(text, Vec::new(), Some(tx), true, Some(deltas), None, heard, true, settings, None, CancellationToken::new())?;
+        self.start_turn_with_settings(text, Vec::new(), Some(tx), true, Some(deltas), None, heard, true, settings, None, CancellationToken::new(), None)?;
         rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
@@ -1025,7 +1029,7 @@ impl Agent {
     /// something waits for a confirmation on this computer.
     pub async fn remote_turn(self: &Arc<Self>, text: String) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
-        self.start_turn(text, Vec::new(), Some(tx), false, None, Some(false), Heard::Addressed, false)?;
+        self.start_turn(text, Vec::new(), Some(tx), false, None, Some(false), Heard::Addressed, false, None)?;
         rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
@@ -1048,6 +1052,7 @@ impl Agent {
             voice: true,
             deltas: None,
             heard: Heard::Addressed,
+            display_text: None,
         };
         let call = ToolCall { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), arguments: arguments.to_string(), extra: None };
         let mut args = match parse_tool_arguments(arguments) {
@@ -1090,27 +1095,46 @@ impl Agent {
         }
     }
 
-    pub fn send(self: &Arc<Self>, text: String, attachments: Vec<String>, turn_id: Option<uuid::Uuid>) -> AppResult<SendResult> {
-        self.start_turn_with_settings(text, attachments, None, false, None, None, Heard::Addressed, true, self.state().store.settings(), turn_id, CancellationToken::new())
+    pub fn send(
+        self: &Arc<Self>,
+        text: String,
+        attachments: Vec<String>,
+        turn_id: Option<uuid::Uuid>,
+        display_text: Option<String>,
+    ) -> AppResult<SendResult> {
+        self.start_turn_with_settings(
+            text,
+            attachments,
+            None,
+            false,
+            None,
+            None,
+            Heard::Addressed,
+            true,
+            self.state().store.settings(),
+            turn_id,
+            CancellationToken::new(),
+            display_text,
+        )
     }
 
     pub(crate) fn continue_voice_in_text(self: &Arc<Self>, text: String) -> AppResult<SendResult> {
         let mut settings = self.state().store.settings();
         ai::use_auto_provider(&mut settings);
-        self.start_turn_with_settings(text, Vec::new(), None, false, None, None, Heard::Addressed, true, settings, None, CancellationToken::new())
+        self.start_turn_with_settings(text, Vec::new(), None, false, None, None, Heard::Addressed, true, settings, None, CancellationToken::new(), None)
     }
 
     /// A request from another program (`jarvis.exe --ask`). Anyone on this
     /// computer can start one, so full control does not apply: every action
     /// that changes something is confirmed as if it were off.
     pub fn send_external(self: &Arc<Self>, text: String) -> AppResult<SendResult> {
-        self.start_turn(text, Vec::new(), None, false, None, Some(false), Heard::Addressed, false)
+        self.start_turn(text, Vec::new(), None, false, None, Some(false), Heard::Addressed, false, None)
     }
 
     /// Launch an autonomous playbook/routine explicitly chosen by the user in JARVIS.
     /// Irreversible / external actions remain guarded by `still_confirmed`.
-    pub fn send_routine(self: &Arc<Self>, text: String, autonomy: bool) -> AppResult<SendResult> {
-        self.start_turn(text, Vec::new(), None, false, None, if autonomy { Some(true) } else { None }, Heard::Addressed, false)
+    pub fn send_routine(self: &Arc<Self>, text: String, autonomy: bool, display_text: Option<String>) -> AppResult<SendResult> {
+        self.start_turn(text, Vec::new(), None, false, None, Some(autonomy), Heard::Addressed, false, display_text)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1124,8 +1148,9 @@ impl Agent {
         autonomy_override: Option<bool>,
         heard: Heard,
         consume_area: bool,
+        display_text: Option<String>,
     ) -> AppResult<SendResult> {
-        self.start_turn_with_settings(text, attachments, waiter, voice, deltas, autonomy_override, heard, consume_area, self.state().store.settings(), None, CancellationToken::new())
+        self.start_turn_with_settings(text, attachments, waiter, voice, deltas, autonomy_override, heard, consume_area, self.state().store.settings(), None, CancellationToken::new(), display_text)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1142,10 +1167,12 @@ impl Agent {
         mut settings: Settings,
         turn_id: Option<uuid::Uuid>,
         cancel: CancellationToken,
+        display_text: Option<String>,
     ) -> AppResult<SendResult> {
         if cancel.is_cancelled() {
             return Err(AppError::Cancelled);
         }
+        let display_text = display_text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let mut text = text.trim().to_string();
         let area_mgr = self.app.try_state::<Arc<crate::area::AreaManager>>();
         let has_pending_area = consume_area && !heard.may_be_silent() && area_mgr.as_ref().is_some_and(|m| m.has_pending());
@@ -1194,6 +1221,7 @@ impl Agent {
                 voice,
                 deltas,
                 heard,
+                display_text,
             };
             i.active = Some(ActiveTurn { turn_id: t.id.clone(), cancel: t.cancel.clone() });
             if let Some(w) = waiter {
@@ -1257,13 +1285,25 @@ impl Agent {
     }
 
     fn push_history_sync(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
-        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, tool_title, tool_ok, persist) {
+        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, None, tool_title, tool_ok, persist) {
             persist_history_blocking(&self.state().store, work);
         }
     }
 
     async fn push_history(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
-        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, tool_title, tool_ok, persist) {
+        self.push_history_with_stored(conversation_id, msg, None, tool_title, tool_ok, persist).await;
+    }
+
+    async fn push_history_with_stored(
+        &self,
+        conversation_id: &str,
+        msg: ChatMessage,
+        stored_override: Option<ChatMessage>,
+        tool_title: Option<&str>,
+        tool_ok: Option<bool>,
+        persist: bool,
+    ) {
+        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, stored_override, tool_title, tool_ok, persist) {
             let store = self.state().store.clone();
             if let Err(e) = tokio::task::spawn_blocking(move || persist_history_blocking(&store, work)).await {
                 tracing::warn!("history write task failed: {e}");
@@ -1273,10 +1313,11 @@ impl Agent {
 
     async fn run_turn(self: Arc<Self>, turn: Turn, conversation_id: String, text: String, client: OpenAiCompatible) {
         let started = Instant::now();
+        let visible_text = turn.display_text.as_deref().unwrap_or(&text);
         self.emit(AgentEvent::TurnStarted {
             turn_id: turn.id.clone(),
             conversation_id: conversation_id.clone(),
-            user_text: text.clone(),
+            user_text: visible_text.to_string(),
             voice: turn.voice,
             ambient: turn.heard.may_be_silent(),
             area: turn.area.as_ref().map(crate::area::PendingArea::preview),
@@ -1287,7 +1328,7 @@ impl Agent {
             let store = store.clone();
             let conv = conversation_id.clone();
             let turn_id = turn.id.clone();
-            let req_text = text.clone();
+            let req_text = visible_text.to_string();
             let _ = tokio::task::spawn_blocking(move || {
                 let _ = store.create_conversation(&conv);
                 let _ = store.task_started(&turn_id, &conv, &req_text);
@@ -1295,12 +1336,16 @@ impl Agent {
             .await;
         }
         let user = build_user_message_async(text.clone(), Arc::clone(&turn.attachments), turn.area.clone()).await;
+        let stored_user = turn
+            .display_text
+            .as_deref()
+            .map(|shown| ChatMessage::text(Role::User, shown.to_string()));
         if turn.heard.may_be_silent() {
             // Kept in memory for the model; on disk only if it answers.
-            self.inner.lock().deferred_user = persist.then(|| (conversation_id.clone(), user.clone()));
+            self.inner.lock().deferred_user = persist.then(|| (conversation_id.clone(), stored_user.unwrap_or_else(|| user.clone())));
             self.push_history(&conversation_id, user, None, None, false).await;
         } else {
-            self.push_history(&conversation_id, user, None, None, persist).await;
+            self.push_history_with_stored(&conversation_id, user, stored_user, None, None, persist).await;
         }
 
         let mut steps = 0u32;

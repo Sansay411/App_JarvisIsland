@@ -196,7 +196,19 @@ pub struct RoutineItem {
     pub subtitle: String,
     pub icon: String,
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_text: Option<String>,
     pub autonomy: bool,
+}
+
+fn default_routine_display_text(id: &str) -> Option<String> {
+    match id {
+        "routine-deep-work" => Some("Включи режим глубокой работы".into()),
+        "routine-morning-briefing" => Some("Проведи утренний брифинг".into()),
+        "routine-window-order" => Some("Наведи порядок в окнах".into()),
+        "routine-pc-diagnostics" => Some("Проведи диагностику ПК".into()),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1156,9 +1168,9 @@ impl Hub {
                 (
                     "routine-pc-diagnostics",
                     "Диагностика ПК",
-                    "CPU, RAM, диск C:, батарея и тяжёлые процессы",
+                    "CPU, RAM, системный диск, батарея и тяжёлые процессы",
                     "activity",
-                    "Выполни диагностику ПК через system_diagnostics: проверь загрузку CPU и RAM, свободное место на диске C:, статус питания/батареи и топ-5 процессов по памяти, и дай краткое заключение.",
+                    "Выполни диагностику ПК через system_diagnostics: проверь загрузку CPU и RAM, свободное место на системном диске, статус питания/батареи и топ-5 процессов по памяти, и дай краткое заключение.",
                     false,
                 ),
             ];
@@ -1186,12 +1198,15 @@ impl Hub {
                  ORDER BY sort_order ASC, created_at ASC",
             )?;
             let rows = stmt.query_map([], |r| {
+                let id: String = r.get(0)?;
+                let display_text = default_routine_display_text(&id);
                 Ok(RoutineItem {
-                    id: r.get(0)?,
+                    id,
                     title: r.get(1)?,
                     subtitle: r.get(2)?,
                     icon: r.get(3)?,
                     prompt: r.get(4)?,
+                    display_text,
                     autonomy: r.get::<_, i64>(5)? != 0,
                 })
             })?;
@@ -1205,12 +1220,15 @@ impl Hub {
                 "SELECT id, title, subtitle, icon, prompt, autonomy FROM routines WHERE id = ?1",
                 params![id],
                 |r| {
+                    let id: String = r.get(0)?;
+                    let display_text = default_routine_display_text(&id);
                     Ok(RoutineItem {
-                        id: r.get(0)?,
+                        id,
                         title: r.get(1)?,
                         subtitle: r.get(2)?,
                         icon: r.get(3)?,
                         prompt: r.get(4)?,
+                        display_text,
                         autonomy: r.get::<_, i64>(5)? != 0,
                     })
                 },

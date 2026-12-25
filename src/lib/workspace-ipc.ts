@@ -26,6 +26,7 @@ export interface RoutineItem {
   subtitle: string;
   icon: string;
   prompt: string;
+  displayText?: string;
   autonomy: boolean;
 }
 
@@ -88,6 +89,7 @@ export const FALLBACK_ROUTINES: RoutineItem[] = [
     title: "Глубокая работа",
     subtitle: "Фокус 45 мин · чистый стол · код 65/35",
     icon: "target",
+    displayText: "Включи режим глубокой работы",
     prompt:
       "Включи режим глубокой работы: сверни лишние окна через window_layout (focus_clean), разложи редактор кода и браузер 65/35 и запусти сессию фокуса на 45 минут.",
     autonomy: true,
@@ -97,6 +99,7 @@ export const FALLBACK_ROUTINES: RoutineItem[] = [
     title: "Утренний брифинг",
     subtitle: "Задачи дня · ресурсы ПК · голосовой отчёт",
     icon: "sun",
+    displayText: "Проведи утренний брифинг",
     prompt:
       "Подготовь утренний брифинг: проверь список задач на сегодня (tasks_manage), оцени состояние системы (system_diagnostics) и коротко озвучь сводку вслух (speak_aloud).",
     autonomy: true,
@@ -106,6 +109,7 @@ export const FALLBACK_ROUTINES: RoutineItem[] = [
     title: "Порядок в окнах",
     subtitle: "Снимок окон · тайлинг 50/50 активной пары",
     icon: "window",
+    displayText: "Наведи порядок в окнах",
     prompt:
       "Сохрани текущее расположение окон (window_layout snapshot) и аккуратно выровняй два последних активных окна рядом 50/50 (tile_pair).",
     autonomy: true,
@@ -113,10 +117,11 @@ export const FALLBACK_ROUTINES: RoutineItem[] = [
   {
     id: "routine-pc-diag",
     title: "Диагностика ПК",
-    subtitle: "CPU · ОЗУ · диск C: · топ-5 процессов",
+    subtitle: "CPU · ОЗУ · системный диск · топ-5 процессов",
     icon: "cpu",
+    displayText: "Проведи диагностику ПК",
     prompt:
-      "Проведи полную диагностику компьютера через system_diagnostics: нагрузка CPU, свободная память, место на диске и топ-5 процессов по потреблению ОЗУ.",
+      "Проведи полную диагностику компьютера через system_diagnostics: нагрузка CPU, свободная память, место на системном диске и топ-5 процессов по потреблению ОЗУ.",
     autonomy: false,
   },
 ];

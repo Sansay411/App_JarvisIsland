@@ -32,9 +32,15 @@ pub async fn agent_status(agent: State<'_, Arc<Agent>>) -> AppResult<AgentStatus
 }
 
 #[tauri::command]
-pub async fn agent_send(agent: State<'_, Arc<Agent>>, text: String, attachments: Vec<String>, turn_id: Option<uuid::Uuid>) -> AppResult<SendResult> {
+pub async fn agent_send(
+    agent: State<'_, Arc<Agent>>,
+    text: String,
+    attachments: Vec<String>,
+    turn_id: Option<uuid::Uuid>,
+    display_text: Option<String>,
+) -> AppResult<SendResult> {
     let agent = agent.inner().clone();
-    platform::blocking(move || agent.send(text, attachments, turn_id)).await
+    platform::blocking(move || agent.send(text, attachments, turn_id, display_text)).await
 }
 
 #[tauri::command]

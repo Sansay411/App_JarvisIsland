@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
+import { tone } from "../lib/tone";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Icon } from "../ui/Icon";
 import { ConfirmButton, Group, Row, Switch } from "./controls";
@@ -317,7 +318,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
           onChange={(e) => setEditor({ ...state, name: e.target.value })}
         />
       </Row>
-      <Row label="Когда применять" hint="Кратко опишите ситуацию, при которой нужен этот навык.">
+      <Row label="Когда применять" hint={`Кратко ${tone(vy, "опишите", "опиши")} ситуацию, при которой нужен этот навык.`}>
         <input
           value={state.description}
           maxLength={400}
@@ -372,7 +373,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
       <Group title="Обучение">
         <Row
           label="Учиться новым навыкам"
-          hint="После сложной многошаговой задачи Джарвис коротко предложит сохранить способ как навык. Без вашего согласия ничего не сохраняется."
+          hint={`После сложной многошаговой задачи Джарвис коротко предложит сохранить способ как навык. Без ${tone(vy, "вашего", "твоего")} согласия ничего не сохраняется.`}
         >
           <Switch
             label="Учиться новым навыкам"
@@ -421,7 +422,11 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
         {skills.length === 0 ? (
           <p className="empty">
-            Пока ни одного навыка. {vy ? "Скажите" : "Скажи"} «запомни, как ты это сделал» после задачи — или установите готовый по ссылке ниже.
+            Пока ни одного навыка. {tone(
+              vy,
+              "Скажите «запомни, как вы это сделали» после задачи — или установите готовый по ссылке ниже.",
+              "Скажи «запомни, как ты это сделал» после задачи — или установи готовый по ссылке ниже.",
+            )}
           </p>
         ) : visible.length === 0 ? (
           <p className="empty">По запросу «{query}» ничего не нашлось.</p>
@@ -557,7 +562,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
                 <div className="skill-preview-foot">
                   <span className="skill-preview-safe">
-                    Проверьте шаги перед установкой. Навык не отменяет правила безопасности и подтверждения.
+                    {tone(vy, "Проверьте", "Проверь")} шаги перед установкой. Навык не отменяет правила безопасности и подтверждения.
                   </span>
                   <div className="skill-preview-actions">
                     <button

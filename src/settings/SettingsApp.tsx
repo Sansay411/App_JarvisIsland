@@ -16,6 +16,7 @@ import { LOCAL_TTS_ID, offlineVoiceAfterPackDownload, offlineVoiceDownloadComple
 import { apiOrigin, chooseMode, LOCAL_AUTO_VOICE, MODE_HINTS, MODES, presetsForMode, selectOfflineOllamaProvider, type AssistantMode } from "./settingsMode";
 import { filterSections, parseSectionParam, resolveInitialSection, type Section } from "./settingsNavigation";
 import { settingsPlatformCopy } from "../lib/platform";
+import { taskStatusLabel, tone } from "../lib/tone";
 import {
   CURATED_EDGE_VOICES,
   ensureWorkspaceFeeds,
@@ -58,8 +59,6 @@ import {
 } from "./support";
 
 export type { Section } from "./settingsNav";
-
-const platformCopy = settingsPlatformCopy();
 
 interface Preset {
   id: string;
@@ -650,7 +649,7 @@ function YandexVoice({
   return (
     <>
       <p className="note">
-        Яндекс SpeechKit: родные русские голоса с правильными ударениями. Без ключа работают бесплатно через Jarvis Cloud, с дневным лимитом на устройство. Свой ключ (сервисный аккаунт с ролью ai.speechkit-tts.user) снимает лимит. Наружу уходит только текст ответа; без интернета говорит локальный голос.
+        Яндекс SpeechKit: родные русские голоса с правильными ударениями. Без ключа работают бесплатно через Jarvis Cloud с дневным лимитом на устройство. Свой ключ от сервисного аккаунта Яндекс Облака с доступом к синтезу речи снимает лимит. Наружу уходит только текст ответа; без интернета говорит локальный голос.
       </p>
       <KeyField
         kind="yandex"
@@ -746,6 +745,7 @@ function KeyField({
 }) {
   const [value, setValue] = useState("");
   const [editing, setEditing] = useState(!has);
+  const platformCopy = settingsPlatformCopy();
   useEffect(() => setEditing(!has), [has]);
 
   const save = async () => {
@@ -1185,6 +1185,7 @@ export default function SettingsApp({
 } = {}) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
+  const platformCopy = settingsPlatformCopy();
   const [section, setSection] = useState<Section>(() =>
     resolveInitialSection(typeof window !== "undefined" ? window.location.search : "", initialSection),
   );
@@ -1948,7 +1949,7 @@ export default function SettingsApp({
                 </div>
               </Group>
               <Group>
-                <Row label={vy ? "Как вас зовут" : "Как тебя зовут"} hint="Я буду иногда обращаться по имени — не в каждой фразе.">
+                <Row label={tone(vy, "Как вас зовут", "Как тебя зовут")} hint="Я буду иногда обращаться по имени — не в каждой фразе.">
                   <input
                     value={draft.persona.userName}
                     placeholder="Имя"
@@ -2019,7 +2020,7 @@ export default function SettingsApp({
                   </div>
                 </Row>
                 <p className="note">
-                  Я разговариваю не только о задачах: можно просто поболтать о дне, фильмах, идеях. Что {vy ? "вы расскажете" : "ты расскажешь"} о себе, я запомню —
+                  Я разговариваю не только о задачах: можно просто поболтать о дне, фильмах, идеях. Что {tone(vy, "вы расскажете", "ты расскажешь")} о себе, я запомню —
                   список в разделе «Память».
                 </p>
               </Group>
@@ -2073,7 +2074,7 @@ export default function SettingsApp({
                       <div className="tts-studio-title-wrap">
                         <h2 className="tts-studio-title">Голос Джарвиса</h2>
                         <p className="tts-studio-desc">
-                          {liveSpeech ? "Этот голос читает ответы в чате. В разговоре Gemini Live использует свой голос." : "Выберите голос для разговора и чтения ответов в чате. Прослушать можно сразу, без сохранения."}
+                          {liveSpeech ? "Этот голос читает ответы в чате. В разговоре Gemini Live использует свой голос." : `${tone(vy, "Выберите", "Выбери")} голос для разговора и чтения ответов в чате. Прослушать можно сразу, без сохранения.`}
                         </p>
                       </div>
                     </div>
@@ -2585,13 +2586,13 @@ export default function SettingsApp({
           {section === "model" && (
             <>
             <Group title="Режим работы">
-              <Row label="Где работает Джарвис" hint={mode ? MODE_HINTS[mode] : "Выберите режим, чтобы настроить модель и голос вместе, или оставьте текущие настройки."}>
+              <Row label="Где работает Джарвис" hint={mode ? MODE_HINTS[mode] : `${tone(vy, "Выберите", "Выбери")} режим, чтобы настроить модель и голос вместе, или ${tone(vy, "оставьте", "оставь")} текущие настройки.`}>
                 <Segmented<AssistantMode | ""> label="Режим работы" value={mode ?? ""} options={[...MODES]} onChange={(next) => { if (next) set((s) => chooseMode(s, next, view.presets)); }} />
               </Row>
               {offlineSpeech && (
                 <Row
                   label="Офлайн-пакет для голоса"
-                  hint="GigaAM v4 + Silero VAD + Supertonic 3 — скачайте прямо здесь, чтобы говорить и слышать без интернета."
+                  hint={`GigaAM v4 + Silero VAD + Supertonic 3 — ${tone(vy, "скачайте", "скачай")} прямо здесь, чтобы говорить и слышать без интернета.`}
                 >
                   <OfflinePackControl
                     assetsCount={offlineVoiceAssets.length}
@@ -2604,7 +2605,7 @@ export default function SettingsApp({
                   />
                 </Row>
               )}
-              <Row label="Речь и микрофон" hint={mode === "cloud" ? "Для распознавания на компьютере сначала скачайте модели." : "Здесь можно настроить голос, устройства и проверить микрофон."}>
+              <Row label="Речь и микрофон" hint={mode === "cloud" ? `Для распознавания на компьютере сначала ${tone(vy, "скачайте", "скачай")} модели.` : "Здесь можно настроить голос, устройства и проверить микрофон."}>
                 <button type="button" className="btn" onClick={() => setSection("voice")}>Настроить голос</button>
               </Row>
             </Group>
@@ -2657,7 +2658,7 @@ export default function SettingsApp({
                   <h2>Полное управление</h2>
                   <p>
                     Окна, программы, файлы и таймеры без лишних вопросов. Удаление, покупки и отправку сообщений Джарвис всё равно
-                    сначала покажет {vy ? "вам" : "тебе"}.
+                    сначала покажет {tone(vy, "вам", "тебе")}.
                   </p>
                 </div>
                 <div className="autopilot-hero-switch">
@@ -2684,7 +2685,7 @@ export default function SettingsApp({
                 )}
                 <Row
                   label="Второй курсор Джарвиса"
-                  hint="Джарвис сам управляет компьютером своим курсором: долетает до кнопки, кликает, печатает и прокручивает, а твоя мышь остаётся на месте. Рядом летит его мини-остров с глазками."
+                  hint={`Джарвис сам управляет компьютером своим курсором: долетает до кнопки, кликает, печатает и прокручивает, а ${tone(vy, "ваша", "твоя")} мышь остаётся на месте. Рядом летит его мини-остров с глазками.`}
                 >
                   <Switch
                     label="Второй курсор Джарвиса"
@@ -2801,7 +2802,7 @@ export default function SettingsApp({
                     </button>
                   )}
                 </Row>
-                <Row label="Проверять автоматически" hint="Раз в шесть часов. Устанавливается только по вашей команде.">
+                <Row label="Проверять автоматически" hint={`Раз в шесть часов. Устанавливается только по ${tone(vy, "вашей", "твоей")} команде.`}>
                   <Switch
                     label="Проверять обновления автоматически"
                     checked={draft.updates.autoCheck}
@@ -2811,7 +2812,7 @@ export default function SettingsApp({
               </Group>
 
               <Group title="Сочетания клавиш">
-                <Row label="Открыть или свернуть чат" hint="Например, Ctrl+Alt+J. Сочетания с Win заняты системой.">
+                <Row label="Открыть или свернуть чат" hint={`Например, Ctrl+Alt+J. Сочетания с ${platformCopy.shortcutReservedKey} заняты системой.`}>
                   <div className="inline">
                     <input
                       className="mono narrow-wide"
@@ -2844,7 +2845,7 @@ export default function SettingsApp({
                     <Keycaps value={draft.shortcuts.clipboard} />
                   </div>
                 </Row>
-                <Row label="Спроси про область" hint="Выделите область экрана или кликните по окну, чтобы сразу задать вопрос.">
+                <Row label="Спроси про область" hint={`${tone(vy, "Выделите", "Выдели")} область экрана или ${tone(vy, "кликните", "кликни")} по окну, чтобы сразу задать вопрос.`}>
                   <div className="inline">
                     <input
                       className="mono narrow-wide"
@@ -3207,6 +3208,7 @@ export default function SettingsApp({
                 ) : (
                   <ul className="tasks">
                     {tasks.map((t) => {
+                      const statusLabel = taskStatusLabel(t.status);
                       const errText = t.error?.trim() ?? "";
                       const showError = errText.length > 0;
                       const longError = showError && isLongTaskError(errText);
@@ -3214,7 +3216,7 @@ export default function SettingsApp({
                       return (
                         <li key={t.id} className={showError ? "has-error" : undefined}>
                           <div className="task-main">
-                            <span className={`dot dot-${t.status}`} title={t.status} />
+                            <span className={`dot dot-${t.status}`} title={statusLabel} aria-label={statusLabel} />
                             <span className="task-text">{t.request}</span>
                             <span className="task-time">
                               {new Date(t.startedAt).toLocaleString("ru-RU", {

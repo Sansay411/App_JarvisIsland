@@ -549,3 +549,23 @@ test("ignores stale search responses and formats Markdown without tool items", a
   ]);
   expect(md).toBe("# Тест\n\n**Вы**\n\nВопрос\n\n**JARVIS**\n\nОтвет\n");
 });
+
+test("displays clean displayText in chat while sending full prompt to agent_send", async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ turnId: "t-1", conversationId: "chat" });
+  const internalPrompt = "Захвати выделенный текст через selection_grab и озвучь через speak_aloud.";
+  const displayText = "Озвучь выделенный текст";
+
+  await useAgent.getState().send(internalPrompt, [], displayText);
+
+  expect(useAgent.getState().items).toEqual([
+    expect.objectContaining({ kind: "user", text: displayText }),
+  ]);
+  expect(invoke).toHaveBeenCalledWith(
+    "agent_send",
+    expect.objectContaining({
+      text: internalPrompt,
+      attachments: [],
+      displayText,
+    }),
+  );
+});
