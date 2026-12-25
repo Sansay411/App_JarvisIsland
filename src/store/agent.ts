@@ -24,6 +24,21 @@ import type { PendingAreaPreview } from "../lib/agent-types";
 export type { PlanStep, PlanStepStatus };
 export type ToolStatus = "running" | "ok" | "failed" | "awaiting" | "declined";
 
+export interface RetryPayload {
+  text: string;
+  attachments: string[];
+}
+
+export interface FailedDraft {
+  id: string;
+  text: string;
+  attachments: string[];
+}
+
+export type SendOutcome =
+  | { ok: true }
+  | { ok: false; reason: "busy" | "error"; error?: string };
+
 export type ChatItem =
   | { kind: "user"; id: string; text: string; attachments: string[]; area?: PendingAreaPreview | null }
   | { kind: "assistant"; id: string; turnId: string; text: string; streaming: boolean }
@@ -44,7 +59,7 @@ export type ChatItem =
       /** Normalized explanation card payload attached to `explain_card`. */
       card?: unknown;
     }
-  | { kind: "notice"; id: string; tone: "error" | "info" | "warn"; text: string };
+  | { kind: "notice"; id: string; tone: "error" | "info" | "warn"; text: string; retry?: RetryPayload };
 
 export interface RunningToolInfo {
   tool: string;
@@ -68,13 +83,16 @@ export interface AgentStore {
   awaitingCount: number;
   /** Title of the most recent tool item awaiting user confirmation. */
   awaitingToolTitle: string | null;
+  /** Last failed prompt + attachment paths saved for composer restoration. */
+  failedDraft: FailedDraft | null;
   loadStatus: () => Promise<void>;
   loadHistory: () => Promise<void>;
-  send: (text: string, attachments: string[]) => Promise<void>;
+  send: (text: string, attachments: string[]) => Promise<SendOutcome>;
   cancel: () => Promise<void>;
   confirm: (callId: string, approved: boolean) => Promise<void>;
   newConversation: () => Promise<void>;
   clearPlan: () => void;
+  clearFailedDraft: () => void;
 }
 
 let seq = 0;
@@ -126,6 +144,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
   runningTool: null,
   awaitingCount: 0,
   awaitingToolTitle: null,
+  failedDraft: null,
 
   loadStatus: async () => {
     if (!hasTauri()) {
@@ -170,7 +189,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
   },
 
   send: async (text, attachments) => {
-    if (get().activeTurn) return;
+    if (get().activeTurn) return { ok: false, reason: "busy" };
     const area = useArea.getState().pending;
     if (!hasTauri()) {
       if (area) useArea.setState({ pending: null });
@@ -178,6 +197,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
       set((s) => ({
         activeTurn: turnId,
         phase: "thinking",
+        failedDraft: null,
         items: [...s.items, { kind: "user", id: uid(), text, attachments, area }],
       }));
       window.setTimeout(() => {
@@ -199,40 +219,54 @@ export const useAgent = create<AgentStore>((set, get) => ({
           void workspaceIpc.tts.speak(`Выполняю запрос: ${text}. Все исполнительные модули активны.`, { interrupt: true });
         }
       }, 450);
-      return;
+      return { ok: true };
     }
     const optimisticId = uid();
     const turnId = crypto.randomUUID();
     sentTurnIds.add(turnId);
+    turnPrompts.set(turnId, { text, attachments });
     if (area) useArea.setState({ pending: null });
     set((s) => ({
       activeTurn: turnId,
       phase: "thinking",
+      failedDraft: null,
       items: [...s.items, { kind: "user", id: optimisticId, text, attachments, area }],
     }));
     try {
       const res = await invoke<SendResult>("agent_send", { text, attachments, turnId });
+      if (res && res.turnId !== turnId && !finishedTurns.includes(res.turnId)) {
+        turnPrompts.set(res.turnId, { text, attachments });
+      }
       if (res && get().activeTurn === turnId && sentTurnIds.has(turnId) && !finishedTurns.includes(res.turnId)) {
         set({ activeTurn: res.turnId, phase: "thinking" });
       }
+      return { ok: true };
     } catch (e) {
       sentTurnIds.delete(turnId);
+      turnPrompts.delete(turnId);
+      const errText = errorMessage(e);
       if (area && !useArea.getState().pending) {
         useArea.setState({ pending: area });
       }
       set((s) => ({
         ...(s.activeTurn === turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
+        failedDraft: { id: uid(), text, attachments },
         items: [
           ...s.items.filter((it) => it.id !== optimisticId),
-          { kind: "notice", id: uid(), tone: "error", text: errorMessage(e) },
+          { kind: "notice", id: uid(), tone: "error", text: errText, retry: { text, attachments } },
         ],
       }));
+      return { ok: false, reason: "error", error: errText };
     }
   },
 
   cancel: async () => {
     if (!hasTauri()) {
-      set({ activeTurn: null, phase: null });
+      set((s) => ({
+        activeTurn: null,
+        phase: null,
+        planSteps: s.planSteps.map((st) => (st.status === "running" ? { ...st, status: "failed" } : st)),
+      }));
       return;
     }
     try {
@@ -275,15 +309,26 @@ export const useAgent = create<AgentStore>((set, get) => ({
       await invoke("agent_new_conversation");
     }
     flushTextDelta();
-    set({ items: [], planSteps: [], planTurnId: null, runningTool: null, awaitingCount: 0, awaitingToolTitle: null });
+    turnPrompts.clear();
+    set({
+      items: [],
+      planSteps: [],
+      planTurnId: null,
+      runningTool: null,
+      awaitingCount: 0,
+      awaitingToolTitle: null,
+      failedDraft: null,
+    });
   },
 
   clearPlan: () => set({ planSteps: [], planTurnId: null }),
+  clearFailedDraft: () => set({ failedDraft: null }),
 }));
 
 /** Turns the voice pipeline speaks itself (never read aloud a second time). */
 const voiceTurns = new Set<string>();
 const sentTurnIds = new Set<string>();
+const turnPrompts = new Map<string, RetryPayload>();
 /** Unnamed voice phrases waiting for the model's verdict: their words join
  * the chat only once it answers them. */
 const ambientTurns = new Map<string, string>();
@@ -359,6 +404,9 @@ export function applyAgentEvent(ev: AgentEvent) {
       set((s) => {
         // Requests started outside the composer (CLI, voice) still appear in the chat.
         const known = sentTurnIds.delete(ev.turnId);
+        if (!turnPrompts.has(ev.turnId) && ev.userText) {
+          turnPrompts.set(ev.turnId, { text: ev.userText, attachments: [] });
+        }
         return {
           activeTurn: ev.turnId,
           phase: "thinking",
@@ -486,6 +534,8 @@ export function applyAgentEvent(ev: AgentEvent) {
       flushTextDelta();
       const status = ev.status ?? "completed";
       const errText = ev.error ?? null;
+      const retry = turnPrompts.get(ev.turnId);
+      turnPrompts.delete(ev.turnId);
       if (status === "ignored" || ambientTurns.has(ev.turnId)) {
         // Not meant for JARVIS, or over before a word of an answer: as if
         // never heard — no bubble, no notice.
@@ -509,13 +559,17 @@ export function applyAgentEvent(ev: AgentEvent) {
         ...(s.activeTurn === ev.turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
         flash,
         planSteps:
-          s.planTurnId === ev.turnId && status === "completed"
-            ? s.planSteps.map((st) => (st.status === "running" ? { ...st, status: "done" } : st))
+          s.planTurnId === ev.turnId
+            ? status === "completed"
+              ? s.planSteps.map((st) => (st.status === "running" ? { ...st, status: "done" } : st))
+              : status === "failed" || status === "cancelled"
+                ? s.planSteps.map((st) => (st.status === "running" ? { ...st, status: "failed" } : st))
+                : s.planSteps
             : s.planSteps,
         items: [
           ...s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it)),
           ...(status === "failed" && errText
-            ? [{ kind: "notice" as const, id: uid(), tone: "error" as const, text: errText }]
+            ? [{ kind: "notice" as const, id: uid(), tone: "error" as const, text: errText, ...(retry ? { retry } : {}) }]
             : status === "cancelled"
               ? [{ kind: "notice" as const, id: uid(), tone: "info" as const, text: "Остановлено" }]
               : []),

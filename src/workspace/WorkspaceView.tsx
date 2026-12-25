@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../ui/Icon";
-import { useAgent, type ChatItem } from "../store/agent";
+import { useAgent, type ChatItem, type RetryPayload } from "../store/agent";
 import { useArea } from "../store/area";
-import { useIsland } from "../store/island";
+import { useIsland, type DroppedFile } from "../store/island";
 import { usePrefs } from "../store/prefs";
 import {
   ensureWorkspaceFeeds,
@@ -34,12 +34,25 @@ function useSecondsLeft(until: number | null): number {
   return until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0;
 }
 
-function Composer({ visible }: { visible: boolean }) {
+interface ComposerEditRequest {
+  id: number;
+  text: string;
+  attachments: string[];
+}
+
+function toDroppedFile(path: string): DroppedFile {
+  return { path, name: path.split(/[\\/]/).pop() || path };
+}
+
+function Composer({ visible, editRequest }: { visible: boolean; editRequest: ComposerEditRequest | null }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const handlingSubmitRef = useRef(false);
   const active = useAgent((s) => s.activeTurn);
   const send = useAgent((s) => s.send);
   const cancel = useAgent((s) => s.cancel);
+  const failedDraft = useAgent((s) => s.failedDraft);
+  const clearFailedDraft = useAgent((s) => s.clearFailedDraft);
   const attachments = useIsland((s) => s.pendingAttachments);
   const areaVoiceInvited = useIsland((s) => s.areaVoiceInvited);
   const setIsland = useIsland((s) => s.set);
@@ -59,6 +72,28 @@ function Composer({ visible }: { visible: boolean }) {
     };
   }, [visible, pendingArea?.id]);
 
+  useEffect(() => {
+    if (!failedDraft || handlingSubmitRef.current) return;
+    setText((curr) => (curr.length === 0 ? failedDraft.text : curr));
+    if (failedDraft.attachments.length > 0 && useIsland.getState().pendingAttachments.length === 0) {
+      setIsland({ pendingAttachments: failedDraft.attachments.map(toDroppedFile) });
+    }
+    clearFailedDraft();
+    window.requestAnimationFrame(() => ref.current?.focus());
+  }, [failedDraft, clearFailedDraft, setIsland]);
+
+  useEffect(() => {
+    if (!editRequest) return;
+    setText(editRequest.text);
+    setIsland({ pendingAttachments: editRequest.attachments.map(toDroppedFile) });
+    window.requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [editRequest, setIsland]);
+
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -75,19 +110,34 @@ function Composer({ visible }: { visible: boolean }) {
     }
   };
 
-  const submit = () => {
-    const t = text.trim();
+  const submit = async () => {
+    const rawText = text;
+    const t = rawText.trim();
     if ((!t && !pendingArea) || active) return;
+    const submittedAttachments = attachments;
     stopInvitedVoice();
-    void send(t || "Посмотри на выделенную область экрана.", attachments.map((a) => a.path));
     setText("");
     setIsland({ pendingAttachments: [] });
+    handlingSubmitRef.current = true;
+    try {
+      const outcome = await send(t || "Посмотри на выделенную область экрана.", submittedAttachments.map((a) => a.path));
+      if (!outcome.ok && outcome.reason === "error") {
+        clearFailedDraft();
+        setText((curr) => (curr.length === 0 ? rawText : curr));
+        if (submittedAttachments.length > 0 && useIsland.getState().pendingAttachments.length === 0) {
+          setIsland({ pendingAttachments: submittedAttachments });
+        }
+        window.requestAnimationFrame(() => ref.current?.focus());
+      }
+    } finally {
+      handlingSubmitRef.current = false;
+    }
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submit();
+      void submit();
     }
   };
 
@@ -177,10 +227,77 @@ function Composer({ visible }: { visible: boolean }) {
             <Icon name="stop" size={14} />
           </button>
         ) : (
-          <button type="button" className="send-btn" onClick={submit} disabled={!text.trim() && !pendingArea} aria-label="Отправить" title="Отправить (Enter)">
+          <button type="button" className="send-btn" onClick={() => void submit()} disabled={!text.trim() && !pendingArea} aria-label="Отправить" title="Отправить (Enter)">
             <Icon name="send" size={16} />
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function UserMessage({
+  item,
+  editDisabled,
+  onEdit,
+}: {
+  item: Extract<ChatItem, { kind: "user" }>;
+  editDisabled: boolean;
+  onEdit: (text: string, attachments: string[]) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(item.text);
+    } catch {
+      /* ignore in restricted frame */
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div className="msg-user">
+      <div className="bubble">{item.text}</div>
+      {(item.area || item.attachments.length > 0) && (
+        <div className="msg-attachments">
+          {item.area && (
+            <span className="chip chip-area is-sent" title={`Область ${item.area.width}×${item.area.height}`}>
+              <img className="chip-area-thumb" src={item.area.thumbDataUrl} alt="" />
+              <span className="chip-area-text">
+                Область {item.area.width}×{item.area.height}
+              </span>
+            </span>
+          )}
+          {item.attachments.map((p) => (
+            <span key={p} className="chip" title={p}>
+              <Icon name="file" size={12} />
+              {p.split(/[\\/]/).pop()}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="msg-actions msg-user-actions">
+        <button
+          type="button"
+          className={`msg-action-btn${copied ? " is-copied" : ""}`}
+          onClick={() => void handleCopy()}
+          aria-label="Скопировать сообщение"
+        >
+          <WsIcon name={copied ? "check" : "copy"} size={12} />
+          <span>{copied ? "Скопировано" : "Копировать"}</span>
+        </button>
+        <button
+          type="button"
+          className="msg-action-btn"
+          onClick={() => onEdit(item.text, item.attachments)}
+          disabled={editDisabled}
+          aria-label="Редактировать сообщение"
+        >
+          <WsIcon name="edit" size={12} />
+          <span>Изменить</span>
+        </button>
       </div>
     </div>
   );
@@ -190,10 +307,14 @@ const AssistantMessage = memo(function AssistantMessage({
   item,
   speakingId,
   onSpeakStart,
+  onRegenerate,
+  regenerateDisabled,
 }: {
   item: Extract<ChatItem, { kind: "assistant" }>;
   speakingId: string | null;
   onSpeakStart: (id: string, text: string) => void;
+  onRegenerate?: () => void;
+  regenerateDisabled?: boolean;
 }) {
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const ttsText = useWorkspaceTts((s) => (s.speaking ? s.text : ""));
@@ -260,6 +381,19 @@ const AssistantMessage = memo(function AssistantMessage({
             <WsIcon name={copied ? "check" : "copy"} size={12} />
             <span>{copied ? "Скопировано" : "Копировать"}</span>
           </button>
+
+          {onRegenerate && (
+            <button
+              type="button"
+              className="msg-action-btn"
+              onClick={onRegenerate}
+              disabled={regenerateDisabled}
+              aria-label="Повторить ответ"
+            >
+              <WsIcon name="repeat" size={12} />
+              <span>Повторить</span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -370,6 +504,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   const active = useAgent((s) => s.activeTurn);
   const planSteps = useAgent((s) => s.planSteps);
   const waitLeft = useSecondsLeft(useAgent((s) => s.waitUntil));
+  const send = useAgent((s) => s.send);
   const newConversation = useAgent((s) => s.newConversation);
   const set = useIsland((s) => s.set);
 
@@ -379,6 +514,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
 
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [editRequest, setEditRequest] = useState<ComposerEditRequest | null>(null);
+  const editSeq = useRef(0);
 
   const body = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -404,6 +541,21 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   }, []);
 
   const showStarterDeck = shouldShowStarterDeck(items, active);
+
+  const handleEditUserMessage = (text: string, attachments: string[]) => {
+    if (active) return;
+    setEditRequest({ id: ++editSeq.current, text, attachments });
+  };
+
+  const precedingPromptByAssistantId = new Map<string, RetryPayload>();
+  let lastUserPrompt: RetryPayload | null = null;
+  for (const item of items) {
+    if (item.kind === "user") {
+      lastUserPrompt = { text: item.text, attachments: item.attachments };
+    } else if (item.kind === "assistant" && lastUserPrompt) {
+      precedingPromptByAssistantId.set(item.id, lastUserPrompt);
+    }
+  }
 
   const statusText =
     active && waitLeft > 0
@@ -511,44 +663,53 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                 switch (it.kind) {
                   case "user":
                     return (
-                      <div key={it.id} className="msg-user">
-                        <div className="bubble">{it.text}</div>
-                        {(it.area || it.attachments.length > 0) && (
-                          <div className="msg-attachments">
-                            {it.area && (
-                              <span className="chip chip-area is-sent" title={`Область ${it.area.width}×${it.area.height}`}>
-                                <img className="chip-area-thumb" src={it.area.thumbDataUrl} alt="" />
-                                <span className="chip-area-text">
-                                  Область {it.area.width}×{it.area.height}
-                                </span>
-                              </span>
-                            )}
-                            {it.attachments.map((p) => (
-                              <span key={p} className="chip" title={p}>
-                                <Icon name="file" size={12} />
-                                {p.split(/[\\/]/).pop()}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      <UserMessage
+                        key={it.id}
+                        item={it}
+                        editDisabled={!!active}
+                        onEdit={handleEditUserMessage}
+                      />
                     );
-                  case "assistant":
+                  case "assistant": {
+                    const retryPrompt = precedingPromptByAssistantId.get(it.id);
                     return (
                       <AssistantMessage
                         key={it.id}
                         item={it}
                         speakingId={speakingMsgId}
                         onSpeakStart={handleSpeakMessage}
+                        onRegenerate={
+                          retryPrompt
+                            ? () => {
+                                if (!active) void send(retryPrompt.text, retryPrompt.attachments);
+                              }
+                            : undefined
+                        }
+                        regenerateDisabled={!!active}
                       />
                     );
+                  }
                   case "tool":
                     return <ToolRow key={it.id} item={it} />;
                   case "notice":
                     return (
                       <div key={it.id} className={`notice notice-${it.tone}`}>
                         {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}
-                        {it.text}
+                        <span className="notice-text">{it.text}</span>
+                        {it.retry && (
+                          <button
+                            type="button"
+                            className="msg-action-btn notice-retry-btn"
+                            disabled={!!active}
+                            onClick={() => {
+                              if (!active && it.retry) void send(it.retry.text, it.retry.attachments);
+                            }}
+                            aria-label="Повторить запрос"
+                          >
+                            <WsIcon name="repeat" size={12} />
+                            <span>Повторить</span>
+                          </button>
+                        )}
                       </div>
                     );
                 }
@@ -559,7 +720,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
       </div>
 
       <JobsStrip />
-      <Composer visible={visible} />
+      <Composer visible={visible} editRequest={editRequest} />
     </div>
   );
 });

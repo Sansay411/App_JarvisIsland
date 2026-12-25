@@ -928,8 +928,14 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 .msg-assistant:hover .msg-actions,
-.msg-assistant.is-speaking .msg-actions {
+.msg-assistant:focus-within .msg-actions,
+.msg-assistant.is-speaking .msg-actions,
+.msg-user:hover .msg-actions,
+.msg-user:focus-within .msg-actions {
   opacity: 1;
+}
+.msg-user-actions {
+  justify-content: flex-end;
 }
 .msg-action-btn {
   height: 22px;
@@ -948,9 +954,13 @@
     color var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
 }
-.msg-action-btn:hover {
+.msg-action-btn:hover:not(:disabled) {
   background: var(--graphite-3);
   color: var(--text-1);
+}
+.msg-action-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .msg-action-btn.is-active {
   background: rgba(255, 178, 63, 0.14);
@@ -1015,6 +1025,14 @@
   gap: 8px;
   font-size: var(--fs-12);
   color: var(--text-2);
+}
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+.notice-retry-btn {
+  flex: none;
 }
 .notice-error {
   color: #ffb3a9;
