@@ -15,7 +15,25 @@ permissions:
   contents: read
 
 jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify release versions (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/verify-release-version.mjs --tag "${GITHUB_REF_NAME}"
+
+      - name: Verify release versions (manifests only)
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        run: node scripts/verify-release-version.mjs
+
   windows:
+    needs: [verify-version]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,6 +101,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: [verify-version]
     runs-on: macos-latest
     strategy:
       fail-fast: false
