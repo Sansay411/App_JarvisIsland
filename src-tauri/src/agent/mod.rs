@@ -69,6 +69,34 @@ fn retain_offered_calls(calls: &mut Vec<ToolCall>, specs: &[crate::ai::types::To
     calls.retain(|call| offered.contains(call.name.as_str()));
 }
 
+#[derive(Clone, Copy)]
+enum FastTurnKind {
+    Knowledge,
+    SmallTalk,
+}
+
+/// Filters recent conversational text messages for fast turns, keeping at most
+/// six non-empty user/assistant turns in chronological order starting on a user
+/// message.
+fn fast_turn_history_tail(history: &[ChatMessage]) -> Vec<ChatMessage> {
+    let mut tail: Vec<ChatMessage> = history
+        .iter()
+        .rev()
+        .filter(|m| match m.role {
+            Role::User => !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty(),
+            Role::Assistant => m.tool_calls.is_empty() && !m.joined_text().trim().is_empty(),
+            _ => false,
+        })
+        .take(6)
+        .cloned()
+        .collect();
+    tail.reverse();
+    while tail.first().is_some_and(|m| m.role != Role::User) {
+        tail.remove(0);
+    }
+    tail
+}
+
 /// Every assistant tool call followed by a result, as providers expect.
 fn answer_dangling_calls(msgs: Vec<ChatMessage>) -> Vec<ChatMessage> {
     let mut out = Vec::with_capacity(msgs.len());
@@ -1365,7 +1393,7 @@ impl Agent {
                             self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
                             return Ok(false);
                         }
-                        return self.run_smalltalk_turn(turn, conversation_id, client, steps).await;
+                        return self.run_fast_turn(FastTurnKind::SmallTalk, turn, conversation_id, client, steps).await;
                     }
                     fast::Fast::Call(call) => {
                         *steps += 1;
@@ -1412,7 +1440,7 @@ impl Agent {
                     _ => {}
                 }
             } else if !turn.heard.may_be_silent() && fast::is_pure_knowledge_question(&text) {
-                return self.run_knowledge_turn(turn, conversation_id, client, steps).await;
+                return self.run_fast_turn(FastTurnKind::Knowledge, turn, conversation_id, client, steps).await;
             }
         }
         // Backups take over a step when the main model is unavailable; the
@@ -1774,10 +1802,11 @@ impl Agent {
         }
     }
 
-    /// Fast, low-token path for pure knowledge/explanation/translation questions
-    /// (~140 system tokens, zero tool schemas, capped output).
-    async fn run_knowledge_turn(
+    /// Fast, low-token path for pure knowledge questions and small talk
+    /// (zero tool schemas, capped output, backup-model fallback).
+    async fn run_fast_turn(
         &self,
+        kind: FastTurnKind,
         turn: &Turn,
         conversation_id: &str,
         client: &OpenAiCompatible,
@@ -1786,35 +1815,35 @@ impl Agent {
         *steps += 1;
         self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "thinking" });
 
-        let mut tail: Vec<ChatMessage> = {
+        let mut tail = {
             let i = self.inner.lock();
-            i.history
-                .iter()
-                .rev()
-                .filter(|m| match m.role {
-                    Role::User => !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty(),
-                    Role::Assistant => m.tool_calls.is_empty() && !m.joined_text().trim().is_empty(),
-                    _ => false,
-                })
-                .take(6)
-                .cloned()
-                .collect()
+            fast_turn_history_tail(&i.history)
         };
-        tail.reverse();
-        while tail.first().is_some_and(|m| m.role != Role::User) {
-            tail.remove(0);
-        }
-        let memories = {
-            let store = self.state().store.clone();
-            tokio::task::spawn_blocking(move || store.memories().unwrap_or_default())
-                .await
-                .unwrap_or_default()
+        let (system_prompt, max_out, kind_name) = match kind {
+            FastTurnKind::Knowledge => {
+                let memories = {
+                    let store = self.state().store.clone();
+                    tokio::task::spawn_blocking(move || store.memories().unwrap_or_default())
+                        .await
+                        .unwrap_or_default()
+                };
+                let prompt = prompt::knowledge_system_prompt(&turn.settings, &memories, turn.voice);
+                let max_out = if turn.voice { Some(512) } else { Some(1536) };
+                (prompt, max_out, "knowledge")
+            }
+            FastTurnKind::SmallTalk => {
+                if let Some(last) = tail.last_mut().filter(|m| m.role == Role::User) {
+                    let now = chrono::Local::now().format("%H:%M");
+                    last.parts = vec![Part::Text { text: format!("{}\n\n[Время: {now}]", last.joined_text()) }];
+                }
+                let prompt = prompt::smalltalk_system_prompt(&turn.settings, turn.voice);
+                (prompt, Some(220), "smalltalk")
+            }
         };
         let mut messages = Vec::with_capacity(tail.len() + 1);
-        messages.push(ChatMessage::text(Role::System, prompt::knowledge_system_prompt(&turn.settings, &memories, turn.voice)));
+        messages.push(ChatMessage::text(Role::System, system_prompt));
         messages.extend(tail);
 
-        let max_out = if turn.voice { Some(512) } else { Some(1536) };
         let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
         let mut active = client.clone();
         let completion = loop {
@@ -1853,94 +1882,7 @@ impl Agent {
                         backups = Some(list.into_iter());
                     }
                     let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(error) };
-                    tracing::warn!(from = %active.model, to = %next.model, "knowledge model failed, switching to backup: {error}");
-                    self.fallback_notice(&label);
-                    active = next;
-                }
-                Err(error) => return Err(error),
-            }
-        };
-
-        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history).await;
-        Ok(false)
-    }
-
-    /// Ultra-fast, low-token path for greetings/thanks/small talk (~300 tokens,
-    /// zero tool schemas, capped output).
-    async fn run_smalltalk_turn(
-        &self,
-        turn: &Turn,
-        conversation_id: &str,
-        client: &OpenAiCompatible,
-        steps: &mut u32,
-    ) -> AppResult<bool> {
-        *steps += 1;
-        self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "thinking" });
-
-        let mut tail: Vec<ChatMessage> = {
-            let i = self.inner.lock();
-            i.history
-                .iter()
-                .rev()
-                .filter(|m| match m.role {
-                    Role::User => !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty(),
-                    Role::Assistant => m.tool_calls.is_empty() && !m.joined_text().trim().is_empty(),
-                    _ => false,
-                })
-                .take(6)
-                .cloned()
-                .collect()
-        };
-        tail.reverse();
-        while tail.first().is_some_and(|m| m.role != Role::User) {
-            tail.remove(0);
-        }
-        if let Some(last) = tail.last_mut().filter(|m| m.role == Role::User) {
-            let now = chrono::Local::now().format("%H:%M");
-            last.parts = vec![Part::Text { text: format!("{}\n\n[Время: {now}]", last.joined_text()) }];
-        }
-        let mut messages = Vec::with_capacity(tail.len() + 1);
-        messages.push(ChatMessage::text(Role::System, prompt::smalltalk_system_prompt(&turn.settings, turn.voice)));
-        messages.extend(tail);
-
-        let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
-        let mut active = client.clone();
-        let completion = loop {
-            let turn_id = turn.id.clone();
-            let app = self.app.clone();
-            let deltas = turn.deltas.clone();
-            let mut produced = false;
-            let result = active.complete(&messages, &[], &turn.cancel, Some(220), |d| match d {
-                StreamDelta::Text(t) => {
-                    if t.is_empty() {
-                        return;
-                    }
-                    produced = true;
-                    if let Some(tx) = &deltas {
-                        let _ = tx.send(t.clone());
-                    }
-                    let _ = app.emit(EVT_AGENT, AgentEvent::TextDelta { turn_id: turn_id.clone(), text: t });
-                }
-                StreamDelta::Waiting(seconds) => {
-                    let _ = app.emit(EVT_AGENT, AgentEvent::Waiting { turn_id: turn_id.clone(), seconds });
-                }
-                StreamDelta::ToolCallStarted { .. } => {}
-            })
-            .await;
-            match result {
-                Ok(completion) => break completion,
-                Err(error) if !produced && !turn.cancel.is_cancelled() && ai::can_fallback(&turn.settings, &active, &error) => {
-                    if backups.is_none() {
-                        let settings = turn.settings.clone();
-                        let store = self.state().store.clone();
-                        let primary = client.clone();
-                        let list = tokio::task::spawn_blocking(move || ai::fallback_clients(&settings, &store, &primary))
-                            .await
-                            .unwrap_or_default();
-                        backups = Some(list.into_iter());
-                    }
-                    let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(error) };
-                    tracing::warn!(from = %active.model, to = %next.model, "smalltalk model failed, switching to backup: {error}");
+                    tracing::warn!(from = %active.model, to = %next.model, "{kind_name} model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
                     active = next;
                 }
@@ -3005,5 +2947,43 @@ mod tests {
         });
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fast_turn_history_tail_filters_caps_and_trims_leading_non_user() {
+        let mut with_call = ChatMessage::text(Role::Assistant, "calling");
+        with_call.tool_calls.push(ToolCall { id: "c1".into(), name: "web_search".into(), arguments: "{}".into(), extra: None });
+        let history = vec![
+            ChatMessage::text(Role::User, "old"),
+            ChatMessage::text(Role::Assistant, "a0"),
+            ChatMessage::text(Role::User, "[tool-image] screenshot"),
+            ChatMessage::text(Role::User, "   "),
+            ChatMessage::text(Role::Assistant, "  "),
+            with_call,
+            ChatMessage::tool_result("c1", r#"{"ok":true}"#),
+            ChatMessage::text(Role::System, "sys"),
+            ChatMessage::text(Role::User, "u1"),
+            ChatMessage::text(Role::Assistant, "a1"),
+            ChatMessage::text(Role::User, "u2"),
+            ChatMessage::text(Role::Assistant, "a2"),
+            ChatMessage::text(Role::User, "u3"),
+        ];
+        let texts: Vec<String> = super::fast_turn_history_tail(&history).into_iter().map(|m| m.joined_text()).collect();
+        // Last 6 eligible are [a0, u1, a1, u2, a2, u3]; leading assistant a0 is trimmed.
+        assert_eq!(texts, ["u1", "a1", "u2", "a2", "u3"]);
+        // Six eligible messages starting with a user message are all kept.
+        let six = vec![
+            ChatMessage::text(Role::User, "u0"),
+            ChatMessage::text(Role::User, "u1"),
+            ChatMessage::text(Role::Assistant, "a1"),
+            ChatMessage::text(Role::User, "u2"),
+            ChatMessage::text(Role::Assistant, "a2"),
+            ChatMessage::text(Role::User, "u3"),
+            ChatMessage::text(Role::Assistant, "a3"),
+        ];
+        let six_texts: Vec<String> = super::fast_turn_history_tail(&six).into_iter().map(|m| m.joined_text()).collect();
+        assert_eq!(six_texts, ["u1", "a1", "u2", "a2", "u3", "a3"]);
+        // Only assistant messages trim to empty.
+        assert!(super::fast_turn_history_tail(&[ChatMessage::text(Role::Assistant, "only")]).is_empty());
     }
 }
