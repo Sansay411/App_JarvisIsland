@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../ui/Icon";
 import { useAgent, type ChatItem } from "../store/agent";
 import { CardView } from "../overlay/cards/CardView";
@@ -44,6 +44,15 @@ function StatusGlyph({ status, hasDetails, open }: { status: ToolItem["status"];
 export function ToolRow({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);
   const confirm = useAgent((s) => s.confirm);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const isAwaitingHigh = item.status === "awaiting" && item.risk === "high";
+
+  useEffect(() => {
+    if (isAwaitingHigh) {
+      cardRef.current?.focus();
+    }
+  }, [isAwaitingHigh, item.id]);
+
   const inlineCard = useMemo(() => {
     if (item.status !== "ok") return null;
     if (item.tool !== "explain_card" && item.card === undefined) return null;
@@ -53,7 +62,13 @@ export function ToolRow({ item }: { item: ToolItem }) {
   if (item.status === "awaiting") {
     const isHigh = item.risk === "high";
     return (
-      <div className={`confirm-card risk-${item.risk ?? "moderate"}`} role="group" aria-label="Нужно подтверждение">
+      <div
+        ref={isHigh ? cardRef : undefined}
+        tabIndex={isHigh ? -1 : undefined}
+        className={`confirm-card risk-${item.risk ?? "moderate"}`}
+        role="group"
+        aria-label="Нужно подтверждение"
+      >
         <div className="confirm-head">
           <span className="confirm-head-left">
             <Icon name={iconFor(item.tool)} size={15} />
@@ -69,7 +84,12 @@ export function ToolRow({ item }: { item: ToolItem }) {
           <button type="button" className="btn btn-quiet" onClick={() => void confirm(item.id, false)}>
             Отклонить
           </button>
-          <button type="button" className="btn btn-solid confirm-allow-btn" onClick={() => void confirm(item.id, true)} autoFocus>
+          <button
+            type="button"
+            className="btn btn-solid confirm-allow-btn"
+            onClick={() => void confirm(item.id, true)}
+            autoFocus={!isHigh}
+          >
             <WsIcon name="check" size={13} />
             <span>Разрешить</span>
           </button>

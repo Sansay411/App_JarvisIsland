@@ -13,10 +13,11 @@ import type { ModelSectionQaMock } from "./settings/ModelSection";
 import { Eyes } from "./island/Eyes";
 import { BROW_H, bottomRadius, notchPath } from "./island/geometry";
 import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
+import { useIsland } from "./store/island";
 import { usePrefs } from "./store/prefs";
 import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
 
-type QaScene = "workspace-active" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene = "workspace-active" | "workspace-resilience" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
@@ -129,11 +130,54 @@ const CONFIRM_ITEM: ChatItem = {
   details: "Remove-Item -Recurse -Force .\\target\\debug\\incremental",
 };
 
+const FAILED_PLAN: PlanStep[] = [
+  { id: "f1", title: "Чтение конфигурации проекта", status: "done" },
+  { id: "f2", title: "Проверка статуса сборки и тестов", status: "failed" },
+  { id: "f3", title: "Обновление отчёта в workspace", status: "pending" },
+];
+
+const RESILIENCE_ITEMS: ChatItem[] = [
+  {
+    kind: "assistant",
+    id: "a-res-1",
+    turnId: "turn-res-1",
+    text: "## Итоги проверки\nКонфигурация прочитана без предупреждений, однако этап валидации завершился с ошибкой тайм-аута. Подробная трассировка доступна в разделе [Журнал сборки](https://example.com/build-log).",
+    streaming: false,
+  },
+  {
+    kind: "user",
+    id: "u-res-1",
+    text: "Повтори проверку только для модуля авторизации и покажи diff.",
+    attachments: [],
+  },
+  {
+    kind: "notice",
+    id: "n-res-1",
+    tone: "error",
+    text: "Не удалось отправить запрос: проверьте API-ключ",
+    retry: { text: "Проверь статус сборки и обнови отчёт", attachments: ["/tmp/report.pdf"] },
+    providerError: true,
+  },
+];
+
+const HIGH_RISK_CONFIRM_ITEM: ChatItem = {
+  kind: "tool",
+  id: "t-confirm-high",
+  turnId: "turn-qa-1",
+  tool: "shell",
+  title: "Удаление каталога сборок (target/debug)",
+  status: "awaiting",
+  args: null,
+  risk: "high",
+  details: "Remove-Item -Recurse -Force .\\target\\debug",
+};
+
 function seedActiveWorkspace(withConfirm = false) {
   usePrefs.setState({
     fullControl: true,
     autoSpeakReplies: true,
   });
+  useIsland.setState({ pendingAttachments: [] });
   useAgent.setState({
     status: { configured: true, provider: "DashScope", model: "qwen3.8-max", problem: null },
     activeTurn: null,
@@ -144,6 +188,24 @@ function seedActiveWorkspace(withConfirm = false) {
     awaitingCount: withConfirm ? 1 : 0,
     awaitingToolTitle: withConfirm && CONFIRM_ITEM.kind === "tool" ? CONFIRM_ITEM.title : null,
     items: withConfirm ? [...SAMPLE_ITEMS, CONFIRM_ITEM] : SAMPLE_ITEMS,
+  });
+}
+
+function seedResilienceWorkspace(withConfirm = false) {
+  usePrefs.setState({
+    fullControl: false,
+    autoSpeakReplies: true,
+  });
+  useIsland.setState({
+    pendingAttachments: [{ path: "/tmp/report.pdf", name: "report.pdf" }],
+  });
+  useAgent.setState({
+    status: { configured: true, provider: "DashScope", model: "qwen3.8-max", problem: null },
+    activeTurn: null,
+    phase: null,
+    planTurnId: "turn-res-1",
+    planSteps: FAILED_PLAN,
+    items: withConfirm ? [...RESILIENCE_ITEMS, HIGH_RISK_CONFIRM_ITEM] : RESILIENCE_ITEMS,
   });
 }
 
@@ -263,6 +325,7 @@ function getInitialScene(): QaScene {
   const p = new URLSearchParams(window.location.search).get("scene");
   if (
     p === "workspace-empty" ||
+    p === "workspace-resilience" ||
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
@@ -285,25 +348,31 @@ function QaWorkspaceApp() {
     void ensureWorkspaceFeeds();
     const initial = getInitialScene();
     if (initial === "workspace-empty") seedEmptyWorkspace();
+    else if (initial === "workspace-resilience") seedResilienceWorkspace(false);
     else seedActiveWorkspace(false);
   }, []);
 
   const selectScene = (next: QaScene) => {
     setScene(next);
     if (next === "workspace-active") seedActiveWorkspace(withConfirm);
+    if (next === "workspace-resilience") seedResilienceWorkspace(withConfirm);
     if (next === "workspace-empty") seedEmptyWorkspace();
   };
 
   const toggleConfirm = () => {
     const next = !withConfirm;
     setWithConfirm(next);
-    setScene("workspace-active");
-    seedActiveWorkspace(next);
+    if (scene === "workspace-resilience") {
+      seedResilienceWorkspace(next);
+    } else {
+      setScene("workspace-active");
+      seedActiveWorkspace(next);
+    }
   };
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
-      {scene === "workspace-active" || scene === "workspace-empty" ? (
+      {scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty" ? (
         <IslandWorkspaceFrame />
       ) : scene === "settings-voice" ? (
         <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />
@@ -350,6 +419,7 @@ function QaWorkspaceApp() {
         {(
           [
             ["workspace-active", "1 · Чат + План + TTS"],
+            ["workspace-resilience", "1b · Ошибки и полировка"],
             ["workspace-empty", "2 · Пустой чат + Сценарии"],
             ["settings-voice", "3 · Голос"],
             ["settings-behaviour", "4 · Настройки: Автопилот"],
@@ -381,7 +451,7 @@ function QaWorkspaceApp() {
           );
         })}
 
-        {(scene === "workspace-active" || scene === "workspace-empty") && (
+        {(scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty") && (
           <button
             type="button"
             onClick={toggleConfirm}

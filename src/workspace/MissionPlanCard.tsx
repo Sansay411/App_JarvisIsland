@@ -7,6 +7,7 @@ import { WsIcon } from "./WorkspaceIcons";
 
 export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
   const storeSteps = useAgent((s) => s.planSteps);
+  const activeTurn = useAgent((s) => s.activeTurn);
   const clearPlan = useAgent((s) => s.clearPlan);
   const steps = propSteps ?? storeSteps;
   const [collapsed, setCollapsed] = useState(false);
