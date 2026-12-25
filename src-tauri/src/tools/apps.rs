@@ -191,40 +191,176 @@ fn window_risk(a: &Value) -> Risk {
     }
 }
 
-const RUNNABLE: &[&str] = &[
-    "exe", "bat", "cmd", "ps1", "vbs", "js", "msi", "lnk", "scr", "com", "reg", "jar", "appx", "msix",
-    "app", "command", "sh", "pkg", "dmg", "scpt", "workflow",
+const SAFE_DOCUMENT_EXTS: &[&str] = &[
+    "txt", "md", "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg",
+    "mp3", "wav", "mp4", "mov", "csv", "json", "docx", "xlsx", "pptx",
 ];
 
-fn has_runnable_extension(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    RUNNABLE.contains(&ext.as_str())
-}
+const BUNDLE_EXTS: &[&str] = &[
+    "app", "workflow", "action", "pkg", "bundle", "prefpane", "saver", "command",
+];
 
 pub(crate) fn is_executable_path(path: &Path) -> bool {
-    has_runnable_extension(path)
-        || std::fs::canonicalize(path).ok().is_some_and(|canon| has_runnable_extension(&canon))
+    target_kind(&path.to_string_lossy()) == "program"
+}
+
+fn is_windows_drive_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn is_unc_path(s: &str) -> bool {
+    s.starts_with("\\\\") || s.starts_with("//")
+}
+
+fn has_uri_scheme(trimmed: &str) -> bool {
+    let lower = trimmed.to_ascii_lowercase();
+    lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("ms-settings:")
+        || lower.starts_with("file:")
+        || lower.contains("://")
+        || (lower.contains(':') && !is_windows_drive_path(&lower))
+}
+
+/// Normalize a local filesystem target by trimming whitespace, stripping
+/// trailing path separators (while preserving root paths), and stripping
+/// trailing dots and spaces from the final path component.
+fn normalize_local_path(target: &str) -> String {
+    let trimmed = target.trim();
+    if trimmed.is_empty() || trimmed == "/" {
+        return trimmed.to_string();
+    }
+    if is_windows_drive_path(trimmed) && trimmed[2..].bytes().all(|b| b == b'/' || b == b'\\') {
+        return if trimmed.len() > 2 {
+            trimmed[..3].to_string()
+        } else {
+            trimmed.to_string()
+        };
+    }
+
+    let without_seps = trimmed.trim_end_matches(['/', '\\']);
+    if without_seps.is_empty() {
+        return "/".to_string();
+    }
+
+    let (prefix, last) = match without_seps.rfind(['/', '\\']) {
+        Some(idx) => (&without_seps[..=idx], &without_seps[idx + 1..]),
+        None => ("", without_seps),
+    };
+
+    if last == "." || last == ".." {
+        return without_seps.to_string();
+    }
+
+    let cleaned_last = last.trim_end_matches(['.', ' ']);
+    if cleaned_last.is_empty() {
+        // Keep components made solely of dots/spaces intact so `dir/...` never
+        // collapses into `dir/` and misclassifies as a folder.
+        return without_seps.to_string();
+    }
+
+    format!("{prefix}{cleaned_last}")
+}
+
+/// Normalize any `open_target` input so classification and `shell_open`
+/// operate on the exact same target string.
+fn normalize_target(target: &str) -> String {
+    let trimmed = target.trim();
+    if trimmed.is_empty() || is_unc_path(trimmed) || has_uri_scheme(trimmed) {
+        return trimmed.to_string();
+    }
+    normalize_local_path(trimmed)
+}
+
+/// Extract the lowercase ASCII extension from the final path component,
+/// recognizing both `/` and `\` as path separators on all platforms.
+fn path_extension(path: &str) -> String {
+    let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match last.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => ext.to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// Strip Windows verbatim drive prefix (`\\?\C:\...`) from `fs::canonicalize`
+/// output while preserving verbatim UNC paths (`\\?\UNC\...`) so they stay
+/// classified as UNC.
+fn strip_verbatim_drive_prefix(path: &str) -> &str {
+    if let Some(rest) = path.strip_prefix("\\\\?\\") {
+        if is_windows_drive_path(rest) {
+            return rest;
+        }
+    }
+    path
 }
 
 pub(crate) fn target_kind(target: &str) -> &'static str {
     let trimmed = target.trim();
-    let t = trimmed.to_lowercase();
-    if t.starts_with("http://") || t.starts_with("https://") {
-        "url"
-    } else if t.starts_with("ms-settings:") {
-        "settings"
-    } else if t.contains("://") || (t.contains(':') && !(t.len() > 2 && t.as_bytes()[1] == b':')) {
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return "url";
+    }
+    if lower.starts_with("ms-settings:") {
+        return "settings";
+    }
+    if lower.starts_with("file:") || is_unc_path(trimmed) {
+        return "program";
+    }
+    if lower.contains("://") || (lower.contains(':') && !is_windows_drive_path(&lower)) {
         // Any other scheme (mailto:, steam:, custom protocol handlers).
-        "uri"
-    } else {
-        let path = Path::new(trimmed);
-        if is_executable_path(path) {
-            "program"
-        } else if path.is_dir() {
-            "folder"
-        } else {
-            "file"
+        return "uri";
+    }
+
+    let normalized = normalize_local_path(trimmed);
+    if normalized.is_empty() {
+        return "program";
+    }
+    // Reject embedded colons after a Windows drive letter (e.g. NTFS ADS `file.exe:fake.pdf`).
+    let after_drive = if is_windows_drive_path(&normalized) { &normalized[2..] } else { &normalized };
+    if after_drive.contains(':') {
+        return "program";
+    }
+
+    let ext = path_extension(&normalized);
+    if BUNDLE_EXTS.contains(&ext.as_str()) {
+        return "program";
+    }
+
+    let path = Path::new(&normalized);
+    let is_symlink = std::fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    if is_symlink {
+        let Ok(canon) = std::fs::canonicalize(path) else {
+            return "program";
+        };
+        let canon_raw = canon.to_string_lossy();
+        let canon_str = strip_verbatim_drive_prefix(&canon_raw);
+        if is_unc_path(canon_str) {
+            return "program";
         }
+        let canon_norm = normalize_local_path(canon_str);
+        let canon_ext = path_extension(&canon_norm);
+        if BUNDLE_EXTS.contains(&canon_ext.as_str()) {
+            return "program";
+        }
+        if canon.is_dir() {
+            return "folder";
+        }
+        return if SAFE_DOCUMENT_EXTS.contains(&ext.as_str()) && SAFE_DOCUMENT_EXTS.contains(&canon_ext.as_str()) {
+            "file"
+        } else {
+            "program"
+        };
+    }
+
+    if path.is_dir() {
+        "folder"
+    } else if SAFE_DOCUMENT_EXTS.contains(&ext.as_str()) {
+        "file"
+    } else {
+        "program"
     }
 }
 
@@ -237,11 +373,12 @@ fn open_risk(a: &Value) -> Risk {
 }
 
 async fn open_target(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
-    let target = str_arg(&args, "target").trim().to_string();
+    let raw_target = str_arg(&args, "target").trim();
     let background = args.get("background").and_then(Value::as_bool).unwrap_or(false);
-    if target.is_empty() {
+    if raw_target.is_empty() {
         return Err(AppError::invalid("Пустая цель"));
     }
+    let target = normalize_target(raw_target);
     let kind = target_kind(&target);
     if (kind == "file" || kind == "folder") && !Path::new(&target).exists() {
         return Ok(ToolOutput::fail(format!("Путь не существует: {target}"), json!({ "exists": false })));
@@ -405,5 +542,122 @@ mod tests {
         assert_eq!(open_risk(&json!({"target": link})), Risk::High);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn blocks_scripts_shortcuts_and_unknown_extensions() {
+        for target in [
+            "C:\\tools\\dropper.hta",
+            "C:\\tools\\script.wsf",
+            "C:\\tools\\payload.vbe",
+            "C:\\Users\\a\\Desktop\\site.url",
+            "C:\\tools\\run.py",
+            "C:\\Users\\a\\Desktop\\app.lnk",
+            "/tmp/run.command",
+            "/tmp/install.pkg",
+            "/tmp/automator.workflow",
+            "/tmp/no_extension_binary",
+            "C:\\tools\\.pdf",
+            "C:\\tools\\evil.exe:fake.pdf",
+        ] {
+            assert_eq!(target_kind(target), "program", "expected program for {target}");
+            assert_eq!(open_risk(&json!({"target": target})), Risk::High, "expected Risk::High for {target}");
+        }
+    }
+
+    #[test]
+    fn normalizes_trailing_dots_spaces_and_separators() {
+        assert_eq!(normalize_target("  C:\\tools\\setup.exe.  "), "C:\\tools\\setup.exe");
+        assert_eq!(normalize_target("C:\\tools\\setup.exe ."), "C:\\tools\\setup.exe");
+        assert_eq!(normalize_target("C:\\tools\\setup.exe. \\"), "C:\\tools\\setup.exe");
+        assert_eq!(normalize_target("C:\\docs\\report.pdf . "), "C:\\docs\\report.pdf");
+        assert_eq!(normalize_target("https://github.com/org/repo/"), "https://github.com/org/repo/");
+
+        for target in ["setup.exe.", "setup.exe .", "C:\\tools\\setup.exe.", "C:\\tools\\setup.exe . "] {
+            assert_eq!(target_kind(target), "program", "expected program for {target}");
+            assert_eq!(open_risk(&json!({"target": target})), Risk::High, "expected Risk::High for {target}");
+        }
+    }
+
+    #[test]
+    fn classifies_unc_paths_and_file_uris_as_high_risk() {
+        for target in [
+            "\\\\server\\share\\doc.pdf",
+            "//server/share/doc.pdf",
+            "file:///C:/tools/setup.exe",
+            "FILE:///tmp/report.pdf",
+        ] {
+            assert_eq!(target_kind(target), "program", "expected program for {target}");
+            assert_eq!(open_risk(&json!({"target": target})), Risk::High, "expected Risk::High for {target}");
+        }
+    }
+
+    #[test]
+    fn allows_safe_documents_and_plain_folders() {
+        for target in [
+            "C:\\docs\\report.pdf",
+            "C:\\docs\\notes.txt",
+            "/tmp/readme.md",
+            "/tmp/photo.PNG",
+            "C:\\docs\\sheet.xlsx",
+            "C:\\docs\\slides.pptx",
+            "C:\\docs\\report.pdf .",
+        ] {
+            assert_eq!(target_kind(target), "file", "expected file for {target}");
+            assert_eq!(open_risk(&json!({"target": target})), Risk::Low, "expected Risk::Low for {target}");
+        }
+
+        let base = std::env::temp_dir().join(format!("jarvis_open_target_dirs_{}", std::process::id()));
+        let plain_dir = base.join("plain_folder");
+        let app_bundle = base.join("Calculator.app");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&plain_dir).unwrap();
+        std::fs::create_dir_all(&app_bundle).unwrap();
+
+        let plain_str = plain_dir.to_string_lossy().to_string();
+        let app_str = app_bundle.to_string_lossy().to_string();
+        assert_eq!(target_kind(&plain_str), "folder");
+        assert_eq!(open_risk(&json!({"target": plain_str})), Risk::Low);
+        assert_eq!(target_kind(&app_str), "program");
+        assert_eq!(open_risk(&json!({"target": app_str})), Risk::High);
+        assert_eq!(target_kind("/Applications/Calculator.app"), "program");
+        assert_eq!(target_kind("/Applications/Calculator.app/"), "program");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn classifies_symlinks_by_canonical_target() {
+        use std::os::unix::fs::symlink;
+
+        let base = std::env::temp_dir().join(format!("jarvis_open_target_links_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let safe_doc = base.join("real.pdf");
+        let script = base.join("evil.sh");
+        let app_bundle = base.join("Fake.app");
+        let plain_dir = base.join("real_dir");
+        std::fs::write(&safe_doc, b"%PDF-1.4").unwrap();
+        std::fs::write(&script, b"#!/bin/sh\n").unwrap();
+        std::fs::create_dir_all(&app_bundle).unwrap();
+        std::fs::create_dir_all(&plain_dir).unwrap();
+
+        let link_to_safe = base.join("alias.pdf");
+        let link_to_script = base.join("disguised.pdf");
+        let link_to_app = base.join("disguised_dir");
+        let link_to_dir = base.join("alias_dir");
+        symlink(&safe_doc, &link_to_safe).unwrap();
+        symlink(&script, &link_to_script).unwrap();
+        symlink(&app_bundle, &link_to_app).unwrap();
+        symlink(&plain_dir, &link_to_dir).unwrap();
+
+        assert_eq!(target_kind(&link_to_safe.to_string_lossy()), "file");
+        assert_eq!(target_kind(&link_to_script.to_string_lossy()), "program");
+        assert_eq!(target_kind(&link_to_app.to_string_lossy()), "program");
+        assert_eq!(target_kind(&link_to_dir.to_string_lossy()), "folder");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
