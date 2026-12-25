@@ -43,7 +43,12 @@ fn skills_store(ctx: &ToolCtx) -> Arc<SkillStore> {
 
 fn install_risk(args: &Value) -> Risk {
     if args.get("preview_only").and_then(Value::as_bool).unwrap_or(false) {
-        Risk::Low
+        let url = args.get("url").and_then(Value::as_str).unwrap_or("");
+        if crate::skills::fetch::is_trusted_github_url(url) {
+            Risk::Low
+        } else {
+            Risk::Moderate
+        }
     } else {
         Risk::High
     }
@@ -283,4 +288,75 @@ pub fn tools() -> Vec<Tool> {
             handler: handler(skill_install),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_risk_elevates_untrusted_preview_hosts() {
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://github.com/acme/tools/blob/main/SKILL.md",
+                "preview_only": true
+            })),
+            Risk::Low
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://raw.githubusercontent.com/acme/tools/main/SKILL.md",
+                "preview_only": true
+            })),
+            Risk::Low
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://gist.github.com/acme/123456",
+                "preview_only": true
+            })),
+            Risk::Low
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://gist.githubusercontent.com/acme/123456/raw",
+                "preview_only": true
+            })),
+            Risk::Low
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://example.com/SKILL.md",
+                "preview_only": true
+            })),
+            Risk::Moderate
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "http://github.com/acme/tools/blob/main/SKILL.md",
+                "preview_only": true
+            })),
+            Risk::Moderate
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://github.com.evil.example/SKILL.md",
+                "preview_only": true
+            })),
+            Risk::Moderate
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://github.com/acme/tools/blob/main/SKILL.md",
+                "preview_only": false
+            })),
+            Risk::High
+        );
+        assert_eq!(
+            install_risk(&json!({
+                "url": "https://example.com/SKILL.md"
+            })),
+            Risk::High
+        );
+    }
 }

@@ -2051,29 +2051,45 @@ impl Agent {
             }
         }
         if call.name == "skill_install" {
-            let url = args.get("url").and_then(Value::as_str).unwrap_or("");
-            let preview = self
-                .app
-                .state::<Arc<crate::skills::SkillStore>>()
-                .preview_install(url, &turn.cancel)
-                .await?;
-            title = format!("Установить навык: {}", preview.name);
-            let overwrite = if preview.exists {
-                "\nВнимание: навык с таким именем уже существует и будет обновлён."
+            let url = args.get("url").and_then(Value::as_str).unwrap_or("").trim();
+            let preview_only = args.get("preview_only").and_then(Value::as_bool).unwrap_or(false);
+            if !preview_only && crate::skills::fetch::is_trusted_github_url(url) {
+                let preview = self
+                    .app
+                    .state::<Arc<crate::skills::SkillStore>>()
+                    .preview_install(url, &turn.cancel)
+                    .await?;
+                title = format!("Установить навык: {}", preview.name);
+                let overwrite = if preview.exists {
+                    "\nВнимание: навык с таким именем уже существует и будет обновлён."
+                } else {
+                    ""
+                };
+                let body_excerpt = truncate_chars(&preview.body, 900);
+                details = format!(
+                    "Навык: {} ({})\nОписание: {}\nИсточник: {}\nРазмер: {} байт{}\nТолько текстовая инструкция — новых прав не даёт.\n\n{}",
+                    preview.name,
+                    preview.slug,
+                    preview.description,
+                    preview.raw_url,
+                    preview.size_bytes,
+                    overwrite,
+                    body_excerpt
+                );
             } else {
-                ""
-            };
-            let body_excerpt = truncate_chars(&preview.body, 900);
-            details = format!(
-                "Навык: {} ({})\nОписание: {}\nИсточник: {}\nРазмер: {} байт{}\nТолько текстовая инструкция — новых прав не даёт.\n\n{}",
-                preview.name,
-                preview.slug,
-                preview.description,
-                preview.raw_url,
-                preview.size_bytes,
-                overwrite,
-                body_excerpt
-            );
+                // Validate URL syntax before prompting; do not issue network requests to
+                // untrusted hosts before the user explicitly confirms the target URL.
+                let validated = crate::skills::fetch::validate_public_url(url)?;
+                title = if preview_only {
+                    "Предпросмотр навыка по ссылке".into()
+                } else {
+                    "Установить навык по ссылке".into()
+                };
+                details = format!(
+                    "Источник: {}\nВнешний домен не из списка GitHub — файл будет загружен только после подтверждения.\nТолько текстовая инструкция — новых прав не даёт.",
+                    validated
+                );
+            }
         }
         if call.name == "skill_delete" {
             let name = args.get("name").and_then(Value::as_str).unwrap_or("").trim();
