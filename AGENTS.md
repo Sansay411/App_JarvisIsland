@@ -36,9 +36,10 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
 
 ## Gotchas
 
-* Line endings are mixed in the repo (`git ls-files --eol`): some files are CRLF
-  in the index (e.g. `platform/media.rs`, `SettingsApp.tsx`), most are LF. Keep
-  each file's own style — a Python text-mode write on Windows turns LF into CRLF.
+* Line endings are enforced as LF by `.gitattributes`, `.editorconfig`, and CI
+  (except `*.bat`, `*.cmd`, and `*.ps1`, which use CRLF). Check locally with
+  `git ls-files --eol | grep 'i/crlf'` (should return nothing outside Windows
+  scripts).
 * On 2026-11-21 files had gone missing inside `node_modules` and in
   `src-tauri/target/debug/build/*/out`. Symptoms: Vite «Cannot find module
   './lib/source-map-consumer'», `tsc` errors about `MotionStyle`, cargo
@@ -53,8 +54,6 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   still pointed at the old path, so a crate that had to rebuild (after a
   `windows` feature change) failed with «could not find native static library
   `WebView2LoaderStatic`». Fix: `cargo clean -p <crate>` (and `--release`).
-* Files written by the editor tool come out CRLF; most of the repo is LF
-  (`sed -i 's/\r$//' file` before committing a new file).
 
 ## Planner, mentor, Telegram
 
