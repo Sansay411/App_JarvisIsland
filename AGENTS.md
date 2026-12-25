@@ -3,11 +3,15 @@
 ## Verify a change
 
 ```bash
-cd src-tauri && cargo test --lib      # Rust unit tests (voice gate, media grammar, agent, store…)
-cd src-tauri && cargo check           # the app itself, no warnings expected
-npx tsc --noEmit                      # TypeScript
-npx vitest run                        # frontend unit tests
-npx vite build                        # production frontend bundle (dist/ is git-ignored)
+cd src-tauri && cargo test --lib                  # Rust unit tests (voice gate, media grammar, agent, store…)
+cd src-tauri && cargo check                       # the app itself, no warnings expected
+npx tsc --noEmit                                  # TypeScript
+npx vitest run                                    # frontend unit tests
+npx vite build                                    # production frontend bundle (dist/ is git-ignored)
+cd cloud && npm ci && npm run typecheck           # Jarvis Cloud Worker types
+cd site && npm ci && npm run typecheck            # Landing Worker types
+cargo check --manifest-path installer/Cargo.toml  # Windows installer (Windows only)
+cargo test --manifest-path installer/Cargo.toml   # Windows installer unit tests (Windows only)
 ```
 
 Visual QA without the native app: `npx vite --port 1420`, then open
@@ -166,7 +170,9 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   `jarvis-site`): `/download/{windows,mac-arm,mac-intel,portable}` redirect to
   the newest GitHub release asset and count downloads per day in D1;
   `/api/waitlist` stores Pro e-mails. `cd site && npm ci && npx wrangler dev`
-  (local D1: `npx wrangler d1 migrations apply jarvis-site --local`).
+  (local D1: `npx wrangler d1 migrations apply jarvis-site --local`);
+  `cd site && npm ci && npm run typecheck` checks the Worker types (and
+  refreshes `site/worker-configuration.d.ts`).
   Before the first deploy: `npx wrangler d1 create jarvis-site`, put the id
   into `site/wrangler.jsonc`, apply migrations with `--remote`.
 * Prices and the Paddle client token / price ids live in

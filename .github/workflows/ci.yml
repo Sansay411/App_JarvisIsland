@@ -40,16 +40,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        if: runner.os != 'Windows'
+        with:
+          workspaces: src-tauri
+
+      - uses: Swatinem/rust-cache@v2
         if: runner.os == 'Windows'
         with:
           workspaces: |
             src-tauri
             installer
-
-      - uses: Swatinem/rust-cache@v2
-        if: runner.os != 'Windows'
-        with:
-          workspaces: src-tauri
 
       - name: Drop sherpa-onnx build output whose libraries the cache pruned
         shell: bash
@@ -73,3 +73,37 @@ jobs:
       - name: Check the Windows setup window
         if: runner.os == 'Windows'
         run: cargo check --manifest-path installer/Cargo.toml
+
+      - name: Test the Windows installer
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path installer/Cargo.toml
+
+  workers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            cloud/package-lock.json
+            site/package-lock.json
+
+      - name: Install cloud Worker dependencies
+        run: npm ci
+        working-directory: cloud
+
+      # `npm run typecheck` runs `wrangler types && tsc --noEmit` in this ephemeral CI workspace.
+      - name: Typecheck cloud Worker
+        run: npm run typecheck
+        working-directory: cloud
+
+      - name: Install site Worker dependencies
+        run: npm ci
+        working-directory: site
+
+      - name: Typecheck site Worker
+        run: npm run typecheck
+        working-directory: site
