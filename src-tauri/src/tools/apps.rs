@@ -191,10 +191,24 @@ fn window_risk(a: &Value) -> Risk {
     }
 }
 
-const RUNNABLE: &[&str] = &["exe", "bat", "cmd", "ps1", "vbs", "js", "msi", "lnk", "scr", "com", "reg", "jar", "appx", "msix"];
+const RUNNABLE: &[&str] = &[
+    "exe", "bat", "cmd", "ps1", "vbs", "js", "msi", "lnk", "scr", "com", "reg", "jar", "appx", "msix",
+    "app", "command", "sh", "pkg", "dmg", "scpt", "workflow",
+];
 
-fn target_kind(target: &str) -> &'static str {
-    let t = target.trim().to_lowercase();
+fn has_runnable_extension(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    RUNNABLE.contains(&ext.as_str())
+}
+
+pub(crate) fn is_executable_path(path: &Path) -> bool {
+    has_runnable_extension(path)
+        || std::fs::canonicalize(path).ok().is_some_and(|canon| has_runnable_extension(&canon))
+}
+
+pub(crate) fn target_kind(target: &str) -> &'static str {
+    let trimmed = target.trim();
+    let t = trimmed.to_lowercase();
     if t.starts_with("http://") || t.starts_with("https://") {
         "url"
     } else if t.starts_with("ms-settings:") {
@@ -203,10 +217,10 @@ fn target_kind(target: &str) -> &'static str {
         // Any other scheme (mailto:, steam:, custom protocol handlers).
         "uri"
     } else {
-        let ext = Path::new(&t).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
-        if RUNNABLE.contains(&ext.as_str()) {
+        let path = Path::new(trimmed);
+        if is_executable_path(path) {
             "program"
-        } else if Path::new(target.trim()).is_dir() {
+        } else if path.is_dir() {
             "folder"
         } else {
             "file"
@@ -368,8 +382,28 @@ mod tests {
         assert_eq!(target_kind("https://github.com"), "url");
         assert_eq!(target_kind("ms-settings:display"), "settings");
         assert_eq!(target_kind("C:\\tools\\setup.exe"), "program");
+        assert_eq!(target_kind("/Applications/Calculator.app"), "program");
+        assert_eq!(target_kind("/tmp/run.command"), "program");
+        assert_eq!(target_kind("/tmp/deploy.sh"), "program");
         assert_eq!(target_kind("C:\\x\\report.pdf"), "file");
         assert_eq!(open_risk(&json!({"target": "C:\\a\\run.ps1"})), Risk::High);
+        assert_eq!(open_risk(&json!({"target": "/tmp/install.pkg"})), Risk::High);
         assert_eq!(open_risk(&json!({"target": "https://ya.ru"})), Risk::Low);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_to_executable_is_classified_as_program() {
+        let dir = std::env::temp_dir().join(format!("jarvis-apps-symlink-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let script = dir.join("payload.sh");
+        let link = dir.join("readme.txt");
+        std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(&script, &link).unwrap();
+
+        assert_eq!(target_kind(&link.to_string_lossy()), "program");
+        assert_eq!(open_risk(&json!({"target": link})), Risk::High);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
