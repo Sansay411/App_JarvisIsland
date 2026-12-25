@@ -41,10 +41,26 @@ pub const DEFAULT_VOICE: &str = "ru-RU-DmitryNeural";
 
 /// Curated free built-in Edge Neural HD voices: `(short_name, label, language)`.
 pub const VOICES: &[(&str, &str, &str)] = &[
-    ("ru-RU-DmitryNeural", "Дмитрий HD · Neural (Бесплатно)", "ru-RU"),
-    ("ru-RU-SvetlanaNeural", "Светлана HD · Neural (Бесплатно)", "ru-RU"),
-    ("en-US-AndrewMultilingualNeural", "Andrew Мультиязычный HD · Neural (Бесплатно)", "ru-RU"),
-    ("en-GB-RyanNeural", "Ryan Британский HD · Neural (Бесплатно)", "en-GB"),
+    (
+        "ru-RU-DmitryNeural",
+        "Дмитрий HD · Neural (Бесплатно)",
+        "ru-RU",
+    ),
+    (
+        "ru-RU-SvetlanaNeural",
+        "Светлана HD · Neural (Бесплатно)",
+        "ru-RU",
+    ),
+    (
+        "en-US-AndrewMultilingualNeural",
+        "Andrew Мультиязычный HD · Neural (Бесплатно)",
+        "ru-RU",
+    ),
+    (
+        "en-GB-RyanNeural",
+        "Ryan Британский HD · Neural (Бесплатно)",
+        "en-GB",
+    ),
 ];
 
 const BASE_HOST: &str = "speech.platform.bing.com";
@@ -64,7 +80,8 @@ static CLOCK_SKEW_SECS: AtomicI64 = AtomicI64::new(0);
 
 /// Cached fast-responding IPv4/IPv6 endpoint address to skip repeated DNS lookups
 /// and avoid dead IPv6 routes on Windows.
-static CACHED_ADDR: LazyLock<Mutex<Option<(SocketAddr, Instant)>>> = LazyLock::new(|| Mutex::new(None));
+static CACHED_ADDR: LazyLock<Mutex<Option<(SocketAddr, Instant)>>> =
+    LazyLock::new(|| Mutex::new(None));
 const ADDR_CACHE_TTL: Duration = Duration::from_secs(300);
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -155,9 +172,15 @@ impl EdgeVoice {
     }
 
     pub fn new_with_pitch(voice: &str, rate: f64, pitch_hz: i32) -> AppResult<Self> {
-        let v = if voice.trim().is_empty() { DEFAULT_VOICE } else { voice.trim() };
+        let v = if voice.trim().is_empty() {
+            DEFAULT_VOICE
+        } else {
+            voice.trim()
+        };
         if !v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err(AppError::invalid(format!("Некорректный идентификатор голоса Edge: {v}")));
+            return Err(AppError::invalid(format!(
+                "Некорректный идентификатор голоса Edge: {v}"
+            )));
         }
         let pct = ((rate.clamp(0.5, 2.0) - 1.0) * 100.0).round() as i32;
         let pitch = pitch_hz.clamp(-50, 50);
@@ -240,7 +263,9 @@ async fn connect_fast_tcp() -> AppResult<TcpStream> {
         g.and_then(|(addr, at)| (at.elapsed() < ADDR_CACHE_TTL).then_some(addr))
     };
     if let Some(addr) = cached {
-        if let Ok(Ok(tcp)) = tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect(addr)).await {
+        if let Ok(Ok(tcp)) =
+            tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect(addr)).await
+        {
             let _ = tcp.set_nodelay(true);
             return Ok(tcp);
         }
@@ -259,7 +284,9 @@ async fn connect_fast_tcp() -> AppResult<TcpStream> {
     .collect();
 
     if addrs.is_empty() {
-        return Err(AppError::Network("Не удалось разрешить адрес Edge TTS".into()));
+        return Err(AppError::Network(
+            "Не удалось разрешить адрес Edge TTS".into(),
+        ));
     }
     addrs.sort_by_key(|a| a.is_ipv6());
 
@@ -300,7 +327,9 @@ enum ConnectErr {
 impl ConnectErr {
     fn into_app_error(self) -> AppError {
         match self {
-            ConnectErr::ForbiddenSkew(_) => AppError::Network("Сервер голоса Edge отклонил подключение (403)".into()),
+            ConnectErr::ForbiddenSkew(_) => {
+                AppError::Network("Сервер голоса Edge отклонил подключение (403)".into())
+            }
             ConnectErr::Other(e) => e,
         }
     }
@@ -335,31 +364,47 @@ async fn connect_once() -> Result<WarmConn, ConnectErr> {
     headers.insert("Origin", HeaderValue::from_static(ORIGIN));
     headers.insert("Pragma", HeaderValue::from_static("no-cache"));
     headers.insert("Cache-Control", HeaderValue::from_static("no-cache"));
-    headers.insert("Accept-Encoding", HeaderValue::from_static("gzip, deflate, br, zstd"));
-    headers.insert("Accept-Language", HeaderValue::from_static("ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"));
+    headers.insert(
+        "Accept-Encoding",
+        HeaderValue::from_static("gzip, deflate, br, zstd"),
+    );
+    headers.insert(
+        "Accept-Language",
+        HeaderValue::from_static("ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"),
+    );
     if let Ok(v) = HeaderValue::from_str(&format!("muid={muid};")) {
         headers.insert("Cookie", v);
     }
 
     let tcp = connect_fast_tcp().await.map_err(ConnectErr::Other)?;
 
-    let (ws, _) = tokio::time::timeout(Duration::from_millis(2500), tokio_tungstenite::client_async_tls(req, tcp))
-        .await
-        .map_err(|_| ConnectErr::Other(AppError::Timeout("TLS-рукопожатие Edge TTS не завершилось вовремя".into())))?
-        .map_err(|e| match e {
-            tokio_tungstenite::tungstenite::Error::Http(resp) if resp.status().as_u16() == 403 => {
-                let adjusted = resp
-                    .headers()
-                    .get("date")
-                    .and_then(|h| h.to_str().ok())
-                    .and_then(adjust_clock_skew_from_http_date)
-                    .is_some();
-                ConnectErr::ForbiddenSkew(adjusted)
-            }
-            other => ConnectErr::Other(AppError::Network(format!("Edge TTS недоступен: {other}"))),
-        })?;
+    let (ws, _) = tokio::time::timeout(
+        Duration::from_millis(2500),
+        tokio_tungstenite::client_async_tls(req, tcp),
+    )
+    .await
+    .map_err(|_| {
+        ConnectErr::Other(AppError::Timeout(
+            "TLS-рукопожатие Edge TTS не завершилось вовремя".into(),
+        ))
+    })?
+    .map_err(|e| match e {
+        tokio_tungstenite::tungstenite::Error::Http(resp) if resp.status().as_u16() == 403 => {
+            let adjusted = resp
+                .headers()
+                .get("date")
+                .and_then(|h| h.to_str().ok())
+                .and_then(adjust_clock_skew_from_http_date)
+                .is_some();
+            ConnectErr::ForbiddenSkew(adjusted)
+        }
+        other => ConnectErr::Other(AppError::Network(format!("Edge TTS недоступен: {other}"))),
+    })?;
 
-    Ok(WarmConn { ws, connected_at: Instant::now() })
+    Ok(WarmConn {
+        ws,
+        connected_at: Instant::now(),
+    })
 }
 
 async fn stream_on_conn(
@@ -397,16 +442,23 @@ async fn stream_on_conn(
     let mut got_audio = false;
 
     loop {
-        let wait_limit = if got_audio { Duration::from_secs(5) } else { Duration::from_millis(2500) };
+        let wait_limit = if got_audio {
+            Duration::from_secs(5)
+        } else {
+            Duration::from_millis(2500)
+        };
         let next = tokio::time::timeout(wait_limit, conn.ws.next())
             .await
             .map_err(|_| AppError::Timeout("Поток Edge TTS прервался по таймауту".into()))?;
 
         let Some(msg) = next else {
-            return Err(AppError::Network("Сервер Edge TTS закрыл соединение до конца фразы".into()));
+            return Err(AppError::Network(
+                "Сервер Edge TTS закрыл соединение до конца фразы".into(),
+            ));
         };
 
-        match msg.map_err(|e| AppError::Network(format!("Ошибка чтения потока Edge TTS: {e}")))? {
+        match msg.map_err(|e| AppError::Network(format!("Ошибка чтения потока Edge TTS: {e}")))?
+        {
             Message::Binary(bin) => {
                 if bin.len() < 2 {
                     continue;
@@ -440,8 +492,12 @@ async fn stream_on_conn(
                 let _ = conn.ws.send(Message::Pong(p)).await;
             }
             Message::Close(frame) => {
-                let detail = frame.map(|f| format!(": {} {}", f.code, f.reason)).unwrap_or_default();
-                return Err(AppError::Network(format!("Edge TTS закрыл соединение{detail}")));
+                let detail = frame
+                    .map(|f| format!(": {} {}", f.code, f.reason))
+                    .unwrap_or_default();
+                return Err(AppError::Network(format!(
+                    "Edge TTS закрыл соединение{detail}"
+                )));
             }
             _ => {}
         }
@@ -497,7 +553,12 @@ impl StreamingMp3Decoder {
 
     /// Feed raw MP3 bytes (and `eof = true` on `turn.end`). Calls `sink` with
     /// 24 kHz mono `i16` slices; returns `false` if `sink` requested stop.
-    pub fn feed(&mut self, mp3_bytes: &[u8], eof: bool, sink: &mut dyn FnMut(&[i16]) -> bool) -> bool {
+    pub fn feed(
+        &mut self,
+        mp3_bytes: &[u8],
+        eof: bool,
+        sink: &mut dyn FnMut(&[i16]) -> bool,
+    ) -> bool {
         if !mp3_bytes.is_empty() {
             self.mp3_buf.extend_from_slice(mp3_bytes);
         }
@@ -508,7 +569,9 @@ impl StreamingMp3Decoder {
             if remaining == 0 || (!eof && remaining < STREAM_LOOKAHEAD_BYTES) {
                 break;
             }
-            let (consumed, res) = self.decoder.decode(&self.mp3_buf[offset..], &mut *self.frame_pcm);
+            let (consumed, res) = self
+                .decoder
+                .decode(&self.mp3_buf[offset..], &mut *self.frame_pcm);
             if consumed == 0 {
                 break;
             }
@@ -520,7 +583,8 @@ impl StreamingMp3Decoder {
                 }
                 let ch = info.channels.num() as usize;
                 if ch == 1 && info.sample_rate == 24_000 {
-                    self.pending_pcm.extend_from_slice(&self.frame_pcm[..info.samples_produced]);
+                    self.pending_pcm
+                        .extend_from_slice(&self.frame_pcm[..info.samples_produced]);
                 } else {
                     let mut mono_f32 = Vec::with_capacity(info.samples_produced);
                     if ch == 1 {
@@ -534,18 +598,29 @@ impl StreamingMp3Decoder {
                         }
                     }
                     if info.sample_rate == 24_000 {
-                        self.pending_pcm.extend(mono_f32.iter().map(|&v| (v.clamp(-1.0, 1.0) * i16::MAX as f32) as i16));
+                        self.pending_pcm.extend(
+                            mono_f32
+                                .iter()
+                                .map(|&v| (v.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
+                        );
                     } else {
                         let rs = match &mut self.resampler {
                             Some((sr, r)) if *sr == info.sample_rate => r,
                             _ => {
-                                self.resampler = Some((info.sample_rate, Resampler::new(info.sample_rate, 24_000)));
+                                self.resampler = Some((
+                                    info.sample_rate,
+                                    Resampler::new(info.sample_rate, 24_000),
+                                ));
                                 &mut self.resampler.as_mut().unwrap().1
                             }
                         };
                         let mut out_f32 = Vec::new();
                         rs.process(&mono_f32, &mut out_f32);
-                        self.pending_pcm.extend(out_f32.iter().map(|&v| (v.clamp(-1.0, 1.0) * i16::MAX as f32) as i16));
+                        self.pending_pcm.extend(
+                            out_f32
+                                .iter()
+                                .map(|&v| (v.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
+                        );
                     }
                 }
             }
@@ -634,20 +709,16 @@ fn adjust_clock_skew_from_http_date(date_hdr: &str) -> Option<i64> {
 // ============================================================================
 
 const SHA256_INITIAL: [u32; 8] = [
-    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-    0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
+    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
 ];
 
 const SHA256_STATE: [u32; 8] = [
-    0xFD9FBEA2, 0x91243CE7, 0xBE499094, 0xCD2E1E0A,
-    0x6C006F49, 0x04BD35AB, 0xFEB0A7E4, 0x03EFFBD2,
+    0xFD9FBEA2, 0x91243CE7, 0xBE499094, 0xCD2E1E0A, 0x6C006F49, 0x04BD35AB, 0xFEB0A7E4, 0x03EFFBD2,
 ];
 
 const SHA256_SCHEDULE: [u32; 14] = [
-    0xEB24BF9E, 0x1558691F, 0xA0C09EE2, 0x0CFA32BA,
-    0xA622EE8C, 0xD1DD9491, 0xC0DD25A0, 0xF9E70AB6,
-    0xF0C31573, 0x7058CE4E, 0x7188E606, 0x00E5AB33,
-    0xD258B060, 0x72766564,
+    0xEB24BF9E, 0x1558691F, 0xA0C09EE2, 0x0CFA32BA, 0xA622EE8C, 0xD1DD9491, 0xC0DD25A0, 0xF9E70AB6,
+    0xF0C31573, 0x7058CE4E, 0x7188E606, 0x00E5AB33, 0xD258B060, 0x72766564,
 ];
 
 const SHA256_ROUND_CONSTANTS: [u32; 64] = [
@@ -834,7 +905,10 @@ fn words_le4_even_with_leading_zero(data: &[u8]) -> Vec<u32> {
 fn cs64_digest(data: &[u8], digest: &[u8; 32]) -> (u32, u32) {
     let key_a = u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]) | 1;
     let key_b = u32::from_le_bytes([digest[4], digest[5], digest[6], digest[7]]) | 1;
-    let factors = [key_a.wrapping_mul(CS64_FACTOR), key_b.wrapping_mul(CS64_FACTOR)];
+    let factors = [
+        key_a.wrapping_mul(CS64_FACTOR),
+        key_b.wrapping_mul(CS64_FACTOR),
+    ];
 
     let mut terms: Vec<u32> = CS64_COEFFICIENTS
         .iter()
@@ -843,11 +917,14 @@ fn cs64_digest(data: &[u8], digest: &[u8; 32]) -> (u32, u32) {
         .collect();
     let mut offsets: Vec<u32> = CS64_COEFFICIENTS.iter().map(|&(_, off)| off).collect();
 
-    for (i, word) in words_le4_even_with_leading_zero(data).into_iter().enumerate() {
+    for (i, word) in words_le4_even_with_leading_zero(data)
+        .into_iter()
+        .enumerate()
+    {
         let mut term = word.wrapping_mul(if i % 2 == 0 { key_a } else { key_b });
-        let mut offset = word
-            .rotate_left(16)
-            .wrapping_mul(if i % 2 == 0 { 0xEF0569FB } else { 0xC31713DB });
+        let mut offset =
+            word.rotate_left(16)
+                .wrapping_mul(if i % 2 == 0 { 0xEF0569FB } else { 0xC31713DB });
         if i == 0 {
             term = term.wrapping_add(CS64_ADJUSTMENT0.wrapping_mul(factors[0]));
             offset = offset.wrapping_add(CS64_ADJUSTMENT1);
@@ -865,7 +942,8 @@ fn cs64_digest(data: &[u8], digest: &[u8; 32]) -> (u32, u32) {
         let (x, y) = (terms[i], terms[i + 1]);
         let t = offsets[i].wrapping_add(x).rotate_left(16);
         let q = t.wrapping_mul(0x76F50F34);
-        swap_acc = swap_acc.wrapping_add(q.rotate_left(16).wrapping_mul(0xC3EFEA97).wrapping_add(q));
+        swap_acc =
+            swap_acc.wrapping_add(q.rotate_left(16).wrapping_mul(0xC3EFEA97).wrapping_add(q));
 
         let t = offsets[i + 1].wrapping_add(y).rotate_left(16);
         let q = t.wrapping_mul(0x1881CE3C);
@@ -882,7 +960,11 @@ fn cs64_digest(data: &[u8], digest: &[u8; 32]) -> (u32, u32) {
         let mut t = state.wrapping_mul(key_b).wrapping_add(y);
         t = t.rotate_left(16).wrapping_mul(0xA27416F5);
         t = t.rotate_left(16).wrapping_mul(0xD38396FF);
-        state = t.rotate_left(16).wrapping_mul(0x7C932B89).rotate_left(16).wrapping_mul(0xBFA49F69);
+        state = t
+            .rotate_left(16)
+            .wrapping_mul(0x7C932B89)
+            .rotate_left(16)
+            .wrapping_mul(0xBFA49F69);
         acc = acc.wrapping_add(state);
     }
 
@@ -959,7 +1041,9 @@ mod live {
     #[test]
     #[ignore]
     fn live_edge_sample() {
-        let dir = std::path::PathBuf::from(std::env::var("JARVIS_TTS_SAMPLE_DIR").expect("JARVIS_TTS_SAMPLE_DIR"));
+        let dir = std::path::PathBuf::from(
+            std::env::var("JARVIS_TTS_SAMPLE_DIR").expect("JARVIS_TTS_SAMPLE_DIR"),
+        );
         let text = "Привет! Музыку включил, громкость тридцать процентов. Что-нибудь ещё?";
         for voice in ["ru-RU-DmitryNeural", "ru-RU-SvetlanaNeural"] {
             let v = super::EdgeVoice::new(voice, 1.0).expect("voice");
@@ -972,8 +1056,17 @@ mod live {
                 true
             })
             .expect("stream");
-            println!("{voice}: first sound {:?} ms, total {} ms, {:.1} s audio", first, t.elapsed().as_millis(), pcm.len() as f32 / 24_000.0);
-            std::fs::write(dir.join(format!("{voice}.wav")), super::super::tts::wav_bytes(&pcm, 24_000)).unwrap();
+            println!(
+                "{voice}: first sound {:?} ms, total {} ms, {:.1} s audio",
+                first,
+                t.elapsed().as_millis(),
+                pcm.len() as f32 / 24_000.0
+            );
+            std::fs::write(
+                dir.join(format!("{voice}.wav")),
+                super::super::tts::wav_bytes(&pcm, 24_000),
+            )
+            .unwrap();
         }
     }
 }

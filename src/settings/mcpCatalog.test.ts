@@ -11,7 +11,11 @@ describe("MCP catalog", () => {
   it("declares every {field} it uses and pins every package", () => {
     for (const e of CATALOG) {
       const text = e.transport.type === "stdio" ? e.transport.args.join(" ") : e.transport.url;
-      for (const [, key] of text.matchAll(/\{(\w+)\}/g)) expect(e.fields.map((f) => f.key), `${e.id}: {${key}}`).toContain(key);
+      for (const [, key] of text.matchAll(/\{(\w+)\}/g))
+        expect(
+          e.fields.map((f) => f.key),
+          `${e.id}: {${key}}`,
+        ).toContain(key);
       if (e.transport.type === "stdio") {
         const pkg = e.transport.args.find((a) => !a.startsWith("-") && !a.startsWith("{"));
         expect(pkg, `${e.id}: a version after @`).toMatch(/.+@\d[\w.]*$/);

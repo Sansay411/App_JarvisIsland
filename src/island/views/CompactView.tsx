@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
-import { hasActiveMedia, useSystem } from "../../store/system";
-import { useRunningJobs } from "../../store/jobs";
-import { Artwork, EqualizerBars } from "./MediaCard";
-import { useIsland } from "../../store/island";
-import { useVoice } from "../../store/voice";
-import { useNextTimer, type Reminder } from "../../store/reminders";
-import { clock, elapsedMs, useStopwatch, useTick } from "../../store/stopwatch";
-import { useHub } from "../../store/hub";
-import { useMentor, type Watching } from "../../store/mentor";
-import { useTts } from "../../store/tts";
+import { type Upcoming, useAgenda } from "../../store/agenda";
 import { useAgent } from "../../store/agent";
-import { Icon } from "../../ui/Icon";
 import { isCharging, levelOf, levelTone, primaryAudio, useBluetooth } from "../../store/bluetooth";
-import { useAgenda, type Upcoming } from "../../store/agenda";
+import { useHub } from "../../store/hub";
+import { useIsland } from "../../store/island";
+import { useRunningJobs } from "../../store/jobs";
+import { useMentor, type Watching } from "../../store/mentor";
+import { type Reminder, useNextTimer } from "../../store/reminders";
+import { clock, elapsedMs, useStopwatch, useTick } from "../../store/stopwatch";
+import { hasActiveMedia, useSystem } from "../../store/system";
+import { useTts } from "../../store/tts";
+import { useVoice } from "../../store/voice";
+import { Icon } from "../../ui/Icon";
+import { Artwork, EqualizerBars } from "./MediaCard";
 import { kindIcon } from "./SoundDeck";
 
 /** Headphones running low, at rest: the one thing worth a glance. */
@@ -37,10 +37,20 @@ function TimerLeft({ t }: { t: Reminder }) {
   const left = Math.max(0, due - Date.now());
   const C = 2 * Math.PI * 6;
   return (
-    <span className={`compact-timer${left <= 10_000 ? " is-urgent" : ""}`} title={t.text ? `Таймер «${t.text}»` : "Таймер"}>
+    <span
+      className={`compact-timer${left <= 10_000 ? " is-urgent" : ""}`}
+      title={t.text ? `Таймер «${t.text}»` : "Таймер"}
+    >
       <svg className="timer-ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r="6" className="timer-ring-track" />
-        <circle cx="8" cy="8" r="6" className="timer-ring-fill" strokeDasharray={C} strokeDashoffset={C * (1 - left / total)} />
+        <circle
+          cx="8"
+          cy="8"
+          r="6"
+          className="timer-ring-fill"
+          strokeDasharray={C}
+          strokeDashoffset={C * (1 - left / total)}
+        />
       </svg>
       {clock(left + 999)}
     </span>
@@ -90,11 +100,8 @@ const PHASE_LABEL = { thinking: "Думаю", acting: "Делаю", verifying: "
 function ThinkingCompact() {
   const phase = useAgent((s) => s.phase);
   // Primitive selectors: a fresh object per read would re-render forever.
-  const toolTitle = useAgent((s) => {
-    const it = s.items.findLast((i) => i.kind === "tool" && (i.status === "running" || i.status === "awaiting"));
-    return it?.kind === "tool" ? it.title : null;
-  });
-  const awaiting = useAgent((s) => s.items.some((i) => i.kind === "tool" && i.status === "awaiting"));
+  const toolTitle = useAgent((s) => s.runningTool?.title ?? null);
+  const awaiting = useAgent((s) => s.awaitingCount > 0);
   const turn = useAgent((s) => s.activeTurn);
   const [since, setSince] = useState(() => Date.now());
   useEffect(() => setSince(Date.now()), [turn]);
@@ -205,7 +212,9 @@ export function CompactView() {
       <div className="compact-center-spacer" aria-hidden="true" />
 
       <div className="compact-side compact-right" title={voiceError ?? running.map((j) => j.title).join("\n")}>
-        {voiceError && <span className="voice-unavailable" role="status" aria-label="Отклик на имя временно недоступен" />}
+        {voiceError && (
+          <span className="voice-unavailable" role="status" aria-label="Отклик на имя временно недоступен" />
+        )}
         {ttsSpeaking ? (
           <button
             type="button"

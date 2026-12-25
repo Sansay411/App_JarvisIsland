@@ -2,11 +2,12 @@
 // autonomous agent publishes `plan_updated` events via `mission_plan`.
 
 import { useState } from "react";
-import { useAgent, type PlanStep } from "../store/agent";
+import { type PlanStep, useAgent } from "../store/agent";
 import { WsIcon } from "./WorkspaceIcons";
 
 export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
   const storeSteps = useAgent((s) => s.planSteps);
+  const activeTurn = useAgent((s) => s.activeTurn);
   const clearPlan = useAgent((s) => s.clearPlan);
   const steps = propSteps ?? storeSteps;
   const [collapsed, setCollapsed] = useState(false);
@@ -20,12 +21,9 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
   const allDone = doneCount === total && total > 0;
   const hasFailed = failedIdx >= 0;
   const isRunning = runningIdx >= 0;
+  const canDismiss = !activeTurn && (allDone || (hasFailed && !isRunning));
 
-  const stepNumber = isRunning
-    ? runningIdx + 1
-    : hasFailed
-      ? failedIdx + 1
-      : Math.min(total, doneCount + 1);
+  const stepNumber = isRunning ? runningIdx + 1 : hasFailed ? failedIdx + 1 : Math.min(total, doneCount + 1);
 
   const statusText = hasFailed
     ? `Шаг ${failedIdx + 1} из ${total} · Ошибка`
@@ -35,10 +33,7 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
         ? `Шаг ${stepNumber} из ${total} · Выполняется`
         : `Шаг ${stepNumber} из ${total} · В очереди`;
 
-  const progressPct = Math.min(
-    100,
-    Math.round(((doneCount + (isRunning ? 0.45 : 0)) / Math.max(1, total)) * 100),
-  );
+  const progressPct = Math.min(100, Math.round(((doneCount + (isRunning ? 0.45 : 0)) / Math.max(1, total)) * 100));
 
   return (
     <section
@@ -60,7 +55,9 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
                 <WsIcon name="check" size={12} />
               </span>
             ) : hasFailed ? (
-              <span className="plan-glyph-failed" aria-hidden="true">!</span>
+              <span className="plan-glyph-failed" aria-hidden="true">
+                !
+              </span>
             ) : (
               <WsIcon name="plan" size={14} />
             )}
@@ -73,13 +70,13 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
           </span>
         </button>
 
-        {allDone && (
+        {canDismiss && (
           <button
             type="button"
             className="mission-plan-clear"
             onClick={() => clearPlan()}
-            title="Скрыть завершённый план"
-            aria-label="Скрыть завершённый план"
+            title={allDone ? "Скрыть завершённый план" : "Закрыть план"}
+            aria-label={allDone ? "Скрыть завершённый план" : "Закрыть план"}
           >
             <WsIcon name="close" size={12} />
           </button>
@@ -108,9 +105,7 @@ export function MissionPlanCard({ steps: propSteps }: { steps?: PlanStep[] }) {
                 )}
               </span>
               <span className="ws-mission-step-title">{st.title}</span>
-              <span className="ws-mission-step-state">
-                {st.status === "failed" ? "Ошибка" : ""}
-              </span>
+              <span className="ws-mission-step-state">{st.status === "failed" ? "Ошибка" : ""}</span>
             </li>
           ))}
         </ol>

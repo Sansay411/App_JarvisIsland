@@ -101,7 +101,13 @@ export function rotate(x: number, y: number, z: number, yaw: number, pitch: numb
 
 /** Perspective projection of a unit-sphere point to face units; `s` is the
  *  depth scale (bigger in front). */
-export function project(x: number, y: number, z: number, radius: number, focal = FOCAL): { px: number; py: number; s: number } {
+export function project(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  focal = FOCAL,
+): { px: number; py: number; s: number } {
   const s = focal / (focal - z);
   return { px: x * radius * s, py: y * radius * s, s };
 }

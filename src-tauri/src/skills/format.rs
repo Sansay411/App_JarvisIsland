@@ -170,7 +170,10 @@ pub fn is_valid_slug(slug: &str) -> bool {
     if slug.is_empty() || slug.len() > MAX_SLUG_LEN {
         return false;
     }
-    if !slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+    if !slug
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
         return false;
     }
     if slug.starts_with('-') || slug.ends_with('-') {
@@ -234,7 +237,23 @@ fn quote_yaml(val: &str) -> String {
         || val.contains('\\')
         || matches!(
             val.chars().next(),
-            Some('-' | '?' | ':' | ',' | '[' | ']' | '{' | '}' | '&' | '*' | '!' | '|' | '>' | '%' | '@' | '`')
+            Some(
+                '-' | '?'
+                    | ':'
+                    | ','
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '&'
+                    | '*'
+                    | '!'
+                    | '|'
+                    | '>'
+                    | '%'
+                    | '@'
+                    | '`'
+            )
         )
         || matches!(
             val.to_ascii_lowercase().as_str(),
@@ -260,7 +279,10 @@ fn quote_yaml(val: &str) -> String {
 }
 
 fn parse_bool(raw: &str) -> bool {
-    !matches!(raw.trim().to_ascii_lowercase().as_str(), "false" | "no" | "0" | "off")
+    !matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "false" | "no" | "0" | "off"
+    )
 }
 
 fn first_heading(body: &str) -> Option<String> {
@@ -391,7 +413,9 @@ pub fn parse_skill_md(raw: &str, fallback_slug: &str) -> Skill {
     let body = body_raw.trim_start_matches('\n').trim_end().to_string();
     if name.trim().is_empty() {
         name = first_heading(&body)
-            .or_else(|| (!fallback_slug.trim().is_empty()).then(|| fallback_slug.trim().to_string()))
+            .or_else(|| {
+                (!fallback_slug.trim().is_empty()).then(|| fallback_slug.trim().to_string())
+            })
             .unwrap_or_else(|| "Навык".to_string());
     }
     if description.trim().is_empty() {
@@ -423,7 +447,10 @@ pub fn serialize_skill_md(skill: &Skill) -> String {
     let mut out = String::new();
     out.push_str("---\n");
     out.push_str(&format!("name: {}\n", quote_yaml(&skill.name)));
-    out.push_str(&format!("description: {}\n", quote_yaml(&skill.description)));
+    out.push_str(&format!(
+        "description: {}\n",
+        quote_yaml(&skill.description)
+    ));
     if !skill.created.trim().is_empty() {
         out.push_str(&format!("created: {}\n", quote_yaml(&skill.created)));
     }
@@ -465,7 +492,8 @@ mod tests {
             enabled: false,
             uses: 7,
             last_used: Some("2026-11-24T12:30:00Z".into()),
-            body: "## Цель\nСобрать таблицу.\n\n## Шаги\n1. Открыть папку.\n2. Сохранить CSV.".into(),
+            body: "## Цель\nСобрать таблицу.\n\n## Шаги\n1. Открыть папку.\n2. Сохранить CSV."
+                .into(),
         };
         let md = serialize_skill_md(&original);
         assert!(!md.contains('\r'));
@@ -499,7 +527,10 @@ mod tests {
 
     #[test]
     fn slugify_handles_russian_punctuation_length_and_windows_reserved() {
-        assert_eq!(slugify("Выгрузка отчёта за месяц!"), "vygruzka-otcheta-za-mesyats");
+        assert_eq!(
+            slugify("Выгрузка отчёта за месяц!"),
+            "vygruzka-otcheta-za-mesyats"
+        );
         assert_eq!(slugify("  Deploy / Staging_v2  "), "deploy-staging-v2");
         assert_eq!(slugify("CON"), "skill-con");
         assert_eq!(slugify("nul"), "skill-nul");
@@ -512,7 +543,9 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_slugs() {
-        for bad in ["", "../etc", "a/b", "a\\b", "con", "LPT1", "Upper", "-dash", "dash-", "foo.bar"] {
+        for bad in [
+            "", "../etc", "a/b", "a\\b", "con", "LPT1", "Upper", "-dash", "dash-", "foo.bar",
+        ] {
             assert!(!is_valid_slug(bad), "should reject {bad}");
         }
         assert!(is_valid_slug("report-export-2026"));

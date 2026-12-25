@@ -11,7 +11,10 @@ use core_foundation::{
     number::CFNumber,
     string::CFString,
 };
-use core_graphics::{geometry::{CGPoint, CGSize}, window};
+use core_graphics::{
+    geometry::{CGPoint, CGSize},
+    window,
+};
 use parking_lot::Mutex;
 use serde_json::json;
 use std::{
@@ -23,12 +26,10 @@ static RESTORE: LazyLock<Mutex<HashMap<i64, Rect>>> = LazyLock::new(Default::def
 
 type Dict = CFDictionary<CFString, CFType>;
 fn number(d: &Dict, key: &str) -> Option<f64> {
-    d.find(&CFString::new(key))?
-        .downcast::<CFNumber>()?
-        .to_f64()
+    d.find(CFString::new(key))?.downcast::<CFNumber>()?.to_f64()
 }
 fn text(d: &Dict, key: &str) -> String {
-    d.find(&CFString::new(key))
+    d.find(CFString::new(key))
         .and_then(|v| v.downcast::<CFString>())
         .map(|s| s.to_string())
         .unwrap_or_default()
@@ -36,7 +37,11 @@ fn text(d: &Dict, key: &str) -> String {
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-    fn AXUIElementCopyAttributeValue(element: CFTypeRef, attribute: core_foundation::string::CFStringRef, value: *mut CFTypeRef) -> i32;
+    fn AXUIElementCopyAttributeValue(
+        element: CFTypeRef,
+        attribute: core_foundation::string::CFStringRef,
+        value: *mut CFTypeRef,
+    ) -> i32;
     fn AXUIElementSetMessagingTimeout(element: CFTypeRef, timeout: f32) -> i32;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, output: *mut std::ffi::c_void) -> bool;
 }
@@ -44,49 +49,113 @@ extern "C" {
 fn ax_attribute(element: &CFType, name: &str) -> Option<CFType> {
     let name = CFString::new(name);
     let mut value = std::ptr::null();
-    let status = unsafe { AXUIElementCopyAttributeValue(element.as_CFTypeRef(), name.as_concrete_TypeRef(), &mut value) };
-    if status != 0 || value.is_null() { return None; }
+    let status = unsafe {
+        AXUIElementCopyAttributeValue(
+            element.as_CFTypeRef(),
+            name.as_concrete_TypeRef(),
+            &mut value,
+        )
+    };
+    if status != 0 || value.is_null() {
+        return None;
+    }
     Some(unsafe { CFType::wrap_under_create_rule(value) })
 }
 
-struct AxWindow { title: String, rect: Rect, minimized: bool }
+struct AxWindow {
+    title: String,
+    rect: Rect,
+    minimized: bool,
+}
 
 fn ax_windows(pid: u32) -> Option<Vec<AxWindow>> {
     let raw = unsafe { AXUIElementCreateApplication(pid as i32) };
-    if raw.is_null() { return None; }
+    if raw.is_null() {
+        return None;
+    }
     let app = unsafe { CFType::wrap_under_create_rule(raw) };
-    unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), 0.1); }
+    unsafe {
+        AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), 0.1);
+    }
     let raw = ax_attribute(&app, "AXWindows")?.downcast::<CFArray>()?;
-    let windows: CFArray<CFType> = unsafe { TCFType::wrap_under_get_rule(raw.as_concrete_TypeRef()) };
+    let windows: CFArray<CFType> =
+        unsafe { TCFType::wrap_under_get_rule(raw.as_concrete_TypeRef()) };
     let mut result = Vec::new();
     for w in windows.iter() {
-        let Some(minimized) = ax_attribute(&w, "AXMinimized").and_then(|v| v.downcast::<CFBoolean>()) else { continue };
-        let Some(position) = ax_attribute(&w, "AXPosition") else { continue };
-        let Some(size) = ax_attribute(&w, "AXSize") else { continue };
+        let Some(minimized) =
+            ax_attribute(&w, "AXMinimized").and_then(|v| v.downcast::<CFBoolean>())
+        else {
+            continue;
+        };
+        let Some(position) = ax_attribute(&w, "AXPosition") else {
+            continue;
+        };
+        let Some(size) = ax_attribute(&w, "AXSize") else {
+            continue;
+        };
         let mut point = CGPoint::new(0.0, 0.0);
         let mut extent = CGSize::new(0.0, 0.0);
         let valid = unsafe {
-            AXValueGetValue(position.as_CFTypeRef(), 1, &mut point as *mut _ as *mut std::ffi::c_void)
-                && AXValueGetValue(size.as_CFTypeRef(), 2, &mut extent as *mut _ as *mut std::ffi::c_void)
+            AXValueGetValue(
+                position.as_CFTypeRef(),
+                1,
+                &mut point as *mut _ as *mut std::ffi::c_void,
+            ) && AXValueGetValue(
+                size.as_CFTypeRef(),
+                2,
+                &mut extent as *mut _ as *mut std::ffi::c_void,
+            )
         };
-        if !valid { continue; }
-        let title = ax_attribute(&w, "AXTitle").and_then(|v| v.downcast::<CFString>()).map(|v| v.to_string()).unwrap_or_default();
-        result.push(AxWindow { title, minimized: minimized.into(), rect: Rect {
-            x: point.x as i32, y: point.y as i32, width: extent.width as i32, height: extent.height as i32,
-        } });
+        if !valid {
+            continue;
+        }
+        let title = ax_attribute(&w, "AXTitle")
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        result.push(AxWindow {
+            title,
+            minimized: minimized.into(),
+            rect: Rect {
+                x: point.x as i32,
+                y: point.y as i32,
+                width: extent.width as i32,
+                height: extent.height as i32,
+            },
+        });
     }
     Some(result)
 }
 
 fn window_state(rect: Rect, title: &str, windows: Option<&[AxWindow]>) -> &'static str {
-    let Some(windows) = windows else { return "normal" };
-    let matches: Vec<_> = windows.iter().filter(|w| {
-        (w.rect.x as i64 - rect.x as i64).abs() < 3 && (w.rect.y as i64 - rect.y as i64).abs() < 3
-            && (w.rect.width as i64 - rect.width as i64).abs() < 3 && (w.rect.height as i64 - rect.height as i64).abs() < 3
-    }).collect();
-    let named: Vec<_> = windows.iter().filter(|w| !title.is_empty() && w.title == title).collect();
-    let matched = if matches.len() == 1 { Some(matches[0]) } else if named.len() == 1 { Some(named[0]) } else { None };
-    if matched.is_some_and(|w| w.minimized) { "minimized" } else { "normal" }
+    let Some(windows) = windows else {
+        return "normal";
+    };
+    let matches: Vec<_> = windows
+        .iter()
+        .filter(|w| {
+            (w.rect.x as i64 - rect.x as i64).abs() < 3
+                && (w.rect.y as i64 - rect.y as i64).abs() < 3
+                && (w.rect.width as i64 - rect.width as i64).abs() < 3
+                && (w.rect.height as i64 - rect.height as i64).abs() < 3
+        })
+        .collect();
+    let named: Vec<_> = windows
+        .iter()
+        .filter(|w| !title.is_empty() && w.title == title)
+        .collect();
+    let matched = if matches.len() == 1 {
+        Some(matches[0])
+    } else if named.len() == 1 {
+        Some(named[0])
+    } else {
+        None
+    };
+    if matched.is_some_and(|w| w.minimized) {
+        "minimized"
+    } else {
+        "normal"
+    }
 }
 
 pub fn to_hwnd(h: i64) -> HWND {
@@ -118,7 +187,7 @@ pub fn list_windows() -> Vec<WindowInfo> {
                 return None;
             }
             let raw = d
-                .find(&CFString::new("kCGWindowBounds"))?
+                .find(CFString::new("kCGWindowBounds"))?
                 .downcast::<CFDictionary>()?;
             let bounds: Dict = unsafe { TCFType::wrap_under_get_rule(raw.as_concrete_TypeRef()) };
             let rect = Rect {
@@ -134,8 +203,11 @@ pub fn list_windows() -> Vec<WindowInfo> {
             let title = text(&d, "kCGWindowName");
             let ax = accessibility.entry(pid).or_insert_with(|| ax_windows(pid));
             let state = window_state(rect, &title, ax.as_deref());
-            let onscreen = d.find(CFString::new("kCGWindowIsOnscreen"))
-                .and_then(|v| v.downcast::<CFBoolean>()).map(bool::from).unwrap_or(false);
+            let onscreen = d
+                .find(CFString::new("kCGWindowIsOnscreen"))
+                .and_then(|v| v.downcast::<CFBoolean>())
+                .map(bool::from)
+                .unwrap_or(false);
             let foreground = pid == front && !marked && state != "minimized" && onscreen;
             marked |= foreground;
             let process = text(&d, "kCGWindowOwnerName");
@@ -164,7 +236,10 @@ pub fn list_visible_windows_with_frames() -> Vec<WindowInfo> {
 }
 pub fn window_at_point(x: i32, y: i32) -> Option<WindowInfo> {
     list_visible_windows_with_frames().into_iter().find(|w| {
-        x >= w.rect.x && y >= w.rect.y && x < w.rect.x + w.rect.width && y < w.rect.y + w.rect.height
+        x >= w.rect.x
+            && y >= w.rect.y
+            && x < w.rect.x + w.rect.width
+            && y < w.rect.y + w.rect.height
     })
 }
 
@@ -380,14 +455,26 @@ mod tests {
     use super::*;
     #[test]
     fn ax_state_does_not_confuse_other_spaces_with_minimized_windows() {
-        let rect = Rect { x:0,y:0,width:800,height:600 };
-        let mut windows = vec![AxWindow { title:"Test".into(),rect,minimized:false }];
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        };
+        let mut windows = vec![AxWindow {
+            title: "Test".into(),
+            rect,
+            minimized: false,
+        }];
         assert_eq!(window_state(rect, "Test", Some(&windows)), "normal");
         windows[0].minimized = true;
         assert_eq!(window_state(rect, "Test", Some(&windows)), "minimized");
         assert_eq!(window_state(rect, "Test", None), "normal");
         assert_eq!(window_state(rect, "Test", Some(&[])), "normal");
-        assert_eq!(window_state(Rect { x:900,..rect }, "", Some(&windows)), "normal");
+        assert_eq!(
+            window_state(Rect { x: 900, ..rect }, "", Some(&windows)),
+            "normal"
+        );
     }
     #[test]
     fn snap_covers_odd_sized_areas_and_validates_regions() {

@@ -56,10 +56,14 @@ export function WeatherView() {
             </div>
           </div>
         )}
-        <HourCurve hours={tomorrow ? w.tomorrowHours ?? [] : w.hours} />
+        <HourCurve hours={tomorrow ? (w.tomorrowHours ?? []) : w.hours} />
       </div>
 
-      <div className="wx-facts">{facts(w, !!tomorrow).map((f) => <span key={f}>{f}</span>)}</div>
+      <div className="wx-facts">
+        {facts(w, !!tomorrow).map((f) => (
+          <span key={f}>{f}</span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -140,7 +144,14 @@ function HourCurve({ hours }: { hours: WeatherHour[] }) {
             </linearGradient>
           </defs>
           <path d={area} fill="url(#wx-fill)" />
-          <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+          <path
+            d={d}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+            strokeLinecap="round"
+          />
         </svg>
         {hours.map((p, i) => (
           <span key={p.time} className="wx-point" style={{ left: `${x(i)}%`, top: y(p.temp) }}>

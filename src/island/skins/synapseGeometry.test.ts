@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NODE_COUNT, makeDust, makeEdges, makeNodes, project, rotate } from "./synapseGeometry";
+import { makeDust, makeEdges, makeNodes, NODE_COUNT, project, rotate } from "./synapseGeometry";
 
 describe("synapse geometry", () => {
   const nodes = makeNodes();

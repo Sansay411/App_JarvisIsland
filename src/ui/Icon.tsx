@@ -4,7 +4,13 @@
 import type { CSSProperties } from "react";
 
 const paths = {
-  play: <path d="M7 4.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L8.2 4.1a.8.8 0 0 0-1.2.7Z" fill="currentColor" stroke="none" />,
+  play: (
+    <path
+      d="M7 4.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L8.2 4.1a.8.8 0 0 0-1.2.7Z"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
   pause: (
     <>
       <rect x="5.5" y="4.5" width="3" height="11" rx="1.1" fill="currentColor" stroke="none" />
@@ -13,13 +19,21 @@ const paths = {
   ),
   next: (
     <>
-      <path d="M4.5 5.6v8.8a.7.7 0 0 0 1.1.6l6.4-4.4a.7.7 0 0 0 0-1.2L5.6 5a.7.7 0 0 0-1.1.6Z" fill="currentColor" stroke="none" />
+      <path
+        d="M4.5 5.6v8.8a.7.7 0 0 0 1.1.6l6.4-4.4a.7.7 0 0 0 0-1.2L5.6 5a.7.7 0 0 0-1.1.6Z"
+        fill="currentColor"
+        stroke="none"
+      />
       <rect x="13.5" y="5" width="2.2" height="10" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
   previous: (
     <>
-      <path d="M15.5 5.6v8.8a.7.7 0 0 1-1.1.6L8 10.6a.7.7 0 0 1 0-1.2L14.4 5a.7.7 0 0 1 1.1.6Z" fill="currentColor" stroke="none" />
+      <path
+        d="M15.5 5.6v8.8a.7.7 0 0 1-1.1.6L8 10.6a.7.7 0 0 1 0-1.2L14.4 5a.7.7 0 0 1 1.1.6Z"
+        fill="currentColor"
+        stroke="none"
+      />
       <rect x="4.3" y="5" width="2.2" height="10" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
@@ -57,14 +71,18 @@ const paths = {
     </>
   ),
   stop: <rect x="5.5" y="5.5" width="9" height="9" rx="2" fill="currentColor" stroke="none" />,
-  attach: <path d="m15.6 9.6-5.3 5.3a3.7 3.7 0 0 1-5.2-5.2l5.6-5.6a2.4 2.4 0 0 1 3.4 3.4l-5.5 5.5a1.1 1.1 0 0 1-1.6-1.6l5-5" />,
+  attach: (
+    <path d="m15.6 9.6-5.3 5.3a3.7 3.7 0 0 1-5.2-5.2l5.6-5.6a2.4 2.4 0 0 1 3.4 3.4l-5.5 5.5a1.1 1.1 0 0 1-1.6-1.6l5-5" />
+  ),
   area: (
     <>
       <path d="M3.5 7V4.5a1 1 0 0 1 1-1H7M13 3.5h2.5a1 1 0 0 1 1 1V7M16.5 13v2.5a1 1 0 0 1-1 1H13M7 16.5H4.5a1 1 0 0 1-1-1V13" />
       <rect x="6.6" y="6.6" width="6.8" height="6.8" rx="1.2" />
     </>
   ),
-  chat: <path d="M10 3.5c3.9 0 6.5 2.6 6.5 5.8S13.9 15 10 15c-.9 0-1.7-.1-2.5-.4L4 16l.9-2.8c-.9-1-1.4-2.3-1.4-3.9C3.5 6.1 6.1 3.5 10 3.5Z" />,
+  chat: (
+    <path d="M10 3.5c3.9 0 6.5 2.6 6.5 5.8S13.9 15 10 15c-.9 0-1.7-.1-2.5-.4L4 16l.9-2.8c-.9-1-1.4-2.3-1.4-3.9C3.5 6.1 6.1 3.5 10 3.5Z" />
+  ),
   collapse: <path d="m5.5 12.5 4.5-4.5 4.5 4.5" />,
   close: <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />,
   check: <path d="m4.8 10.4 3.4 3.3 7-7.4" />,
@@ -144,7 +162,9 @@ const paths = {
       <path d="M10 10.6v5.6" />
     </>
   ),
-  trash: <path d="M4.5 6h11M8 6V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M5.8 6l.7 9.2a1.2 1.2 0 0 0 1.2 1.1h4.6a1.2 1.2 0 0 0 1.2-1.1L14.2 6M8.6 9v4.2M11.4 9v4.2" />,
+  trash: (
+    <path d="M4.5 6h11M8 6V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M5.8 6l.7 9.2a1.2 1.2 0 0 0 1.2 1.1h4.6a1.2 1.2 0 0 0 1.2-1.1L14.2 6M8.6 9v4.2M11.4 9v4.2" />
+  ),
   nook: (
     <>
       <path d="M5.2 16.5h9.6M7.6 16.5 9 11.2M12.8 4.4 7.4 7.8l3.8 3.8 3.4-5.4a1.2 1.2 0 0 0-1.8-1.8Z" />
@@ -183,11 +203,19 @@ const paths = {
       <path d="M13.4 7.5a3.5 3.5 0 0 1 0 5" />
     </>
   ),
-  folder: <path d="M3.2 6a1.6 1.6 0 0 1 1.6-1.6h3.4l1.6 1.8h5.4A1.6 1.6 0 0 1 16.8 7.8v6.6a1.6 1.6 0 0 1-1.6 1.6H4.8a1.6 1.6 0 0 1-1.6-1.6Z" />,
+  folder: (
+    <path d="M3.2 6a1.6 1.6 0 0 1 1.6-1.6h3.4l1.6 1.8h5.4A1.6 1.6 0 0 1 16.8 7.8v6.6a1.6 1.6 0 0 1-1.6 1.6H4.8a1.6 1.6 0 0 1-1.6-1.6Z" />
+  ),
   copy: (
     <>
       <rect x="7" y="7" width="9.2" height="9.2" rx="1.8" />
       <path d="M13 7V5.4a1.6 1.6 0 0 0-1.6-1.6H5.4a1.6 1.6 0 0 0-1.6 1.6v6A1.6 1.6 0 0 0 5.4 13H7" />
+    </>
+  ),
+  external: (
+    <>
+      <path d="M11 4.2h4.8V9M15.8 4.2 9.4 10.6" />
+      <path d="M14.5 11.8v2.6a1.4 1.4 0 0 1-1.4 1.4H5.6a1.4 1.4 0 0 1-1.4-1.4V6.9a1.4 1.4 0 0 1 1.4-1.4h2.6" />
     </>
   ),
   music: (
@@ -334,7 +362,9 @@ const paths = {
       <path d="M10 5.6v10.6" />
     </>
   ),
-  heart: <path d="M10 16.5C6.2 14 3.5 11.4 3.5 8.2A3.2 3.2 0 0 1 6.7 5c1.4 0 2.6.8 3.3 2 .7-1.2 1.9-2 3.3-2a3.2 3.2 0 0 1 3.2 3.2c0 3.2-2.7 5.8-6.5 8.3Z" />,
+  heart: (
+    <path d="M10 16.5C6.2 14 3.5 11.4 3.5 8.2A3.2 3.2 0 0 1 6.7 5c1.4 0 2.6.8 3.3 2 .7-1.2 1.9-2 3.3-2a3.2 3.2 0 0 1 3.2 3.2c0 3.2-2.7 5.8-6.5 8.3Z" />
+  ),
   restart: (
     <>
       <path d="M15.8 11a6 6 0 1 1-1.7-5.2" />
@@ -360,11 +390,73 @@ const paths = {
       <path d="M13.6 9.4h1.1a2 2 0 0 1 0 4h-1.3M7.6 3.6v2M10.4 3.6v2" />
     </>
   ),
+  // Window chrome & planner glyphs (20px grid, 1.5px stroke)
+  menu: <path d="M3 5.5h14M3 10h14M3 14.5h14" />,
+  chevronDown: <path d="m5.5 8 4.5 4.5L14.5 8" />,
+  edit: <path d="M3.5 16.5h3.2L15.8 7.4a2.3 2.3 0 0 0-3.2-3.2L3.5 13.3v3.2ZM11.3 5.5l3.2 3.2" />,
+  more: (
+    <>
+      <circle cx="10" cy="4.8" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="15.2" r="1.2" fill="currentColor" stroke="none" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path d="M10 6.2V10l2.6 1.7" />
+    </>
+  ),
+  place: (
+    <>
+      <path d="M10 17.2s-5.2-4.8-5.2-8.8a5.2 5.2 0 0 1 10.4 0c0 4-5.2 8.8-5.2 8.8Z" />
+      <circle cx="10" cy="8.4" r="1.9" />
+    </>
+  ),
+  notes: <path d="M3.5 5.6h13M3.5 9.6h13M3.5 13.6h8.2" />,
+  repeat: (
+    <path d="M14 3.2 16.5 5.7 14 8.2M3.5 9.6v-.8a3.2 3.2 0 0 1 3.2-3.1h9.8M6 16.8l-2.5-2.5L6 11.8M16.5 10.4v.8a3.2 3.2 0 0 1-3.2 3.1H3.5" />
+  ),
+  sync: <path d="M16.5 10a6.5 6.5 0 0 1-11.2 4.6M3.5 10a6.5 6.5 0 0 1 11.2-4.6M14.7 2.6v3.1h-3.1M5.3 17.4v-3.1h3.1" />,
+  focus: (
+    <>
+      <circle cx="10" cy="10" r="6.8" />
+      <circle cx="10" cy="10" r="3.4" />
+      <circle cx="10" cy="10" r="0.85" fill="currentColor" stroke="none" />
+    </>
+  ),
+  circle: <circle cx="10" cy="10" r="6.8" />,
+  google: (
+    <>
+      <path d="M16.8 10.2c0-.5-.1-1-.2-1.4H10v2.6h3.8a3.3 3.3 0 0 1-1.4 2.2v1.8h2.3c1.4-1.3 2.1-3.1 2.1-5.2Z" />
+      <path d="M10 17.2c1.9 0 3.5-.6 4.7-1.8l-2.3-1.8a4.3 4.3 0 0 1-6.4-2.2H3.6v1.8A7.2 7.2 0 0 0 10 17.2Z" />
+      <path d="M6 11.4a4.3 4.3 0 0 1 0-2.8V6.8H3.6a7.2 7.2 0 0 0 0 6.4L6 11.4Z" />
+      <path d="M10 5.6c1 0 2 .4 2.7 1.1l2.1-2.1A7.2 7.2 0 0 0 3.6 6.8L6 8.6a4.3 4.3 0 0 1 4-3Z" />
+    </>
+  ),
+  task: (
+    <>
+      <circle cx="10" cy="10" r="6.8" />
+      <path d="m7 10.2 2 2 4-4.2" />
+    </>
+  ),
+  minimize: <path d="M4.5 10h11" />,
+  maximize: <rect x="5" y="5" width="10" height="10" rx="1.6" />,
 } as const;
 
 export type IconName = keyof typeof paths;
 
-export function Icon({ name, size = 18, style, className }: { name: IconName; size?: number; style?: CSSProperties; className?: string }) {
+export function Icon({
+  name,
+  size = 18,
+  style,
+  className,
+}: {
+  name: IconName;
+  size?: number;
+  style?: CSSProperties;
+  className?: string;
+}) {
   return (
     <svg
       width={size}

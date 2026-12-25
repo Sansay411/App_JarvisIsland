@@ -1,12 +1,12 @@
 // Clipboard history on the island. The list, search, pinning and pasting all
 // live on the native side (`clips_*`); this store holds what the panel shows.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { errorMessage } from "../lib/ipc";
-import { useIsland } from "./island";
 import { emote } from "./emote";
+import { useIsland } from "./island";
 
 export type ClipKind = "text" | "image" | "files";
 
@@ -64,7 +64,12 @@ export async function loadClips() {
   try {
     const items = await invoke<Clip[]>("clips_list", { query: useClips.getState().query, limit: LIMIT });
     if (my !== seq) return;
-    useClips.setState((s) => ({ items, loaded: true, error: null, selected: Math.min(s.selected, Math.max(0, items.length - 1)) }));
+    useClips.setState((s) => ({
+      items,
+      loaded: true,
+      error: null,
+      selected: Math.min(s.selected, Math.max(0, items.length - 1)),
+    }));
   } catch (e) {
     if (my === seq) useClips.setState({ loaded: true, error: errorMessage(e) });
   }
@@ -86,7 +91,9 @@ export function setQuery(query: string) {
 }
 
 export function moveSelection(delta: number) {
-  useClips.setState((s) => ({ selected: s.items.length === 0 ? 0 : (s.selected + delta + s.items.length) % s.items.length }));
+  useClips.setState((s) => ({
+    selected: s.items.length === 0 ? 0 : (s.selected + delta + s.items.length) % s.items.length,
+  }));
 }
 
 export function selectRow(index: number) {

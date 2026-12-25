@@ -49,12 +49,19 @@ pub const VOICES: &[(&str, &str)] = &[
 pub const DEFAULT_VOICE: &str = "kirill";
 
 /// Kazakhstan installation first (the user's console is kz), then Russia.
-const HOSTS: &[&str] = &["https://tts.api.ml.yandexcloud.kz", "https://tts.api.cloud.yandex.net"];
+const HOSTS: &[&str] = &[
+    "https://tts.api.ml.yandexcloud.kz",
+    "https://tts.api.cloud.yandex.net",
+];
 
 const RATE: u32 = 24_000;
 
 pub fn key() -> Option<String> {
-    secrets::get(secrets::YANDEX_SPEECH_KEY).ok().flatten().map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
+    secrets::get(secrets::YANDEX_SPEECH_KEY)
+        .ok()
+        .flatten()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
 }
 
 /// Own key or Jarvis Cloud: the voices are always offered.
@@ -68,7 +75,11 @@ static REFUSED_UNTIL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static HOST: Mutex<usize> = Mutex::new(0);
 
 pub fn label(id: &str) -> String {
-    VOICES.iter().find(|(v, _)| *v == id).map(|(_, l)| l.to_string()).unwrap_or_else(|| id.to_string())
+    VOICES
+        .iter()
+        .find(|(v, _)| *v == id)
+        .map(|(_, l)| l.to_string())
+        .unwrap_or_else(|| id.to_string())
 }
 
 /// `kirill/good` → ("kirill", Some("good")); None for anything that is not
@@ -108,11 +119,18 @@ pub fn chunk(msg: &serde_json::Value) -> AppResult<Option<Vec<i16>>> {
         let text = err["message"].as_str().unwrap_or("ошибка");
         return Err(AppError::platform(format!("Голос Яндекса: {text}")));
     }
-    let Some(data) = msg["result"]["audioChunk"]["data"].as_str() else { return Ok(None) };
+    let Some(data) = msg["result"]["audioChunk"]["data"].as_str() else {
+        return Ok(None);
+    };
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .map_err(|e| AppError::platform(format!("Голос Яндекса: {e}")))?;
-    Ok(Some(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()))
+    Ok(Some(
+        bytes
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect(),
+    ))
 }
 
 pub struct YandexVoice {
@@ -136,7 +154,15 @@ impl YandexVoice {
             .pool_idle_timeout(Duration::from_secs(90))
             .build()
             .map_err(|e| AppError::internal(e.to_string()))?;
-        let v = YandexVoice { id: id.to_string(), name: label(id), voice, role, key, speed: rate.clamp(0.7, 1.4), http };
+        let v = YandexVoice {
+            id: id.to_string(),
+            name: label(id),
+            voice,
+            role,
+            key,
+            speed: rate.clamp(0.7, 1.4),
+            http,
+        };
         v.warm();
         Ok(v)
     }
@@ -144,7 +170,11 @@ impl YandexVoice {
     /// Open the TLS connection ahead of the first phrase (no request is billed).
     fn warm(&self) {
         let http = self.http.clone();
-        let host = if self.key.is_some() { HOSTS[*HOST.lock()] } else { crate::cloud::BASE };
+        let host = if self.key.is_some() {
+            HOSTS[*HOST.lock()]
+        } else {
+            crate::cloud::BASE
+        };
         std::thread::spawn(move || {
             let _ = http.head(host).send();
         });
@@ -156,7 +186,9 @@ impl YandexVoice {
         static WARNED: OnceLock<()> = OnceLock::new();
         if let Some(until) = *REFUSED_UNTIL.lock() {
             if std::time::Instant::now() < until {
-                return Err(AppError::platform("Яндекс отказал недавно — говорю локальным голосом"));
+                return Err(AppError::platform(
+                    "Яндекс отказал недавно — говорю локальным голосом",
+                ));
             }
         }
         let body = body(text, &self.voice, self.role.as_deref(), self.speed);
@@ -167,12 +199,28 @@ impl YandexVoice {
         let targets: Vec<(Option<usize>, String, String)> = match &self.key {
             Some(key) => [first, 1 - first]
                 .into_iter()
-                .map(|i| (Some(i), format!("{}/tts/v3/utteranceSynthesis", HOSTS[i]), format!("Api-Key {key}")))
+                .map(|i| {
+                    (
+                        Some(i),
+                        format!("{}/tts/v3/utteranceSynthesis", HOSTS[i]),
+                        format!("Api-Key {key}"),
+                    )
+                })
                 .collect(),
-            None => vec![(None, format!("{}/v1/tts", crate::cloud::BASE), format!("Bearer {}", crate::cloud::token_blocking()?))],
+            None => vec![(
+                None,
+                format!("{}/v1/tts", crate::cloud::BASE),
+                format!("Bearer {}", crate::cloud::token_blocking()?),
+            )],
         };
         for (i, url, auth) in targets {
-            let res = match self.http.post(&url).header("Authorization", auth).json(&body).send() {
+            let res = match self
+                .http
+                .post(&url)
+                .header("Authorization", auth)
+                .json(&body)
+                .send()
+            {
                 Ok(r) => r,
                 Err(e) => {
                     last_err = Some(AppError::platform(format!("Голос Яндекса недоступен: {e}")));
@@ -195,7 +243,8 @@ impl YandexVoice {
                         429 => 60,
                         _ => 600,
                     };
-                    *REFUSED_UNTIL.lock() = Some(std::time::Instant::now() + Duration::from_secs(pause));
+                    *REFUSED_UNTIL.lock() =
+                        Some(std::time::Instant::now() + Duration::from_secs(pause));
                     return Err(AppError::platform(
                         crate::cloud::limit_message(&detail).unwrap_or_else(|| "Голос Яндекса через Jarvis Cloud недоступен — говорю локальным голосом".into()),
                     ));
@@ -205,7 +254,9 @@ impl YandexVoice {
                 }
                 last_err = Some(AppError::platform(match code {
                     401 => "Ключ Яндекса не подошёл".to_string(),
-                    403 => "У сервисного аккаунта Яндекса нет роли ai.speechkit-tts.user".to_string(),
+                    403 => {
+                        "У сервисного аккаунта Яндекса нет роли ai.speechkit-tts.user".to_string()
+                    }
                     429 => "Яндекс: слишком много запросов — говорю локальным голосом".to_string(),
                     c => format!("Голос Яндекса: ошибка {c}"),
                 }));
@@ -213,7 +264,8 @@ impl YandexVoice {
                     continue;
                 }
                 if code == 429 {
-                    *REFUSED_UNTIL.lock() = Some(std::time::Instant::now() + Duration::from_secs(60));
+                    *REFUSED_UNTIL.lock() =
+                        Some(std::time::Instant::now() + Duration::from_secs(60));
                 }
                 return Err(last_err.unwrap());
             }
@@ -260,7 +312,10 @@ mod tests {
     #[test]
     fn voice_ids_are_split_into_voice_and_role() {
         assert_eq!(split("kirill"), Some(("kirill".into(), None)));
-        assert_eq!(split("kirill/good"), Some(("kirill".into(), Some("good".into()))));
+        assert_eq!(
+            split("kirill/good"),
+            Some(("kirill".into(), Some("good".into())))
+        );
         assert_eq!(split("Kirill\"}"), None);
         assert_eq!(split("a/"), None);
         assert!(VOICES.iter().all(|(id, _)| split(id).is_some()));
@@ -269,7 +324,10 @@ mod tests {
     #[test]
     fn request_asks_for_raw_24k_pcm_and_unsafe_mode_only_for_long_text() {
         let b = body("Привет", "kirill", Some("good"), 1.0);
-        assert_eq!(b["outputAudioSpec"]["rawAudio"]["audioEncoding"], "LINEAR16_PCM");
+        assert_eq!(
+            b["outputAudioSpec"]["rawAudio"]["audioEncoding"],
+            "LINEAR16_PCM"
+        );
         assert_eq!(b["outputAudioSpec"]["rawAudio"]["sampleRateHertz"], 24000);
         assert_eq!(b["hints"][0]["voice"], "kirill");
         assert_eq!(b["hints"][1]["role"], "good");
@@ -282,15 +340,30 @@ mod tests {
 
     #[test]
     fn streamed_chunks_are_decoded_and_errors_surface() {
-        let pcm: Vec<u8> = [1i16, -2, 300].iter().flat_map(|s| s.to_le_bytes()).collect();
+        let pcm: Vec<u8> = [1i16, -2, 300]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
         let data = base64::engine::general_purpose::STANDARD.encode(pcm);
         let msg = serde_json::json!({ "result": { "audioChunk": { "data": data } } });
         assert_eq!(chunk(&msg).unwrap(), Some(vec![1, -2, 300]));
-        assert_eq!(chunk(&serde_json::json!({ "result": { "textChunk": { "text": "x" } } })).unwrap(), None);
-        assert!(chunk(&serde_json::json!({ "error": { "grpcCode": 3, "message": "bad voice" } })).is_err());
+        assert_eq!(
+            chunk(&serde_json::json!({ "result": { "textChunk": { "text": "x" } } })).unwrap(),
+            None
+        );
+        assert!(
+            chunk(&serde_json::json!({ "error": { "grpcCode": 3, "message": "bad voice" } }))
+                .is_err()
+        );
         // A stream of objects back to back, as the gateway sends them.
-        let stream = format!("{}\n{}", msg, serde_json::json!({ "result": { "audioChunk": { "data": "AAA=" } } }));
-        let n = serde_json::Deserializer::from_str(&stream).into_iter::<serde_json::Value>().count();
+        let stream = format!(
+            "{}\n{}",
+            msg,
+            serde_json::json!({ "result": { "audioChunk": { "data": "AAA=" } } })
+        );
+        let n = serde_json::Deserializer::from_str(&stream)
+            .into_iter::<serde_json::Value>()
+            .count();
         assert_eq!(n, 2);
     }
 
@@ -303,12 +376,19 @@ mod tests {
         let started = std::time::Instant::now();
         let mut first = None;
         let mut total = 0usize;
-        let res = v.stream("Добрый вечер. Всё готово, можно работать.", &mut |pcm| {
-            first.get_or_insert(started.elapsed());
-            total += pcm.len();
-            true
-        });
-        println!("result={res:?} first_sound={first:?} seconds={:.2} host={}", total as f64 / RATE as f64, HOSTS[*HOST.lock()]);
+        let res = v.stream(
+            "Добрый вечер. Всё готово, можно работать.",
+            &mut |pcm| {
+                first.get_or_insert(started.elapsed());
+                total += pcm.len();
+                true
+            },
+        );
+        println!(
+            "result={res:?} first_sound={first:?} seconds={:.2} host={}",
+            total as f64 / RATE as f64,
+            HOSTS[*HOST.lock()]
+        );
         assert!(res.is_ok() && total > RATE as usize / 2);
     }
 }

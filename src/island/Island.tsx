@@ -2,55 +2,68 @@
 // Geometry is driven by springs; the native hit-tester receives the target
 // rect on every state change so the transparent canvas never blocks clicks.
 
-import { AnimatePresence, LayoutGroup, motion, useMotionValue, useSpring, useTransform } from "motion/react";
-import { duration, easeOut, instant, springs, useInterfaceReducedMotion } from "../styles/motion";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { AnimatePresence, LayoutGroup, motion, useMotionValue, useSpring, useTransform } from "motion/react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ipc, isTauri, on } from "../lib/ipc";
-import { endInlineInput, resolveMode, useIsland } from "../store/island";
-import { hasActiveMedia, useSystem } from "../store/system";
-import { useRunningJobs } from "../store/jobs";
-import { useAgent, useAgentMood } from "../store/agent";
-import { usePrefs } from "../store/prefs";
-import { useHub } from "../store/hub";
-import { useTts } from "../store/tts";
-import { BROW_H, CANVAS_W, bottomRadius, dimsFor, notchLayout, notchPath, shapeRect, shellReady, shoulderFor, type IslandMode, type NotchGeometry } from "./geometry";
-import { Eyes, type EyeMood } from "./Eyes";
-import { skinCssVars } from "./skins/types";
-import { CompactView } from "./views/CompactView";
-import { PeekView } from "./views/PeekView";
-import { DropView } from "./views/DropView";
-import { VoiceView, useVoiceClock } from "./views/VoiceView";
-import { FilesView } from "./views/FilesView";
-import { ClipsView } from "./views/ClipsView";
-import { useMissionActive } from "./views/AgentMissionBar";
-import { closeClips, toggleClips, useClips } from "../store/clips";
-import { closeFiles, runFileAction, showFiles, useFiles } from "../store/files";
-import { dropGoesToSend, isOwnDrag } from "./dragGuard";
-import { WeatherView } from "./views/WeatherView";
-import { useWeather } from "../store/weather";
-import { NoticeView } from "./views/NoticeView";
-import { useAlerts, useNextTimer } from "../store/reminders";
-import { useStopwatch } from "../store/stopwatch";
-import { activityOf, dismissGreet, emote, useEmote } from "../store/emote";
-import { useClockRows } from "./views/ClocksStrip";
-import { inputLevel, outputLevel, toggleVoice, useVoice, type VoiceState } from "../store/voice";
-import { WorkspaceView } from "../workspace/WorkspaceView";
-import { HeadsetHello } from "./views/SoundDeck";
-import { useBluetooth } from "../store/bluetooth";
-import { UpdateCard } from "./views/UpdateCard";
-import { useUpdates } from "../store/updates";
-import { useMentor } from "../store/mentor";
 import { useAgenda } from "../store/agenda";
+import { useAgent, useAgentMood } from "../store/agent";
 import { useArea } from "../store/area";
-import { EventCard } from "./views/EventCard";
-import { MomentCard } from "./views/MomentCard";
-import { SecretPromptView } from "./views/SecretPromptView";
+import { useBluetooth } from "../store/bluetooth";
+import { closeClips, toggleClips, useClips } from "../store/clips";
+import { activityOf, dismissGreet, emote, useEmote } from "../store/emote";
+import { closeFiles, runFileAction, showFiles, useFiles } from "../store/files";
+import { useHub } from "../store/hub";
+import { endInlineInput, resolveMode, resolveOverlayMode, useIsland } from "../store/island";
+import { useRunningJobs } from "../store/jobs";
 import { useMcpPrompt } from "../store/mcpPrompt";
+import { useMentor } from "../store/mentor";
+import { usePrefs } from "../store/prefs";
+import { useAlerts, useNextTimer } from "../store/reminders";
+import { useShortcuts } from "../store/shortcuts";
+import { useStopwatch } from "../store/stopwatch";
+import { hasActiveMedia, useSystem } from "../store/system";
+import { useTts } from "../store/tts";
+import { useUpdates } from "../store/updates";
+import { inputLevel, outputLevel, toggleVoice, useVoice, type VoiceState } from "../store/voice";
+import { useWeather } from "../store/weather";
+import { duration, easeOut, instant, springs, useInterfaceReducedMotion } from "../styles/motion";
+import { WorkspaceView } from "../workspace/WorkspaceView";
+import { dropGoesToSend, isOwnDrag } from "./dragGuard";
+import { type EyeMood, Eyes } from "./Eyes";
+import {
+  BROW_H,
+  bottomRadius,
+  CANVAS_W,
+  dimsFor,
+  type IslandMode,
+  type NotchGeometry,
+  notchLayout,
+  notchPath,
+  shapeRect,
+  shellReady,
+  shoulderFor,
+} from "./geometry";
+import { skinCssVars } from "./skins/types";
+import { useMissionActive } from "./views/AgentMissionBar";
+import { ClipsView } from "./views/ClipsView";
+import { useClockRows } from "./views/ClocksStrip";
+import { CompactView } from "./views/CompactView";
+import { DropView } from "./views/DropView";
+import { EventCard } from "./views/EventCard";
+import { FilesView } from "./views/FilesView";
+import { MomentCard } from "./views/MomentCard";
+import { NoticeView } from "./views/NoticeView";
+import { PeekView } from "./views/PeekView";
+import { SecretPromptView } from "./views/SecretPromptView";
+import { ShortcutConflictCard } from "./views/ShortcutConflictCard";
+import { HeadsetHello } from "./views/SoundDeck";
+import { UpdateCard } from "./views/UpdateCard";
+import { useVoiceClock, VoiceView } from "./views/VoiceView";
+import { WeatherView } from "./views/WeatherView";
 import "./island.css";
-
 
 /** Measure real frame pacing for ~700 ms after a shape change and log it
  *  natively (Settings → Diagnostics reads the log). Costs nothing at rest. */
@@ -79,7 +92,9 @@ function sampleFrames(label: string): () => void {
 
 function useIslandController(nativeGeometry: NotchGeometry | null) {
   const macIsland = useRef(nativeGeometry !== null);
-  useEffect(() => { macIsland.current = nativeGeometry !== null; }, [nativeGeometry]);
+  useEffect(() => {
+    macIsland.current = nativeGeometry !== null;
+  }, [nativeGeometry]);
   const enterTimer = useRef<number | undefined>(undefined);
   const leaveTimer = useRef<number | undefined>(undefined);
 
@@ -190,7 +205,12 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
     if (isTauri()) {
       unsubs.push(
         getCurrentWebview().onDragDropEvent(({ payload: p }) =>
-          onFileDrag(p.type, "paths" in p ? p.paths : [], "position" in p ? p.position.x : null, "position" in p ? p.position.y : null),
+          onFileDrag(
+            p.type,
+            "paths" in p ? p.paths : [],
+            "position" in p ? p.position.x : null,
+            "position" in p ? p.position.y : null,
+          ),
         ),
       );
     }
@@ -212,7 +232,10 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
           return;
         }
         if (useFiles.getState().open) closeFiles();
-        else if (s.workspaceOpen) set({ workspaceOpen: false });
+        else if (s.workspaceOpen && useAgent.getState().historyOpen) {
+          e.preventDefault();
+          useAgent.getState().setHistoryOpen(false);
+        } else if (s.workspaceOpen) set({ workspaceOpen: false });
         else if (s.voiceOpen) {
           if (isTauri()) void invoke("voice_stop");
           else set({ voiceOpen: false });
@@ -347,7 +370,18 @@ function voiceMood(state: VoiceState, agentMood: EyeMood | null): EyeMood {
 function moodFor(mode: IslandMode, agentMood: EyeMood | null, hovered: boolean, ttsSpeaking: boolean): EyeMood {
   if (ttsSpeaking) return "speaking";
   if (agentMood) return agentMood;
-  if (mode === "drop" || mode === "files" || mode === "notice" || mode === "clips" || mode === "weather" || mode === "hello" || mode === "event" || mode === "moment" || mode === "secret") return "attentive";
+  if (
+    mode === "drop" ||
+    mode === "files" ||
+    mode === "notice" ||
+    mode === "clips" ||
+    mode === "weather" ||
+    mode === "hello" ||
+    mode === "event" ||
+    mode === "moment" ||
+    mode === "secret"
+  )
+    return "attentive";
   if (mode === "peek" || mode === "workspace" || hovered) return "attentive";
   return "idle";
 }
@@ -357,10 +391,17 @@ export function Island() {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
-    const update = (value: NotchGeometry | null) => { if (active) setNotchGeometry(value); };
+    const update = (value: NotchGeometry | null) => {
+      if (active) setNotchGeometry(value);
+    };
     const unlisten = listen<NotchGeometry>("island:notch-geometry", (event) => update(event.payload));
-    void invoke<NotchGeometry | null>("island_notch_geometry").then(update).catch(() => {});
-    return () => { active = false; void unlisten.then((off) => off()); };
+    void invoke<NotchGeometry | null>("island_notch_geometry")
+      .then(update)
+      .catch(() => {});
+    return () => {
+      active = false;
+      void unlisten.then((off) => off());
+    };
   }, []);
   const notch = notchLayout(notchGeometry);
   useIslandController(notchGeometry);
@@ -406,10 +447,7 @@ export function Island() {
   const pendingArea = useArea((s) => s.pending !== null);
 
   const { emote: currentEmote, seq: emoteSeq, greet } = useEmote();
-  const runningTool = useAgent((s) => {
-    const it = s.items.findLast((i) => i.kind === "tool" && i.status === "running");
-    return it?.kind === "tool" ? it.tool : null;
-  });
+  const runningTool = useAgent((s) => s.runningTool?.tool ?? null);
   const activity = runningTool ? activityOf(runningTool) : null;
   const night = useNight();
   const companionOut = useCompanionOut();
@@ -432,29 +470,23 @@ export function Island() {
   const weatherCard = useWeather((s) => s.card !== null);
   const helloCard = useBluetooth((s) => s.hello !== null);
   const updateCard = useUpdates((s) => s.card && s.status?.available != null);
+  const shortcutConflictCard = useShortcuts((s) => s.card && s.problems.length > 0);
   const greetCard = greet !== null;
-  // A calendar reminder holds under the pointer so its buttons can be used;
-  // a growth moment gives way to «Рост» as soon as the pointer comes.
-  const mode: IslandMode =
-    base === "drop"
-      ? "drop"
-      : secretPrompt
-        ? "secret"
-        : filesOpen
-          ? "files"
-        : weatherCard && base !== "workspace"
-          ? "weather"
-          : base === "voice"
-            ? "voice"
-            : alerting
-              ? "notice"
-              : eventCard && (base === "compact" || base === "peek")
-                ? "event"
-                : (helloCard || updateCard || greetCard) && base === "compact"
-                  ? "hello"
-                  : momentCard && base === "compact"
-                    ? "moment"
-                    : base;
+  // Calendar reminders and update cards hold under the pointer so their buttons can be used;
+  // passive banners and growth moments give way to PeekView as soon as the pointer comes.
+  const mode: IslandMode = resolveOverlayMode(base, {
+    secretPrompt,
+    filesOpen,
+    weatherCard,
+    alerting,
+    eventCard,
+    helloCard,
+    updateCard,
+    shortcutConflictCard,
+    greetCard,
+    momentCard,
+    inputFocused,
+  });
 
   useEffect(() => {
     if (!hovered || !useMentor.getState().moment) return;
@@ -481,7 +513,7 @@ export function Island() {
 
   const agentThinking = useAgent((s) => Boolean(s.activeTurn));
   const jobRows = Math.min(2, useRunningJobs().length);
-  const confirmPending = useAgent((s) => s.items.some((it) => it.kind === "tool" && it.status === "awaiting"));
+  const confirmPending = useAgent((s) => s.awaitingCount > 0);
   const showFocusBanner = forceFocusBanner || (focusActive && !focusBannerDismissed);
 
   const dims = useMemo(
@@ -570,7 +602,7 @@ export function Island() {
       setRevealedMode(mode);
       return;
     }
-    setRevealedMode((previous) => previous === mode ? previous : null);
+    setRevealedMode((previous) => (previous === mode ? previous : null));
     const tryReveal = () => {
       if (!ready()) return;
       stop();
@@ -578,7 +610,10 @@ export function Island() {
     };
     const offWidth = w.on("change", tryReveal);
     const offHeight = h.on("change", tryReveal);
-    const stop = () => { offWidth(); offHeight(); };
+    const stop = () => {
+      offWidth();
+      offHeight();
+    };
     return stop;
   }, [mode, reduced, targetW, targetH, w, h]);
 
@@ -589,7 +624,7 @@ export function Island() {
   const r = useTransform(h, (hv) => bottomRadius(hv));
   const d = useTransform(() => notchPath(w.get(), h.get(), r.get(), notch.hasNotch ? 0 : shoulderFor(h.get())));
   const svgW = useTransform(() => w.get() + (notch.hasNotch ? 0 : shoulderFor(h.get()) * 2));
-  const svgLeft = useTransform(h, (hv) => notch.hasNotch ? 0 : -shoulderFor(hv));
+  const svgLeft = useTransform(h, (hv) => (notch.hasNotch ? 0 : -shoulderFor(hv)));
 
   // Gaze follows the pointer while it is over the island.
   const lookX = useSpring(0, { stiffness: 200, damping: 24 });
@@ -612,113 +647,132 @@ export function Island() {
       }}
     >
       <LayoutGroup id="island">
-      <motion.div
-        className="island"
-        style={{ width: w, height: h }}
-        onPointerMove={onPointerMove}
-        onPointerLeave={() => lookX.set(0)}
-        onMouseEnter={() => {
-          if (!isTauri()) setIsland({ hovered: true });
-        }}
-        onMouseLeave={() => {
-          if (!isTauri() && !inputFocused && !forceFocusBanner) {
-            // In standalone browser QA, keep pinned decks open if QA harness pinned them;
-            // natural hover works seamlessly when testing interactive states.
-          }
-        }}
-      >
-        <motion.svg className="island-shape" style={{ width: svgW, height: h, left: svgLeft }} aria-hidden="true">
-          <motion.path d={d} fill="#000" />
-        </motion.svg>
+        <motion.div
+          className="island"
+          style={{ width: w, height: h }}
+          onPointerMove={onPointerMove}
+          onPointerLeave={() => lookX.set(0)}
+          onMouseEnter={() => {
+            if (!isTauri()) setIsland({ hovered: true });
+          }}
+          onMouseLeave={() => {
+            if (!isTauri() && !inputFocused && !forceFocusBanner) {
+              // In standalone browser QA, keep pinned decks open if QA harness pinned them;
+              // natural hover works seamlessly when testing interactive states.
+            }
+          }}
+        >
+          <motion.svg className="island-shape" style={{ width: svgW, height: h, left: svgLeft }} aria-hidden="true">
+            <motion.path d={d} fill="#000" />
+          </motion.svg>
 
-        <motion.div className="island-clip" style={{ top: mode === "compact" ? 0 : notch.top, borderBottomLeftRadius: r, borderBottomRightRadius: r }}>
-          <AnimatePresence initial={false} mode="popLayout">
-            {mode !== "workspace" && (
-              <motion.div
-                key={mode}
-                className="island-content"
-                style={{ width: dims.w, height: dims.h - (mode === "compact" ? 0 : notch.top) }}
-                inert={!reveal}
-                initial={reduced ? false : { opacity: 0, scale: mode === "compact" ? 1 : 0.975 }}
-                animate={{ opacity: reveal ? 1 : 0, scale: reveal ? 1 : 0.975 }}
-                transition={reduced ? instant : { duration: duration.enter, ease: easeOut }}
-                exit={{ opacity: 0, transition: { duration: reduced ? 0 : duration.exit } }}
-              >
-                {mode === "compact" && <CompactView />}
-                {mode === "peek" && <PeekView />}
-                {mode === "drop" && <DropView />}
-                {mode === "voice" && <VoiceView />}
-                {mode === "files" && <FilesView />}
-                {mode === "notice" && <NoticeView />}
-                {mode === "weather" && <WeatherView />}
-                {mode === "clips" && <ClipsView interactive={reveal} />}
-                {mode === "hello" &&
-                  (helloCard ? (
-                    <HeadsetHello />
-                  ) : updateCard ? (
-                    <UpdateCard />
-                  ) : greet ? (
-                    <div className="view view-hello" role="status" onClick={dismissGreet}>
-                      <div className="hello-main">
-                        <div className="hello-text">
-                          <span className="hello-title">{greet.title}</span>
-                          <span className="hello-sub">{greet.sub}</span>
+          <motion.div
+            className="island-clip"
+            style={{ top: mode === "compact" ? 0 : notch.top, borderBottomLeftRadius: r, borderBottomRightRadius: r }}
+          >
+            <AnimatePresence initial={false} mode="popLayout">
+              {mode !== "workspace" && (
+                <motion.div
+                  key={mode}
+                  className="island-content"
+                  style={{ width: dims.w, height: dims.h - (mode === "compact" ? 0 : notch.top) }}
+                  inert={!reveal}
+                  initial={reduced ? false : { opacity: 0, scale: mode === "compact" ? 1 : 0.975 }}
+                  animate={{ opacity: reveal ? 1 : 0, scale: reveal ? 1 : 0.975 }}
+                  transition={reduced ? instant : { duration: duration.enter, ease: easeOut }}
+                  exit={{ opacity: 0, transition: { duration: reduced ? 0 : duration.exit } }}
+                >
+                  {mode === "compact" && <CompactView />}
+                  {mode === "peek" && <PeekView />}
+                  {mode === "drop" && <DropView />}
+                  {mode === "voice" && <VoiceView />}
+                  {mode === "files" && <FilesView />}
+                  {mode === "notice" && <NoticeView />}
+                  {mode === "weather" && <WeatherView />}
+                  {mode === "clips" && <ClipsView interactive={reveal} />}
+                  {mode === "hello" &&
+                    (base === "peek" ? (
+                      <UpdateCard />
+                    ) : helloCard ? (
+                      <HeadsetHello />
+                    ) : updateCard ? (
+                      <UpdateCard />
+                    ) : shortcutConflictCard ? (
+                      <ShortcutConflictCard />
+                    ) : greet ? (
+                      <div className="view view-hello" role="status" onClick={dismissGreet}>
+                        <div className="hello-main">
+                          <div className="hello-text">
+                            <span className="hello-title">{greet.title}</span>
+                            <span className="hello-sub">{greet.sub}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ) : null)}
-                {mode === "event" && <EventCard />}
-                {mode === "moment" && <MomentCard />}
-                {mode === "secret" && <SecretPromptView interactive={reveal} />}
+                    ) : null)}
+                  {mode === "event" && <EventCard />}
+                  {mode === "moment" && <MomentCard />}
+                  {mode === "secret" && <SecretPromptView interactive={reveal} />}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {(workspaceWarm || mode === "workspace") && (
+              <motion.div
+                className="island-content"
+                style={{
+                  width: workspaceDims.w,
+                  height: workspaceDims.h - notch.top,
+                  visibility: mode === "workspace" ? "visible" : "hidden",
+                  pointerEvents: mode === "workspace" ? "auto" : "none",
+                }}
+                aria-hidden={mode !== "workspace"}
+                inert={mode !== "workspace" || !reveal}
+                initial={false}
+                animate={{
+                  opacity: mode === "workspace" && reveal ? 1 : 0,
+                  scale: (mode === "workspace" && reveal) || reduced ? 1 : 0.975,
+                }}
+                transition={
+                  reduced
+                    ? instant
+                    : {
+                        duration: mode === "workspace" ? duration.enter : duration.exit,
+                        ease: easeOut,
+                      }
+                }
+              >
+                <WorkspaceView visible={mode === "workspace" && reveal} />
               </motion.div>
             )}
-          </AnimatePresence>
+          </motion.div>
 
-          {(workspaceWarm || mode === "workspace") && (
-            <motion.div
-              className="island-content"
-              style={{
-                width: workspaceDims.w,
-                height: workspaceDims.h - notch.top,
-                visibility: mode === "workspace" ? "visible" : "hidden",
-                pointerEvents: mode === "workspace" ? "auto" : "none",
-              }}
-              aria-hidden={mode !== "workspace"}
-              inert={mode !== "workspace" || !reveal}
-              initial={false}
-              animate={{ opacity: mode === "workspace" && reveal ? 1 : 0, scale: (mode === "workspace" && reveal) || reduced ? 1 : 0.975 }}
-              transition={reduced ? instant : {
-                duration: mode === "workspace" ? duration.enter : duration.exit,
-                ease: easeOut,
-              }}
-            >
-              <WorkspaceView visible={mode === "workspace" && reveal} />
-            </motion.div>
-          )}
+          <motion.div
+            className={`island-eyes${companionOut && !lip ? " is-hidden" : ""}${mode === "peek" && peekDeck === "nook" ? " is-monochrome" : ""}`}
+            initial={false}
+            animate={{ height: lip || (mode === "compact" && notch.compactHeight) ? dims.h : BROW_H }}
+            transition={reduced ? instant : springs.shell}
+          >
+            {visible && !(companionOut && !lip) && !notch.hasNotch && (
+              <Eyes
+                mood={
+                  mode === "voice" ? voiceMood(voiceState, agentMood) : moodFor(mode, agentMood, hovered, ttsSpeaking)
+                }
+                level={voiceLevel}
+                lookX={mode === "compact" ? zero : lookX}
+                lookY={mode === "drop" ? 2 : 0}
+                scale={lip ? 0.36 : 1}
+                emote={currentEmote}
+                emoteSeq={emoteSeq}
+                bob={mediaPlaying && !ttsSpeaking}
+                sleepy={night}
+                watch={timerFinale && (mode === "compact" || mode === "peek")}
+                alarm={mode === "notice"}
+                activity={activity}
+                onBoop={lip ? undefined : () => emote("boop")}
+              />
+            )}
+          </motion.div>
         </motion.div>
-
-        <motion.div className={`island-eyes${companionOut && !lip ? " is-hidden" : ""}${mode === "peek" && peekDeck === "nook" ? " is-monochrome" : ""}`}
-          initial={false}
-          animate={{ height: lip || (mode === "compact" && notch.compactHeight) ? dims.h : BROW_H }}
-          transition={reduced ? instant : springs.shell}
-        >
-          {visible && !(companionOut && !lip) && !notch.hasNotch && <Eyes
-            mood={mode === "voice" ? voiceMood(voiceState, agentMood) : moodFor(mode, agentMood, hovered, ttsSpeaking)}
-            level={voiceLevel}
-            lookX={mode === "compact" ? zero : lookX}
-            lookY={mode === "drop" ? 2 : 0}
-            scale={lip ? 0.36 : 1}
-            emote={currentEmote}
-            emoteSeq={emoteSeq}
-            bob={mediaPlaying && !ttsSpeaking}
-            sleepy={night}
-            watch={timerFinale && (mode === "compact" || mode === "peek")}
-            alarm={mode === "notice"}
-            activity={activity}
-            onBoop={lip ? undefined : () => emote("boop")}
-          />}
-        </motion.div>
-      </motion.div>
       </LayoutGroup>
     </div>
   );

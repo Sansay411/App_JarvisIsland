@@ -1,7 +1,7 @@
 // «Пиксель» — crisp chunky pixel-art eyes built strictly from SVG rects on a
 // 2px integer grid, with stepped animations and authentic pixel-art emotes.
 
-import { motion, useTransform, type MotionValue } from "motion/react";
+import { type MotionValue, motion, useTransform } from "motion/react";
 import { useId } from "react";
 import { ActivityGlyph } from "./ActivityGlyph";
 import type { EyesProps } from "./types";
@@ -12,27 +12,11 @@ const PIXEL_W = 6; // 3 cells wide
 const snap = (v: number, step = PX) => Math.round(v / step) * step;
 
 // 5x5 pixel-art bitmaps (1 = lit cell, rendered at 1.8px per sub-pixel)
-const HEART_MAP = [
-  "01010",
-  "11111",
-  "11111",
-  "01110",
-  "00100",
-];
+const HEART_MAP = ["01010", "11111", "11111", "01110", "00100"];
 
-const STAR_MAP = [
-  "00100",
-  "01110",
-  "11111",
-  "01110",
-  "00100",
-];
+const STAR_MAP = ["00100", "01110", "11111", "01110", "00100"];
 
-const ARC_MAP = [
-  "01110",
-  "10001",
-  "10001",
-];
+const ARC_MAP = ["01110", "10001", "10001"];
 
 function PixelBitmap({
   cx,
@@ -130,10 +114,34 @@ function PixelEye({
       <motion.rect x={c1x} y={c1y} width={PX} height={c1h} fill={mainFill} shapeRendering="crispEdges" />
       <motion.rect x={c2x} y={c2y} width={PX} height={c2h} fill={mainFill} shapeRendering="crispEdges" />
       {/* Shade: the bottom cell of the middle column and the right column. */}
-      <motion.rect x={c1x} y={botY} width={PX} height={PX} fill={shadeFill} opacity={0.55} shapeRendering="crispEdges" />
-      <motion.rect x={c2x} y={c2y} width={PX} height={c2h} fill={shadeFill} opacity={0.35} shapeRendering="crispEdges" />
+      <motion.rect
+        x={c1x}
+        y={botY}
+        width={PX}
+        height={PX}
+        fill={shadeFill}
+        opacity={0.55}
+        shapeRendering="crispEdges"
+      />
+      <motion.rect
+        x={c2x}
+        y={c2y}
+        width={PX}
+        height={c2h}
+        fill={shadeFill}
+        opacity={0.35}
+        shapeRendering="crispEdges"
+      />
       {/* Crisp 2x2 pixel glint in upper-left cell */}
-      <motion.rect x={c0x} y={glintY} width={PX} height={PX} fill={hiFill} opacity={showGlint} shapeRendering="crispEdges" />
+      <motion.rect
+        x={c0x}
+        y={glintY}
+        width={PX}
+        height={PX}
+        fill={hiFill}
+        opacity={showGlint}
+        shapeRendering="crispEdges"
+      />
     </>
   );
 }
@@ -158,7 +166,12 @@ export function PixelSkin(props: EyesProps) {
       width={BOX_W * scale}
       height={BOX_H * scale}
       viewBox={`0 0 ${BOX_W} ${BOX_H}`}
-      style={{ overflow: "visible", display: "block", imageRendering: "pixelated", pointerEvents: onBoop ? "auto" : undefined }}
+      style={{
+        overflow: "visible",
+        display: "block",
+        imageRendering: "pixelated",
+        pointerEvents: onBoop ? "auto" : undefined,
+      }}
       aria-hidden="true"
       onDoubleClick={onBoop}
     >
@@ -177,13 +190,31 @@ export function PixelSkin(props: EyesProps) {
 
       {split && (
         <g opacity={0.42}>
-          <motion.rect x={splitLeftX} y={splitY} width={PIXEL_W} height={splitH} fill="#62d6ff" shapeRendering="crispEdges" />
-          <motion.rect x={splitRightX} y={splitY} width={PIXEL_W} height={splitH} fill="#ff6b8b" shapeRendering="crispEdges" />
+          <motion.rect
+            x={splitLeftX}
+            y={splitY}
+            width={PIXEL_W}
+            height={splitH}
+            fill="#62d6ff"
+            shapeRendering="crispEdges"
+          />
+          <motion.rect
+            x={splitRightX}
+            y={splitY}
+            width={PIXEL_W}
+            height={splitH}
+            fill="#ff6b8b"
+            shapeRendering="crispEdges"
+          />
         </g>
       )}
 
       <g filter={`url(#${glowId})`}>
-        <motion.g initial={false} animate={{ opacity: m.pillsHidden ? 0 : mood === "sleep" ? 0.45 : 1 }} transition={{ duration: 0.12 }}>
+        <motion.g
+          initial={false}
+          animate={{ opacity: m.pillsHidden ? 0 : mood === "sleep" ? 0.45 : 1 }}
+          transition={{ duration: 0.12 }}
+        >
           <motion.g style={{ opacity: m.life }}>
             <motion.g initial={false} animate={{ opacity: m.arcL ? 0 : 1 }} transition={{ duration: 0.08 }}>
               <PixelEye x={m.leftX} y={m.yL} h={m.hL} lid={m.lidL} tilt={m.tiltL} error={error} />

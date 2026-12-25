@@ -49,7 +49,9 @@ impl Asset {
         if self.is_archive() {
             p.join(".complete").is_file()
         } else {
-            std::fs::metadata(&p).map(|m| m.len() == self.size).unwrap_or(false)
+            std::fs::metadata(&p)
+                .map(|m| m.len() == self.size)
+                .unwrap_or(false)
         }
     }
 }
@@ -166,7 +168,10 @@ pub fn stt_installed() -> bool {
 }
 
 pub fn models_dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("dev.jarvis.desktop").join("models")
+    dirs::data_local_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("dev.jarvis.desktop")
+        .join("models")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -182,12 +187,22 @@ pub struct AssetInfo {
 pub fn list() -> Vec<AssetInfo> {
     ASSETS
         .iter()
-        .map(|a| AssetInfo { id: a.id, kind: a.kind, label: a.label, size: a.size, installed: a.installed() })
+        .map(|a| AssetInfo {
+            id: a.id,
+            kind: a.kind,
+            label: a.label,
+            size: a.size,
+            installed: a.installed(),
+        })
         .collect()
 }
 
 /// Download (and unpack) `a`, reporting `(downloaded, total)` bytes.
-pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: impl Fn(u64, u64)) -> AppResult<PathBuf> {
+pub async fn download(
+    a: &'static Asset,
+    cancel: CancellationToken,
+    progress: impl Fn(u64, u64),
+) -> AppResult<PathBuf> {
     if a.installed() {
         return Ok(a.path());
     }
@@ -203,8 +218,11 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| AppError::Network(format!("Не удалось скачать модель: {}", e.without_url())))?;
-    let mut file = std::fs::File::create(&part).map_err(|e| AppError::Storage(format!("Не удалось записать модель: {e}")))?;
+        .map_err(|e| {
+            AppError::Network(format!("Не удалось скачать модель: {}", e.without_url()))
+        })?;
+    let mut file = std::fs::File::create(&part)
+        .map_err(|e| AppError::Storage(format!("Не удалось записать модель: {e}")))?;
     let mut hasher = Sha256::new();
     let mut done = 0u64;
     let mut stream = resp.bytes_stream();
@@ -215,13 +233,24 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
             n = tokio::time::timeout(std::time::Duration::from_secs(60), stream.next()) => n,
         };
         match next {
-            Err(_) => break Err(AppError::Timeout("Загрузка модели остановилась: нет данных 60 с".into())),
+            Err(_) => {
+                break Err(AppError::Timeout(
+                    "Загрузка модели остановилась: нет данных 60 с".into(),
+                ))
+            }
             Ok(None) => break Ok(()),
-            Ok(Some(Err(e))) => break Err(AppError::Network(format!("Загрузка прервалась: {}", e.without_url()))),
+            Ok(Some(Err(e))) => {
+                break Err(AppError::Network(format!(
+                    "Загрузка прервалась: {}",
+                    e.without_url()
+                )))
+            }
             Ok(Some(Ok(chunk))) => {
                 hasher.update(&chunk);
                 if let Err(e) = file.write_all(&chunk) {
-                    break Err(AppError::Storage(format!("Не удалось записать модель: {e}")));
+                    break Err(AppError::Storage(format!(
+                        "Не удалось записать модель: {e}"
+                    )));
                 }
                 done += chunk.len() as u64;
                 if last_report.elapsed().as_millis() >= 200 {
@@ -237,7 +266,11 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
         return Err(e);
     }
     progress(done, a.size);
-    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     if done != a.size || digest != a.sha256 {
         let _ = std::fs::remove_file(&part);
         return Err(AppError::Network(format!(
@@ -251,9 +284,11 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
             .map_err(|e| AppError::internal(e.to_string()))?;
         let _ = std::fs::remove_file(&part);
         res?;
-        std::fs::write(a.path().join(".complete"), a.sha256).map_err(|e| AppError::Storage(e.to_string()))?;
+        std::fs::write(a.path().join(".complete"), a.sha256)
+            .map_err(|e| AppError::Storage(e.to_string()))?;
     } else {
-        std::fs::rename(&part, a.path()).map_err(|e| AppError::Storage(format!("Не удалось сохранить модель: {e}")))?;
+        std::fs::rename(&part, a.path())
+            .map_err(|e| AppError::Storage(format!("Не удалось сохранить модель: {e}")))?;
     }
     Ok(a.path())
 }
@@ -263,10 +298,15 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
 fn unpack(archive: &Path, dest: &Path) -> AppResult<()> {
     let f = std::fs::File::open(archive).map_err(|e| AppError::Storage(e.to_string()))?;
     let mut tar = tar::Archive::new(bzip2::read::BzDecoder::new(std::io::BufReader::new(f)));
-    for entry in tar.entries().map_err(|e| AppError::Storage(format!("Архив модели: {e}")))? {
+    for entry in tar
+        .entries()
+        .map_err(|e| AppError::Storage(format!("Архив модели: {e}")))?
+    {
         let mut entry = entry.map_err(|e| AppError::Storage(format!("Архив модели: {e}")))?;
         // `unpack_in` rejects absolute paths and `..` components.
-        entry.unpack_in(dest).map_err(|e| AppError::Storage(format!("Не удалось распаковать модель: {e}")))?;
+        entry
+            .unpack_in(dest)
+            .map_err(|e| AppError::Storage(format!("Не удалось распаковать модель: {e}")))?;
     }
     Ok(())
 }
@@ -277,7 +317,11 @@ pub fn find_file(dir: &Path, prefix: &str, ext: &str) -> Option<PathBuf> {
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(prefix) && n.ends_with(ext)))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(ext))
+        })
         .collect();
     found.sort_by_key(|p| !p.to_string_lossy().contains(".int8."));
     found.into_iter().next()
@@ -288,7 +332,9 @@ pub fn find_file(dir: &Path, prefix: &str, ext: &str) -> Option<PathBuf> {
 /// 8.3 short form.
 #[cfg(windows)]
 pub fn native_path(path: &Path) -> AppResult<String> {
-    let s = path.to_str().ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))?;
+    let s = path
+        .to_str()
+        .ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))?;
     if s.is_ascii() {
         return Ok(s.to_string());
     }
@@ -308,7 +354,9 @@ pub fn native_path(path: &Path) -> AppResult<String> {
 
 #[cfg(target_os = "macos")]
 pub fn native_path(path: &Path) -> AppResult<String> {
-    path.to_str().map(str::to_owned).ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))
 }
 
 #[cfg(test)]
@@ -323,7 +371,10 @@ mod tests {
         }
         assert!(asset("gigaam-v3").unwrap().is_archive());
         assert!(!asset("silero-vad").unwrap().is_archive());
-        assert!(asset("silero-vad").unwrap().path().ends_with("silero_vad.onnx"));
+        assert!(asset("silero-vad")
+            .unwrap()
+            .path()
+            .ends_with("silero_vad.onnx"));
     }
 
     #[test]
@@ -333,8 +384,12 @@ mod tests {
         for n in ["encoder.onnx", "encoder.int8.onnx", "decoder.onnx"] {
             std::fs::write(dir.join(n), b"x").unwrap();
         }
-        assert!(find_file(&dir, "encoder", ".onnx").unwrap().ends_with("encoder.int8.onnx"));
-        assert!(find_file(&dir, "decoder", ".onnx").unwrap().ends_with("decoder.onnx"));
+        assert!(find_file(&dir, "encoder", ".onnx")
+            .unwrap()
+            .ends_with("encoder.int8.onnx"));
+        assert!(find_file(&dir, "decoder", ".onnx")
+            .unwrap()
+            .ends_with("decoder.onnx"));
         assert!(find_file(&dir, "joiner", ".onnx").is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }

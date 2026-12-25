@@ -15,33 +15,53 @@ fn io(what: &str, e: impl std::fmt::Display) -> AppError {
 
 /// Pack files and folders (recursively) into `out`. `progress(done, total)`
 /// returns false to cancel.
-pub fn zip_paths(paths: &[PathBuf], out: &Path, mut progress: impl FnMut(usize, usize) -> bool) -> AppResult<usize> {
+pub fn zip_paths(
+    paths: &[PathBuf],
+    out: &Path,
+    mut progress: impl FnMut(usize, usize) -> bool,
+) -> AppResult<usize> {
     let mut entries: Vec<(PathBuf, String)> = Vec::new();
     for p in paths {
         let base = p.parent().unwrap_or(Path::new(""));
         if p.is_dir() {
             let mut stack = vec![p.clone()];
             while let Some(dir) = stack.pop() {
-                let rel = dir.strip_prefix(base).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+                let rel = dir
+                    .strip_prefix(base)
+                    .unwrap_or(&dir)
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 entries.push((dir.clone(), format!("{rel}/")));
-                for e in std::fs::read_dir(&dir).map_err(|e| io("Папка", e))?.flatten() {
+                for e in std::fs::read_dir(&dir)
+                    .map_err(|e| io("Папка", e))?
+                    .flatten()
+                {
                     let path = e.path();
                     if path.is_dir() {
                         stack.push(path);
                     } else {
-                        let rel = path.strip_prefix(base).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                        let rel = path
+                            .strip_prefix(base)
+                            .unwrap_or(&path)
+                            .to_string_lossy()
+                            .replace('\\', "/");
                         entries.push((path, rel));
                     }
                 }
             }
         } else {
-            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "file".into());
             entries.push((p.clone(), name));
         }
     }
     let file = File::create(out).map_err(|e| io("Не удалось создать архив", e))?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    let opts = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
     let total = entries.len();
     let mut files = 0;
     for (i, (path, name)) in entries.iter().enumerate() {
@@ -51,11 +71,13 @@ pub fn zip_paths(paths: &[PathBuf], out: &Path, mut progress: impl FnMut(usize, 
             return Err(AppError::Cancelled);
         }
         if name.ends_with('/') {
-            zip.add_directory(name.trim_end_matches('/'), opts).map_err(|e| io("Архив", e))?;
+            zip.add_directory(name.trim_end_matches('/'), opts)
+                .map_err(|e| io("Архив", e))?;
             continue;
         }
         zip.start_file(name, opts).map_err(|e| io("Архив", e))?;
-        let mut src = File::open(path).map_err(|e| io(&format!("Не удалось прочитать {}", path.display()), e))?;
+        let mut src = File::open(path)
+            .map_err(|e| io(&format!("Не удалось прочитать {}", path.display()), e))?;
         std::io::copy(&mut src, &mut zip).map_err(|e| io("Архив", e))?;
         files += 1;
     }
@@ -71,16 +93,26 @@ const UNZIP_MAX_TOTAL: u64 = 16 << 30;
 /// Extract into `dir` (created; removed again on failure or cancel). Entries
 /// that would escape the folder, links and oversized content are refused.
 /// `progress(fraction)` returns false to cancel.
-pub fn unzip(archive: &Path, dir: &Path, mut progress: impl FnMut(f32) -> bool) -> AppResult<usize> {
+pub fn unzip(
+    archive: &Path,
+    dir: &Path,
+    mut progress: impl FnMut(f32) -> bool,
+) -> AppResult<usize> {
     let file = File::open(archive).map_err(|e| io("Архив", e))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| AppError::invalid("Это не ZIP-архив или он повреждён"))?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|_| AppError::invalid("Это не ZIP-архив или он повреждён"))?;
     if zip.len() > UNZIP_MAX_FILES {
-        return Err(AppError::unsupported(format!("В архиве больше {UNZIP_MAX_FILES} файлов, распаковывать не стану")));
+        return Err(AppError::unsupported(format!(
+            "В архиве больше {UNZIP_MAX_FILES} файлов, распаковывать не стану"
+        )));
     }
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(|e| io("Архив", e))?;
         if entry.enclosed_name().is_none() {
-            return Err(AppError::invalid(format!("В архиве небезопасный путь «{}» — распаковка отменена", entry.name().unwrap_or_default())));
+            return Err(AppError::invalid(format!(
+                "В архиве небезопасный путь «{}» — распаковка отменена",
+                entry.name().unwrap_or_default()
+            )));
         }
         if entry.encrypted() {
             return Err(AppError::unsupported("Архив защищён паролем"));
@@ -94,7 +126,11 @@ pub fn unzip(archive: &Path, dir: &Path, mut progress: impl FnMut(f32) -> bool) 
     res
 }
 
-fn extract_limited(zip: &mut zip::ZipArchive<File>, dir: &Path, progress: &mut impl FnMut(f32) -> bool) -> AppResult<usize> {
+fn extract_limited(
+    zip: &mut zip::ZipArchive<File>,
+    dir: &Path,
+    progress: &mut impl FnMut(f32) -> bool,
+) -> AppResult<usize> {
     let total = zip.len();
     let mut written: u64 = 0;
     for i in 0..total {
@@ -102,7 +138,9 @@ fn extract_limited(zip: &mut zip::ZipArchive<File>, dir: &Path, progress: &mut i
             return Err(AppError::Cancelled);
         }
         let mut entry = zip.by_index(i).map_err(|e| io("Архив", e))?;
-        let Some(rel) = entry.enclosed_name() else { continue };
+        let Some(rel) = entry.enclosed_name() else {
+            continue;
+        };
         // Symbolic links could point the next entries outside the folder.
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             continue;
@@ -118,7 +156,8 @@ fn extract_limited(zip: &mut zip::ZipArchive<File>, dir: &Path, progress: &mut i
         // The declared size can lie: count what is really written.
         let budget = UNZIP_MAX_ENTRY.min(UNZIP_MAX_TOTAL - written);
         let mut dst = File::create(&out).map_err(|e| io("Не удалось распаковать", e))?;
-        let n = std::io::copy(&mut (&mut entry).take(budget + 1), &mut dst).map_err(|e| io("Не удалось распаковать", e))?;
+        let n = std::io::copy(&mut (&mut entry).take(budget + 1), &mut dst)
+            .map_err(|e| io("Не удалось распаковать", e))?;
         if n > budget {
             return Err(AppError::unsupported("Распакованные данные слишком велики (больше 8 ГБ на файл или 16 ГБ всего), распаковка остановлена"));
         }
@@ -130,8 +169,13 @@ fn extract_limited(zip: &mut zip::ZipArchive<File>, dir: &Path, progress: &mut i
 /// Plain text of a .docx / .xlsx / .pptx (paragraphs, cells, slides).
 pub fn office_text(path: &Path) -> AppResult<String> {
     let file = File::open(path).map_err(|e| io("Файл", e))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| AppError::invalid("Документ повреждён"))?;
-    let names: Vec<String> = zip.file_names().filter_map(Result::ok).map(|n| n.into_owned()).collect();
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|_| AppError::invalid("Документ повреждён"))?;
+    let names: Vec<String> = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .map(|n| n.into_owned())
+        .collect();
     let mut parts: Vec<String> = names
         .iter()
         .filter(|n| {
@@ -145,13 +189,19 @@ pub fn office_text(path: &Path) -> AppResult<String> {
     // Slides in their order: slide2 before slide10.
     parts.sort_by_key(|n| (n.len(), n.clone()));
     if parts.is_empty() {
-        return Err(AppError::unsupported("В этом документе нет текста, который я умею читать"));
+        return Err(AppError::unsupported(
+            "В этом документе нет текста, который я умею читать",
+        ));
     }
     let mut out = Vec::new();
     for name in parts {
         let mut xml = String::new();
         // 64 MB of XML is far beyond any real document; more is a zip bomb.
-        zip.by_name(&name).map_err(|e| io("Документ", e))?.take(64 << 20).read_to_string(&mut xml).map_err(|e| io("Документ", e))?;
+        zip.by_name(&name)
+            .map_err(|e| io("Документ", e))?
+            .take(64 << 20)
+            .read_to_string(&mut xml)
+            .map_err(|e| io("Документ", e))?;
         out.push(xml_text(&xml));
     }
     Ok(out.join("\n\n").trim().to_string())
@@ -164,7 +214,9 @@ fn xml_text(xml: &str) -> String {
     let mut rest = xml;
     while let Some(lt) = rest.find('<') {
         out.push_str(&unescape(&rest[..lt]));
-        let Some(gt) = rest[lt..].find('>') else { break };
+        let Some(gt) = rest[lt..].find('>') else {
+            break;
+        };
         let tag = &rest[lt + 1..lt + gt];
         if matches!(tag, "/w:p" | "/a:p" | "/si" | "w:br/" | "a:br/" | "w:br") {
             out.push('\n');
@@ -182,7 +234,11 @@ fn xml_text(xml: &str) -> String {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 /// JPEG without EXIF/XMP/IPTC/comments: APP1, APP13 and COM segments are
@@ -264,9 +320,18 @@ pub fn jpeg_info(data: &[u8]) -> Option<(u32, u32, u8)> {
 /// Pages for `images_to_pdf`.
 pub enum PdfImage {
     /// JPEG bytes embedded as they are (DCTDecode) — no recompression.
-    Jpeg { data: Vec<u8>, width: u32, height: u32, gray: bool },
+    Jpeg {
+        data: Vec<u8>,
+        width: u32,
+        height: u32,
+        gray: bool,
+    },
     /// 8-bit RGB, compressed losslessly (Flate).
-    Rgb { data: Vec<u8>, width: u32, height: u32 },
+    Rgb {
+        data: Vec<u8>,
+        width: u32,
+        height: u32,
+    },
 }
 
 /// A PDF with one image per page, the page sized to the picture (72 dpi →
@@ -287,10 +352,16 @@ pub fn images_to_pdf(images: &[PdfImage], out: &Path) -> AppResult<()> {
     };
     obj(&mut buf, &mut offsets, b"<< /Type /Catalog /Pages 2 0 R >>");
     let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 3 + i * 3)).collect();
-    obj(&mut buf, &mut offsets, format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes());
+    obj(
+        &mut buf,
+        &mut offsets,
+        format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes(),
+    );
     for (i, img) in images.iter().enumerate() {
         let (w, h) = match img {
-            PdfImage::Jpeg { width, height, .. } | PdfImage::Rgb { width, height, .. } => (*width as f32, *height as f32),
+            PdfImage::Jpeg { width, height, .. } | PdfImage::Rgb { width, height, .. } => {
+                (*width as f32, *height as f32)
+            }
         };
         let k = (842.0 / w.max(h)).min(1.0);
         let (pw, ph) = (w * k, h * k);
@@ -303,14 +374,23 @@ pub fn images_to_pdf(images: &[PdfImage], out: &Path) -> AppResult<()> {
         let _ = page;
         let mut body = Vec::new();
         match img {
-            PdfImage::Jpeg { data, width, height, gray } => {
+            PdfImage::Jpeg {
+                data,
+                width,
+                height,
+                gray,
+            } => {
                 let cs = if *gray { "/DeviceGray" } else { "/DeviceRGB" };
                 body.extend_from_slice(
                     format!("<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {cs} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n", data.len()).as_bytes(),
                 );
                 body.extend_from_slice(data);
             }
-            PdfImage::Rgb { data, width, height } => {
+            PdfImage::Rgb {
+                data,
+                width,
+                height,
+            } => {
                 let mut z = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
                 z.write_all(data).map_err(|e| io("PDF", e))?;
                 let packed = z.finish().map_err(|e| io("PDF", e))?;
@@ -323,14 +403,26 @@ pub fn images_to_pdf(images: &[PdfImage], out: &Path) -> AppResult<()> {
         body.extend_from_slice(b"\nendstream");
         obj(&mut buf, &mut offsets, &body);
         let draw = format!("q {pw:.2} 0 0 {ph:.2} 0 0 cm /Im{i} Do Q");
-        obj(&mut buf, &mut offsets, format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).as_bytes());
+        obj(
+            &mut buf,
+            &mut offsets,
+            format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).as_bytes(),
+        );
     }
     let xref = buf.len();
-    buf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
+    buf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
     for o in &offsets {
         buf.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
-    buf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offsets.len() + 1).as_bytes());
+    buf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
     std::fs::write(out, buf).map_err(|e| io("Не удалось записать PDF", e))
 }
 
@@ -347,9 +439,15 @@ mod tests {
     #[test]
     fn jpeg_metadata_is_removed_and_image_data_kept() {
         // SOI, APP0(JFIF, len 4), APP1(EXIF, len 6), SOS + data, EOI.
-        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xE1, 0, 6, b'E', b'x', b'i', b'f', 0xFF, 0xDA, 0, 2, 9, 9, 0xFF, 0xD9];
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xE1, 0, 6, b'E', b'x', b'i', b'f', 0xFF,
+            0xDA, 0, 2, 9, 9, 0xFF, 0xD9,
+        ];
         let out = strip_jpeg(&jpeg).unwrap();
-        assert_eq!(out, vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xDA, 0, 2, 9, 9, 0xFF, 0xD9]);
+        assert_eq!(
+            out,
+            vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xDA, 0, 2, 9, 9, 0xFF, 0xD9]
+        );
     }
 
     #[test]
@@ -363,7 +461,10 @@ mod tests {
         assert_eq!(zip_paths(&[dir.join("src")], &out, |_, _| true).unwrap(), 2);
         let n = unzip(&out, &dir.join("x"), |_| true).unwrap();
         assert!(n >= 2);
-        assert_eq!(std::fs::read_to_string(dir.join("x/src/inner/b.txt")).unwrap(), "бета");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("x/src/inner/b.txt")).unwrap(),
+            "бета"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -371,7 +472,15 @@ mod tests {
     fn pdf_from_rgb_is_well_formed() {
         let dir = std::env::temp_dir();
         let out = dir.join(format!("jarvis-pdf-{}.pdf", std::process::id()));
-        images_to_pdf(&[PdfImage::Rgb { data: vec![200; 4 * 3 * 3], width: 4, height: 3 }], &out).unwrap();
+        images_to_pdf(
+            &[PdfImage::Rgb {
+                data: vec![200; 4 * 3 * 3],
+                width: 4,
+                height: 3,
+            }],
+            &out,
+        )
+        .unwrap();
         let b = std::fs::read(&out).unwrap();
         assert!(b.starts_with(b"%PDF-1.4"));
         assert!(b.ends_with(b"%%EOF\n"));

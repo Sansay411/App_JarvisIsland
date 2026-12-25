@@ -9,18 +9,23 @@ use chrono::Utc;
 use parking_lot::Mutex;
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VK_LMENU, VK_MENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
-    GWL_EXSTYLE, GW_OWNER, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-    WM_CLOSE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
+    SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, SWP_NOACTIVATE,
+    SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE, WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW,
 };
 
 use super::display::{self, Rect};
@@ -115,7 +120,9 @@ pub fn describe(hwnd: HWND) -> Option<WindowInfo> {
             state,
             foreground: GetForegroundWindow() == hwnd,
             rect: r.into(),
-            monitor: display::monitor_for_window(hwnd).map(|m| m.name).unwrap_or_default(),
+            monitor: display::monitor_for_window(hwnd)
+                .map(|m| m.name)
+                .unwrap_or_default(),
         })
     }
 }
@@ -191,10 +198,19 @@ fn send_alt_tap() {
         let key = |flags| INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: VK_LMENU, wScan: sc, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+                ki: KEYBDINPUT {
+                    wVk: VK_LMENU,
+                    wScan: sc,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
             },
         };
-        let inputs = [key(KEYEVENTF_EXTENDEDKEY), key(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)];
+        let inputs = [
+            key(KEYEVENTF_EXTENDEDKEY),
+            key(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+        ];
         SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
     }
 }
@@ -213,7 +229,9 @@ pub fn focus(hwnd: i64) -> AppResult<WindowInfo> {
             let fg = GetForegroundWindow();
             let fg_thread = GetWindowThreadProcessId(fg, None);
             let me = GetCurrentThreadId();
-            let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool();
+            let attached = fg_thread != 0
+                && fg_thread != me
+                && AttachThreadInput(me, fg_thread, true).as_bool();
             let _ = BringWindowToTop(h);
             let ok = SetForegroundWindow(h).as_bool();
             if attached {
@@ -273,13 +291,17 @@ pub fn close(hwnd: i64) -> AppResult<CloseOutcome> {
     for _ in 0..20 {
         std::thread::sleep(Duration::from_millis(100));
         if !unsafe { IsWindow(Some(h)).as_bool() } || !unsafe { IsWindowVisible(h).as_bool() } {
-            return Ok(CloseOutcome { closed: true, still_open_reason: None });
+            return Ok(CloseOutcome {
+                closed: true,
+                still_open_reason: None,
+            });
         }
     }
     Ok(CloseOutcome {
         closed: false,
         still_open_reason: Some(
-            "Окно осталось открытым — вероятно, приложение спрашивает о несохранённых изменениях".into(),
+            "Окно осталось открытым — вероятно, приложение спрашивает о несохранённых изменениях"
+                .into(),
         ),
     })
 }
@@ -343,24 +365,74 @@ pub fn snap(hwnd: i64, region: &str) -> AppResult<WindowInfo> {
     if region == "maximize" {
         return maximize(hwnd);
     }
-    let mon = display::monitor_for_window(h).ok_or_else(|| AppError::platform("Монитор окна не найден"))?;
+    let mon = display::monitor_for_window(h)
+        .ok_or_else(|| AppError::platform("Монитор окна не найден"))?;
     let w = mon.work_area;
     let (hw, hh) = (w.width / 2, w.height / 2);
     let rect = match region {
-        "left" => Rect { x: w.x, y: w.y, width: hw, height: w.height },
-        "right" => Rect { x: w.x + hw, y: w.y, width: w.width - hw, height: w.height },
-        "top" => Rect { x: w.x, y: w.y, width: w.width, height: hh },
-        "bottom" => Rect { x: w.x, y: w.y + hh, width: w.width, height: w.height - hh },
-        "top-left" => Rect { x: w.x, y: w.y, width: hw, height: hh },
-        "top-right" => Rect { x: w.x + hw, y: w.y, width: w.width - hw, height: hh },
-        "bottom-left" => Rect { x: w.x, y: w.y + hh, width: hw, height: w.height - hh },
-        "bottom-right" => Rect { x: w.x + hw, y: w.y + hh, width: w.width - hw, height: w.height - hh },
+        "left" => Rect {
+            x: w.x,
+            y: w.y,
+            width: hw,
+            height: w.height,
+        },
+        "right" => Rect {
+            x: w.x + hw,
+            y: w.y,
+            width: w.width - hw,
+            height: w.height,
+        },
+        "top" => Rect {
+            x: w.x,
+            y: w.y,
+            width: w.width,
+            height: hh,
+        },
+        "bottom" => Rect {
+            x: w.x,
+            y: w.y + hh,
+            width: w.width,
+            height: w.height - hh,
+        },
+        "top-left" => Rect {
+            x: w.x,
+            y: w.y,
+            width: hw,
+            height: hh,
+        },
+        "top-right" => Rect {
+            x: w.x + hw,
+            y: w.y,
+            width: w.width - hw,
+            height: hh,
+        },
+        "bottom-left" => Rect {
+            x: w.x,
+            y: w.y + hh,
+            width: hw,
+            height: w.height - hh,
+        },
+        "bottom-right" => Rect {
+            x: w.x + hw,
+            y: w.y + hh,
+            width: w.width - hw,
+            height: w.height - hh,
+        },
         "center" => {
             let cw = (w.width as f64 * 0.62) as i32;
             let ch = (w.height as f64 * 0.72) as i32;
-            Rect { x: w.x + (w.width - cw) / 2, y: w.y + (w.height - ch) / 2, width: cw, height: ch }
+            Rect {
+                x: w.x + (w.width - cw) / 2,
+                y: w.y + (w.height - ch) / 2,
+                width: cw,
+                height: ch,
+            }
         }
-        other => return Err(AppError::invalid(format!("Неизвестная область размещения: {other}"))),
+        other => {
+            return Err(AppError::invalid(format!(
+                "Неизвестная область размещения: {other}"
+            )))
+        }
     };
     move_resize(hwnd, rect)
 }
@@ -368,7 +440,11 @@ pub fn snap(hwnd: i64, region: &str) -> AppResult<WindowInfo> {
 /// Find windows whose title or process name contains every word of `query`
 /// (case-insensitive). Ordered by Z-order.
 pub fn find_windows(query: &str) -> Vec<WindowInfo> {
-    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_string).collect();
+    let words: Vec<String> = query
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
     if words.is_empty() {
         return Vec::new();
     }
@@ -399,7 +475,12 @@ impl ForegroundHistory {
         let Some(info) = describe(hwnd) else { return };
         let mut e = self.entries.lock();
         e.retain(|x| x.hwnd != info.hwnd);
-        e.push_front(ForegroundEntry { hwnd: info.hwnd, title: info.title, process: info.process, at: Utc::now() });
+        e.push_front(ForegroundEntry {
+            hwnd: info.hwnd,
+            title: info.title,
+            process: info.process,
+            at: Utc::now(),
+        });
         e.truncate(Self::MAX);
     }
 

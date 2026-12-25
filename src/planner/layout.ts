@@ -74,7 +74,8 @@ export function layoutDay<T extends Span>(items: T[], day: Date): Placed<T>[] {
     cluster.forEach((r, order) => {
       const c = colOf.get(r)!;
       const vEnd = Math.max(r.e, r.s + MIN_VISUAL * 60_000);
-      const overlapsIn = (k: number) => cluster.filter((o) => colOf.get(o) === k && o.s < vEnd && Math.max(o.e, o.s + MIN_VISUAL * 60_000) > r.s);
+      const overlapsIn = (k: number) =>
+        cluster.filter((o) => colOf.get(o) === k && o.s < vEnd && Math.max(o.e, o.s + MIN_VISUAL * 60_000) > r.s);
       // Widen over columns to the right that are free during this event.
       let span = 1;
       for (let k = c + 1; k < cols; k++) {

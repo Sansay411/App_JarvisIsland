@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
-import { Icon, type IconName } from "../ui/Icon";
-import { useAgent, type ChatItem } from "../store/agent";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CardView } from "../overlay/cards/CardView";
 import { normalizeCard } from "../overlay/cards/normalize";
+import { type ChatItem, useAgent } from "../store/agent";
+import { Icon, type IconName } from "../ui/Icon";
 import { WsIcon } from "./WorkspaceIcons";
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
@@ -17,7 +17,12 @@ function iconFor(tool: string): IconName {
   if (tool === "selection_grab" || tool.startsWith("clip")) return "clipboard";
   if (tool === "tasks_manage" || tool === "mission_plan") return "check";
   if (tool.startsWith("browser") || tool.startsWith("web") || tool === "open_url") return "globe";
-  if (tool === "system_diagnostics" || tool.startsWith("shell") || tool.startsWith("dev") || tool.startsWith("process")) {
+  if (
+    tool === "system_diagnostics" ||
+    tool.startsWith("shell") ||
+    tool.startsWith("dev") ||
+    tool.startsWith("process")
+  ) {
     return "terminal";
   }
   if (tool.startsWith("screen") || tool.startsWith("ui")) return "eye";
@@ -44,6 +49,15 @@ function StatusGlyph({ status, hasDetails, open }: { status: ToolItem["status"];
 export function ToolRow({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);
   const confirm = useAgent((s) => s.confirm);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const isAwaitingHigh = item.status === "awaiting" && item.risk === "high";
+
+  useEffect(() => {
+    if (isAwaitingHigh) {
+      cardRef.current?.focus();
+    }
+  }, [isAwaitingHigh, item.id]);
+
   const inlineCard = useMemo(() => {
     if (item.status !== "ok") return null;
     if (item.tool !== "explain_card" && item.card === undefined) return null;
@@ -53,7 +67,13 @@ export function ToolRow({ item }: { item: ToolItem }) {
   if (item.status === "awaiting") {
     const isHigh = item.risk === "high";
     return (
-      <div className={`confirm-card risk-${item.risk ?? "moderate"}`} role="group" aria-label="Нужно подтверждение">
+      <div
+        ref={isHigh ? cardRef : undefined}
+        tabIndex={isHigh ? -1 : undefined}
+        className={`confirm-card risk-${item.risk ?? "moderate"}`}
+        role="group"
+        aria-label="Нужно подтверждение"
+      >
         <div className="confirm-head">
           <span className="confirm-head-left">
             <Icon name={iconFor(item.tool)} size={15} />
@@ -69,7 +89,12 @@ export function ToolRow({ item }: { item: ToolItem }) {
           <button type="button" className="btn btn-quiet" onClick={() => void confirm(item.id, false)}>
             Отклонить
           </button>
-          <button type="button" className="btn btn-solid confirm-allow-btn" onClick={() => void confirm(item.id, true)} autoFocus>
+          <button
+            type="button"
+            className="btn btn-solid confirm-allow-btn"
+            onClick={() => void confirm(item.id, true)}
+            autoFocus={!isHigh}
+          >
             <WsIcon name="check" size={13} />
             <span>Разрешить</span>
           </button>
@@ -81,12 +106,7 @@ export function ToolRow({ item }: { item: ToolItem }) {
   const hasDetails = (item.args !== null && item.args !== undefined) || !!item.summary || !!item.error;
   return (
     <div className={`tool-row is-${item.status}${open ? " is-open" : ""}`}>
-      <button
-        type="button"
-        className="tool-line"
-        onClick={() => hasDetails && setOpen((o) => !o)}
-        aria-expanded={open}
-      >
+      <button type="button" className="tool-line" onClick={() => hasDetails && setOpen((o) => !o)} aria-expanded={open}>
         <Icon name={iconFor(item.tool)} size={14} className="tool-icon" />
         <span className="tool-title">{item.title}</span>
         {item.status === "running" ? (
@@ -104,7 +124,9 @@ export function ToolRow({ item }: { item: ToolItem }) {
           {item.args !== null && item.args !== undefined && (
             <pre>{typeof item.args === "string" ? item.args : JSON.stringify(item.args, null, 2)}</pre>
           )}
-          {(item.error || item.summary) && <p className={item.error ? "tool-detail-error" : ""}>{item.error ?? item.summary}</p>}
+          {(item.error || item.summary) && (
+            <p className={item.error ? "tool-detail-error" : ""}>{item.error ?? item.summary}</p>
+          )}
         </div>
       )}
       {inlineCard && (

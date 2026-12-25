@@ -2,9 +2,9 @@
 // Values entered here go straight to Rust (`mcp_secret_submit`) and Credential
 // Manager — never through the chat history or the model.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { errorMessage, isTauri } from "../lib/ipc";
 
 export interface SecretFieldPrompt {

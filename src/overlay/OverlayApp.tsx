@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "../lib/ipc";
+import { startPrefsFeed, usePrefs } from "../store/prefs";
+import { Companion } from "./Companion";
 import { CardView } from "./cards/CardView";
-import { manageOverlayListeners } from "./listeners";
 import {
   clampToViewport,
   computeArrowGeometry,
@@ -15,15 +16,17 @@ import {
   rectsOverlap,
   type ViewportSize,
 } from "./coords";
+import { type ActiveItem, liveItems, mergeItems, wrapItem } from "./items";
+import { manageOverlayListeners } from "./listeners";
 import type {
   CssRect,
   OverlayArrowItem,
+  OverlayBubbleItem,
   OverlayCaptionItem,
   OverlayCardItem,
   OverlayCursorPayload,
   OverlayCursorState,
   OverlayDrawPayload,
-  OverlayBubbleItem,
   OverlayItem,
   OverlayMarkItem,
   OverlayMonitor,
@@ -33,9 +36,6 @@ import type {
   Point2D,
   ScreenRect,
 } from "./types";
-import { liveItems, mergeItems, wrapItem, type ActiveItem } from "./items";
-import { Companion } from "./Companion";
-import { startPrefsFeed, usePrefs } from "../store/prefs";
 import "./overlay.css";
 
 export interface OverlayQaProps {
@@ -65,16 +65,16 @@ const CARD_DEFAULT_H = 160;
 const PILL_EST_W = 340;
 const PILL_EST_H = 92;
 
-function toneColors(tone: OverlayTone | undefined): { ink: string; hi: string; glow: string } {
+export function toneColors(tone: OverlayTone | undefined): { ink: string; hi: string; glow: string } {
   switch (tone) {
     case "ok":
-      return { ink: "#7cd992", hi: "#b8f0c5", glow: "rgba(124, 217, 146, 0.45)" };
+      return { ink: "var(--ok)", hi: "var(--ok-hi)", glow: "var(--ok-glow)" };
     case "warn":
-      return { ink: "#ffcf5a", hi: "#ffe6a3", glow: "rgba(255, 207, 90, 0.48)" };
+      return { ink: "var(--warn)", hi: "var(--warn-hi)", glow: "var(--warn-glow)" };
     case "danger":
-      return { ink: "#ff6b5a", hi: "#ffaba1", glow: "rgba(255, 107, 90, 0.48)" };
+      return { ink: "var(--danger)", hi: "var(--danger-hi)", glow: "var(--danger-glow)" };
     default:
-      return { ink: "#ffb23f", hi: "#ffd88f", glow: "rgba(255, 178, 63, 0.48)" };
+      return { ink: "var(--amber)", hi: "var(--amber-hi)", glow: "var(--amber-glow)" };
   }
 }
 
@@ -105,10 +105,7 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
     [card.anchor, monitor],
   );
   const [size, setSize] = useState({ w: CARD_DEFAULT_W, h: CARD_DEFAULT_H });
-  const initial = useMemo(
-    () => placeCard(anchorCss, viewport, size.w, size.h),
-    [anchorCss, viewport, size],
-  );
+  const initial = useMemo(() => placeCard(anchorCss, viewport, size.w, size.h), [anchorCss, viewport, size]);
   const [offset, setOffset] = useState<Point2D>({ x: 0, y: 0 });
   const pos = clampToViewport(initial.x + offset.x, initial.y + offset.y, size.w, size.h, viewport, 12, 12);
   const [dragging, setDragging] = useState(false);
@@ -117,9 +114,10 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
   useLayoutEffect(() => {
     const el = shellRef.current;
     if (!el) return;
-    const measure = () => setSize((s) => s.w === el.offsetWidth && s.h === el.offsetHeight
-      ? s
-      : { w: el.offsetWidth, h: el.offsetHeight });
+    const measure = () =>
+      setSize((s) =>
+        s.w === el.offsetWidth && s.h === el.offsetHeight ? s : { w: el.offsetWidth, h: el.offsetHeight },
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -189,14 +187,55 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
   );
 }
 
+export interface OverlayObserverFactory {
+  createMutationObserver: (cb: () => void) => {
+    observe: (target: Node, options?: MutationObserverInit) => void;
+    disconnect: () => void;
+  };
+  createResizeObserver: (cb: () => void) => {
+    observe: (target: Element) => void;
+    disconnect: () => void;
+  };
+}
+
+/**
+ * Observes mutations only inside the interactive container (captions & cards)
+ * while keeping ResizeObserver on the overlay root. Non-interactive siblings
+ * like Companion stay outside the MutationObserver subtree.
+ */
+export function attachInteractiveObservers(
+  root: Element,
+  interactive: Node | null,
+  onChange: () => void,
+  factory: OverlayObserverFactory = {
+    createMutationObserver: (cb) => new MutationObserver(cb),
+    createResizeObserver: (cb) => new ResizeObserver(cb),
+  },
+): () => void {
+  const mo = interactive ? factory.createMutationObserver(onChange) : null;
+  if (mo && interactive) {
+    mo.observe(interactive, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "data-overlay-interactive"],
+    });
+  }
+  const ro = factory.createResizeObserver(onChange);
+  ro.observe(root);
+  return () => {
+    mo?.disconnect();
+    ro.disconnect();
+  };
+}
+
 export default function OverlayApp({ qa }: OverlayAppProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const interactiveRef = useRef<HTMLDivElement | null>(null);
   const lastReportedRef = useRef<ScreenRect[]>([]);
   const rafRef = useRef<number | null>(null);
 
-  const [active, setActive] = useState<ActiveItem[]>(() =>
-    qa ? qa.items.map((it) => wrapItem(it, Date.now())) : [],
-  );
+  const [active, setActive] = useState<ActiveItem[]>(() => (qa ? qa.items.map((it) => wrapItem(it, Date.now())) : []));
   const [reportedMonitor, setMonitor] = useState<OverlayMonitor>(() => qa?.monitor ?? DEFAULT_MONITOR);
   const [cursor, setCursor] = useState<OverlayCursorState | null>(() => qa?.cursor ?? null);
   const [pulseSeq, setPulseSeq] = useState<number>(() => qa?.pulseSeq ?? 0);
@@ -207,9 +246,16 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     height: window.innerHeight,
     scale: window.devicePixelRatio,
   }));
-  const monitor = useMemo(() => qa || !isTauri() ? reportedMonitor : {
-    ...reportedMonitor, scale: viewport.scale || reportedMonitor.scale,
-  }, [reportedMonitor, qa, viewport.scale]);
+  const monitor = useMemo(
+    () =>
+      qa || !isTauri()
+        ? reportedMonitor
+        : {
+            ...reportedMonitor,
+            scale: viewport.scale || reportedMonitor.scale,
+          },
+    [reportedMonitor, qa, viewport.scale],
+  );
 
   // Real sizes of captions and ring labels (`data-measure`), so they are
   // placed by what they are, not by a guess.
@@ -223,11 +269,13 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
       if (k) next[k] = { w: el.offsetWidth, h: el.offsetHeight };
     });
     const keys = Object.keys(next);
-    const same =
-      keys.length === Object.keys(sizes).length &&
-      keys.every((k) => sizes[k]?.w === next[k]?.w && sizes[k]?.h === next[k]?.h);
-    if (!same) setSizes(next);
-  });
+    setSizes((prev) => {
+      const same =
+        keys.length === Object.keys(prev).length &&
+        keys.every((k) => prev[k]?.w === next[k]?.w && prev[k]?.h === next[k]?.h);
+      return same ? prev : next;
+    });
+  }, [active, viewport]);
 
   // Sync QA harness props directly.
   useEffect(() => {
@@ -241,10 +289,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     if (qa?.pulseSeq !== undefined) setPulseSeq(qa.pulseSeq);
   }, [qa?.pulseSeq]);
 
-
   // Track viewport size.
   useEffect(() => {
-    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio });
+    const onResize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio });
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -329,9 +377,9 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
-      const root = rootRef.current;
-      if (!root) return;
-      const nodes = root.querySelectorAll<HTMLElement>("[data-overlay-interactive]");
+      const container = interactiveRef.current ?? rootRef.current;
+      if (!container) return;
+      const nodes = container.querySelectorAll<HTMLElement>("[data-overlay-interactive]");
       const rects: ScreenRect[] = [];
       nodes.forEach((el) => {
         const r = el.getBoundingClientRect();
@@ -350,15 +398,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     reportInteractiveRects();
     if (qa || !isTauri() || !rootRef.current) return;
 
-    const mo = new MutationObserver(() => reportInteractiveRects());
-    mo.observe(rootRef.current, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "data-overlay-interactive"] });
-
-    const ro = new ResizeObserver(() => reportInteractiveRects());
-    ro.observe(rootRef.current);
+    const detach = attachInteractiveObservers(rootRef.current, interactiveRef.current, reportInteractiveRects);
 
     return () => {
-      mo.disconnect();
-      ro.disconnect();
+      detach();
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -401,8 +444,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     if (a.item.kind !== "card") return false;
     if (!a.item.anchor) return true;
     const box = physicalToCssRect(a.item.anchor, monitor);
-    return rectsOverlap({ ...box, w: Math.max(box.w, 1), h: Math.max(box.h, 1) },
-      { x: 0, y: 0, w: monitor.width / monitor.scale, h: monitor.height / monitor.scale });
+    return rectsOverlap(
+      { ...box, w: Math.max(box.w, 1), h: Math.max(box.h, 1) },
+      { x: 0, y: 0, w: monitor.width / monitor.scale, h: monitor.height / monitor.scale },
+    );
   });
   const lastCardId = cards.at(-1)?.item.id;
   useEffect(() => {
@@ -416,19 +461,22 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [lastCardId, handleDismissCard]);
   const marks = useMemo(
-    () => active.filter((a): a is ActiveItem & { item: OverlayMarkItem } => a.item.kind === "mark").map(({ key, item }) => ({ key, item })),
+    () =>
+      active
+        .filter((a): a is ActiveItem & { item: OverlayMarkItem } => a.item.kind === "mark")
+        .map(({ key, item }) => ({ key, item })),
     [active],
   );
   const bubbles = useMemo(
-    () => active.filter((a): a is ActiveItem & { item: OverlayBubbleItem } => a.item.kind === "bubble").map(({ key, item }) => ({ key, item })),
+    () =>
+      active
+        .filter((a): a is ActiveItem & { item: OverlayBubbleItem } => a.item.kind === "bubble")
+        .map(({ key, item }) => ({ key, item })),
     [active],
   );
 
   const primaryRingCss: CssRect | undefined = rings[0]
-    ? physicalToCssRect(
-        { x: rings[0].item.x, y: rings[0].item.y, w: rings[0].item.w, h: rings[0].item.h },
-        monitor,
-      )
+    ? physicalToCssRect({ x: rings[0].item.x, y: rings[0].item.y, w: rings[0].item.w, h: rings[0].item.h }, monitor)
     : undefined;
 
   const sizeOf = (k: string, w: number, h: number) => sizes[k] ?? { w, h };
@@ -467,12 +515,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
   const arrowAvoid = [...captionBoxes.values(), ...labelBoxes.values()];
 
   return (
-    <div
-      ref={rootRef}
-      className="ov-root"
-      data-reduced-motion={reducedMotion ? "true" : "false"}
-      aria-live="polite"
-    >
+    <div ref={rootRef} className="ov-root" data-reduced-motion={reducedMotion ? "true" : "false"} aria-live="polite">
       {/* Vector layer: rings and curved arrows */}
       <svg className="ov-svg" shapeRendering="geometricPrecision">
         <defs>
@@ -503,15 +546,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                 stroke={c.glow}
                 filter="url(#ov-amber-blur)"
               />
-              <rect
-                className="ov-ring-underlay"
-                x={x}
-                y={y}
-                width={w}
-                height={h}
-                rx={rx}
-                strokeWidth={5}
-              />
+              <rect className="ov-ring-underlay" x={x} y={y} width={w} height={h} rx={rx} strokeWidth={5} />
               <rect
                 className="ov-ring-stroke"
                 x={x}
@@ -552,9 +587,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
         {arrows.map(({ key, item }) => {
           const toCss = physicalToCssPoint(item.to, monitor);
           const fromCss = item.from ? physicalToCssPoint(item.from, monitor) : undefined;
-          const targetCss = item.targetRect
-            ? physicalToCssRect(item.targetRect, monitor)
-            : primaryRingCss;
+          const targetCss = item.targetRect ? physicalToCssRect(item.targetRect, monitor) : primaryRingCss;
           const curve = computeArrowGeometry(toCss, fromCss, targetCss, viewport, arrowAvoid);
           const c = toneColors(item.tone);
           const d = `M ${curve.start.x.toFixed(1)} ${curve.start.y.toFixed(1)} Q ${curve.control.x.toFixed(1)} ${curve.control.y.toFixed(1)} ${curve.end.x.toFixed(1)} ${curve.end.y.toFixed(1)}`;
@@ -569,7 +602,9 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                 pathLength={1}
                 style={{ filter: `drop-shadow(0 0 6px ${c.glow})` }}
               />
-              <g transform={`translate(${curve.end.x.toFixed(1)} ${curve.end.y.toFixed(1)}) rotate(${curve.angleDeg.toFixed(1)})`}>
+              <g
+                transform={`translate(${curve.end.x.toFixed(1)} ${curve.end.y.toFixed(1)}) rotate(${curve.angleDeg.toFixed(1)})`}
+              >
                 <path d="M -11 -6.5 L 0 0 L -11 6.5" className="ov-arrow-underlay" />
                 <path d="M -11 -6.5 L 0 0 L -11 6.5" className="ov-arrow-head" stroke={c.hi} />
               </g>
@@ -596,124 +631,137 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
         );
       })}
 
-      {/* Caption pills */}
-      {captions.map(({ key, item }) => {
-        const pos = captionBoxes.get(key) ?? { x: 0, y: 0 };
-        const hasSteps = typeof item.step === "number" && typeof item.total === "number" && item.total > 0;
-        const stepCount = hasSteps ? Math.min(item.total as number, 10) : 0;
+      {/* Interactive layer: isolated from Companion mutations for hit-test observation */}
+      <div ref={interactiveRef} style={{ display: "contents" }}>
+        {/* Caption pills */}
+        {captions.map(({ key, item }) => {
+          const pos = captionBoxes.get(key) ?? { x: 0, y: 0 };
+          const hasSteps = typeof item.step === "number" && typeof item.total === "number" && item.total > 0;
+          const stepCount = hasSteps ? Math.min(item.total as number, 10) : 0;
 
-        return (
-          <div
-            key={key}
-            className={`ov-caption${item.tone === "ok" ? " ov-caption--ok" : ""}`}
-            data-measure={`cap-${key}`}
-            style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-          >
-            {hasSteps || item.badge || item.closable ? (
-              <div className="ov-caption-top">
-                <div className="ov-caption-meta">
-                  {item.badge ? (
-                    <span className="ov-caption-badge">{item.badge}</span>
-                  ) : null}
-                  {hasSteps ? (
-                    <>
-                      <span className="ov-step-dots" aria-hidden="true">
-                        {Array.from({ length: stepCount }, (_, idx) => {
-                          const n = idx + 1;
-                          const cls =
-                            n < (item.step as number)
-                              ? "ov-step-dot ov-step-dot--done"
-                              : n === item.step
-                                ? "ov-step-dot ov-step-dot--active"
-                                : "ov-step-dot";
-                          return <span key={n} className={cls} />;
-                        })}
-                      </span>
-                      <span className="ov-caption-step">
-                        Шаг {item.step} из {item.total}
-                      </span>
-                    </>
+          return (
+            <div
+              key={key}
+              className={`ov-caption${item.tone === "ok" ? " ov-caption--ok" : ""}`}
+              data-measure={`cap-${key}`}
+              style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+            >
+              {hasSteps || item.badge || item.closable ? (
+                <div className="ov-caption-top">
+                  <div className="ov-caption-meta">
+                    {item.badge ? <span className="ov-caption-badge">{item.badge}</span> : null}
+                    {hasSteps ? (
+                      <>
+                        <span className="ov-step-dots" aria-hidden="true">
+                          {Array.from({ length: stepCount }, (_, idx) => {
+                            const n = idx + 1;
+                            const cls =
+                              n < (item.step as number)
+                                ? "ov-step-dot ov-step-dot--done"
+                                : n === item.step
+                                  ? "ov-step-dot ov-step-dot--active"
+                                  : "ov-step-dot";
+                            return <span key={n} className={cls} />;
+                          })}
+                        </span>
+                        <span className="ov-caption-step">
+                          Шаг {item.step} из {item.total}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                  {item.closable ? (
+                    <button
+                      type="button"
+                      className="icon-btn ov-caption-close"
+                      data-overlay-interactive=""
+                      onClick={handleCancelGuide}
+                      aria-label="Остановить подсказку"
+                      title="Остановить (Esc)"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path
+                          d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </button>
                   ) : null}
                 </div>
-                {item.closable ? (
-                  <button
-                    type="button"
-                    className="ov-caption-close"
-                    data-overlay-interactive=""
-                    onClick={handleCancelGuide}
-                    aria-label="Остановить подсказку"
-                    title="Остановить (Esc)"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                      <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+              ) : null}
 
-            <p className="ov-caption-text">{item.text}</p>
+              <p className="ov-caption-text">{item.text}</p>
 
-            {item.hint ? (
-              <div className="ov-caption-hint">
-                <span>{item.hint}</span>
-                <span>·</span>
-                <kbd className="ov-kbd">Esc</kbd>
-                <span>отмена</span>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
+              {item.hint ? (
+                <div className="ov-caption-hint">
+                  <span>{item.hint}</span>
+                  <span>·</span>
+                  <kbd className="ov-kbd">Esc</kbd>
+                  <span>отмена</span>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
 
-      {/* Draggable interactive cards */}
-      {cards.map(({ key, item }) => (
-        <DraggableCard
-          key={key}
-          card={item}
-          monitor={monitor}
-          viewport={viewport}
-          onClose={handleDismissCard}
-          onMoved={reportInteractiveRects}
-        />
-      ))}
+        {/* Draggable interactive cards */}
+        {cards.map(({ key, item }) => (
+          <DraggableCard
+            key={key}
+            card={item}
+            monitor={monitor}
+            viewport={viewport}
+            onClose={handleDismissCard}
+            onMoved={reportInteractiveRects}
+          />
+        ))}
+      </div>
 
       {/* The flying companion: marks, bubbles, rides the second cursor */}
-      <Companion marks={marks} bubbles={bubbles} cursor={cursor} monitor={monitor} viewport={viewport} reducedMotion={reducedMotion} />
+      <Companion
+        marks={marks}
+        bubbles={bubbles}
+        cursor={cursor}
+        monitor={monitor}
+        viewport={viewport}
+        reducedMotion={reducedMotion}
+      />
 
       {/* Click-through virtual second cursor for Jarvis */}
-      {cursor && cursor.visible && (() => {
-        const pt = physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor);
-        const cx = Math.max(0, Math.min(viewport.width, pt.x));
-        const cy = Math.max(0, Math.min(viewport.height, pt.y));
-        const nearRight = cx > viewport.width - 190;
-        const nearBottom = cy > viewport.height - 46;
-        return (
-          <div
-            className={`ov-vcursor ov-vcursor--${cursor.state}`}
-            style={{ transform: `translate3d(${cx}px, ${cy}px, 0)` }}
-            aria-hidden="true"
-          >
-            {cursor.clickSeq > 0 && (
-              <span key={cursor.clickSeq} className="ov-vcursor-ripple" />
-            )}
-            <svg className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M4.2 2.8L18.4 12.1L11.7 13.7L8.4 20.1L4.2 2.8Z"
-                fill="var(--amber)"
-                stroke="#121318"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <circle cx="9.6" cy="11.2" r="2.1" fill="#fff4dc" />
-            </svg>
-            <div className={`ov-vcursor-tag${nearRight ? " is-left" : ""}${nearBottom ? " is-above" : ""}`}>
-              <span className="ov-vcursor-dot" />
-              <span>{cursor.label ? `Джарвис · ${cursor.label}` : "Джарвис"}</span>
+      {cursor &&
+        cursor.visible &&
+        (() => {
+          const pt = physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor);
+          const cx = Math.max(0, Math.min(viewport.width, pt.x));
+          const cy = Math.max(0, Math.min(viewport.height, pt.y));
+          const nearRight = cx > viewport.width - 190;
+          const nearBottom = cy > viewport.height - 46;
+          return (
+            <div
+              className={`ov-vcursor ov-vcursor--${cursor.state}`}
+              style={{ transform: `translate3d(${cx}px, ${cy}px, 0)` }}
+              aria-hidden="true"
+            >
+              {cursor.clickSeq > 0 && <span key={cursor.clickSeq} className="ov-vcursor-ripple" />}
+              <svg className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M4.2 2.8L18.4 12.1L11.7 13.7L8.4 20.1L4.2 2.8Z"
+                  fill="var(--amber)"
+                  stroke="#121318"
+                  strokeWidth="1.75"
+                  strokeLinejoin="round"
+                />
+                <circle cx="9.6" cy="11.2" r="2.1" fill="#fff4dc" />
+              </svg>
+              <div className={`ov-vcursor-tag${nearRight ? " is-left" : ""}${nearBottom ? " is-above" : ""}`}>
+                <span className="ov-vcursor-dot" />
+                <span>{cursor.label ? `Джарвис · ${cursor.label}` : "Джарвис"}</span>
+              </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
     </div>
   );
 }

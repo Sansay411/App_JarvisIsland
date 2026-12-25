@@ -1,22 +1,107 @@
 // Visual & Interactive QA Harness for WorkspaceView & SettingsApp.
 // Served at `/qa/workspace-showcase.html` for live browser verification.
 
+import { useMotionValue } from "motion/react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { useMotionValue } from "motion/react";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./island/island.css";
-import { WorkspaceView } from "./workspace/WorkspaceView";
-import SettingsApp, { type SpeechModel } from "./settings/SettingsApp";
-import type { ModelSectionQaMock } from "./settings/ModelSection";
 import { Eyes } from "./island/Eyes";
 import { BROW_H, bottomRadius, notchPath } from "./island/geometry";
-import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
+import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
+import type { ModelSectionQaMock } from "./settings/ModelSection";
+import SettingsApp, { type SpeechModel, type TaskRecord } from "./settings/SettingsApp";
+import type { DiagnosticsSnapshot } from "./settings/support";
+import { type ChatItem, type PlanStep, useAgent } from "./store/agent";
+import { useIsland } from "./store/island";
 import { usePrefs } from "./store/prefs";
-import { ensureWorkspaceFeeds, useWorkspaceTts } from "./lib/workspace-ipc";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
+import { WorkspaceView } from "./workspace/WorkspaceView";
 
-type QaScene = "workspace-active" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene =
+  | "workspace-active"
+  | "workspace-resilience"
+  | "workspace-empty"
+  | "workspace-quota"
+  | "settings-general"
+  | "settings-voice"
+  | "settings-behaviour"
+  | "settings-skills"
+  | "settings-model"
+  | "settings-mode"
+  | "settings-persona"
+  | "settings-memory";
+
+const QA_DIAGNOSTICS: DiagnosticsSnapshot = {
+  uptimeSecs: 5412,
+  trackerHz: 59.9,
+  workingSetMb: 124.6,
+  monitors: [
+    {
+      id: 1,
+      name: "\\\\.\\DISPLAY1",
+      primary: true,
+      bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+      workArea: { x: 0, y: 0, width: 2560, height: 1400 },
+      scale: 1.25,
+    },
+    {
+      id: 2,
+      name: "\\\\.\\DISPLAY2",
+      primary: false,
+      bounds: { x: 2560, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 2560, y: 0, width: 1920, height: 1040 },
+      scale: 1.0,
+    },
+  ],
+};
+
+const QA_TASKS: TaskRecord[] = [
+  {
+    id: "qa-t1",
+    request: "Разложи VS Code и браузер рядом",
+    status: "completed",
+    steps: 2,
+    error: null,
+    startedAt: "2026-12-24T09:15:00Z",
+  },
+  {
+    id: "qa-t2",
+    request: "Синхронизируй расписание с Google Calendar",
+    status: "failed",
+    steps: 3,
+    error:
+      "Google Calendar API вернул 401 Unauthorized: срок действия OAuth-токена истёк. Переподключите календарь в разделе «Календарь».",
+    startedAt: "2026-12-24T09:02:00Z",
+  },
+  {
+    id: "qa-t3",
+    request: "Проверь статус умного дома и выключи свет в кабинете",
+    status: "failed",
+    steps: 4,
+    error:
+      "MCP server home-assistant timed out after 15000ms while calling intent__HassTurnOff (target: light.office_ceiling). Check that the local Home Assistant instance at http://192.168.1.42:8123 is reachable and the long-lived access token is still valid.",
+    startedAt: "2026-12-24T08:41:00Z",
+  },
+  {
+    id: "qa-t4",
+    request: "Поставь таймер на 25 минут",
+    status: "running",
+    steps: 1,
+    error: null,
+    startedAt: "2026-12-24T08:30:00Z",
+  },
+];
+
+const QA_SHORTCUT_PROBLEMS = [
+  {
+    action: "clipboard" as const,
+    label: "История буфера",
+    shortcut: "Ctrl+Alt+V",
+    reason: "«Ctrl+Alt+V» уже занято другой программой",
+  },
+];
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
@@ -129,18 +214,152 @@ const CONFIRM_ITEM: ChatItem = {
   details: "Remove-Item -Recurse -Force .\\target\\debug\\incremental",
 };
 
+const FAILED_PLAN: PlanStep[] = [
+  { id: "f1", title: "Чтение конфигурации проекта", status: "done" },
+  { id: "f2", title: "Проверка статуса сборки и тестов", status: "failed" },
+  { id: "f3", title: "Обновление отчёта в workspace", status: "pending" },
+];
+
+const RESILIENCE_ITEMS: ChatItem[] = [
+  {
+    kind: "assistant",
+    id: "a-res-1",
+    turnId: "turn-res-1",
+    text: "## Итоги проверки\nКонфигурация прочитана без предупреждений, однако этап валидации завершился с ошибкой тайм-аута. Подробная трассировка доступна в разделе [Журнал сборки](https://example.com/build-log).",
+    streaming: false,
+  },
+  {
+    kind: "user",
+    id: "u-res-1",
+    text: "Повтори проверку только для модуля авторизации и покажи diff.",
+    attachments: [],
+  },
+  {
+    kind: "notice",
+    id: "n-res-1",
+    tone: "error",
+    text: "Не удалось отправить запрос: проверьте API-ключ",
+    retry: { text: "Проверь статус сборки и обнови отчёт", attachments: ["/tmp/report.pdf"] },
+    providerError: true,
+  },
+];
+
+const HIGH_RISK_CONFIRM_ITEM: ChatItem = {
+  kind: "tool",
+  id: "t-confirm-high",
+  turnId: "turn-qa-1",
+  tool: "shell",
+  title: "Удаление каталога сборок (target/debug)",
+  status: "awaiting",
+  args: null,
+  risk: "high",
+  details: "Remove-Item -Recurse -Force .\\target\\debug",
+};
+
+const SAMPLE_CONVERSATIONS = [
+  {
+    id: "conv-qa-1",
+    title: "Включи режим глубокой работы",
+    preview: "Рабочее место подготовлено: VS Code и браузер выровнены 65/35, фокус на 45 минут запущен.",
+    messageCount: 4,
+    createdAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+  },
+  {
+    id: "conv-qa-2",
+    title: "Docker Compose для Postgres и Redis",
+    preview: "Используйте docker compose up -d --build с healthcheck для PostgreSQL 16.",
+    messageCount: 6,
+    createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  },
+  {
+    id: "conv-qa-3",
+    title: "Ускорение сборки Cargo и Rust FTS5",
+    preview: "Включите sccache и lld linker в .cargo/config.toml для быстрого инкрементального билда.",
+    messageCount: 5,
+    createdAt: new Date(Date.now() - 28 * 3_600_000).toISOString(),
+    updatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+  },
+  {
+    id: "conv-qa-4",
+    title: "План на неделю и фокус-блоки",
+    preview: "Добавил утренний слот 09:30–11:30 и перенёс созвон на четверг.",
+    messageCount: 3,
+    createdAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
+    updatedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  },
+];
+
 function seedActiveWorkspace(withConfirm = false) {
   usePrefs.setState({
     fullControl: true,
     autoSpeakReplies: true,
   });
+  useIsland.setState({ pendingAttachments: [] });
+  const drawerParam =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drawer") === "1";
   useAgent.setState({
     status: { configured: true, provider: "DashScope", model: "qwen3.8-max", problem: null },
     activeTurn: null,
     phase: null,
     planTurnId: "turn-qa-1",
     planSteps: SAMPLE_PLAN,
+    runningTool: null,
+    awaitingCount: withConfirm ? 1 : 0,
+    awaitingToolTitle: withConfirm && CONFIRM_ITEM.kind === "tool" ? CONFIRM_ITEM.title : null,
     items: withConfirm ? [...SAMPLE_ITEMS, CONFIRM_ITEM] : SAMPLE_ITEMS,
+    activeConversationId: "conv-qa-1",
+    conversations: SAMPLE_CONVERSATIONS,
+    historyOpen: drawerParam,
+  });
+}
+
+function seedResilienceWorkspace(withConfirm = false) {
+  usePrefs.setState({
+    fullControl: false,
+    autoSpeakReplies: true,
+  });
+  useIsland.setState({
+    pendingAttachments: [{ path: "/tmp/report.pdf", name: "report.pdf" }],
+  });
+  useAgent.setState({
+    status: { configured: true, provider: "DashScope", model: "qwen3.8-max", problem: null },
+    activeTurn: null,
+    phase: null,
+    planTurnId: "turn-res-1",
+    planSteps: FAILED_PLAN,
+    items: withConfirm ? [...RESILIENCE_ITEMS, HIGH_RISK_CONFIRM_ITEM] : RESILIENCE_ITEMS,
+  });
+}
+
+function seedQuotaWorkspace() {
+  usePrefs.setState({
+    fullControl: false,
+    autoSpeakReplies: false,
+  });
+  useAgent.setState({
+    status: { configured: true, provider: "Jarvis Cloud", model: "deepseek-flash", problem: null },
+    activeTurn: null,
+    phase: null,
+    planTurnId: null,
+    planSteps: [],
+    items: [
+      {
+        kind: "user",
+        id: "u-quota",
+        text: "Собери краткую сводку по новым задачам на сегодня.",
+        attachments: [],
+      },
+      {
+        kind: "notice",
+        id: "n-quota",
+        tone: "error",
+        code: "jarvis_limit",
+        text: "Дневной лимит Jarvis Cloud исчерпан (до 00:00 UTC).",
+        resetAt: Date.now() + 5 * 3600 * 1000 + 24 * 60 * 1000 + 18 * 1000,
+      },
+    ],
   });
 }
 
@@ -155,13 +374,15 @@ function seedEmptyWorkspace() {
     phase: null,
     planTurnId: null,
     planSteps: [],
+    runningTool: null,
+    awaitingCount: 0,
+    awaitingToolTitle: null,
     items: [],
   });
 }
 
 function IslandWorkspaceFrame() {
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
-  const ttsLevel = useWorkspaceTts((s) => s.level);
   const level = useMotionValue(0);
   const zero = useMotionValue(0);
   const [vw, setVw] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
@@ -173,8 +394,15 @@ function IslandWorkspaceFrame() {
   }, []);
 
   useEffect(() => {
-    level.set(ttsSpeaking ? Math.max(0.28, ttsLevel) : 0);
-  }, [ttsSpeaking, ttsLevel, level]);
+    if (!ttsSpeaking) {
+      level.set(0);
+      return;
+    }
+    level.set(Math.max(0.28, workspaceTtsLevel.get()));
+    return workspaceTtsLevel.on("change", (v) => {
+      level.set(Math.max(0.28, v));
+    });
+  }, [ttsSpeaking, level]);
 
   const w = Math.min(548, Math.max(432, vw - 28));
   const h = 516;
@@ -203,11 +431,7 @@ function IslandWorkspaceFrame() {
           position: "absolute",
         }}
       >
-        <svg
-          className="island-shape"
-          style={{ width: w + s * 2, height: h, left: -s }}
-          aria-hidden="true"
-        >
+        <svg className="island-shape" style={{ width: w + s * 2, height: h, left: -s }} aria-hidden="true">
           <defs>
             <linearGradient id="qa-rim" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
@@ -223,27 +447,62 @@ function IslandWorkspaceFrame() {
           <path d={d} fill="url(#qa-sheen)" stroke="url(#qa-rim)" strokeWidth={1} />
         </svg>
 
-        <div
-          className="island-clip"
-          style={{ borderBottomLeftRadius: r, borderBottomRightRadius: r }}
-        >
+        <div className="island-clip" style={{ borderBottomLeftRadius: r, borderBottomRightRadius: r }}>
           <div className="island-content" style={{ width: w, height: h }}>
             <WorkspaceView visible />
           </div>
         </div>
 
         <div className="island-eyes" style={{ height: BROW_H }}>
-          <Eyes
-            mood={ttsSpeaking ? "speaking" : "attentive"}
-            level={level}
-            lookX={zero}
-            lookY={0}
-            scale={1}
-          />
+          <Eyes mood={ttsSpeaking ? "speaking" : "attentive"} level={level} lookX={zero} lookY={0} scale={1} />
         </div>
       </div>
     </div>
   );
+}
+
+function getQaCloudMock(): ModelSectionQaMock {
+  if (typeof window === "undefined") return {};
+  const q = new URLSearchParams(window.location.search).get("quota") ?? "normal";
+  if (q === "loading") return { cloudStatus: null, cloudStatusError: null, cloudStatusLoading: true };
+  if (q === "error") {
+    return {
+      cloudStatus: null,
+      cloudStatusError: "Нет связи с Jarvis Cloud. Проверьте подключение к интернету.",
+      cloudStatusLoading: false,
+    };
+  }
+  if (q === "warn") {
+    return {
+      cloudStatus: {
+        day: "2026-12-24",
+        resetsIn: 4 * 3600 + 25 * 60,
+        chat: { used: 252, limit: 300 },
+        tts: { used: 118, limit: 300 },
+        sttSeconds: { used: 740, limit: 1200 },
+      },
+    };
+  }
+  if (q === "limit") {
+    return {
+      cloudStatus: {
+        day: "2026-12-24",
+        resetsIn: 2 * 3600 + 12 * 60,
+        chat: { used: 300, limit: 300 },
+        tts: { used: 265, limit: 300 },
+        sttSeconds: { used: 990, limit: 1200 },
+      },
+    };
+  }
+  return {
+    cloudStatus: {
+      day: "2026-12-24",
+      resetsIn: 7 * 3600 + 42 * 60,
+      chat: { used: 42, limit: 300 },
+      tts: { used: 18, limit: 300 },
+      sttSeconds: { used: 185, limit: 1200 },
+    },
+  };
 }
 
 function getInitialScene(): QaScene {
@@ -251,6 +510,9 @@ function getInitialScene(): QaScene {
   const p = new URLSearchParams(window.location.search).get("scene");
   if (
     p === "workspace-empty" ||
+    p === "workspace-resilience" ||
+    p === "workspace-quota" ||
+    p === "settings-general" ||
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
@@ -273,30 +535,64 @@ function QaWorkspaceApp() {
     void ensureWorkspaceFeeds();
     const initial = getInitialScene();
     if (initial === "workspace-empty") seedEmptyWorkspace();
+    else if (initial === "workspace-resilience") seedResilienceWorkspace(false);
+    else if (initial === "workspace-quota") seedQuotaWorkspace();
     else seedActiveWorkspace(false);
   }, []);
 
   const selectScene = (next: QaScene) => {
     setScene(next);
     if (next === "workspace-active") seedActiveWorkspace(withConfirm);
+    if (next === "workspace-resilience") seedResilienceWorkspace(withConfirm);
     if (next === "workspace-empty") seedEmptyWorkspace();
+    if (next === "workspace-quota") seedQuotaWorkspace();
   };
 
   const toggleConfirm = () => {
     const next = !withConfirm;
     setWithConfirm(next);
-    setScene("workspace-active");
-    seedActiveWorkspace(next);
+    if (scene === "workspace-resilience") {
+      seedResilienceWorkspace(next);
+    } else {
+      setScene("workspace-active");
+      seedActiveWorkspace(next);
+    }
   };
+
+  const showDock = typeof window === "undefined" || new URLSearchParams(window.location.search).get("dock") !== "0";
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
-      {scene === "workspace-active" || scene === "workspace-empty" ? (
+      {scene === "workspace-active" ||
+      scene === "workspace-resilience" ||
+      scene === "workspace-empty" ||
+      scene === "workspace-quota" ? (
         <IslandWorkspaceFrame />
+      ) : scene === "settings-general" ? (
+        <SettingsApp
+          key={scene}
+          initialSection="general"
+          qaShortcutProblems={QA_SHORTCUT_PROBLEMS}
+          qaDiagnostics={QA_DIAGNOSTICS}
+          qaPaths={{
+            logPath: "C:\\Users\\User\\AppData\\Local\\dev.jarvis.desktop\\logs\\jarvis.log",
+            dataPath: "C:\\Users\\User\\AppData\\Local\\dev.jarvis.desktop",
+          }}
+        />
       ) : scene === "settings-voice" ? (
-        <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />
+        <SettingsApp
+          key={scene}
+          initialSection="voice"
+          qaInitialProvider={{ mode: "cloud" }}
+          qaSpeechModels={QA_SPEECH_MODELS}
+        />
       ) : scene === "settings-mode" ? (
-        <SettingsApp key={scene} initialSection="model" qaInitialProvider={{ mode: "cloud" }} />
+        <SettingsApp
+          key={scene}
+          initialSection="model"
+          qaInitialProvider={{ mode: "cloud" }}
+          qaModelMock={getQaCloudMock()}
+        />
       ) : scene === "settings-skills" ? (
         <SettingsApp initialSection="skills" />
       ) : scene === "settings-model" ? (
@@ -305,91 +601,102 @@ function QaWorkspaceApp() {
           initialSection="model"
           qaInitialProvider={{ mode: "local", preset: "ollama", baseUrl: "", model: "qwen2.5:7b", visionModel: "" }}
           qaModelMock={QA_MODEL_MOCK}
+          qaSpeechModels={QA_SPEECH_MODELS}
         />
       ) : scene === "settings-persona" ? (
         <SettingsApp initialSection="persona" />
       ) : scene === "settings-memory" ? (
-        <SettingsApp initialSection="memory" />
+        <SettingsApp initialSection="memory" qaTasks={QA_TASKS} />
       ) : (
         <SettingsApp key={scene} initialSection="behaviour" />
       )}
 
       {/* Compact QA Scene Switcher Dock */}
-      <nav
-        aria-label="Переключатель сцен QA"
-        style={{
-          position: "fixed",
-          bottom: 14,
-          left: "50%",
-          transform: "translateX(-50%)",
-          zIndex: 9999,
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 6,
-          padding: "6px 8px",
-          borderRadius: 999,
-          background: "rgba(12, 12, 15, 0.92)",
-          border: "1px solid rgba(255, 255, 255, 0.14)",
-          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.55)",
-          backdropFilter: "blur(12px)",
-        }}
-      >
-        {(
-          [
-            ["workspace-active", "1 · Чат + План + TTS"],
-            ["workspace-empty", "2 · Пустой чат + Сценарии"],
-            ["settings-voice", "3 · Голос"],
-            ["settings-behaviour", "4 · Настройки: Автопилот"],
-            ["settings-skills", "5 · Настройки: Навыки"],
-            ["settings-model", "6 · Локальная модель"],
-            ["settings-persona", "7 · Настройки: Облик и Характер"],
-            ["settings-memory", "8 · Настройки: Память и уроки"],
-            ["settings-mode", "9 · Режим работы"],
-          ] as [QaScene, string][]
-        ).map(([id, label]) => {
-          const on = scene === id;
-          return (
+      {showDock && (
+        <nav
+          aria-label="Переключатель сцен QA"
+          style={{
+            position: "fixed",
+            bottom: 14,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 9999,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            padding: "6px 8px",
+            borderRadius: 999,
+            background: "rgba(12, 12, 15, 0.92)",
+            border: "1px solid rgba(255, 255, 255, 0.14)",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.55)",
+            backdropFilter: "blur(12px)",
+          }}
+        >
+          {(
+            [
+              ["workspace-active", "1 · Чат + План + TTS"],
+              ["workspace-resilience", "1b · Ошибки и полировка"],
+              ["workspace-empty", "2 · Пустой чат + Сценарии"],
+              ["settings-general", "3 · Основное (Клавиши)"],
+              ["settings-voice", "4 · Голос"],
+              ["settings-behaviour", "4 · Настройки: Автопилот"],
+              ["settings-skills", "5 · Сценарии и навыки"],
+              ["settings-model", "6 · Локальная модель"],
+              ["settings-persona", "7 · Настройки: Облик и Характер"],
+              ["settings-memory", "8 · Настройки: Память и уроки"],
+              ["settings-mode", "9 · Режим работы"],
+              ["settings-general", "10 · Основное и О программе"],
+            ] as [QaScene, string][]
+          ).map(([id, label]) => {
+            const on = scene === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => selectScene(id)}
+                style={{
+                  height: 26,
+                  padding: "0 11px",
+                  borderRadius: 999,
+                  fontSize: 11.5,
+                  fontWeight: 560,
+                  background: on ? "#f2f2f0" : "transparent",
+                  color: on ? "#08080a" : "#a4a4aa",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+
+          {(scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty") && (
             <button
-              key={id}
               type="button"
-              onClick={() => selectScene(id)}
+              onClick={toggleConfirm}
               style={{
                 height: 26,
-                padding: "0 11px",
+                padding: "0 10px",
                 borderRadius: 999,
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: 560,
-                background: on ? "#f2f2f0" : "transparent",
-                color: on ? "#08080a" : "#a4a4aa",
+                background: withConfirm ? "rgba(255, 178, 63, 0.18)" : "rgba(255, 255, 255, 0.06)",
+                color: withConfirm ? "#ffd88f" : "#a4a4aa",
+                border: withConfirm ? "1px solid rgba(255, 178, 63, 0.45)" : "1px solid transparent",
               }}
             >
-              {label}
+              {withConfirm ? "✓ Карточка разрешения" : "+ Карточка разрешения"}
             </button>
-          );
-        })}
-
-        {(scene === "workspace-active" || scene === "workspace-empty") && (
-          <button
-            type="button"
-            onClick={toggleConfirm}
-            style={{
-              height: 26,
-              padding: "0 10px",
-              borderRadius: 999,
-              fontSize: 11,
-              fontWeight: 560,
-              background: withConfirm ? "rgba(255, 178, 63, 0.18)" : "rgba(255, 255, 255, 0.06)",
-              color: withConfirm ? "#ffd88f" : "#a4a4aa",
-              border: withConfirm ? "1px solid rgba(255, 178, 63, 0.45)" : "1px solid transparent",
-            }}
-          >
-            {withConfirm ? "✓ Карточка разрешения" : "+ Карточка разрешения"}
-          </button>
-        )}
-      </nav>
+          )}
+        </nav>
+      )}
     </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<QaWorkspaceApp />);
+createRoot(document.getElementById("root")!).render(
+  <>
+    <LiveAnnouncer />
+    <QaWorkspaceApp />
+  </>,
+);

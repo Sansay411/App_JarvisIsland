@@ -1,13 +1,27 @@
 // Settings -> «Модель»: provider picker, local/custom model dropdown with
 // capability metadata, debounced probe card, and optional active check.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
+import { Combobox, ComboboxInput, ComboboxListbox, ComboboxOption } from "../ui/Combobox";
+import type { SaveMode } from "./autoSave";
+import {
+  type CloudStatus,
+  counterSeverity,
+  formatCountUsage,
+  formatLocalResetTime,
+  formatResetCountdown,
+  formatSttUsage,
+  needsUpgradeHint,
+  overallSeverity,
+  remainingResetSeconds,
+  sanitizeCloudStatusError,
+  usagePercent,
+} from "./cloudQuota";
 import { Row } from "./controls";
-import { isLoopbackEndpoint, type AssistantMode } from "./settingsMode";
 import {
   buildProbeBadges,
   isLocalOrCustomPreset,
@@ -15,6 +29,7 @@ import {
   type ModelProbe,
   type ModelsListResult,
 } from "./modelProbe";
+import { type AssistantMode, isLoopbackEndpoint } from "./settingsMode";
 
 /** Gemini chat models that call tools well (checked 2026-11-30). */
 const GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro-preview"];
@@ -46,6 +61,17 @@ export interface FallbackModel {
 /** Presets a backup can use without asking for another key. */
 const BACKUP_PRESETS = ["jarvis-cloud", "gemini", "ollama", "lmstudio"];
 
+/** Preset options available in the backup model selector. */
+export function fallbackOptions(provider: ProviderDraft, presets: ProviderPreset[]): ProviderPreset[] {
+  if (provider.mode === "cloud") {
+    return presets.filter((p) => p.id !== "jarvis-cloud" && p.id !== "auto" && p.id !== "custom");
+  }
+  const isCloudPreset = provider.preset === "jarvis-cloud";
+  return presets.filter(
+    (p) => (BACKUP_PRESETS.includes(p.id) || p.id === provider.preset) && (!isCloudPreset || p.id !== "jarvis-cloud"),
+  );
+}
+
 function FallbackRows({
   provider,
   presets,
@@ -53,14 +79,17 @@ function FallbackRows({
 }: {
   provider: ProviderDraft;
   presets: ProviderPreset[];
-  onChange: (next: FallbackModel[]) => void;
+  onChange: (next: FallbackModel[], mode?: SaveMode) => void;
 }) {
-  const list = provider.fallbacks ?? [];
-  const options = presets.filter((p) => BACKUP_PRESETS.includes(p.id) || p.id === provider.preset);
+  const isCloud = provider.mode === "cloud" || provider.preset === "jarvis-cloud";
+  const list = (provider.fallbacks ?? []).filter(
+    (fb) => !isCloud || (fb.preset !== "jarvis-cloud" && fb.preset !== "auto"),
+  );
+  const options = fallbackOptions(provider, presets);
   const rows = [...list.slice(0, 2), ...(list.length < 2 ? [{ preset: "", model: "" }] : [])];
-  const update = (i: number, patch: Partial<FallbackModel>) => {
+  const update = (i: number, patch: Partial<FallbackModel>, mode: SaveMode = "immediate") => {
     const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r)).filter((r) => r.preset);
-    onChange(next);
+    onChange(next, mode);
   };
   return (
     <>
@@ -75,6 +104,7 @@ function FallbackRows({
                 ? "Если основная модель упёрлась в лимит, ключ не подошёл или провайдер недоступен, шаг продолжит запасная."
                 : undefined
             }
+            group
           >
             <div className="inline">
               <select
@@ -100,7 +130,7 @@ function FallbackRows({
                   placeholder={p?.defaultModel || "модель"}
                   spellCheck={false}
                   list={row.preset === "gemini" ? "gemini-models" : undefined}
-                  onChange={(e) => update(i, { model: e.target.value })}
+                  onChange={(e) => update(i, { model: e.target.value }, "debounced")}
                 />
               )}
             </div>
@@ -115,6 +145,9 @@ export interface ModelSectionQaMock {
   models?: ModelsListResult | null;
   probe?: ModelProbe | null;
   probeError?: string | null;
+  cloudStatus?: CloudStatus | null;
+  cloudStatusError?: string | null;
+  cloudStatusLoading?: boolean;
 }
 
 interface OfflineProfile {
@@ -196,7 +229,11 @@ function localizedOllamaError(message: string): string {
   if (lower.includes("no space") || lower.includes("not enough space") || lower.includes("disk full")) {
     return "Не хватает места на диске для модели. Освободите место и попробуйте ещё раз.";
   }
-  if (lower.includes("file does not exist") || lower.includes("pull model manifest") || lower.includes("model not found")) {
+  if (
+    lower.includes("file does not exist") ||
+    lower.includes("pull model manifest") ||
+    lower.includes("model not found")
+  ) {
     return "Модель не найдена в каталоге Ollama. Обновите Ollama и попробуйте ещё раз.";
   }
   if (isOllamaConnectionError(message)) {
@@ -220,6 +257,8 @@ function modelFilter(models: ModelOption[], query: string, showAll: boolean): Mo
 }
 
 function ModelCombobox({
+  id,
+  ariaDescribedBy,
   value,
   placeholder,
   models,
@@ -227,11 +266,13 @@ function ModelCombobox({
   onChange,
   onRefresh,
 }: {
+  id?: string;
+  ariaDescribedBy?: string;
   value: string;
   placeholder: string;
   models: ModelOption[];
   loading: boolean;
-  onChange: (next: string) => void;
+  onChange: (next: string, mode?: SaveMode) => void;
   onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -259,109 +300,99 @@ function ModelCombobox({
     setActiveIdx((i) => (i >= visible.length ? Math.max(-1, visible.length - 1) : i));
   }, [visible.length]);
 
+  const selectIndex = useCallback(
+    (idx: number) => {
+      const picked = visible[idx];
+      if (picked) {
+        onChange(picked.id);
+        setOpen(false);
+      }
+    },
+    [onChange, visible],
+  );
+
   return (
-    <div className="model-combo" ref={wrapRef}>
-      <div className="inline">
-        <input
-          className="mono"
-          value={value}
-          placeholder={placeholder}
-          spellCheck={false}
-          aria-expanded={open}
-          aria-autocomplete="list"
-          onFocus={() => {
-            if (models.length > 0) {
-              setShowAll(true);
-              setOpen(true);
-            }
-          }}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setShowAll(false);
-            setActiveIdx(-1);
-            if (models.length > 0) setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              setOpen(false);
-              return;
-            }
-            if (visible.length === 0) return;
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              if (!open) setOpen(true);
-              setActiveIdx((i) => (i + 1) % visible.length);
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              if (!open) setOpen(true);
-              setActiveIdx((i) => (i <= 0 ? visible.length - 1 : i - 1));
-            } else if (e.key === "Enter" && open && activeIdx >= 0 && activeIdx < visible.length) {
-              e.preventDefault();
-              const picked = visible[activeIdx];
-              if (picked) {
-                onChange(picked.id);
-                setOpen(false);
+    <Combobox
+      open={open}
+      onOpenChange={setOpen}
+      activeIndex={activeIdx}
+      onActiveIndexChange={setActiveIdx}
+      optionCount={visible.length}
+      onSelectIndex={selectIndex}
+    >
+      <div className="model-combo" ref={wrapRef}>
+        <div className="inline">
+          <ComboboxInput
+            id={id}
+            aria-describedby={ariaDescribedBy}
+            className="mono"
+            value={value}
+            placeholder={placeholder}
+            spellCheck={false}
+            onFocus={() => {
+              if (models.length > 0) {
+                setShowAll(true);
+                setOpen(true);
               }
-            }
-          }}
-        />
-        {models.length > 0 && (
+            }}
+            onChange={(e) => {
+              onChange(e.target.value, "debounced");
+              setShowAll(false);
+              setActiveIdx(-1);
+              if (models.length > 0) setOpen(true);
+            }}
+          />
+          {models.length > 0 && (
+            <button
+              type="button"
+              className="btn model-list-btn"
+              title="Выбрать из списка моделей сервера"
+              aria-label="Список моделей"
+              onClick={() => {
+                setShowAll(true);
+                setOpen((o) => !o);
+              }}
+            >
+              <span>{models.length}</span>
+              <span className={`model-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
-            className="btn model-list-btn"
-            title="Выбрать из списка моделей сервера"
-            aria-label="Список моделей"
-            onClick={() => {
-              setShowAll(true);
-              setOpen((o) => !o);
-            }}
+            className="btn"
+            disabled={loading}
+            title="Обновить список моделей с сервера"
+            onClick={onRefresh}
           >
-            <span>{models.length}</span>
-            <span className={`model-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+            {loading ? "…" : "Обновить"}
           </button>
-        )}
-        <button
-          type="button"
-          className="btn"
-          disabled={loading}
-          title="Обновить список моделей с сервера"
-          onClick={onRefresh}
-        >
-          {loading ? "…" : "Обновить"}
-        </button>
-      </div>
+        </div>
 
-      {open && visible.length > 0 && (
-        <ul className="model-menu" role="listbox" aria-label="Модели на сервере">
+        <ComboboxListbox className="model-menu" aria-label="Модели на сервере">
           {visible.map((m, idx) => {
             const selected = m.id === value;
             const active = idx === activeIdx || (activeIdx < 0 && selected);
             const note = m.reason ?? (m.vision === "yes" ? "видит экран" : undefined);
             return (
-              <li key={m.id} role="option" aria-selected={selected}>
-                <button
-                  type="button"
-                  className={`model-opt${active ? " is-active" : ""}${!m.suitable ? " is-unsuitable" : ""}`}
-                  title={m.reason ?? undefined}
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => {
-                    onChange(m.id);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="model-opt-id mono">{m.id}</span>
-                  {note && (
-                    <span className={`model-opt-tag${!m.suitable ? " is-bad" : m.vision === "yes" ? " is-vision" : ""}`}>
-                      {note}
-                    </span>
-                  )}
-                </button>
-              </li>
+              <ComboboxOption
+                key={m.id}
+                index={idx}
+                selected={selected}
+                className={`model-opt${active ? " is-active" : ""}${!m.suitable ? " is-unsuitable" : ""}`}
+                title={m.reason ?? undefined}
+              >
+                <span className="model-opt-id mono">{m.id}</span>
+                {note && (
+                  <span className={`model-opt-tag${!m.suitable ? " is-bad" : m.vision === "yes" ? " is-vision" : ""}`}>
+                    {note}
+                  </span>
+                )}
+              </ComboboxOption>
             );
           })}
-        </ul>
-      )}
-    </div>
+        </ComboboxListbox>
+      </div>
+    </Combobox>
   );
 }
 
@@ -375,6 +406,7 @@ export function ModelSection({
   onPatchProvider,
   onTest,
   onUseOfflineModel,
+  onChooseMode,
   renderKeyField,
   qaMock,
 }: {
@@ -384,9 +416,10 @@ export function ModelSection({
   hasLlmKey: boolean;
   llmKeyMatchesOrigin?: boolean;
   busy: boolean;
-  onPatchProvider: (patch: Partial<ProviderDraft>) => void;
+  onPatchProvider: (patch: Partial<ProviderDraft>, mode?: SaveMode) => void;
   onTest: () => void;
   onUseOfflineModel?: (model: string) => void;
+  onChooseMode?: (mode: AssistantMode) => void;
   renderKeyField: (baseUrl: string) => ReactNode;
   qaMock?: ModelSectionQaMock | null;
 }) {
@@ -407,12 +440,80 @@ export function ModelSection({
   const [probeError, setProbeError] = useState<string | null>(qaMock?.probeError ?? null);
   const probeSeq = useRef(0);
 
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus | null>(qaMock?.cloudStatus ?? null);
+  const [cloudFetchedAt, setCloudFetchedAt] = useState<number>(() => Date.now());
+  const [cloudNowMs, setCloudNowMs] = useState<number>(() => Date.now());
+  const [cloudLoading, setCloudLoading] = useState<boolean>(qaMock?.cloudStatusLoading ?? false);
+  const [cloudError, setCloudError] = useState<string | null>(qaMock?.cloudStatusError ?? null);
+  const cloudSeq = useRef(0);
+
   useEffect(() => {
     if (!qaMock) return;
     if (qaMock.models !== undefined) setModelsList(qaMock.models);
     if (qaMock.probe !== undefined) setProbe(qaMock.probe);
     if (qaMock.probeError !== undefined) setProbeError(qaMock.probeError);
+    if (qaMock.cloudStatus !== undefined) {
+      setCloudStatus(qaMock.cloudStatus);
+      const now = Date.now();
+      setCloudFetchedAt(now);
+      setCloudNowMs(now);
+    }
+    if (qaMock.cloudStatusError !== undefined) setCloudError(qaMock.cloudStatusError);
+    if (qaMock.cloudStatusLoading !== undefined) setCloudLoading(qaMock.cloudStatusLoading);
   }, [qaMock]);
+
+  const fetchCloudStatus = useCallback(async () => {
+    if (!cloud) return;
+    if (!hasTauri()) {
+      if (
+        qaMock?.cloudStatus !== undefined ||
+        qaMock?.cloudStatusError !== undefined ||
+        qaMock?.cloudStatusLoading !== undefined
+      ) {
+        return;
+      }
+      setCloudLoading(false);
+      return;
+    }
+    const seq = ++cloudSeq.current;
+    setCloudLoading(true);
+    setCloudError(null);
+    try {
+      const res = await invoke<CloudStatus>("cloud_status");
+      if (cloudSeq.current !== seq) return;
+      const now = Date.now();
+      setCloudStatus(res);
+      setCloudFetchedAt(now);
+      setCloudNowMs(now);
+    } catch (e) {
+      if (cloudSeq.current !== seq) return;
+      setCloudError(sanitizeCloudStatusError(errorMessage(e)));
+    } finally {
+      if (cloudSeq.current === seq) setCloudLoading(false);
+    }
+  }, [cloud, qaMock]);
+
+  useEffect(() => {
+    if (!cloud) {
+      cloudSeq.current += 1;
+      setCloudLoading(false);
+      return;
+    }
+    if (
+      qaMock?.cloudStatus !== undefined ||
+      qaMock?.cloudStatusError !== undefined ||
+      qaMock?.cloudStatusLoading !== undefined
+    ) {
+      return;
+    }
+    void fetchCloudStatus();
+  }, [cloud, fetchCloudStatus, qaMock]);
+
+  useEffect(() => {
+    if (!cloud || !cloudStatus) return;
+    const timer = window.setInterval(() => setCloudNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [cloud, cloudStatus]);
 
   const fetchModels = useCallback(async () => {
     if (!isLocal || !effectiveUrl || invalidLocalEndpoint) {
@@ -561,7 +662,10 @@ export function ModelSection({
     return () => window.clearTimeout(t);
   }, [isLocal, effectiveUrl, provider.model, runProbe, qaMock]);
 
-  const badges = useMemo(() => (probe ? buildProbeBadges(probe, provider.visionModel) : []), [probe, provider.visionModel]);
+  const badges = useMemo(
+    () => (probe ? buildProbeBadges(probe, provider.visionModel) : []),
+    [probe, provider.visionModel],
+  );
   const visionModels = useMemo(
     () => (modelsList?.models ?? []).filter((m) => m.vision === "yes" && m.id !== provider.model),
     [modelsList, provider.model],
@@ -584,9 +688,7 @@ export function ModelSection({
       <div className="offline-head">
         <div>
           <h3>Готовые модели Ollama</h3>
-          <p>
-            Выберите модель по объёму памяти компьютера. После первого скачивания она работает без сети.
-          </p>
+          <p>Выберите модель по объёму памяти компьютера. После первого скачивания она работает без сети.</p>
         </div>
       </div>
 
@@ -609,11 +711,21 @@ export function ModelSection({
                 {active ? (
                   <span className="ok-text">Выбрана</span>
                 ) : installed ? (
-                  <button type="button" className="btn btn-primary" disabled={pullActive} onClick={() => selectOfflineModel(profile.target)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pullActive}
+                    onClick={() => selectOfflineModel(profile.target)}
+                  >
                     Использовать
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={pullActive || invalidLocalEndpoint || !hasTauri()} onClick={() => void startOfflineDownload(profile)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pullActive || invalidLocalEndpoint || !hasTauri()}
+                    onClick={() => void startOfflineDownload(profile)}
+                  >
                     {thisPull ? "Скачиваю…" : installedModelIds.has(profile.base) ? "Настроить" : "Скачать"}
                   </button>
                 )}
@@ -672,14 +784,18 @@ export function ModelSection({
   const apiUrlRow = (
     <Row
       label="Адрес API"
-      hint={preset.baseUrl ? `Пусто — ${preset.baseUrl}` : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."}
+      hint={
+        preset.baseUrl
+          ? `Пусто — ${preset.baseUrl}`
+          : "Укажите адрес OpenAI-совместимого API (например http://localhost:1234/v1)."
+      }
     >
       <input
         className="mono"
         value={provider.baseUrl}
         placeholder={preset.baseUrl || "http://localhost:8080/v1"}
         spellCheck={false}
-        onChange={(e) => onPatchProvider({ baseUrl: e.target.value })}
+        onChange={(e) => onPatchProvider({ baseUrl: e.target.value }, "debounced")}
       />
     </Row>
   );
@@ -694,13 +810,13 @@ export function ModelSection({
             ? "V4.1 Flash: быстрые ответы, понимание экрана и поиск в интернете."
             : preset.id === "gemini"
               ? "gemini-3.1-flash-lite: ответ за ~1 с. gemini-3.5-flash и gemini-3.8-flash: умнее, но дольше."
-            : preset.dashscope
-              ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
-              : preset.id === "ollama"
-                ? "Установленные модели подгружаются из Ollama автоматически."
-                : preset.id === "lmstudio"
-                  ? "Список моделей берётся из локального сервера LM Studio."
-                  : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
+              : preset.dashscope
+                ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
+                : preset.id === "ollama"
+                  ? "Установленные модели подгружаются из Ollama автоматически."
+                  : preset.id === "lmstudio"
+                    ? "Список моделей берётся из локального сервера LM Studio."
+                    : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
       }
     >
       {isLocal ? (
@@ -710,7 +826,7 @@ export function ModelSection({
             placeholder="Выберите или введите модель"
             models={modelsList?.models ?? []}
             loading={modelsLoading}
-            onChange={(m) => onPatchProvider({ model: m })}
+            onChange={(m, mode) => onPatchProvider({ model: m }, mode ?? "debounced")}
             onRefresh={() => void fetchModels()}
           />
           {modelsError && (
@@ -726,7 +842,7 @@ export function ModelSection({
             value={provider.model}
             spellCheck={false}
             list={preset.id === "gemini" ? "gemini-models" : undefined}
-            onChange={(e) => onPatchProvider({ model: e.target.value })}
+            onChange={(e) => onPatchProvider({ model: e.target.value }, "debounced")}
           />
         </>
       )}
@@ -741,7 +857,7 @@ export function ModelSection({
           value={provider.visionModel}
           placeholder="Например qwen2.5vl:7b"
           spellCheck={false}
-          onChange={(e) => onPatchProvider({ visionModel: e.target.value })}
+          onChange={(e) => onPatchProvider({ visionModel: e.target.value }, "debounced")}
         />
         {visionModels.length > 0 && (
           <div className="vision-chips">
@@ -761,32 +877,163 @@ export function ModelSection({
     </Row>
   );
 
+  const cloudSeverity = cloudStatus ? overallSeverity(cloudStatus) : null;
+  const cloudRemainingSec = cloudStatus
+    ? remainingResetSeconds(cloudStatus.resetsIn, cloudFetchedAt, cloudNowMs)
+    : null;
+  const cloudResetLocalTime = cloudStatus ? formatLocalResetTime(cloudStatus.resetsIn, cloudFetchedAt) : null;
+  const cloudQuotaMeters = cloudStatus
+    ? [
+        {
+          id: "chat",
+          label: "Чат",
+          value: formatCountUsage(cloudStatus.chat),
+          percent: usagePercent(cloudStatus.chat),
+          severity: counterSeverity(cloudStatus.chat),
+        },
+        {
+          id: "tts",
+          label: "Озвучка (TTS)",
+          value: formatCountUsage(cloudStatus.tts),
+          percent: usagePercent(cloudStatus.tts),
+          severity: counterSeverity(cloudStatus.tts),
+        },
+        {
+          id: "stt",
+          label: "Речь (STT)",
+          value: formatSttUsage(cloudStatus.sttSeconds),
+          percent: usagePercent(cloudStatus.sttSeconds),
+          severity: counterSeverity(cloudStatus.sttSeconds),
+        },
+      ]
+    : [];
+
+  const cloudQuotaCard = (
+    <div
+      className={`probe-card cloud-quota-card${cloudSeverity ? ` is-${cloudSeverity}` : cloudError ? " is-bad" : ""}`}
+      role="region"
+      aria-label="Дневной лимит Jarvis Cloud"
+    >
+      <div className="probe-head">
+        <div className="cloud-quota-head-main">
+          <span className="probe-status">
+            <span
+              className={`probe-dot ${
+                cloudLoading && !cloudStatus
+                  ? "is-loading"
+                  : cloudError && !cloudStatus
+                    ? "is-bad"
+                    : cloudSeverity
+                      ? `is-${cloudSeverity}`
+                      : "is-ok"
+              }`}
+              aria-hidden="true"
+            />
+            <span>Jarvis Cloud · DeepSeek Flash</span>
+          </span>
+          <span className="cloud-quota-sub">
+            {cloudStatus && cloudRemainingSec !== null && cloudResetLocalTime
+              ? `Сброс через ${formatResetCountdown(cloudRemainingSec)} · в ${cloudResetLocalTime}`
+              : cloudLoading
+                ? "Проверяю дневной лимит Jarvis Cloud…"
+                : "Работает через Jarvis Cloud. Ключ не нужен."}
+          </span>
+        </div>
+        <div className="probe-actions">
+          <button type="button" className="btn" disabled={cloudLoading} onClick={() => void fetchCloudStatus()}>
+            {cloudLoading ? "Обновляю…" : cloudError && !cloudStatus ? "Повторить" : "Обновить"}
+          </button>
+        </div>
+      </div>
+
+      {cloudError && (
+        <div className="cloud-quota-error" role="status">
+          <span>{cloudError}</span>
+          {cloudStatus && (
+            <button type="button" className="btn" disabled={cloudLoading} onClick={() => void fetchCloudStatus()}>
+              Повторить
+            </button>
+          )}
+        </div>
+      )}
+
+      {cloudStatus && (
+        <div className="cloud-quota-meters">
+          {cloudQuotaMeters.map((m) => (
+            <div key={m.id} className={`cloud-quota-meter is-${m.severity}`}>
+              <div className="cloud-quota-meter-head">
+                <span className="cloud-quota-label">{m.label}</span>
+                <span className={`cloud-quota-value mono is-${m.severity}`}>{m.value}</span>
+              </div>
+              <div
+                className="cloud-quota-track"
+                role="progressbar"
+                aria-label={m.label}
+                aria-valuenow={m.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className={`cloud-quota-fill is-${m.severity}`} style={{ width: `${m.percent}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {cloudStatus && needsUpgradeHint(cloudStatus) && (
+        <div className={`cloud-quota-callout is-${cloudSeverity ?? "warn"}`}>
+          <p className="cloud-quota-callout-text">
+            {cloudSeverity === "bad"
+              ? "Дневной лимит Jarvis Cloud исчерпан. Переключитесь на свои ключи или локальную модель, чтобы продолжить сейчас."
+              : "Дневной лимит Jarvis Cloud почти исчерпан. Можно перейти на свои ключи или локальную модель."}
+          </p>
+          {onChooseMode && (
+            <div className="cloud-quota-callout-actions">
+              <button type="button" className="btn btn-primary" onClick={() => onChooseMode("own")}>
+                Свои ключи
+              </button>
+              <button type="button" className="btn" onClick={() => onChooseMode("local")}>
+                На компьютере
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="group">
       <h2>Модель для ответов</h2>
       <div className="group-rows">
-        {cloud ? <Row label="DeepSeek Flash" hint="Работает через Jarvis Cloud. Ключ не нужен."><span>Jarvis Cloud</span></Row> : <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
-          <select
-            value={provider.preset}
-            onChange={(e) => {
-              const p = presets.find((x) => x.id === e.target.value)!;
-              const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
-              onPatchProvider({
-                preset: p.id,
-                baseUrl: "",
-                model: keepModel,
-              });
-            }}
-          >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </Row>}
+        {cloud ? (
+          cloudQuotaCard
+        ) : (
+          <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
+            <select
+              value={provider.preset}
+              onChange={(e) => {
+                const p = presets.find((x) => x.id === e.target.value)!;
+                const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
+                onPatchProvider({
+                  preset: p.id,
+                  baseUrl: "",
+                  model: keepModel,
+                });
+              }}
+            >
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Row>
+        )}
 
-        {invalidLocalEndpoint && <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>}
+        {invalidLocalEndpoint && (
+          <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
+        )}
 
         {offlineCard}
 
@@ -801,7 +1048,8 @@ export function ModelSection({
             )}
             {hasLlmKey && llmKeyMatchesOrigin === false && preset.id !== "custom" && preset.id !== "gemini" && (
               <p className="probe-key-hint">
-                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для {preset.label}.
+                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для{" "}
+                {preset.label}.
               </p>
             )}
           </>
@@ -810,7 +1058,11 @@ export function ModelSection({
         {(isLocal || preset.defaultModel === "" || preset.id === "gemini") && modelInputRow}
 
         {isLocal && provider.model.trim() && (
-          <div className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`} role="region" aria-label="Проверка локальной модели">
+          <div
+            className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`}
+            role="region"
+            aria-label="Проверка локальной модели"
+          >
             {probeLoading && !probe ? (
               <div className="probe-head">
                 <span className="probe-status">
@@ -886,7 +1138,9 @@ export function ModelSection({
                 {probe.notes.length > 0 && (
                   <details className="probe-fixes" open={probe.verdict !== "ok"}>
                     <summary>
-                      {probe.verdict === "ok" ? `Подробности (${probe.notes.length})` : `Как исправить (${probe.notes.length})`}
+                      {probe.verdict === "ok"
+                        ? `Подробности (${probe.notes.length})`
+                        : `Как исправить (${probe.notes.length})`}
                     </summary>
                     <ul>
                       {probe.notes.map((n, i) => (
@@ -912,9 +1166,15 @@ export function ModelSection({
         )}
 
         {preset.id === "auto" ? (
-          <p className="probe-key-hint">Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.</p>
-        ) : !cloud && provider.mode !== "local" ? (
-          <FallbackRows provider={provider} presets={presets} onChange={(fallbacks) => onPatchProvider({ fallbacks })} />
+          <p className="probe-key-hint">
+            Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.
+          </p>
+        ) : provider.mode !== "local" ? (
+          <FallbackRows
+            provider={provider}
+            presets={presets}
+            onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)}
+          />
         ) : null}
         <datalist id="gemini-models">
           {GEMINI_MODELS.map((m) => (

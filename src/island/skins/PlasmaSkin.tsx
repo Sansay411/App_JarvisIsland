@@ -8,7 +8,7 @@
 // burns orange and violent, sleep leaves one lazy thread.
 
 import { useRef } from "react";
-import { CanvasFace, approach, arcPoint, clamp, heartPoint, mix, starPoint, type FaceFrame } from "./CanvasFace";
+import { approach, arcPoint, CanvasFace, clamp, type FaceFrame, heartPoint, mix, starPoint } from "./CanvasFace";
 import type { EyesProps } from "./types";
 import { BOX_H, HEIGHT_FOR, useFaceMotion } from "./useFaceMotion";
 
@@ -51,7 +51,15 @@ function newJag(n: number, out?: Float32Array): Float32Array {
 }
 
 /** A jagged bolt from (x0, y0) to (x1, y1); `amp` is its wildness. */
-function boltPath(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, jag: Float32Array, amp: number) {
+function boltPath(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  jag: Float32Array,
+  amp: number,
+) {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len = Math.hypot(dx, dy) || 1;
@@ -95,7 +103,22 @@ export function PlasmaSkin(props: EyesProps) {
     const voice = f.mood === "listening" || f.mood === "speaking";
     const busy = f.mood === "thinking" || Boolean(f.activity);
     const sleep = f.mood === "sleep";
-    s.power = approach(s.power, sleep ? 0.2 : voice ? 0.55 + f.lvl * 0.9 : busy ? 0.85 : f.mood === "attentive" ? 0.75 : f.mood === "error" ? 1.1 : 0.55, voice ? 14 : 3, dt);
+    s.power = approach(
+      s.power,
+      sleep
+        ? 0.2
+        : voice
+          ? 0.55 + f.lvl * 0.9
+          : busy
+            ? 0.85
+            : f.mood === "attentive"
+              ? 0.75
+              : f.mood === "error"
+                ? 1.1
+                : 0.55,
+      voice ? 14 : 3,
+      dt,
+    );
     s.err = approach(s.err, f.mood === "error" ? 1 : 0, 6, dt);
     s.shape = approach(s.shape, f.hearts || f.stars ? 1 : 0, 8, dt);
 
@@ -151,7 +174,13 @@ export function PlasmaSkin(props: EyesProps) {
               ? heartPoint(u, e.x, BOX_H / 2 + f.hop, 5)
               : starPoint(u, e.x, BOX_H / 2 + f.hop, 5.8)
             : arcPoint(u, e.x, e.y, 9);
-        if (flick) newJag(n + 1, s.bolts[e.k]![0]!.jag.length === n + 1 ? s.bolts[e.k]![0]!.jag : (s.bolts[e.k]![0]!.jag = new Float32Array(n + 1)));
+        if (flick)
+          newJag(
+            n + 1,
+            s.bolts[e.k]![0]!.jag.length === n + 1
+              ? s.bolts[e.k]![0]!.jag
+              : (s.bolts[e.k]![0]!.jag = new Float32Array(n + 1)),
+          );
         const jag = s.bolts[e.k]![0]!.jag;
         stroke(() => {
           for (let i = 0; i <= n; i++) {
@@ -217,7 +246,10 @@ export function PlasmaSkin(props: EyesProps) {
             const mx = mix(e.x, ex, 0.55) + b.jag[4]! * amp * 0.8;
             const my = mix(e.y, ey, 0.55) - b.jag[3]! * amp * 0.8;
             ctx.moveTo(mx, my);
-            ctx.lineTo(mx + Math.cos(b.angle + b.jag[1]! * 1.2) * rx * 0.38, my + Math.sin(b.angle + b.jag[1]! * 1.2) * ry * 0.38);
+            ctx.lineTo(
+              mx + Math.cos(b.angle + b.jag[1]! * 1.2) * rx * 0.38,
+              my + Math.sin(b.angle + b.jag[1]! * 1.2) * ry * 0.38,
+            );
           }
         }, pw);
         // Where it touches the glass.
@@ -244,7 +276,8 @@ export function PlasmaSkin(props: EyesProps) {
     }
 
     // A bolt between the globes: always while thinking, on loud words.
-    const arcOn = s.shape < 0.5 && !f.arcL && (busy || (voice && f.lvl > 0.55) || (s.err > 0.5 && Math.sin(t * 13) > 0.6));
+    const arcOn =
+      s.shape < 0.5 && !f.arcL && (busy || (voice && f.lvl > 0.55) || (s.err > 0.5 && Math.sin(t * 13) > 0.6));
     if (arcOn) {
       if (flick) newJag(14, s.bridge);
       const x0 = f.lx + GLOBE_R * 0.95;

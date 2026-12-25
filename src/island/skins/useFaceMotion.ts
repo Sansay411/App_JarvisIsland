@@ -5,7 +5,7 @@
 // the motion of the original amber eyes; calmer looks scale amplitudes down
 // and soften the springs. Idle skins pay zero frame cost between blinks.
 
-import { animate, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
+import { animate, type MotionValue, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
 import { useEffect, useRef } from "react";
 import { usePrefs } from "../../store/prefs";
 import type { EyeMood, EyesProps } from "./types";
@@ -178,15 +178,18 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
     if (mood !== "idle" || reduced || watch || bob || activity) return;
     let t: number | undefined;
     const schedule = () => {
-      t = window.setTimeout(() => {
-        if (document.visibilityState === "visible") {
-          const side = (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random() * 1.2) * calmness;
-          const up = (Math.random() - 0.5) * 2 * calmness;
-          animate(drift, [0, side, side, 0], { duration: 1.6, times: [0, 0.15, 0.8, 1], ease: "easeInOut" });
-          animate(glanceY, [0, up, up, 0], { duration: 1.6, times: [0, 0.15, 0.8, 1], ease: "easeInOut" });
-        }
-        schedule();
-      }, 7000 + Math.random() * 9000);
+      t = window.setTimeout(
+        () => {
+          if (document.visibilityState === "visible") {
+            const side = (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random() * 1.2) * calmness;
+            const up = (Math.random() - 0.5) * 2 * calmness;
+            animate(drift, [0, side, side, 0], { duration: 1.6, times: [0, 0.15, 0.8, 1], ease: "easeInOut" });
+            animate(glanceY, [0, up, up, 0], { duration: 1.6, times: [0, 0.15, 0.8, 1], ease: "easeInOut" });
+          }
+          schedule();
+        },
+        7000 + Math.random() * 9000,
+      );
     };
     schedule();
     return () => window.clearTimeout(t);
@@ -279,20 +282,43 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
         runs.push(
           animate(glanceY, 2.2 * c, { duration: 0.24 }),
           animate(drift, [0, -0.7 * c, 0.55 * c, -0.35 * c, 0.8 * c, 0], { duration: dur(0.85), repeat: Infinity }),
-          animate(blinkL, [1, 1, 0.45, 1, 1, 0.55, 1], { duration: dur(1.1), times: [0, 0.22, 0.3, 0.38, 0.72, 0.78, 0.86], repeat: Infinity }),
-          animate(blinkR, [1, 1, 0.45, 1, 1, 0.55, 1], { duration: dur(1.1), times: [0, 0.22, 0.3, 0.38, 0.72, 0.78, 0.86], repeat: Infinity }),
+          animate(blinkL, [1, 1, 0.45, 1, 1, 0.55, 1], {
+            duration: dur(1.1),
+            times: [0, 0.22, 0.3, 0.38, 0.72, 0.78, 0.86],
+            repeat: Infinity,
+          }),
+          animate(blinkR, [1, 1, 0.45, 1, 1, 0.55, 1], {
+            duration: dur(1.1),
+            times: [0, 0.22, 0.3, 0.38, 0.72, 0.78, 0.86],
+            repeat: Infinity,
+          }),
         );
         break;
       case "click":
         runs.push(
-          animate(widen, [1, 0.78, 1.24, 1, 1], { duration: dur(0.95), times: [0, 0.16, 0.34, 0.52, 1], ease: "easeOut", repeat: Infinity }),
-          animate(hop, [0, 0.65 * c, -0.95 * c, 0, 0], { duration: dur(0.95), times: [0, 0.16, 0.34, 0.52, 1], ease: "easeOut", repeat: Infinity }),
+          animate(widen, [1, 0.78, 1.24, 1, 1], {
+            duration: dur(0.95),
+            times: [0, 0.16, 0.34, 0.52, 1],
+            ease: "easeOut",
+            repeat: Infinity,
+          }),
+          animate(hop, [0, 0.65 * c, -0.95 * c, 0, 0], {
+            duration: dur(0.95),
+            times: [0, 0.16, 0.34, 0.52, 1],
+            ease: "easeOut",
+            repeat: Infinity,
+          }),
         );
         break;
       case "look":
         runs.push(
           animate(widen, 1.22, { duration: 0.28 }),
-          animate(drift, [-2.4 * c, 2.4 * c], { duration: dur(0.95), ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }),
+          animate(drift, [-2.4 * c, 2.4 * c], {
+            duration: dur(0.95),
+            ease: "easeInOut",
+            repeat: Infinity,
+            repeatType: "reverse",
+          }),
         );
         break;
       case "draw": {
@@ -301,8 +327,16 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
         const xs = Array.from({ length: n + 1 }, (_, k) => -2.2 * c + (4.4 * c * k) / n);
         const ys = Array.from({ length: n + 1 }, (_, k) => (1.2 - 2.8 * Math.sin((k / n) * Math.PI)) * c);
         runs.push(
-          animate(drift, [...xs, ...xs.slice(0, -1).reverse()], { duration: dur(1.8), ease: "easeInOut", repeat: Infinity }),
-          animate(glanceY, [...ys, ...ys.slice(0, -1).reverse()], { duration: dur(1.8), ease: "easeInOut", repeat: Infinity }),
+          animate(drift, [...xs, ...xs.slice(0, -1).reverse()], {
+            duration: dur(1.8),
+            ease: "easeInOut",
+            repeat: Infinity,
+          }),
+          animate(glanceY, [...ys, ...ys.slice(0, -1).reverse()], {
+            duration: dur(1.8),
+            ease: "easeInOut",
+            repeat: Infinity,
+          }),
         );
         break;
       }
@@ -325,7 +359,12 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
       case "music":
         runs.push(
           animate(hop, [0, 1.25 * c, 0, -0.5 * c, 0], { duration: dur(0.68), ease: "easeInOut", repeat: Infinity }),
-          animate(drift, [-0.85 * c, 0.85 * c], { duration: dur(1.36), ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }),
+          animate(drift, [-0.85 * c, 0.85 * c], {
+            duration: dur(1.36),
+            ease: "easeInOut",
+            repeat: Infinity,
+            repeatType: "reverse",
+          }),
         );
         break;
       case "calendar":
@@ -338,7 +377,12 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
         runs.push(
           animate(glanceY, -2.6 * c, { duration: 0.32 }),
           animate(widen, 1.08, { duration: 0.3 }),
-          animate(drift, [-1.1 * c, 1.1 * c], { duration: dur(1.8), ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }),
+          animate(drift, [-1.1 * c, 1.1 * c], {
+            duration: dur(1.8),
+            ease: "easeInOut",
+            repeat: Infinity,
+            repeatType: "reverse",
+          }),
         );
         break;
       case "time":
@@ -355,7 +399,12 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
         runs.push(
           animate(lidL, 0.28, { duration: 0.24 }),
           animate(lidR, 0.28, { duration: 0.24 }),
-          animate(drift, [-1.1 * c, 1.1 * c], { duration: dur(1.3), ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }),
+          animate(drift, [-1.1 * c, 1.1 * c], {
+            duration: dur(1.3),
+            ease: "easeInOut",
+            repeat: Infinity,
+            repeatType: "reverse",
+          }),
         );
         break;
       case "code":
@@ -385,7 +434,12 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
         break;
       case "work":
         runs.push(
-          animate(drift, [-1.5 * c, 1.5 * c], { duration: dur(1.5), ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }),
+          animate(drift, [-1.5 * c, 1.5 * c], {
+            duration: dur(1.5),
+            ease: "easeInOut",
+            repeat: Infinity,
+            repeatType: "reverse",
+          }),
           animate(hop, [0, -0.45 * c, 0], { duration: dur(1.5), ease: "easeInOut", repeat: Infinity }),
         );
         break;
@@ -411,7 +465,11 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
     if (activity) return;
     if (mood === "thinking" && !reduced) {
       const span = 2.2 * calmness;
-      const controls = animate(drift, [0, -span, span, 0], { duration: calmness < 1 ? 2.8 : 2.4, ease: "easeInOut", repeat: Infinity });
+      const controls = animate(drift, [0, -span, span, 0], {
+        duration: calmness < 1 ? 2.8 : 2.4,
+        ease: "easeInOut",
+        repeat: Infinity,
+      });
       return () => controls.stop();
     }
     animate(drift, watch ? 2.4 * calmness : 0, { duration: 0.25 });
@@ -469,7 +527,8 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
         break;
       case "laugh":
       case "boop":
-        if (!reduced) animate(hop, [0, -1.6 * c, 0, -1.6 * c, 0, -0.8 * c, 0], { duration: emote === "laugh" ? 0.9 : 0.6 });
+        if (!reduced)
+          animate(hop, [0, -1.6 * c, 0, -1.6 * c, 0, -0.8 * c, 0], { duration: emote === "laugh" ? 0.9 : 0.6 });
         break;
       case "heart":
       case "star":
@@ -521,7 +580,10 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
           // Two loops around: the eyes orbit their place.
           const r = 2.4 * c;
           const n = 24;
-          const xs = Array.from({ length: n + 1 }, (_, k) => r * Math.cos((k / n) * 4 * Math.PI) - (k === 0 || k === n ? r : 0));
+          const xs = Array.from(
+            { length: n + 1 },
+            (_, k) => r * Math.cos((k / n) * 4 * Math.PI) - (k === 0 || k === n ? r : 0),
+          );
           const ys = Array.from({ length: n + 1 }, (_, k) => r * Math.sin((k / n) * 4 * Math.PI));
           animate(drift, [...xs.slice(0, -1), 0], { duration: 1.3, ease: "linear" });
           animate(glanceY, [...ys.slice(0, -1), 0], { duration: 1.3, ease: "linear" });

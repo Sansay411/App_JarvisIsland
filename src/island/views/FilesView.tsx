@@ -3,11 +3,12 @@
 // The island takes the card's measured height, so it grows with the
 // result instead of clipping it.
 
-import { useLayoutEffect, useRef } from "react";
-import { Icon } from "../../ui/Icon";
-import { cancelFileJob, closeFiles, resultAction, runFileAction, useFiles, type FileInfo } from "../../store/files";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { cancelFileJob, closeFiles, type FileInfo, resultAction, runFileAction, useFiles } from "../../store/files";
 import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
+import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 
 const KIND: Record<string, string> = {
   image: "Изображение",
@@ -58,7 +59,8 @@ function meta(f: FileInfo): string {
 }
 
 function many(n: number): string {
-  const d = n % 10, h = n % 100;
+  const d = n % 10,
+    h = n % 100;
   const w = d === 1 && h !== 11 ? "файл" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "файла" : "файлов";
   return `${n} ${w}`;
 }
@@ -69,8 +71,17 @@ function Head() {
   const loading = useFiles((s) => s.loading);
   const first = files[0];
   const total = files.reduce((a, f) => a + f.size, 0);
-  const name = files.length > 1 ? many(files.length) : first?.name ?? paths[0]?.split(/[\\/]/).pop() ?? "";
-  const line = loading ? "Смотрю, что это…" : files.length > 1 ? `${files.map((f) => f.name).slice(0, 3).join(", ")}${files.length > 3 ? "…" : ""} · ${size(total)}` : first ? meta(first) : "";
+  const name = files.length > 1 ? many(files.length) : (first?.name ?? paths[0]?.split(/[\\/]/).pop() ?? "");
+  const line = loading
+    ? "Смотрю, что это…"
+    : files.length > 1
+      ? `${files
+          .map((f) => f.name)
+          .slice(0, 3)
+          .join(", ")}${files.length > 3 ? "…" : ""} · ${size(total)}`
+      : first
+        ? meta(first)
+        : "";
   return (
     <div className="file-head">
       <div className={`file-thumb${first?.thumbnail ? " has-image" : ""}`}>
@@ -78,7 +89,9 @@ function Head() {
         {files.length > 1 && <span className="file-count">{files.length}</span>}
       </div>
       <div className="file-text">
-        <span className="file-name" title={paths.join("\n")}>{name}</span>
+        <span className="file-name" title={paths.join("\n")}>
+          {name}
+        </span>
         <span className="file-meta">{line}</span>
       </div>
     </div>
@@ -87,6 +100,17 @@ function Head() {
 
 function Job() {
   const job = useFiles((s) => s.job);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (!job) return;
+    if (job.state === "running") {
+      announce(job.title || "Выполняю", "polite");
+    } else if (job.message) {
+      announce(job.message, job.state === "failed" ? "assertive" : "polite");
+    }
+  }, [job?.state, job?.title, job?.message, announce]);
+
   if (!job) return null;
   if (job.state === "running") {
     return (
@@ -112,10 +136,18 @@ function Job() {
       {job.text && <pre className="file-text-preview">{job.text}</pre>}
       {ok && job.outputs.length > 0 && (
         <div className="file-result-actions">
-          <button className="btn btn-quiet" onClick={() => resultAction("open", job.outputs)}>Открыть</button>
-          <button className="btn btn-quiet" onClick={() => resultAction("reveal", job.outputs)}>В папке</button>
-          <button className="btn btn-quiet" onClick={() => resultAction("telegram", job.outputs)}>В Избранное</button>
-          <button className="btn btn-quiet" onClick={() => resultAction("chat", job.outputs)}>В чат</button>
+          <button className="btn btn-quiet" onClick={() => resultAction("open", job.outputs)}>
+            Открыть
+          </button>
+          <button className="btn btn-quiet" onClick={() => resultAction("reveal", job.outputs)}>
+            В папке
+          </button>
+          <button className="btn btn-quiet" onClick={() => resultAction("telegram", job.outputs)}>
+            В Избранное
+          </button>
+          <button className="btn btn-quiet" onClick={() => resultAction("chat", job.outputs)}>
+            В чат
+          </button>
         </div>
       )}
     </div>
@@ -128,7 +160,14 @@ export function FilesView() {
   const error = useFiles((s) => s.error);
   const running = useFiles((s) => s.job?.state === "running");
   const shelfAddFiles = useHub((s) => s.shelfAddFiles);
+  const { announce } = useLiveAnnouncer();
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
 
   // Report the natural height so the island shape fits the card.
   useLayoutEffect(() => {
@@ -184,7 +223,13 @@ export function FilesView() {
               <span>На полку</span>
             </button>
             {primary.map((a) => (
-              <button key={a.id} className="file-action" disabled={running} title={a.hint ?? undefined} onClick={() => void runFileAction(a.id)}>
+              <button
+                key={a.id}
+                className="file-action"
+                disabled={running}
+                title={a.hint ?? undefined}
+                onClick={() => void runFileAction(a.id)}
+              >
                 {a.label}
               </button>
             ))}
@@ -193,7 +238,13 @@ export function FilesView() {
           {rest.length > 0 && (
             <div className="file-more-list">
               {rest.map((a) => (
-                <button key={a.id} className="file-chip" disabled={running} title={a.hint ?? undefined} onClick={() => void runFileAction(a.id)}>
+                <button
+                  key={a.id}
+                  className="file-chip"
+                  disabled={running}
+                  title={a.hint ?? undefined}
+                  onClick={() => void runFileAction(a.id)}
+                >
                   {a.label}
                 </button>
               ))}

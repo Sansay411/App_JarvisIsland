@@ -4,34 +4,33 @@
 // island open.
 
 import { AnimatePresence, motion } from "motion/react";
-import { DECK_SPRING, deckFadeVariants, deckVariants } from "../motion";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { Icon, type IconName } from "../../ui/Icon";
 import { ipc, isTauri } from "../../lib/ipc";
-import { hasActiveMedia, useSystem } from "../../store/system";
-import { useIsland } from "../../store/island";
-import { usePrefs } from "../../store/prefs";
-import { instant, useInterfaceReducedMotion } from "../../styles/motion";
 import { useHub } from "../../store/hub";
+import { type TopLevelDeck, useIsland } from "../../store/island";
+import { usePrefs } from "../../store/prefs";
+import { hasActiveMedia, useSystem } from "../../store/system";
 import { useTts } from "../../store/tts";
 import { toggleVoice, useVoice } from "../../store/voice";
-import type { PeekDeck } from "../geometry";
-import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
-import { JobsStrip } from "./JobsStrip";
-import { ClocksStrip } from "./ClocksStrip";
-import { WeekCalendar } from "./WeekCalendar";
-import { FocusDeck, FocusHoverBanner } from "./FocusDeck";
-import { TrayDeck } from "./TrayDeck";
+import { deg, useWeather } from "../../store/weather";
+import { instant, useInterfaceReducedMotion } from "../../styles/motion";
+import { Icon, type IconName } from "../../ui/Icon";
+import { WeatherGlyph } from "../../ui/WeatherGlyph";
+import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { ActivityDeck } from "./ActivityDeck";
 import { AgentMissionBar } from "./AgentMissionBar";
-import { HeadsetChip, SoundDeck } from "./SoundDeck";
+import { ClocksStrip } from "./ClocksStrip";
+import { FocusDeck, FocusHoverBanner } from "./FocusDeck";
 import { GrowthDeck } from "./GrowthDeck";
-import { deg, useWeather } from "../../store/weather";
-import { WeatherGlyph } from "../../ui/WeatherGlyph";
+import { JobsStrip } from "./JobsStrip";
+import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
+import { HeadsetChip, SoundDeck } from "./SoundDeck";
+import { TrayDeck } from "./TrayDeck";
+import { WeekCalendar } from "./WeekCalendar";
 
 // Four tabs keep the brow clear of the eyes. «Звук» opens from the headset
 // chip, the year map from «Рост».
-const DECKS: Array<{ id: PeekDeck; label: string; icon: IconName }> = [
+const DECKS: Array<{ id: TopLevelDeck; label: string; icon: IconName }> = [
   { id: "nook", label: "Обзор", icon: "nook" },
   { id: "focus", label: "Фокус", icon: "target" },
   { id: "growth", label: "Рост", icon: "grid" },
@@ -60,6 +59,7 @@ function NookPlayer() {
 
 export function PeekView() {
   const peekDeck = useIsland((s) => s.peekDeck);
+  const lastTopDeck = useIsland((s) => s.lastTopDeck);
   const focusBannerDismissed = useIsland((s) => s.focusBannerDismissed);
   const forceFocusBanner = useIsland((s) => s.forceFocusBanner);
   const setIsland = useIsland((s) => s.set);
@@ -99,9 +99,8 @@ export function PeekView() {
     const now = performance.now();
     if (now - wheelLock.current < 320) return;
     wheelLock.current = now;
-    const curIdx = DECKS.findIndex((d) => d.id === peekDeck);
-    const nextIdx = e.deltaX > 0 ? Math.min(DECKS.length - 1, curIdx + 1) : Math.max(0, curIdx - 1);
-    if (nextIdx !== curIdx) setDeck(DECKS[nextIdx]!.id);
+    const next = resolveSwipeDeck(peekDeck, lastTopDeck, e.deltaX);
+    if (next) setDeck(next);
   };
 
   return (
@@ -253,7 +252,6 @@ export function PeekView() {
           )}
         </AnimatePresence>
       </div>
-
     </div>
   );
 }
@@ -271,10 +269,13 @@ function NowLine({ compact = false }: { compact?: boolean }) {
   }, [loadHere]);
   useEffect(() => {
     // Tick on the minute, not every second.
-    let t = window.setTimeout(function tick() {
-      setNow(new Date());
-      t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
-    }, 60_000 - (Date.now() % 60_000) + 50);
+    let t = window.setTimeout(
+      function tick() {
+        setNow(new Date());
+        t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+      },
+      60_000 - (Date.now() % 60_000) + 50,
+    );
     return () => window.clearTimeout(t);
   }, []);
   const time = now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });

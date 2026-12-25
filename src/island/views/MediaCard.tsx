@@ -1,20 +1,19 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
-import { Icon } from "../../ui/Icon";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type WheelEvent,
+} from "react";
 import { errorMessage, ipc, isTauri } from "../../lib/ipc";
 import type { MediaAction, MediaState } from "../../lib/types";
 import { getLastTrack, onLastTrack, useSystem } from "../../store/system";
+import { Icon } from "../../ui/Icon";
 
 export type MediaSourceKind =
-  | "spotify"
-  | "apple"
-  | "yandex"
-  | "telegram"
-  | "youtube"
-  | "soundcloud"
-  | "vk"
-  | "twitch"
-  | "browser"
-  | "generic";
+  "spotify" | "apple" | "yandex" | "telegram" | "youtube" | "soundcloud" | "vk" | "twitch" | "browser" | "generic";
 
 const SITE_KINDS: Record<string, MediaSourceKind> = {
   youtube: "youtube",
@@ -130,13 +129,23 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
   const siteKnown = !!(site && SITE_KINDS[site]);
   if (!siteKnown && appIcon) {
     return (
-      <span className="source-badge is-app-icon" style={{ width: size, height: size }} title={label || "Медиаплеер"} aria-hidden="true">
+      <span
+        className="source-badge is-app-icon"
+        style={{ width: size, height: size }}
+        title={label || "Медиаплеер"}
+        aria-hidden="true"
+      >
         <img src={appIcon} alt="" draggable={false} />
       </span>
     );
   }
   return (
-    <span className={`source-badge is-${kind}`} style={{ width: size, height: size }} title={label || "Медиаплеер"} aria-hidden="true">
+    <span
+      className={`source-badge is-${kind}`}
+      style={{ width: size, height: size }}
+      title={label || "Медиаплеер"}
+      aria-hidden="true"
+    >
       {kind === "spotify" && (
         <svg viewBox="0 0 16 16" width={size * 0.68} height={size * 0.68} fill="none">
           <path d="M3.3 6.1c3.1-.9 6.7-.7 9.5.8" stroke="#040406" strokeWidth="1.55" strokeLinecap="round" />
@@ -146,7 +155,13 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
       )}
       {kind === "apple" && (
         <svg viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="none">
-          <path d="M6.4 11.4V4.7l5.2-1.1v6.8" stroke="#fff" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M6.4 11.4V4.7l5.2-1.1v6.8"
+            stroke="#fff"
+            strokeWidth="1.45"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
           <circle cx="5" cy="11.6" r="1.5" fill="#fff" />
           <circle cx="10.2" cy="10.5" r="1.5" fill="#fff" />
         </svg>
@@ -193,7 +208,13 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
       )}
       {kind === "generic" && (
         <svg viewBox="0 0 16 16" width={size * 0.64} height={size * 0.64} fill="none">
-          <path d="M6.6 11.3V4.8l4.8-1v6.5" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M6.6 11.3V4.8l4.8-1v6.5"
+            stroke="#fff"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
           <circle cx="5.3" cy="11.5" r="1.4" fill="#fff" />
           <circle cx="10.1" cy="10.5" r="1.4" fill="#fff" />
         </svg>
@@ -202,7 +223,13 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
   );
 }
 
-export function EqualizerBars({ playing, accent = "default" }: { playing: boolean; accent?: "default" | "amber" | "cobalt" }) {
+export function EqualizerBars({
+  playing,
+  accent = "default",
+}: {
+  playing: boolean;
+  accent?: "default" | "amber" | "cobalt";
+}) {
   return (
     <span className={`eq-bars${playing ? " is-playing" : ""} tone-${accent}`} aria-hidden="true">
       <span className="eq-bar b1" />
@@ -254,12 +281,20 @@ export function Artwork({
           <img key={media?.trackKey} className="art-swap" src={url} alt="" draggable={false} />
         ) : appIcon && size >= 28 ? (
           // No cover from the app: its own logo, centred, instead of a note.
-          <img className="artwork-app-icon" src={appIcon} alt="" draggable={false} style={{ width: "46%", height: "46%" }} />
+          <img
+            className="artwork-app-icon"
+            src={appIcon}
+            alt=""
+            draggable={false}
+            style={{ width: "46%", height: "46%" }}
+          />
         ) : (
           <Icon name="music" size={Math.max(11, Math.round(size * 0.36))} />
         )}
       </div>
-      {showBadge && media && <SourceBadge aumid={media.sourceApp} site={media.site} size={Math.max(14, Math.round(size * 0.26))} />}
+      {showBadge && media && (
+        <SourceBadge aumid={media.sourceApp} site={media.site} size={Math.max(14, Math.round(size * 0.26))} />
+      )}
     </div>
   );
 }

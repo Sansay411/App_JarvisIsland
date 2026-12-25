@@ -3,8 +3,9 @@
 // starts, a shake on pause and an amber burst when a session is done.
 // Every effect is one-shot (on an event); nothing loops while idle.
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent } from "react";
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
+import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
+import { useRangeSlider } from "../../ui/useRangeSlider";
 import { FlipNumber } from "./FocusDeck";
 
 export function FocusDial({
@@ -41,8 +42,22 @@ export function FocusDial({
     const m = Math.round(((deg + 360) % 360) / 6);
     return m === 0 ? 60 : m;
   };
+  const clampedMinutes = Math.min(60, Math.max(1, Math.round(minutes)));
+  const sliderProps = useRangeSlider<HTMLDivElement>({
+    value: clampedMinutes,
+    min: 1,
+    max: 60,
+    step: 1,
+    shiftStep: 5,
+    largeStep: 5,
+    disabled: !onSetMinutes,
+    label: "Длительность фокуса",
+    valueText: `${clampedMinutes} мин`,
+    onChange: (next) => onSetMinutes?.(next),
+  });
   const turnHandlers = onSetMinutes
     ? {
+        ...sliderProps,
         onPointerDown: (e: RPointerEvent<HTMLDivElement>) => {
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -94,17 +109,23 @@ export function FocusDial({
       Array.from({ length: 18 }, (_, i) => {
         const a = (i / 18) * Math.PI * 2 + (i % 3) * 0.17;
         const d = 58 + (i % 4) * 9;
-        return { x: Math.cos(a) * d, y: Math.sin(a) * d, s: 4 + (i % 3), rot: (i % 2 ? 1 : -1) * (90 + i * 12), amber: i % 3 !== 0 };
+        return {
+          x: Math.cos(a) * d,
+          y: Math.sin(a) * d,
+          s: 4 + (i % 3),
+          rot: (i % 2 ? 1 : -1) * (90 + i * 12),
+          amber: i % 3 !== 0,
+        };
       }),
     [],
   );
 
-  return (
+  const dial = (
     <div
       ref={scope}
       className={`focus-dial${live ? " is-live" : ""}${paused ? " is-paused" : ""}${onSetMinutes ? " is-turnable" : ""}${turning ? " is-turning" : ""}`}
       style={{ width: size, height: size }}
-      title={onSetMinutes ? "Покрутите, чтобы выбрать минуты" : undefined}
+      title={onSetMinutes ? "Покрутите или используйте стрелки, чтобы выбрать минуты" : undefined}
       {...turnHandlers}
     >
       <span className="focus-dial-glow" aria-hidden="true" />
@@ -169,6 +190,36 @@ export function FocusDial({
           ))}
         </div>
       )}
+    </div>
+  );
+
+  if (!onSetMinutes) return dial;
+
+  return (
+    <div className="focus-dial-control">
+      {dial}
+      <div className="focus-dial-steppers" role="group" aria-label="Изменить длительность фокуса">
+        <button
+          type="button"
+          className="focus-dial-step"
+          aria-label="Уменьшить длительность на 5 мин"
+          title="−5 мин"
+          disabled={clampedMinutes <= 1}
+          onClick={() => onSetMinutes(Math.max(1, clampedMinutes - 5))}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="focus-dial-step"
+          aria-label="Увеличить длительность на 5 мин"
+          title="+5 мин"
+          disabled={clampedMinutes >= 60}
+          onClick={() => onSetMinutes(Math.min(60, clampedMinutes + 5))}
+        >
+          +
+        </button>
+      </div>
     </div>
   );
 }

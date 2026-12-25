@@ -27,7 +27,10 @@ impl PhraseSplitter {
             let chars: Vec<(usize, char)> = self.buf.char_indices().collect();
             let mut cut = None;
             for (i, &(pos, c)) in chars.iter().enumerate() {
-                let prev = i.checked_sub(1).and_then(|p| chars.get(p)).map(|&(_, pc)| pc);
+                let prev = i
+                    .checked_sub(1)
+                    .and_then(|p| chars.get(p))
+                    .map(|&(_, pc)| pc);
                 let next = chars.get(i + 1).map(|&(_, n)| n);
                 let spaced = next.is_some_and(char::is_whitespace);
                 let prev_spaced = prev.is_some_and(char::is_whitespace);
@@ -35,7 +38,9 @@ impl PhraseSplitter {
                 let boundary = match c {
                     '\n' => true,
                     '.' | '!' | '?' | '…' => spaced && len() >= MIN_PHRASE,
-                    ',' | ':' | '—' | '–' => spaced && !self.started && len() >= MIN_FIRST_CLAUSE,
+                    ',' | ':' | '—' | '–' => {
+                        spaced && !self.started && len() >= MIN_FIRST_CLAUSE
+                    }
                     ';' => {
                         if !self.started {
                             spaced && len() >= MIN_FIRST_CLAUSE
@@ -95,11 +100,22 @@ pub fn speakable(text: &str) -> String {
             continue;
         }
         // Headings, list markers, quotes, table pipes.
-        let t = t.trim_start_matches('#').trim_start_matches('>').trim_start();
-        let t = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("• ")).unwrap_or(t);
+        let t = t
+            .trim_start_matches('#')
+            .trim_start_matches('>')
+            .trim_start();
+        let t = t
+            .strip_prefix("- ")
+            .or_else(|| t.strip_prefix("* "))
+            .or_else(|| t.strip_prefix("• "))
+            .unwrap_or(t);
         let t = strip_numbered(t);
         let mut l = strip_links(t);
-        l = l.replace("**", "").replace("__", "").replace('`', "").replace('|', ", ");
+        l = l
+            .replace("**", "")
+            .replace("__", "")
+            .replace('`', "")
+            .replace('|', ", ");
         l = l.chars().filter(|c| *c != '*').collect();
         let l = l.trim();
         if !l.is_empty() {
@@ -143,7 +159,10 @@ fn expand_spoken_units(s: &str) -> String {
 fn strip_numbered(t: &str) -> &str {
     let digits = t.chars().take_while(char::is_ascii_digit).count();
     if digits > 0 && digits < 3 {
-        if let Some(rest) = t[digits..].strip_prefix(". ").or_else(|| t[digits..].strip_prefix(") ")) {
+        if let Some(rest) = t[digits..]
+            .strip_prefix(". ")
+            .or_else(|| t[digits..].strip_prefix(") "))
+        {
             return rest;
         }
     }
@@ -176,7 +195,13 @@ fn strip_links(t: &str) -> String {
     }
     s.push_str(rest);
     s.split(' ')
-        .map(|w| if w.starts_with("http://") || w.starts_with("https://") { "ссылка" } else { w })
+        .map(|w| {
+            if w.starts_with("http://") || w.starts_with("https://") {
+                "ссылка"
+            } else {
+                w
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -189,16 +214,25 @@ mod tests {
     fn splits_streamed_sentences() {
         let mut p = PhraseSplitter::default();
         assert!(p.push("Громкость теперь 30 проц").is_empty());
-        assert_eq!(p.push("ентов. Калькулятор открыт"), vec!["Громкость теперь 30 процентов."]);
+        assert_eq!(
+            p.push("ентов. Калькулятор открыт"),
+            vec!["Громкость теперь 30 процентов."]
+        );
         assert_eq!(p.finish().as_deref(), Some("Калькулятор открыт"));
     }
 
     #[test]
     fn first_phrase_may_end_at_a_clause_but_later_ones_wait_for_the_sentence() {
         let mut p = PhraseSplitter::default();
-        assert_eq!(p.push("Отличный вопрос, честно говоря, давно думаю об этом. "), vec!["Отличный вопрос, честно говоря,"]);
+        assert_eq!(
+            p.push("Отличный вопрос, честно говоря, давно думаю об этом. "),
+            vec!["Отличный вопрос, честно говоря,"]
+        );
         assert!(p.push("Ну что ж, ").is_empty());
-        assert_eq!(p.finish().as_deref(), Some("давно думаю об этом. Ну что ж,"));
+        assert_eq!(
+            p.finish().as_deref(),
+            Some("давно думаю об этом. Ну что ж,")
+        );
     }
 
     #[test]
@@ -232,13 +266,19 @@ mod tests {
     fn keeps_short_fragments_and_decimals_together() {
         let mut p = PhraseSplitter::default();
         assert!(p.push("Да. Готово. ").is_empty());
-        assert_eq!(p.push("Значение 3.5 записано. "), vec!["Да. Готово. Значение 3.5 записано."]);
+        assert_eq!(
+            p.push("Значение 3.5 записано. "),
+            vec!["Да. Готово. Значение 3.5 записано."]
+        );
     }
 
     #[test]
     fn markdown_becomes_plain_speech() {
         let s = speakable("## Итог\n- **Громкость**: 30%\n1. Открыл [документацию](https://example.com)\n```\ncode\n```\nСм. https://x.y/z");
-        assert_eq!(s, "Итог Громкость: 30 процентов Открыл документацию См. ссылка");
+        assert_eq!(
+            s,
+            "Итог Громкость: 30 процентов Открыл документацию См. ссылка"
+        );
     }
 
     #[test]
@@ -248,8 +288,14 @@ mod tests {
             "Температура: 22 градусов, влажность 45 процентов, цена 500 рублей"
         );
         assert_eq!(speakable("-3 °C и 0°С"), "-3 градусов и 0 градусов");
-        assert_eq!(speakable("Курсы в ₽, метки °C и 2°CX"), "Курсы в ₽, метки °C и 2°CX");
-        assert_eq!(speakable("5%2, 5%Ж, 45%, 45%"), "5%2, 5%Ж, 45 процентов, 45 процентов");
+        assert_eq!(
+            speakable("Курсы в ₽, метки °C и 2°CX"),
+            "Курсы в ₽, метки °C и 2°CX"
+        );
+        assert_eq!(
+            speakable("5%2, 5%Ж, 45%, 45%"),
+            "5%2, 5%Ж, 45 процентов, 45 процентов"
+        );
         assert_eq!(speakable(""), "");
     }
 }

@@ -1,18 +1,19 @@
 // Settings → MCP: servers that lend JARVIS their tools. Changes apply at once
-// (there is no save bar here). Env values and headers are written to Windows
-// Credential Manager; this page only ever sees their names.
+// (there is no save bar here). Env values and headers are written to the OS
+// key store; this page only ever sees their names.
 
-import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useId, useState } from "react";
 import { errorMessage } from "../lib/ipc";
-import { hasTauri } from "../lib/workspace-ipc";
 import { settingsPlatformCopy } from "../lib/platform";
-
-const platformCopy = settingsPlatformCopy();
-import { Group, Row, Segmented, Switch } from "./controls";
-import { build, CATALOG, CATEGORIES, NEEDS_LABEL, ready, type CatalogCategory, type CatalogEntry } from "./mcpCatalog";
+import { tone } from "../lib/tone";
+import { useAsyncData } from "../lib/useAsyncData";
+import { hasTauri } from "../lib/workspace-ipc";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
+import { ConfirmButton, Group, Row, Segmented, Switch } from "./controls";
+import { build, CATALOG, CATEGORIES, type CatalogCategory, type CatalogEntry, NEEDS_LABEL, ready } from "./mcpCatalog";
 
 type Transport = { type: "stdio"; command: string; args: string[]; cwd: string } | { type: "http"; url: string };
 
@@ -113,7 +114,12 @@ function parseSecrets(text: string, kind: Draft["kind"]): Record<string, string>
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     const at = kind === "stdio" ? line.indexOf("=") : line.indexOf(":");
-    if (at <= 0) throw new Error(kind === "stdio" ? `Строка «${line}»: нужен формат ИМЯ=значение` : `Строка «${line}»: нужен формат Имя: значение`);
+    if (at <= 0)
+      throw new Error(
+        kind === "stdio"
+          ? `Строка «${line}»: нужен формат ИМЯ=значение`
+          : `Строка «${line}»: нужен формат Имя: значение`,
+      );
     const value = line.slice(at + 1).trim();
     if (value) out[line.slice(0, at).trim()] = value;
   }
@@ -132,9 +138,20 @@ function where(t: Transport): string {
   return t.type === "stdio" ? [t.command, ...t.args].join(" ") : t.url;
 }
 
-function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () => void; notify: (tone: Tone, text: string) => void }) {
+function ServerForm({
+  initial,
+  onDone,
+  notify,
+  vy,
+}: {
+  initial: Draft;
+  onDone: () => void;
+  notify: (tone: Tone, text: string) => void;
+  vy: boolean;
+}) {
   const [d, setD] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const platformCopy = settingsPlatformCopy();
   const patch = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
 
   const save = async () => {
@@ -161,13 +178,19 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
         headerKeys: [],
         disabledTools: d.disabledTools,
       };
-      const secrets = values === null ? null : d.kind === "stdio" ? { env: values, headers: {} } : { env: {}, headers: values };
+      const secrets =
+        values === null ? null : d.kind === "stdio" ? { env: values, headers: {} } : { env: {}, headers: values };
       setSaving(true);
       notify("info", d.enabled ? "Запускаю сервер и читаю его инструменты…" : "Сохраняю…");
       await invoke("mcp_save", { config, secrets, previousId: d.previousId });
       if (d.enabled && hasTauri()) {
         const latest = await invoke<ServerView[]>("mcp_list").catch(() => [] as ServerView[]);
-        const savedId = d.previousId || d.name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+        const savedId =
+          d.previousId ||
+          d.name
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "-");
         const matched = latest.find((s) => s.config.id === savedId || s.config.name === d.name);
         if (matched && matched.state === "failed") {
           notify("error", matched.error ? `${d.name}: ${matched.error}` : `${d.name}: не удалось запустить сервер`);
@@ -188,9 +211,19 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
     <div className="mcp-form">
       {d.note && <p className="note">{d.note}</p>}
       <Row label="Название">
-        <input value={d.name} placeholder="Например, GitHub" onChange={(e) => patch({ name: e.target.value })} />
+        {({ id }) => (
+          <input
+            id={id}
+            value={d.name}
+            placeholder="Например, GitHub"
+            onChange={(e) => patch({ name: e.target.value })}
+          />
+        )}
       </Row>
-      <Row label="Где работает" hint="Локальный сервер — программа на этом компьютере. Удалённый — адрес Streamable HTTP.">
+      <Row
+        label="Где работает"
+        hint="Локальный сервер — программа на этом компьютере. Удалённый — веб-адрес сервера в сети."
+      >
         <Segmented
           label="mcp-kind"
           value={d.kind}
@@ -204,30 +237,66 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
       {d.kind === "stdio" ? (
         <>
           <Row label="Команда" hint="npx, uvx, docker или полный путь к программе.">
-            <input className="mono" value={d.command} spellCheck={false} onChange={(e) => patch({ command: e.target.value })} />
+            {({ id, hintId }) => (
+              <input
+                id={id}
+                aria-describedby={hintId}
+                className="mono"
+                value={d.command}
+                spellCheck={false}
+                onChange={(e) => patch({ command: e.target.value })}
+              />
+            )}
           </Row>
-          <Row label="Аргументы" hint="По одному на строку — пути с пробелами так не ломаются. Переменные вида %USERPROFILE% раскрываются.">
-            <textarea className="mono" rows={3} value={d.args} spellCheck={false} onChange={(e) => patch({ args: e.target.value })} />
+          <Row
+            label="Аргументы"
+            hint={`По одному на строку — пути с пробелами так не ломаются. Переменные вида ${platformCopy.envVarExample} раскрываются.`}
+          >
+            <textarea
+              className="mono"
+              rows={3}
+              value={d.args}
+              spellCheck={false}
+              onChange={(e) => patch({ args: e.target.value })}
+            />
           </Row>
           <Row label="Рабочая папка" hint="Необязательно. По умолчанию — папка пользователя.">
-            <input className="mono" value={d.cwd} spellCheck={false} onChange={(e) => patch({ cwd: e.target.value })} />
+            {({ id, hintId }) => (
+              <input
+                id={id}
+                aria-describedby={hintId}
+                className="mono"
+                value={d.cwd}
+                spellCheck={false}
+                onChange={(e) => patch({ cwd: e.target.value })}
+              />
+            )}
           </Row>
         </>
       ) : (
         <Row label="Адрес">
-          <input
-            className="mono"
-            value={d.url}
-            spellCheck={false}
-            placeholder="https://…/mcp"
-            // Saved headers stay with the address they were entered for.
-            onChange={(e) => patch({ url: e.target.value, ...(d.secrets === null && !sameOrigin(initial.url, e.target.value) ? { secrets: "" } : {}) })}
-          />
+          {({ id }) => (
+            <input
+              id={id}
+              className="mono"
+              value={d.url}
+              spellCheck={false}
+              placeholder="https://…/mcp"
+              // Saved headers stay with the address they were entered for.
+              onChange={(e) =>
+                patch({
+                  url: e.target.value,
+                  ...(d.secrets === null && !sameOrigin(initial.url, e.target.value) ? { secrets: "" } : {}),
+                })
+              }
+            />
+          )}
         </Row>
       )}
       <Row
         label={d.kind === "stdio" ? "Переменные окружения" : "Заголовки"}
         hint={`${d.kind === "stdio" ? "ИМЯ=значение" : "Имя: значение"}, по одной на строку. Хранятся в ${platformCopy.keyStoreLocation}.`}
+        group={d.secrets === null}
       >
         {d.secrets === null ? (
           <div className="inline">
@@ -248,7 +317,9 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
               onChange={(e) => patch({ secrets: e.target.value })}
             />
             {d.kind === "http" && d.storedKeys.length > 0 && !sameOrigin(initial.url, d.url) && (
-              <span className="note">Адрес изменился, поэтому сохранённые заголовки не переносятся. Введите их заново.</span>
+              <span className="note">
+                Адрес изменился, поэтому сохранённые заголовки не переносятся. {tone(vy, "Введите", "Введи")} их заново.
+              </span>
             )}
           </div>
         )}
@@ -265,9 +336,19 @@ function ServerForm({ initial, onDone, notify }: { initial: Draft; onDone: () =>
   );
 }
 
-function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Tone, text: string) => void }) {
+function ImportForm({
+  onDone,
+  notify,
+  vy,
+}: {
+  onDone: () => void;
+  notify: (tone: Tone, text: string) => void;
+  vy: boolean;
+}) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const noteId = useId();
+  const platformCopy = settingsPlatformCopy();
   const run = async () => {
     setBusy(true);
     notify("info", "Добавляю серверы и читаю их инструменты…");
@@ -283,14 +364,17 @@ function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Ton
   };
   return (
     <div className="mcp-form">
-      <p className="note">
-        Вставьте конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers» целиком. Переменные окружения и заголовки уйдут в диспетчер учётных данных.
+      <p className="note" id={noteId}>
+        {tone(vy, "Вставьте", "Вставь")} конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers»
+        целиком. Переменные окружения и заголовки уйдут в {platformCopy.keyStoreLocation}.
       </p>
       <textarea
         className="mono mcp-import"
         rows={8}
         value={text}
         spellCheck={false}
+        aria-label="Конфигурация MCP-серверов в формате JSON"
+        aria-describedby={noteId}
         placeholder={'{\n  "mcpServers": {\n    "time": { "command": "uvx", "args": ["mcp-server-time"] }\n  }\n}'}
         onChange={(e) => setText(e.target.value)}
       />
@@ -306,17 +390,38 @@ function ImportForm({ onDone, notify }: { onDone: () => void; notify: (tone: Ton
   );
 }
 
-function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry; installed: boolean; notify: (tone: Tone, text: string) => void; onDone: () => void }) {
+function CatalogCard({
+  entry,
+  installed,
+  notify,
+  onDone,
+}: {
+  entry: CatalogEntry;
+  installed: boolean;
+  notify: (tone: Tone, text: string) => void;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(entry.fields.map((f) => [f.key, f.initial ?? ""])));
+  const platformCopy = settingsPlatformCopy();
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(entry.fields.map((f) => [f.key, f.initial ?? ""])),
+  );
 
   const connect = async () => {
     setBusy(true);
     notify("info", `${entry.name}: запускаю и читаю инструменты…`);
     try {
       const { transport, secrets } = build(entry, values);
-      const config: ServerConfig = { id: entry.id, name: entry.name, enabled: true, transport, envKeys: [], headerKeys: [], disabledTools: [] };
+      const config: ServerConfig = {
+        id: entry.id,
+        name: entry.name,
+        enabled: true,
+        transport,
+        envKeys: [],
+        headerKeys: [],
+        disabledTools: [],
+      };
       await invoke("mcp_save", { config, secrets, previousId: null });
       if (hasTauri()) {
         const latest = await invoke<ServerView[]>("mcp_list").catch(() => [] as ServerView[]);
@@ -366,33 +471,37 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
           {entry.note && <p className="note">{entry.note}</p>}
           {entry.fields.map((f) => (
             <Row key={f.key} label={f.label} hint={f.hint}>
-              <div className="mcp-cat-field">
-                <input
-                  className="mono"
-                  type={f.target === "env" || f.target === "header" ? "password" : "text"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={values[f.key] ?? ""}
-                  placeholder={f.placeholder}
-                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                />
-                {f.link && (
-                  <a
-                    className="mcp-cat-link"
-                    href={f.link}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => {
-                      if (hasTauri() && f.link) {
-                        e.preventDefault();
-                        void invoke("open_url", { url: f.link }).catch((err) => notify("error", errorMessage(err)));
-                      }
-                    }}
-                  >
-                    Где взять
-                  </a>
-                )}
-              </div>
+              {({ id, hintId }) => (
+                <div className="mcp-cat-field">
+                  <input
+                    id={id}
+                    aria-describedby={hintId}
+                    className="mono"
+                    type={f.target === "env" || f.target === "header" ? "password" : "text"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={values[f.key] ?? ""}
+                    placeholder={f.placeholder}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                  {f.link && (
+                    <a
+                      className="mcp-cat-link"
+                      href={f.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => {
+                        if (hasTauri() && f.link) {
+                          e.preventDefault();
+                          void invoke("open_url", { url: f.link }).catch((err) => notify("error", errorMessage(err)));
+                        }
+                      }}
+                    >
+                      Где взять
+                    </a>
+                  )}
+                </div>
+              )}
             </Row>
           ))}
           <div className="actions mcp-form-actions">
@@ -403,7 +512,7 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
               {busy ? "Подключаю…" : "Подключить"}
             </button>
           </div>
-          {(entry.fields.some((f) => f.target === "env" || f.target === "header")) && (
+          {entry.fields.some((f) => f.target === "env" || f.target === "header") && (
             <p className="note">Ключи хранятся в {platformCopy.keyStoreLocation} и уходят только этому серверу.</p>
           )}
         </div>
@@ -412,18 +521,34 @@ function CatalogCard({ entry, installed, notify, onDone }: { entry: CatalogEntry
   );
 }
 
-function Catalog({ servers, notify, onDone }: { servers: ServerView[]; notify: (tone: Tone, text: string) => void; onDone: () => void }) {
+function Catalog({
+  servers,
+  notify,
+  onDone,
+}: {
+  servers: ServerView[];
+  notify: (tone: Tone, text: string) => void;
+  onDone: () => void;
+}) {
   const [cat, setCat] = useState<CatalogCategory | "all">("all");
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const have = new Set(servers.map((s) => s.config.id));
   const list = CATALOG.filter(
-    (e) => (cat === "all" || e.category === cat) && (!q || `${e.name} ${(e.aliases ?? []).join(" ")} ${e.description}`.toLowerCase().includes(q)),
+    (e) =>
+      (cat === "all" || e.category === cat) &&
+      (!q || `${e.name} ${(e.aliases ?? []).join(" ")} ${e.description}`.toLowerCase().includes(q)),
   );
   return (
     <div className="mcp-catalog">
       <div className="mcp-cat-bar">
-        <input className="mcp-cat-search" value={query} placeholder="Найти: почта, поиск, GitHub, умный дом…" onChange={(e) => setQuery(e.target.value)} />
+        <input
+          className="mcp-cat-search"
+          aria-label="Поиск серверов в каталоге MCP"
+          value={query}
+          placeholder="Найти: почта, поиск, GitHub, умный дом…"
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <div className="mcp-cat-chips" role="tablist">
           {CATEGORIES.map((c) => (
             <button
@@ -452,7 +577,17 @@ function Catalog({ servers, notify, onDone }: { servers: ServerView[]; notify: (
   );
 }
 
-function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; notify: (tone: Tone, text: string) => void }) {
+function ServerCard({
+  s,
+  onEdit,
+  notify,
+  vy,
+}: {
+  s: ServerView;
+  onEdit: () => void;
+  notify: (tone: Tone, text: string) => void;
+  vy: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const id = s.config.id;
@@ -478,11 +613,16 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
           <span className="mcp-name">{s.config.name}</span>
           <span className="mcp-meta">
             {STATE_LABEL[s.state]}
-            {s.tools.length > 0 && ` · ${enabledTools === s.tools.length ? s.tools.length : `${enabledTools} из ${s.tools.length}`} инстр.`}
+            {s.tools.length > 0 &&
+              ` · ${enabledTools === s.tools.length ? s.tools.length : `${enabledTools} из ${s.tools.length}`} инстр.`}
           </span>
           <span className="mcp-where mono">{where(s.config.transport)}</span>
         </button>
-        <Switch label={`Сервер ${s.config.name}`} checked={s.config.enabled} onChange={(v) => void act(() => invoke("mcp_set_enabled", { id, enabled: v }))} />
+        <Switch
+          label={`Сервер ${s.config.name}`}
+          checked={s.config.enabled}
+          onChange={(v) => void act(() => invoke("mcp_set_enabled", { id, enabled: v }))}
+        />
       </div>
       {s.error && <div className="callout mcp-error">{s.error}</div>}
       <AnimatePresence initial={false}>
@@ -496,7 +636,7 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
           >
             {s.serverInfo && <p className="note">Сервер: {s.serverInfo}</p>}
             {s.tools.length === 0 ? (
-              <p className="empty">Инструменты ещё не прочитаны — нажмите «Проверить».</p>
+              <p className="empty">Инструменты ещё не прочитаны — {tone(vy, "нажмите", "нажми")} «Проверить».</p>
             ) : (
               <ul className="mcp-tools">
                 {s.tools.map((t) => (
@@ -506,22 +646,35 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
                       <span className={`mcp-risk risk-${t.risk}`}>{RISK_LABEL[t.risk]}</span>
                       {t.description && <span className="mcp-tool-desc">{t.description}</span>}
                     </div>
-                    <Switch label={t.title} checked={t.enabled} onChange={(v) => void act(() => invoke("mcp_set_tool", { id, tool: t.name, enabled: v }))} />
+                    <Switch
+                      label={t.title}
+                      checked={t.enabled}
+                      onChange={(v) => void act(() => invoke("mcp_set_tool", { id, tool: t.name, enabled: v }))}
+                    />
                   </li>
                 ))}
               </ul>
             )}
             <div className="actions mcp-card-actions">
-              <button className="btn btn-danger" disabled={busy} onClick={() => void act(() => invoke("mcp_remove", { id }), "Сервер удалён")}>
-                Удалить
-              </button>
+              <ConfirmButton
+                label="Удалить"
+                confirmLabel="Удалить?"
+                disabled={busy}
+                onConfirm={() => act(() => invoke("mcp_remove", { id }), "Сервер удалён")}
+              />
               <button className="btn" disabled={busy} onClick={onEdit}>
                 Изменить
               </button>
               <button
                 className="btn"
                 disabled={busy || !s.config.enabled}
-                onClick={() => void act(() => invoke<number>("mcp_refresh", { id }).then((n) => notify("ok", `${s.config.name}: инструментов — ${n}`)))}
+                onClick={() =>
+                  void act(() =>
+                    invoke<number>("mcp_refresh", { id }).then((n) =>
+                      notify("ok", `${s.config.name}: инструментов — ${n}`),
+                    ),
+                  )
+                }
               >
                 {busy ? "Проверяю…" : "Проверить"}
               </button>
@@ -534,53 +687,64 @@ function ServerCard({ s, onEdit, notify }: { s: ServerView; onEdit: () => void; 
 }
 
 export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) => void; vy: boolean }) {
-  const [servers, setServers] = useState<ServerView[] | null>(null);
+  const serversState = useAsyncData<ServerView[]>(() => invoke<ServerView[]>("mcp_list"), [], {
+    enabled: hasTauri(),
+    initialData: [],
+  });
   const [form, setForm] = useState<Draft | "import" | null>(null);
-  const refresh = useCallback(() => {
-    if (!hasTauri()) {
-      setServers([]);
-      return;
-    }
-    void invoke<ServerView[]>("mcp_list").then(setServers).catch(() => setServers([]));
-  }, []);
 
   useEffect(() => {
-    refresh();
     if (!hasTauri()) return;
-    const un = listen("mcp:changed", refresh);
-    return () => void un.then((f) => f());
-  }, [refresh]);
+    const un = listen("mcp:changed", serversState.retry);
+    return () => {
+      void un.then((f) => f());
+    };
+  }, [serversState.retry]);
 
-  if (!servers) return <p className="empty">Загружаю…</p>;
-  const close = () => (setForm(null), refresh());
-  const total = servers.filter((s) => s.config.enabled).reduce((n, s) => n + s.tools.filter((t) => t.enabled).length, 0);
+  if (serversState.status === "loading") return <p className="empty">Загружаю…</p>;
+  const servers = serversState.status === "ready" ? serversState.data : [];
+  const close = () => (setForm(null), serversState.retry());
+  const total = servers
+    .filter((s) => s.config.enabled)
+    .reduce((n, s) => n + s.tools.filter((t) => t.enabled).length, 0);
 
   return (
     <>
       <p className="note">
-        MCP — открытый стандарт подключения инструментов: GitHub, Notion, файлы, базы данных и сотни других серверов. Их инструменты я использую так же, как свои, с теми же
-        подтверждениями. Локальный сервер запускается, когда {vy ? "вы просите" : "ты просишь"} о его деле, и выключается после десяти минут без работы.
+        MCP — открытый стандарт подключения инструментов: GitHub, Notion, файлы, базы данных и сотни других серверов. Их
+        инструменты я использую так же, как свои, с теми же подтверждениями. Локальный сервер запускается, когда{" "}
+        {tone(vy, "вы просите", "ты просишь")} о его деле, и выключается после десяти минут без работы.
       </p>
       {total > 60 && (
         <div className="callout">
-          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе — отключите лишние, чтобы я отвечал быстрее и точнее.
+          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе —{" "}
+          {tone(vy, "отключите", "отключи")} лишние, чтобы я отвечал быстрее и точнее.
         </div>
       )}
 
       <Group title="Серверы">
-        {servers.length === 0 ? (
-          <p className="empty">Пока ни одного. Подключите готовый из каталога ниже в один клик.</p>
+        {serversState.status === "error" ? (
+          <AsyncErrorBanner
+            title="Не удалось загрузить список MCP-серверов"
+            detail={serversState.error}
+            onRetry={serversState.retry}
+            compact
+          />
+        ) : servers.length === 0 ? (
+          <p className="empty">
+            Пока ни одного. {tone(vy, "Подключите", "Подключи")} готовый из каталога ниже в один клик.
+          </p>
         ) : (
           <ul className="mcp-servers">
             {servers.map((s) => (
-              <ServerCard key={s.config.id} s={s} notify={notify} onEdit={() => setForm(draftOf(s))} />
+              <ServerCard key={s.config.id} s={s} notify={notify} vy={vy} onEdit={() => setForm(draftOf(s))} />
             ))}
           </ul>
         )}
       </Group>
 
       <Group title="Каталог">
-        <Catalog servers={servers} notify={notify} onDone={refresh} />
+        <Catalog servers={servers} notify={notify} onDone={serversState.retry} />
       </Group>
 
       {form === null ? (
@@ -597,9 +761,9 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
       ) : (
         <Group title={form === "import" ? "Импорт" : form.previousId ? `Изменить «${form.name}»` : "Новый сервер"}>
           {form === "import" ? (
-            <ImportForm onDone={close} notify={notify} />
+            <ImportForm onDone={close} notify={notify} vy={vy} />
           ) : (
-            <ServerForm key={form.previousId ?? "new"} initial={form} onDone={close} notify={notify} />
+            <ServerForm key={form.previousId ?? "new"} initial={form} onDone={close} notify={notify} vy={vy} />
           )}
         </Group>
       )}

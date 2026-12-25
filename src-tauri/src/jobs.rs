@@ -73,7 +73,10 @@ pub type OnFinish = Box<dyn FnOnce(&AppHandle, &JobView) + Send>;
 
 impl JobManager {
     pub fn new(app: AppHandle) -> Arc<Self> {
-        Arc::new(JobManager { app, jobs: Mutex::new(Vec::new()) })
+        Arc::new(JobManager {
+            app,
+            jobs: Mutex::new(Vec::new()),
+        })
     }
 
     fn view_of(job: &Job, tail: usize) -> JobView {
@@ -87,7 +90,13 @@ impl JobManager {
     }
 
     pub fn list(&self) -> Vec<JobView> {
-        self.jobs.lock().iter().rev().take(20).map(|j| Self::view_of(j, 4)).collect()
+        self.jobs
+            .lock()
+            .iter()
+            .rev()
+            .take(20)
+            .map(|j| Self::view_of(j, 4))
+            .collect()
     }
 
     pub fn get(&self, id: &str, tail: usize) -> AppResult<JobView> {
@@ -100,24 +109,45 @@ impl JobManager {
     }
 
     pub fn running(&self) -> usize {
-        self.jobs.lock().iter().filter(|j| j.view.status == JobStatus::Running).count()
+        self.jobs
+            .lock()
+            .iter()
+            .filter(|j| j.view.status == JobStatus::Running)
+            .count()
     }
 
     pub fn cancel(&self, id: &str) -> AppResult<()> {
         let jobs = self.jobs.lock();
-        let job = jobs.iter().find(|j| j.view.id == id).ok_or_else(|| AppError::not_found("Задача не найдена"))?;
+        let job = jobs
+            .iter()
+            .find(|j| j.view.id == id)
+            .ok_or_else(|| AppError::not_found("Задача не найдена"))?;
         job.cancel.cancel();
         Ok(())
     }
 
-    pub fn start(self: &Arc<Self>, kind: &str, title: String, spec: Spec, parser: Parser, on_finish: OnFinish) -> String {
+    pub fn start(
+        self: &Arc<Self>,
+        kind: &str,
+        title: String,
+        spec: Spec,
+        parser: Parser,
+        on_finish: OnFinish,
+    ) -> String {
         let id = format!("job-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let cancel = CancellationToken::new();
-        let cwd = spec.cwd.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+        let cwd = spec
+            .cwd
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
         let mut jobs = self.jobs.lock();
         // Keep only the newest finished jobs (as many as `list` shows);
         // running ones always stay.
-        let finished = jobs.iter().filter(|j| j.view.status != JobStatus::Running).count();
+        let finished = jobs
+            .iter()
+            .filter(|j| j.view.status != JobStatus::Running)
+            .count();
         let mut excess = finished.saturating_sub(KEEP_FINISHED - 1);
         jobs.retain(|j| {
             let drop = excess > 0 && j.view.status != JobStatus::Running;
@@ -146,7 +176,8 @@ impl JobManager {
 
         let mgr = Arc::clone(self);
         let job_id = id.clone();
-        let parsed_state: Arc<Mutex<(Option<String>, Option<String>)>> = Arc::new(Mutex::new((None, None)));
+        let parsed_state: Arc<Mutex<(Option<String>, Option<String>)>> =
+            Arc::new(Mutex::new((None, None)));
         let sink_state = parsed_state.clone();
         let sink_mgr = Arc::clone(self);
         let sink_id = id.clone();
@@ -177,7 +208,9 @@ impl JobManager {
             let (final_text, stream_error) = parsed_state.lock().clone();
             let view = {
                 let mut jobs = mgr.jobs.lock();
-                let Some(j) = jobs.iter_mut().find(|j| j.view.id == job_id) else { return };
+                let Some(j) = jobs.iter_mut().find(|j| j.view.id == job_id) else {
+                    return;
+                };
                 j.view.finished_at = Some(Utc::now());
                 j.view.final_text = final_text;
                 match &result {
@@ -195,7 +228,10 @@ impl JobManager {
                         } else if let Some(e) = stream_error {
                             j.view.error = Some(e);
                         } else if !r.success && !r.cancelled {
-                            j.view.error = Some(format!("Процесс завершился с кодом {}", r.exit_code.unwrap_or(-1)));
+                            j.view.error = Some(format!(
+                                "Процесс завершился с кодом {}",
+                                r.exit_code.unwrap_or(-1)
+                            ));
                         }
                     }
                     Err(e) => {

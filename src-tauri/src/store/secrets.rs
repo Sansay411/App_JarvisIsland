@@ -5,14 +5,13 @@
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_NOT_FOUND, FILETIME};
 use windows::Win32::Security::Credentials::{
-    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE,
-    CRED_TYPE_GENERIC,
+    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS,
+    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
 };
 
 use crate::error::{AppError, AppResult};
 
 pub const LLM_API_KEY: &str = "JARVIS/llm-api-key";
-pub const VOICE_API_KEY: &str = "JARVIS/voice-api-key";
 /// Microsoft Azure Speech (free F0 tier): key and its region («westeurope»).
 pub const AZURE_SPEECH_KEY: &str = "JARVIS/azure-speech-key";
 pub const AZURE_SPEECH_REGION: &str = "JARVIS/azure-speech-region";
@@ -51,7 +50,12 @@ pub fn set(target: &str, secret: &str) -> AppResult<()> {
     let res = unsafe { CredWriteW(&cred, 0) };
     // Best effort: don't leave the plaintext copy lying around in our heap.
     blob.iter_mut().for_each(|b| *b = 0);
-    res.map_err(|e| AppError::Storage(format!("Не удалось сохранить ключ в диспетчере учётных данных: {}", e.message())))
+    res.map_err(|e| {
+        AppError::Storage(format!(
+            "Не удалось сохранить ключ в диспетчере учётных данных: {}",
+            e.message()
+        ))
+    })
 }
 
 pub fn get(target: &str) -> AppResult<Option<String>> {
@@ -62,10 +66,14 @@ pub fn get(target: &str) -> AppResult<Option<String>> {
             if e.code() == ERROR_NOT_FOUND.to_hresult() {
                 return Ok(None);
             }
-            return Err(AppError::Storage(format!("Не удалось прочитать ключ: {}", e.message())));
+            return Err(AppError::Storage(format!(
+                "Не удалось прочитать ключ: {}",
+                e.message()
+            )));
         }
         let cred = &*out;
-        let bytes = std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize);
+        let bytes =
+            std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize);
         let value = String::from_utf8_lossy(bytes).into_owned();
         CredFree(out as *const _);
         Ok(Some(value))
@@ -81,6 +89,9 @@ pub fn delete(target: &str) -> AppResult<()> {
     match unsafe { CredDeleteW(PCWSTR(target_w.as_ptr()), CRED_TYPE_GENERIC, None) } {
         Ok(()) => Ok(()),
         Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
-        Err(e) => Err(AppError::Storage(format!("Не удалось удалить ключ: {}", e.message()))),
+        Err(e) => Err(AppError::Storage(format!(
+            "Не удалось удалить ключ: {}",
+            e.message()
+        ))),
     }
 }

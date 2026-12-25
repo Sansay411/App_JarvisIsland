@@ -26,26 +26,50 @@ fn resolve_anchor(raw: Option<&Value>) -> (Option<AnchorRect>, Option<String>) {
         return (None, None);
     };
     let Some(obj) = val.as_object() else {
-        return (None, Some("anchor должен быть объектом — карточка показана без привязки".into()));
+        return (
+            None,
+            Some("anchor должен быть объектом — карточка показана без привязки".into()),
+        );
     };
 
     if let (Some(snap), Some(el)) = (
-        obj.get("snapshot_id").or_else(|| obj.get("snapshotId")).and_then(Value::as_u64),
-        obj.get("element_id").or_else(|| obj.get("elementId")).and_then(Value::as_u64),
+        obj.get("snapshot_id")
+            .or_else(|| obj.get("snapshotId"))
+            .and_then(Value::as_u64),
+        obj.get("element_id")
+            .or_else(|| obj.get("elementId"))
+            .and_then(Value::as_u64),
     ) {
         return match uia::element_rect(snap, el as usize) {
-            Ok(m) => (Some(AnchorRect { x: m.rect.x, y: m.rect.y, w: m.rect.width.max(0), h: m.rect.height.max(0) }), None),
-            Err(_) => (None, Some("Элемент из ui_inspect устарел — карточка показана без привязки".into())),
+            Ok(m) => (
+                Some(AnchorRect {
+                    x: m.rect.x,
+                    y: m.rect.y,
+                    w: m.rect.width.max(0),
+                    h: m.rect.height.max(0),
+                }),
+                None,
+            ),
+            Err(_) => (
+                None,
+                Some("Элемент из ui_inspect устарел — карточка показана без привязки".into()),
+            ),
         };
     }
 
     let x = obj.get("x").and_then(Value::as_f64);
     let y = obj.get("y").and_then(Value::as_f64);
     let (Some(x), Some(y)) = (x, y) else {
-        return (None, Some("В anchor не указаны координаты x/y — карточка показана без привязки".into()));
+        return (
+            None,
+            Some("В anchor не указаны координаты x/y — карточка показана без привязки".into()),
+        );
     };
     if !x.is_finite() || !y.is_finite() {
-        return (None, Some("Некорректные координаты anchor — карточка показана без привязки".into()));
+        return (
+            None,
+            Some("Некорректные координаты anchor — карточка показана без привязки".into()),
+        );
     }
 
     let w = obj
@@ -61,14 +85,29 @@ fn resolve_anchor(raw: Option<&Value>) -> (Option<AnchorRect>, Option<String>) {
         .filter(|v| v.is_finite() && *v >= 0.0)
         .unwrap_or(0.0);
 
-    let capture_id = obj.get("capture_id").or_else(|| obj.get("captureId")).and_then(Value::as_u64);
+    let capture_id = obj
+        .get("capture_id")
+        .or_else(|| obj.get("captureId"))
+        .and_then(Value::as_u64);
     let space = obj
         .get("space")
         .and_then(Value::as_str)
-        .unwrap_or(if capture_id.is_some() { "image" } else { "screen" });
+        .unwrap_or(if capture_id.is_some() {
+            "image"
+        } else {
+            "screen"
+        });
 
     match super::screen::to_screen_rect(x, y, w, h, space, capture_id) {
-        Ok(r) => (Some(AnchorRect { x: r.x, y: r.y, w: r.width.max(0), h: r.height.max(0) }), None),
+        Ok(r) => (
+            Some(AnchorRect {
+                x: r.x,
+                y: r.y,
+                w: r.width.max(0),
+                h: r.height.max(0),
+            }),
+            None,
+        ),
         Err(e) => (None, Some(format!("{e} — карточка показана без привязки"))),
     }
 }
@@ -100,7 +139,10 @@ async fn explain_card(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 
 async fn explain_clear(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
     crate::overlay::clear(&ctx.app)?;
-    Ok(ToolOutput::ok("Карточки убраны с экрана", json!({ "cleared": true })))
+    Ok(ToolOutput::ok(
+        "Карточки убраны с экрана",
+        json!({ "cleared": true }),
+    ))
 }
 
 fn card_title(args: &Value) -> String {
@@ -190,14 +232,33 @@ mod tests {
     #[test]
     fn resolves_screen_anchor_and_handles_invalid_gracefully() {
         let (rect, warn) = resolve_anchor(Some(&json!({ "x": 120, "y": 240, "w": 400, "h": 80 })));
-        assert_eq!(rect, Some(AnchorRect { x: 120, y: 240, w: 400, h: 80 }));
+        assert_eq!(
+            rect,
+            Some(AnchorRect {
+                x: 120,
+                y: 240,
+                w: 400,
+                h: 80
+            })
+        );
         assert!(warn.is_none());
 
-        let (rect2, warn2) = resolve_anchor(Some(&json!({ "x": 10.4, "y": 20.6, "width": 50, "height": 30, "space": "screen" })));
-        assert_eq!(rect2, Some(AnchorRect { x: 10, y: 21, w: 50, h: 30 }));
+        let (rect2, warn2) = resolve_anchor(Some(
+            &json!({ "x": 10.4, "y": 20.6, "width": 50, "height": 30, "space": "screen" }),
+        ));
+        assert_eq!(
+            rect2,
+            Some(AnchorRect {
+                x: 10,
+                y: 21,
+                w: 50,
+                h: 30
+            })
+        );
         assert!(warn2.is_none());
 
-        let (rect3, warn3) = resolve_anchor(Some(&json!({ "snapshot_id": 999999, "element_id": 0 })));
+        let (rect3, warn3) =
+            resolve_anchor(Some(&json!({ "snapshot_id": 999999, "element_id": 0 })));
         assert!(rect3.is_none());
         assert!(warn3.is_some());
 
@@ -212,7 +273,10 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].name, "explain_card");
         assert_eq!((list[0].risk)(&json!({})), Risk::Low);
-        assert_eq!((list[0].title)(&json!({ "title": "Как работает DNS" })), "Карточка «Как работает DNS»");
+        assert_eq!(
+            (list[0].title)(&json!({ "title": "Как работает DNS" })),
+            "Карточка «Как работает DNS»"
+        );
         assert_eq!(list[1].name, "explain_clear");
         assert_eq!((list[1].risk)(&json!({})), Risk::Low);
     }

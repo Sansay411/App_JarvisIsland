@@ -7,8 +7,8 @@
 //! and extra video minutes (the Premack principle: the fun thing comes after
 //! the useful one), so the quick reward stays — attached to the right habit.
 
-pub mod guard;
 pub mod gen;
+pub mod guard;
 pub mod seed;
 
 use std::collections::{HashMap, HashSet};
@@ -77,11 +77,19 @@ pub const SITES: &[(&str, &str, &str)] = &[
 ];
 
 pub fn site_label(site: &str) -> &'static str {
-    SITES.iter().find(|(id, _, _)| *id == site).map(|(_, l, _)| *l).unwrap_or("Видео")
+    SITES
+        .iter()
+        .find(|(id, _, _)| *id == site)
+        .map(|(_, l, _)| *l)
+        .unwrap_or("Видео")
 }
 
 pub fn site_group(site: &str) -> &'static str {
-    SITES.iter().find(|(id, _, _)| *id == site).map(|(_, _, g)| *g).unwrap_or("short")
+    SITES
+        .iter()
+        .find(|(id, _, _)| *id == site)
+        .map(|(_, _, g)| *g)
+        .unwrap_or("short")
 }
 
 /// A day counts towards the streak from this much XP (one 25-minute focus).
@@ -89,7 +97,18 @@ pub const GROWTH_XP: u32 = 50;
 /// At most this many extra video minutes can be earned in a day.
 const EARN_CAP_SEC: u32 = 20 * 60;
 
-const LEVEL_NAMES: &[&str] = &["Новичок", "Ученик", "Практик", "Собранный", "Целеустремлённый", "Мастер фокуса", "Профи", "Эксперт", "Наставник", "Легенда"];
+const LEVEL_NAMES: &[&str] = &[
+    "Новичок",
+    "Ученик",
+    "Практик",
+    "Собранный",
+    "Целеустремлённый",
+    "Мастер фокуса",
+    "Профи",
+    "Эксперт",
+    "Наставник",
+    "Легенда",
+];
 
 /// XP at which `level` (1-based) starts: 0, 100, 300, 600, 1000, …
 pub fn level_floor(level: u32) -> u32 {
@@ -111,7 +130,11 @@ pub fn level_name(level: u32) -> &'static str {
 /// Consecutive growth days up to today (today counts once reached). One
 /// missed day in any seven is forgiven — a slip is not a collapse.
 pub fn streak(growth: &HashSet<NaiveDate>, today: NaiveDate) -> u32 {
-    let mut day = if growth.contains(&today) { today } else { today - Duration::days(1) };
+    let mut day = if growth.contains(&today) {
+        today
+    } else {
+        today - Duration::days(1)
+    };
     let mut count = 0;
     let mut last_miss: Option<NaiveDate> = None;
     for _ in 0..3650 {
@@ -214,7 +237,7 @@ pub struct Intervention {
     /// Open straight on this screen (feed, games, workout, breath, step).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<String>,
-    /// Optional specific game inside `screen: "games"` (chess, checkers, battleship, ...).
+    /// Optional specific game inside `screen: "games"` (sudoku, schulte, memory, sprint, words).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
 }
@@ -258,6 +281,15 @@ type CardRow = (String, String, String, String, i64);
 const CARD_SEED_VERSION: &str = "1";
 const CARD_SEED_KEY: &str = "mentor.card_seed_version";
 
+#[cfg(test)]
+#[derive(Default)]
+struct CallCounts {
+    daily: std::sync::atomic::AtomicUsize,
+    usage: std::sync::atomic::AtomicUsize,
+    strict: std::sync::atomic::AtomicUsize,
+    state: std::sync::atomic::AtomicUsize,
+}
+
 pub struct Mentor {
     app: Option<AppHandle>,
     store: Arc<Store>,
@@ -266,6 +298,8 @@ pub struct Mentor {
     allowed: Mutex<(String, HashSet<String>)>,
     pending: Mutex<Option<Intervention>>,
     pub(crate) watching: Mutex<Option<Watching>>,
+    #[cfg(test)]
+    counts: CallCounts,
 }
 
 fn today() -> NaiveDate {
@@ -286,12 +320,29 @@ pub fn valid_card(kind: &str, v: &Value) -> bool {
     match kind {
         "quiz" | "code" => {
             let opts = v.get("options").and_then(Value::as_array);
-            let ok_opts = opts.is_some_and(|o| o.len() == 4 && o.iter().all(|x| x.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() < 200)));
-            let answer = v.get("answer").and_then(Value::as_u64).is_some_and(|a| a < 4);
-            let head = if kind == "quiz" { clean(v, "q", 240).is_some() } else { clean(v, "code", 400).is_some() && clean(v, "title", 80).is_some() };
+            let ok_opts = opts.is_some_and(|o| {
+                o.len() == 4
+                    && o.iter().all(|x| {
+                        x.as_str()
+                            .is_some_and(|s| !s.trim().is_empty() && s.len() < 200)
+                    })
+            });
+            let answer = v
+                .get("answer")
+                .and_then(Value::as_u64)
+                .is_some_and(|a| a < 4);
+            let head = if kind == "quiz" {
+                clean(v, "q", 240).is_some()
+            } else {
+                clean(v, "code", 400).is_some() && clean(v, "title", 80).is_some()
+            };
             ok_opts && answer && head && clean(v, "explain", 400).is_some()
         }
-        "word" => clean(v, "word", 40).is_some() && clean(v, "tr", 60).is_some() && clean(v, "ex", 160).is_some(),
+        "word" => {
+            clean(v, "word", 40).is_some()
+                && clean(v, "tr", 60).is_some()
+                && clean(v, "ex", 160).is_some()
+        }
         "fact" => clean(v, "title", 80).is_some() && clean(v, "body", 420).is_some(),
         "challenge" => clean(v, "title", 80).is_some() && clean(v, "body", 300).is_some(),
         _ => false,
@@ -300,7 +351,16 @@ pub fn valid_card(kind: &str, v: &Value) -> bool {
 
 impl Mentor {
     pub fn new(app: Option<AppHandle>, store: Arc<Store>) -> AppResult<Arc<Self>> {
-        let m = Arc::new(Mentor { app, store, seeded: Mutex::new(false), allowed: Mutex::new((String::new(), HashSet::new())), pending: Mutex::new(None), watching: Mutex::new(None) });
+        let m = Arc::new(Mentor {
+            app,
+            store,
+            seeded: Mutex::new(false),
+            allowed: Mutex::new((String::new(), HashSet::new())),
+            pending: Mutex::new(None),
+            watching: Mutex::new(None),
+            #[cfg(test)]
+            counts: CallCounts::default(),
+        });
         // «Логика и счёт» arrived after the first installs: switch it on once.
         if m.store.kv_get("mentor.mind_added").is_none() {
             let mut s = m.store.settings();
@@ -346,7 +406,8 @@ impl Mentor {
 
     /// Bump CARD_SEED_VERSION when the built-in deck changes.
     fn seed(&self) -> AppResult<()> {
-        let cards: Vec<(String, String, Value)> = serde_json::from_str(seed::CARDS).map_err(|e| AppError::internal(format!("seed cards: {e}")))?;
+        let cards: Vec<(String, String, Value)> = serde_json::from_str(seed::CARDS)
+            .map_err(|e| AppError::internal(format!("seed cards: {e}")))?;
         let generated = gen::cards();
         let now = Utc::now().to_rfc3339();
         let due = day_str(today());
@@ -370,7 +431,16 @@ impl Mentor {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn log(&self, kind: &str, track: &str, title: &str, minutes: f64, xp: u32, earned_sec: u32, meta: Value) -> AppResult<()> {
+    pub fn log(
+        &self,
+        kind: &str,
+        track: &str,
+        title: &str,
+        minutes: f64,
+        xp: u32,
+        earned_sec: u32,
+        meta: Value,
+    ) -> AppResult<()> {
         let now = Local::now();
         self.store.with_conn(|conn| {
             conn.execute(
@@ -394,9 +464,20 @@ impl Mentor {
 
     /// Seconds per budget group spent on `date`.
     fn usage(&self, date: NaiveDate) -> AppResult<(u32, u32, u32)> {
+        #[cfg(test)]
+        self.counts
+            .usage
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.store.with_conn(|conn| {
-            let mut stmt = conn.prepare("SELECT site, seconds, closes FROM mentor_usage WHERE local_date = ?1")?;
-            let rows = stmt.query_map(params![day_str(date)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+            let mut stmt = conn
+                .prepare("SELECT site, seconds, closes FROM mentor_usage WHERE local_date = ?1")?;
+            let rows = stmt.query_map(params![day_str(date)], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?;
             let (mut short, mut yt, mut closes) = (0u32, 0u32, 0u32);
             for (site, sec, c) in rows.filter_map(Result::ok) {
                 if site_group(&site) == "youtube" {
@@ -410,10 +491,61 @@ impl Mentor {
         })
     }
 
+    /// Seconds per budget group and closes per local day in `[from, to]`.
+    fn usage_range(
+        &self,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
+        #[cfg(test)]
+        self.counts
+            .usage
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut map: HashMap<NaiveDate, (u32, u32, u32)> = HashMap::new();
+        self.store.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT local_date, \
+                        COALESCE(SUM(CASE WHEN site != 'youtube' THEN MAX(seconds, 0) ELSE 0 END), 0), \
+                        COALESCE(SUM(CASE WHEN site = 'youtube' THEN MAX(seconds, 0) ELSE 0 END), 0), \
+                        COALESCE(SUM(MAX(closes, 0)), 0) \
+                 FROM mentor_usage \
+                 WHERE local_date >= ?1 AND local_date <= ?2 \
+                 GROUP BY local_date",
+            )?;
+            let rows = stmt.query_map(params![day_str(from), day_str(to)], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?;
+            for (d, short, yt, closes) in rows.filter_map(Result::ok) {
+                if let Ok(d) = NaiveDate::parse_from_str(&d, "%Y-%m-%d") {
+                    map.insert(d, (short.max(0) as u32, yt.max(0) as u32, closes.max(0) as u32));
+                }
+            }
+            Ok(())
+        })?;
+        Ok(map)
+    }
+
     /// XP and focus minutes per local day since `from`.
     fn daily(&self, from: NaiveDate) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
+        #[cfg(test)]
+        self.counts
+            .daily
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut map: HashMap<NaiveDate, (u32, u32, u32)> = HashMap::new();
         let from_s = day_str(from);
+        // 2-day UTC padding covers every timezone offset (UTC-12..UTC+14) around local midnight.
+        let cutoff_iso = from
+            .checked_sub_signed(Duration::days(2))
+            .unwrap_or(from)
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
+            .to_rfc3339();
         self.store.with_conn(|conn| {
             let mut stmt = conn.prepare("SELECT local_date, COALESCE(SUM(xp), 0), COALESCE(SUM(earned_sec), 0) FROM mentor_log WHERE local_date >= ?1 GROUP BY local_date")?;
             for (d, xp, earned) in stmt.query_map(params![from_s], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.filter_map(Result::ok) {
@@ -432,8 +564,8 @@ impl Mentor {
                     e.1 += mins.max(0) as u32;
                 }
             }
-            let mut stmt = conn.prepare("SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL")?;
-            for at in stmt.query_map([], |r| r.get::<_, String>(0))?.filter_map(Result::ok) {
+            let mut stmt = conn.prepare("SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL AND completed_at >= ?1")?;
+            for at in stmt.query_map(params![cutoff_iso], |r| r.get::<_, String>(0))?.filter_map(Result::ok) {
                 if let Ok(t) = DateTime::parse_from_rfc3339(&at) {
                     let d = t.with_timezone(&Local).date_naive();
                     if d >= from {
@@ -448,9 +580,20 @@ impl Mentor {
 
     fn xp_total(&self) -> AppResult<u32> {
         self.store.with_conn(|conn| {
-            let log: i64 = conn.query_row("SELECT COALESCE(SUM(xp), 0) FROM mentor_log", [], |r| r.get(0))?;
-            let focus: i64 = conn.query_row("SELECT COALESCE(SUM(minutes), 0) FROM focus_sessions", [], |r| r.get(0))?;
-            let tasks: i64 = conn.query_row("SELECT COUNT(*) FROM hub_tasks WHERE completed = 1", [], |r| r.get(0))?;
+            let log: i64 =
+                conn.query_row("SELECT COALESCE(SUM(xp), 0) FROM mentor_log", [], |r| {
+                    r.get(0)
+                })?;
+            let focus: i64 = conn.query_row(
+                "SELECT COALESCE(SUM(minutes), 0) FROM focus_sessions",
+                [],
+                |r| r.get(0),
+            )?;
+            let tasks: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM hub_tasks WHERE completed = 1",
+                [],
+                |r| r.get(0),
+            )?;
             Ok((log.max(0) + 2 * focus.max(0) + 10 * tasks.max(0)) as u32)
         })
     }
@@ -458,6 +601,14 @@ impl Mentor {
     /// Why short videos are closed at once right now, if they are.
     pub fn strict_reason(&self) -> Option<String> {
         let s = self.store.settings().mentor;
+        self.strict_reason_with(&s)
+    }
+
+    fn strict_reason_with(&self, s: &crate::store::settings::MentorSettings) -> Option<String> {
+        #[cfg(test)]
+        self.counts
+            .strict
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let now = Local::now();
         if s.strict_focus {
             if let Some(app) = &self.app {
@@ -470,7 +621,9 @@ impl Mentor {
                 }
                 if let Some(planner) = app.try_state::<Arc<crate::planner::Planner>>() {
                     if let Ok(evs) = planner.current(now.naive_local()) {
-                        if let Some(e) = evs.iter().find(|e| !e.done && matches!(e.category.as_str(), "work" | "study" | "project")) {
+                        if let Some(e) = evs.iter().find(|e| {
+                            !e.done && matches!(e.category.as_str(), "work" | "study" | "project")
+                        }) {
                             return Some(format!("Сейчас в календаре «{}»", e.title));
                         }
                     }
@@ -480,7 +633,11 @@ impl Mentor {
         let parse = |t: &str| NaiveTime::parse_from_str(t.trim(), "%H:%M").ok();
         if let (Some(a), Some(b)) = (parse(&s.night_from), parse(&s.night_to)) {
             let t = now.time();
-            let inside = if a <= b { t >= a && t < b } else { t >= a || t < b };
+            let inside = if a <= b {
+                t >= a && t < b
+            } else {
+                t >= a || t < b
+            };
             if inside {
                 return Some("Тихие часы".into());
             }
@@ -488,23 +645,64 @@ impl Mentor {
         None
     }
 
+    fn compute_budgets(
+        s: &crate::store::settings::MentorSettings,
+        short_used: u32,
+        yt_used: u32,
+        today_daily: (u32, u32, u32),
+        strict: bool,
+    ) -> (Budget, Budget, u32) {
+        // 25 minutes of focus earn 5 video minutes; logged growth adds its own.
+        let earned = if s.earn {
+            (today_daily.2 + today_daily.1 * 12).min(EARN_CAP_SEC)
+        } else {
+            0
+        };
+        let limit = |base: u32| if strict { 0 } else { base * 60 + earned };
+        (
+            Budget {
+                used_sec: short_used,
+                limit_sec: limit(s.short_minutes),
+            },
+            Budget {
+                used_sec: yt_used,
+                limit_sec: limit(s.youtube_minutes),
+            },
+            earned,
+        )
+    }
+
+    /// Budgets for today along with any active strict-mode reason.
+    pub(crate) fn budgets_with_strict(&self) -> AppResult<(Budget, Budget, u32, Option<String>)> {
+        let s = self.store.settings().mentor;
+        let t = today();
+        let (short_used, yt_used, _) = self.usage(t)?;
+        let d = self.daily(t)?.get(&t).copied().unwrap_or_default();
+        let strict = self.strict_reason_with(&s);
+        let (short, yt, earned) =
+            Self::compute_budgets(&s, short_used, yt_used, d, strict.is_some());
+        Ok((short, yt, earned, strict))
+    }
+
     /// Budgets for today: (short, youtube, earned seconds).
     pub fn budgets(&self) -> AppResult<(Budget, Budget, u32)> {
-        let s = self.store.settings().mentor;
-        let (short_used, yt_used, _) = self.usage(today())?;
-        let d = self.daily(today())?.get(&today()).copied().unwrap_or_default();
-        // 25 minutes of focus earn 5 video minutes; logged growth adds its own.
-        let earned = if s.earn { (d.2 + d.1 * 12).min(EARN_CAP_SEC) } else { 0 };
-        let strict = self.strict_reason().is_some();
-        let limit = |base: u32| if strict { 0 } else { base * 60 + earned };
-        Ok((Budget { used_sec: short_used, limit_sec: limit(s.short_minutes) }, Budget { used_sec: yt_used, limit_sec: limit(s.youtube_minutes) }, earned))
+        let (short, yt, earned, _) = self.budgets_with_strict()?;
+        Ok((short, yt, earned))
     }
 
     pub fn state(&self) -> AppResult<MentorState> {
+        #[cfg(test)]
+        self.counts
+            .state
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let s = self.store.settings().mentor;
         let t = today();
         let days = self.daily(t - Duration::days(400))?;
-        let growth: HashSet<NaiveDate> = days.iter().filter(|(_, v)| v.0 >= GROWTH_XP).map(|(d, _)| *d).collect();
+        let growth: HashSet<NaiveDate> = days
+            .iter()
+            .filter(|(_, v)| v.0 >= GROWTH_XP)
+            .map(|(d, _)| *d)
+            .collect();
         let streak_now = streak(&growth, t);
         let best = {
             let mut best = streak_now;
@@ -513,7 +711,11 @@ impl Mentor {
             let mut run = 0;
             let mut prev: Option<NaiveDate> = None;
             for d in sorted {
-                run = if prev.is_some_and(|p| (*d - p).num_days() <= 2) { run + 1 } else { 1 };
+                run = if prev.is_some_and(|p| (*d - p).num_days() <= 2) {
+                    run + 1
+                } else {
+                    1
+                };
                 best = best.max(run);
                 prev = Some(*d);
             }
@@ -521,16 +723,25 @@ impl Mentor {
         };
         let xp_total = self.xp_total()?;
         let level = level_of(xp_total);
-        let (short, youtube, earned_sec) = self.budgets()?;
-        let (_, _, closes) = self.usage(t)?;
-        let mut week = Vec::new();
+        let week_usage = self.usage_range(t - Duration::days(6), t)?;
+        let (short_used, yt_used, closes) = week_usage.get(&t).copied().unwrap_or_default();
+        let today_v = days.get(&t).copied().unwrap_or_default();
+        let strict = self.strict_reason_with(&s);
+        let (short, youtube, earned_sec) =
+            Self::compute_budgets(&s, short_used, yt_used, today_v, strict.is_some());
+        let mut week = Vec::with_capacity(7);
         for i in (0..7).rev() {
             let d = t - Duration::days(i);
             let v = days.get(&d).copied().unwrap_or_default();
-            let (short_sec, _, _) = self.usage(d)?;
-            week.push(DayStat { date: day_str(d), xp: v.0, short_min: short_sec / 60, focus_min: v.1, growth: v.0 >= GROWTH_XP });
+            let (short_sec, _, _) = week_usage.get(&d).copied().unwrap_or_default();
+            week.push(DayStat {
+                date: day_str(d),
+                xp: v.0,
+                short_min: short_sec / 60,
+                focus_min: v.1,
+                growth: v.0 >= GROWTH_XP,
+            });
         }
-        let today_v = days.get(&t).copied().unwrap_or_default();
         Ok(MentorState {
             guard: s.guard,
             xp_total,
@@ -545,7 +756,7 @@ impl Mentor {
             short,
             youtube,
             earned_sec,
-            strict: self.strict_reason(),
+            strict,
             watching: self.watching.lock().clone(),
             closes_today: closes,
             focus_min_today: today_v.1,
@@ -556,7 +767,16 @@ impl Mentor {
     }
 
     pub fn emit_state(&self) {
-        if let (Some(app), Ok(st)) = (&self.app, self.state()) {
+        if self.app.is_none() {
+            return;
+        }
+        if let Ok(st) = self.state() {
+            self.emit_state_value(&st);
+        }
+    }
+
+    fn emit_state_value(&self, st: &MentorState) {
+        if let Some(app) = &self.app {
             let _ = app.emit(EVT_STATE, st);
         }
     }
@@ -591,19 +811,20 @@ impl Mentor {
             w.show()?;
             w.set_focus()?;
         } else {
-            let w = WebviewWindowBuilder::new(app, RESET_LABEL, WebviewUrl::App("index.html".into()))
-                .title("Джарвис — перезагрузка")
-                .inner_size(1000.0, 700.0)
-                .min_inner_size(900.0, 620.0)
-                .resizable(true)
-                .maximizable(false)
-                .center()
-                .theme(Some(tauri::Theme::Dark))
-                .background_color(tauri::webview::Color(11, 12, 16, 255))
-                .decorations(false)
-                .shadow(true)
-                .always_on_top(true)
-                .build()?;
+            let w =
+                WebviewWindowBuilder::new(app, RESET_LABEL, WebviewUrl::App("index.html".into()))
+                    .title("Джарвис — перезагрузка")
+                    .inner_size(1000.0, 700.0)
+                    .min_inner_size(900.0, 620.0)
+                    .resizable(true)
+                    .maximizable(false)
+                    .center()
+                    .theme(Some(tauri::Theme::Dark))
+                    .background_color(tauri::webview::Color(11, 12, 16, 255))
+                    .decorations(false)
+                    .shadow(true)
+                    .always_on_top(true)
+                    .build()?;
             // On top only long enough to come in front of the browser.
             let w2 = w.clone();
             tauri::async_runtime::spawn(async move {
@@ -621,16 +842,18 @@ impl Mentor {
 
     pub fn voluntary_game(&self, screen: Option<String>, game: Option<String>) -> AppResult<()> {
         let s = self.store.settings().mentor;
+        let requested_game = game.is_some();
         let game = game.filter(|g| {
             matches!(
                 g.as_str(),
-                "chess" | "checkers" | "battleship" | "sudoku" | "schulte" | "memory" | "sprint" | "words"
+                "sudoku" | "schulte" | "memory" | "sprint" | "words"
             )
         });
-        let screen = if game.is_some() {
+        let screen = if game.is_some() || requested_game {
             Some("games".to_string())
         } else {
-            screen.filter(|x| matches!(x.as_str(), "feed" | "games" | "workout" | "breath" | "step"))
+            screen
+                .filter(|x| matches!(x.as_str(), "feed" | "games" | "workout" | "breath" | "step"))
         };
         self.open_reset(Intervention {
             id: uuid::Uuid::new_v4().to_string(),
@@ -662,9 +885,22 @@ impl Mentor {
             .into_iter()
             .filter(|t| matches!(t.as_str(), "code" | "english" | "mind" | "body"))
             .collect();
-        let tracks = if tracks.is_empty() { vec!["code".into(), "english".into(), "mind".into(), "body".into()] } else { tracks };
+        let tracks = if tracks.is_empty() {
+            vec![
+                "code".into(),
+                "english".into(),
+                "mind".into(),
+                "body".into(),
+            ]
+        } else {
+            tracks
+        };
         let today_s = day_str(today());
-        let list = tracks.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(",");
+        let list = tracks
+            .iter()
+            .map(|t| format!("'{t}'"))
+            .collect::<Vec<_>>()
+            .join(",");
         let (due, fresh, challenge, words) = self.store.with_conn(|conn| {
             let q = |sql: &str| -> AppResult<Vec<CardRow>> {
                 let mut stmt = conn.prepare(sql)?;
@@ -693,7 +929,13 @@ impl Mentor {
         };
         let translations: Vec<String> = words
             .iter()
-            .filter_map(|(_, _, _, p, _)| serde_json::from_str::<Value>(p).ok()?.get("tr")?.as_str().map(str::to_string))
+            .filter_map(|(_, _, _, p, _)| {
+                serde_json::from_str::<Value>(p)
+                    .ok()?
+                    .get("tr")?
+                    .as_str()
+                    .map(str::to_string)
+            })
             .collect();
 
         // Interleave tracks so the set feels varied.
@@ -703,7 +945,12 @@ impl Mentor {
         }
         let mut picked: Vec<(CardRow, bool)> = due.into_iter().map(|c| (c, true)).collect();
         let mut seen_ids: HashSet<String> = picked.iter().map(|(c, _)| c.0.clone()).collect();
-        let order: Vec<String> = tracks.iter().filter(|t| *t != "body").cloned().chain(tracks.iter().filter(|t| *t == "body").cloned()).collect();
+        let order: Vec<String> = tracks
+            .iter()
+            .filter(|t| *t != "body")
+            .cloned()
+            .chain(tracks.iter().filter(|t| *t == "body").cloned())
+            .collect();
         let budget = n.saturating_sub(challenge.len());
         'fill: while picked.len() < budget {
             let mut progressed = false;
@@ -730,7 +977,11 @@ impl Mentor {
             picked.insert(mid, (c, false));
         }
         let seed = Utc::now().timestamp_subsec_nanos() as usize;
-        let rare_at = if picked.len() >= 4 && seed % 3 == 0 { Some(1 + seed % (picked.len() - 1)) } else { None };
+        let rare_at = if picked.len() >= 4 && seed % 3 == 0 {
+            Some(1 + seed % (picked.len() - 1))
+        } else {
+            None
+        };
         Ok(picked
             .into_iter()
             .enumerate()
@@ -738,10 +989,17 @@ impl Mentor {
                 let mut data: Value = serde_json::from_str(&payload).ok()?;
                 if kind == "word" {
                     let tr = data.get("tr")?.as_str()?.to_string();
-                    let mut options: Vec<String> = translations.iter().filter(|t| **t != tr).take(3 + (i % 5)).skip(i % 5).cloned().collect();
+                    let mut options: Vec<String> = translations
+                        .iter()
+                        .filter(|t| **t != tr)
+                        .take(3 + (i % 5))
+                        .skip(i % 5)
+                        .cloned()
+                        .collect();
                     options.truncate(3);
                     if options.len() < 3 {
-                        for extra in ["возможно", "срочно", "актуально", "аккуратно"] {
+                        for extra in ["возможно", "срочно", "актуально", "аккуратно"]
+                        {
                             if options.len() < 3 && extra != tr {
                                 options.push(extra.into());
                             }
@@ -752,7 +1010,14 @@ impl Mentor {
                     data["options"] = json!(options);
                     data["answer"] = json!(answer);
                 }
-                Some(FeedCard { id, track, kind, rare: rare_at == Some(i), review, data })
+                Some(FeedCard {
+                    id,
+                    track,
+                    kind,
+                    rare: rare_at == Some(i),
+                    review,
+                    data,
+                })
             })
             .collect())
     }
@@ -762,16 +1027,39 @@ impl Mentor {
     pub fn answer(&self, id: &str, correct: bool, quick: bool, xp: u32) -> AppResult<()> {
         let row: Option<(String, i64, f64, i64)> = self.store.with_conn(|conn| {
             Ok(conn
-                .query_row("SELECT track, interval, ease, reps FROM mentor_cards WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .query_row(
+                    "SELECT track, interval, ease, reps FROM mentor_cards WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
                 .optional()?)
         })?;
-        let Some((track, interval, ease, reps)) = row else { return Err(AppError::not_found("Карточка не найдена")) };
-        let q: f64 = if correct { if quick { 5.0 } else { 4.0 } } else { 2.0 };
+        let Some((track, interval, ease, reps)) = row else {
+            return Err(AppError::not_found("Карточка не найдена"));
+        };
+        let q: f64 = if correct {
+            if quick {
+                5.0
+            } else {
+                4.0
+            }
+        } else {
+            2.0
+        };
         let (reps, interval) = if q < 3.0 {
             (0, 1)
         } else {
             let reps = reps + 1;
-            (reps, if reps == 1 { 1 } else if reps == 2 { 3 } else { ((interval.max(1) as f64) * ease).round() as i64 })
+            (
+                reps,
+                if reps == 1 {
+                    1
+                } else if reps == 2 {
+                    3
+                } else {
+                    ((interval.max(1) as f64) * ease).round() as i64
+                },
+            )
         };
         let ease = (ease + 0.1 - (5.0 - q) * (0.08 + (5.0 - q) * 0.02)).max(1.3);
         let due = day_str(today() + Duration::days(interval));
@@ -782,14 +1070,35 @@ impl Mentor {
             )?;
             Ok(())
         })?;
-        self.log("card", &track, if correct { "верно" } else { "ошибка" }, 0.0, xp.min(60), 0, json!({ "card": id }))?;
+        self.log(
+            "card",
+            &track,
+            if correct {
+                "верно"
+            } else {
+                "ошибка"
+            },
+            0.0,
+            xp.min(60),
+            0,
+            json!({ "card": id }),
+        )?;
         self.emit_state();
         Ok(())
     }
 
     /// A finished activity: feed set, game, workout, breath, lesson, review.
     #[allow(clippy::too_many_arguments)]
-    pub fn complete(&self, kind: &str, track: &str, title: &str, minutes: f64, score: u32, xp: u32, after_close: bool) -> AppResult<Reward> {
+    pub fn complete(
+        &self,
+        kind: &str,
+        track: &str,
+        title: &str,
+        minutes: f64,
+        score: u32,
+        xp: u32,
+        after_close: bool,
+    ) -> AppResult<Reward> {
         let before = level_of(self.xp_total()?);
         let earned = match kind {
             "feed" | "workout" => 180,
@@ -807,37 +1116,69 @@ impl Mentor {
         let mut record = score;
         if kind == "game" {
             let key = format!("mentor_best_{}", title.to_lowercase().replace(' ', "_"));
-            let prev: u32 = self.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let prev: u32 = self
+                .store
+                .kv_get(&key)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             best = score > prev;
             record = prev.max(score);
             if best {
                 self.store.kv_set(&key, &score.to_string())?;
             }
         }
-        self.log(kind, track, title, minutes, xp, earned, json!({ "score": score, "afterClose": after_close }))?;
+        self.log(
+            kind,
+            track,
+            title,
+            minutes,
+            xp,
+            earned,
+            json!({ "score": score, "afterClose": after_close }),
+        )?;
         let st = self.state()?;
-        self.emit_state();
-        Ok(Reward { xp, earned_sec: earned, level: st.level, level_name: st.level_name, level_up: st.level > before, streak: st.streak, best, record })
+        self.emit_state_value(&st);
+        Ok(Reward {
+            xp,
+            earned_sec: earned,
+            level: st.level,
+            level_name: st.level_name,
+            level_up: st.level > before,
+            streak: st.streak,
+            best,
+            record,
+        })
     }
 
     /// Word pairs for the speed game.
     pub fn words(&self, n: usize) -> AppResult<Vec<(String, String)>> {
         self.ensure_seeded()?;
         self.store.with_conn(|conn| {
-            let mut stmt = conn.prepare("SELECT payload FROM mentor_cards WHERE kind = 'word' ORDER BY RANDOM() LIMIT ?1")?;
+            let mut stmt = conn.prepare(
+                "SELECT payload FROM mentor_cards WHERE kind = 'word' ORDER BY RANDOM() LIMIT ?1",
+            )?;
             let rows = stmt.query_map(params![n as i64], |r| r.get::<_, String>(0))?;
             Ok(rows
                 .filter_map(Result::ok)
                 .filter_map(|p| {
                     let v: Value = serde_json::from_str(&p).ok()?;
-                    Some((v.get("word")?.as_str()?.to_string(), v.get("tr")?.as_str()?.to_string()))
+                    Some((
+                        v.get("word")?.as_str()?.to_string(),
+                        v.get("tr")?.as_str()?.to_string(),
+                    ))
                 })
                 .collect())
         })
     }
 
     pub fn best(&self, game: &str) -> u32 {
-        self.store.kv_get(&format!("mentor_best_{}", game.to_lowercase().replace(' ', "_"))).and_then(|v| v.parse().ok()).unwrap_or(0)
+        self.store
+            .kv_get(&format!(
+                "mentor_best_{}",
+                game.to_lowercase().replace(' ', "_")
+            ))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     }
 
     pub fn workout(&self) -> Value {
@@ -851,10 +1192,24 @@ impl Mentor {
     pub fn review(&self, went_well: &str, learned: &str, tomorrow: &str) -> AppResult<Reward> {
         if let (Some(app), false) = (&self.app, tomorrow.trim().is_empty()) {
             if let Some(hub) = app.try_state::<Arc<crate::hub::Hub>>() {
-                let _ = hub.task_add_with_notes(tomorrow.trim().to_string(), "Главное на день — из вечернего итога".into(), Some("tomorrow".into()), None, Some("amber".into()));
+                let _ = hub.task_add_with_notes(
+                    tomorrow.trim().to_string(),
+                    "Главное на день — из вечернего итога".into(),
+                    Some("tomorrow".into()),
+                    None,
+                    Some("amber".into()),
+                );
             }
         }
-        self.log("review_note", "", "Итог дня", 0.0, 0, 0, json!({ "wentWell": went_well, "learned": learned, "tomorrow": tomorrow }))?;
+        self.log(
+            "review_note",
+            "",
+            "Итог дня",
+            0.0,
+            0,
+            0,
+            json!({ "wentWell": went_well, "learned": learned, "tomorrow": tomorrow }),
+        )?;
         self.complete("review", "", "Итог дня", 0.0, 0, 30, false)
     }
 
@@ -868,31 +1223,75 @@ impl Mentor {
                 for e in planner.day(now.date())? {
                     let end = crate::planner::parse_when(&e.end);
                     let ahead = matches!(end, Some(crate::planner::When::At(t)) if t > now);
-                    if !e.done && !e.all_day && ahead && matches!(e.category.as_str(), "work" | "project" | "study") {
-                        out.push(Step { kind: "event".into(), subtitle: format!("В календаре на {}", e.start.get(11..).unwrap_or("")), title: e.title, path: None, minutes: 15 });
+                    if !e.done
+                        && !e.all_day
+                        && ahead
+                        && matches!(e.category.as_str(), "work" | "project" | "study")
+                    {
+                        out.push(Step {
+                            kind: "event".into(),
+                            subtitle: format!("В календаре на {}", e.start.get(11..).unwrap_or("")),
+                            title: e.title,
+                            path: None,
+                            minutes: 15,
+                        });
                     }
                 }
             }
             if let Some(hub) = app.try_state::<Arc<crate::hub::Hub>>() {
                 let d = day_str(now.date());
-                for t in hub.tasks_list()?.into_iter().filter(|t| !t.completed && t.scheduled_date.as_deref().is_none_or(|x| x <= d.as_str())).take(3) {
-                    out.push(Step { kind: "task".into(), subtitle: "Задача".into(), title: t.title, path: None, minutes: 10 });
+                for t in hub
+                    .tasks_list()?
+                    .into_iter()
+                    .filter(|t| {
+                        !t.completed && t.scheduled_date.as_deref().is_none_or(|x| x <= d.as_str())
+                    })
+                    .take(3)
+                {
+                    out.push(Step {
+                        kind: "task".into(),
+                        subtitle: "Задача".into(),
+                        title: t.title,
+                        path: None,
+                        minutes: 10,
+                    });
                 }
             }
         }
         let roots = self.store.settings().agent.project_roots;
         let mut repos: Vec<(i64, Step)> = Vec::new();
-        for root in roots.iter().map(|r| PathBuf::from(r.trim())).filter(|p| p.is_dir()) {
+        for root in roots
+            .iter()
+            .map(|r| PathBuf::from(r.trim()))
+            .filter(|p| p.is_dir())
+        {
             let mut dirs = vec![root.clone()];
             if !root.join(".git").exists() {
                 if let Ok(rd) = std::fs::read_dir(&root) {
-                    dirs = rd.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.join(".git").exists()).take(12).collect();
+                    dirs = rd
+                        .filter_map(Result::ok)
+                        .map(|e| e.path())
+                        .filter(|p| p.join(".git").exists())
+                        .take(12)
+                        .collect();
                 }
             }
             for dir in dirs.into_iter().filter(|d| d.join(".git").exists()) {
                 if let Some((ts, subject)) = last_commit(&dir) {
-                    let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    repos.push((ts, Step { kind: "repo".into(), title: name, subtitle: format!("Последний коммит: «{subject}»"), path: Some(dir.display().to_string()), minutes: 10 }));
+                    let name = dir
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    repos.push((
+                        ts,
+                        Step {
+                            kind: "repo".into(),
+                            title: name,
+                            subtitle: format!("Последний коммит: «{subject}»"),
+                            path: Some(dir.display().to_string()),
+                            minutes: 10,
+                        },
+                    ));
                 }
             }
         }
@@ -905,7 +1304,9 @@ impl Mentor {
 /// (commit time, subject) of HEAD.
 fn last_commit(dir: &Path) -> Option<(i64, String)> {
     let mut cmd = std::process::Command::new("git");
-    cmd.arg("-C").arg(dir).args(["log", "-1", "--format=%ct%x1f%s"]);
+    cmd.arg("-C")
+        .arg(dir)
+        .args(["log", "-1", "--format=%ct%x1f%s"]);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -946,9 +1347,13 @@ fn track_brief(track: &str) -> Option<(&'static str, &'static [&'static str])> {
 /// Ask the model for one batch of cards for `track`. `focus`: what the user
 /// got wrong lately, so the new cards practise exactly that.
 async fn generate_for(app: &AppHandle, mentor: &Arc<Mentor>, track: &str) -> usize {
-    let Some((topic, kinds)) = track_brief(track) else { return 0 };
+    let Some((topic, kinds)) = track_brief(track) else {
+        return 0;
+    };
     let state = app.state::<crate::state::AppState>();
-    let Ok(client) = crate::ai::client_from_settings(&state.store.settings(), &state.store) else { return 0 };
+    let Ok(client) = crate::ai::client_from_settings(&state.store.settings(), &state.store) else {
+        return 0;
+    };
     let heads = |sql: &str| -> Vec<String> {
         mentor
             .store
@@ -958,36 +1363,80 @@ async fn generate_for(app: &AppHandle, mentor: &Arc<Mentor>, track: &str) -> usi
                 Ok(rows
                     .filter_map(Result::ok)
                     .filter_map(|p| serde_json::from_str::<Value>(&p).ok())
-                    .filter_map(|v| v.get("word").or_else(|| v.get("q")).or_else(|| v.get("title")).and_then(Value::as_str).map(str::to_string))
+                    .filter_map(|v| {
+                        v.get("word")
+                            .or_else(|| v.get("q"))
+                            .or_else(|| v.get("title"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
                     .collect())
             })
             .unwrap_or_default()
     };
-    let known: Vec<String> = heads("SELECT payload FROM mentor_cards WHERE track = ?1 ORDER BY created_at DESC LIMIT 20")
-        .into_iter()
-        .map(|s| if s.chars().count() > 45 { format!("{}…", s.chars().take(44).collect::<String>()) } else { s })
-        .collect();
+    let known: Vec<String> = heads(
+        "SELECT payload FROM mentor_cards WHERE track = ?1 ORDER BY created_at DESC LIMIT 20",
+    )
+    .into_iter()
+    .map(|s| {
+        if s.chars().count() > 45 {
+            format!("{}…", s.chars().take(44).collect::<String>())
+        } else {
+            s
+        }
+    })
+    .collect();
     // Seen and answered wrong last time (SM-2 reset): the weak spots.
     let missed = heads("SELECT payload FROM mentor_cards WHERE track = ?1 AND seen > 0 AND reps = 0 ORDER BY due DESC LIMIT 6");
-    let focus = if missed.is_empty() { String::new() } else { format!("\nПоловину карточек сделай на темы недавних ошибок (другие примеры): {}.", missed.join("; ")) };
+    let focus = if missed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nПоловину карточек сделай на темы недавних ошибок (другие примеры): {}.",
+            missed.join("; ")
+        )
+    };
     let prompt = format!(
         "Придумай 6 новых карточек для ленты. Тема: {topic}. Коротко, без воды, по-русски (код/английские слова как есть), один точный ответ.{focus}\nНе повторяй: {known}.\nJSON: {{\"cards\":[{{\"kind\":\"quiz\",...}}]}}",
         known = known.join("; ")
     );
     let msgs = [
-        crate::ai::types::ChatMessage::text(crate::ai::types::Role::System, "Автор коротких обучающих карточек. Отвечай строго JSON."),
+        crate::ai::types::ChatMessage::text(
+            crate::ai::types::Role::System,
+            "Автор коротких обучающих карточек. Отвечай строго JSON.",
+        ),
         crate::ai::types::ChatMessage::text(crate::ai::types::Role::User, prompt),
     ];
     let cancel = tokio_util::sync::CancellationToken::new();
-    let Ok(Ok(done)) = tokio::time::timeout(std::time::Duration::from_secs(90), client.complete(&msgs, &[], &cancel, Some(1400), |_| {})).await else { return 0 };
+    let Ok(Ok(done)) = tokio::time::timeout(
+        std::time::Duration::from_secs(90),
+        client.complete(&msgs, &[], &cancel, Some(1400), |_| {}),
+    )
+    .await
+    else {
+        return 0;
+    };
     let text = done.message.joined_text();
-    let (Some(a), Some(b)) = (text.find('{'), text.rfind('}')) else { return 0 };
-    let Ok(v) = serde_json::from_str::<Value>(&text[a..=b]) else { return 0 };
+    let (Some(a), Some(b)) = (text.find('{'), text.rfind('}')) else {
+        return 0;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text[a..=b]) else {
+        return 0;
+    };
     let now = Utc::now().to_rfc3339();
     let due = day_str(today());
     let mut added = 0;
-    for c in v.get("cards").and_then(Value::as_array).cloned().unwrap_or_default() {
-        let kind = c.get("kind").and_then(Value::as_str).unwrap_or("").to_string();
+    for c in v
+        .get("cards")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+    {
+        let kind = c
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if !kinds.contains(&kind.as_str()) || !valid_card(&kind, &c) {
             continue;
         }
@@ -1012,7 +1461,14 @@ async fn generate_for(app: &AppHandle, mentor: &Arc<Mentor>, track: &str) -> usi
 
 /// Tracks the model writes for, among the user's.
 fn ai_tracks(mentor: &Mentor) -> Vec<String> {
-    mentor.store.settings().mentor.tracks.into_iter().filter(|t| track_brief(t).is_some()).collect()
+    mentor
+        .store
+        .settings()
+        .mentor
+        .tracks
+        .into_iter()
+        .filter(|t| track_brief(t).is_some())
+        .collect()
 }
 
 /// Ask the model for fresh cards when a track runs low (at most once a day per
@@ -1020,7 +1476,11 @@ fn ai_tracks(mentor: &Mentor) -> Vec<String> {
 pub async fn refill(app: AppHandle, mentor: Arc<Mentor>) {
     for track in ai_tracks(&mentor) {
         let key = format!("mentor_refill_{track}");
-        let recent = mentor.store.kv_get(&key).and_then(|v| DateTime::parse_from_rfc3339(&v).ok()).is_some_and(|t| Utc::now() - t.with_timezone(&Utc) < Duration::hours(24));
+        let recent = mentor
+            .store
+            .kv_get(&key)
+            .and_then(|v| DateTime::parse_from_rfc3339(&v).ok())
+            .is_some_and(|t| Utc::now() - t.with_timezone(&Utc) < Duration::hours(24));
         let unseen_ai: i64 = mentor
             .store
             .with_conn(|c| Ok(c.query_row("SELECT COUNT(*) FROM mentor_cards WHERE track = ?1 AND seen = 0 AND source = 'ai'", params![track], |r| r.get(0))?))
@@ -1051,7 +1511,12 @@ pub async fn refill_now(app: AppHandle, mentor: Arc<Mentor>, track: Option<Strin
             continue;
         }
         let key = format!("mentor_refill_now_{t}");
-        if mentor.store.kv_get(&key).and_then(|v| DateTime::parse_from_rfc3339(&v).ok()).is_some_and(|at| Utc::now() - at.with_timezone(&Utc) < Duration::minutes(60)) {
+        if mentor
+            .store
+            .kv_get(&key)
+            .and_then(|v| DateTime::parse_from_rfc3339(&v).ok())
+            .is_some_and(|at| Utc::now() - at.with_timezone(&Utc) < Duration::minutes(60))
+        {
             continue;
         }
         let _ = mentor.store.kv_set(&key, &Utc::now().to_rfc3339());
@@ -1086,15 +1551,55 @@ mod tests {
     fn streak_forgives_one_slip_a_week() {
         let t = d("2026-11-23");
         let days = |list: &[&str]| list.iter().map(|s| d(s)).collect::<HashSet<_>>();
-        assert_eq!(streak(&days(&["2026-11-21", "2026-11-22", "2026-11-23"]), t), 3);
+        assert_eq!(
+            streak(&days(&["2026-11-21", "2026-11-22", "2026-11-23"]), t),
+            3
+        );
         // Today not reached yet: yesterday's run still stands.
         assert_eq!(streak(&days(&["2026-11-21", "2026-11-22"]), t), 2);
         // One missed day (20th) is forgiven.
-        assert_eq!(streak(&days(&["2026-11-18", "2026-11-19", "2026-11-21", "2026-11-22", "2026-11-23"]), t), 5);
+        assert_eq!(
+            streak(
+                &days(&[
+                    "2026-11-18",
+                    "2026-11-19",
+                    "2026-11-21",
+                    "2026-11-22",
+                    "2026-11-23"
+                ]),
+                t
+            ),
+            5
+        );
         // Two misses in a row end the run.
-        assert_eq!(streak(&days(&["2026-11-17", "2026-11-18", "2026-11-21", "2026-11-22", "2026-11-23"]), t), 3);
+        assert_eq!(
+            streak(
+                &days(&[
+                    "2026-11-17",
+                    "2026-11-18",
+                    "2026-11-21",
+                    "2026-11-22",
+                    "2026-11-23"
+                ]),
+                t
+            ),
+            3
+        );
         // Two separate misses within a week: the second one ends it.
-        assert_eq!(streak(&days(&["2026-11-16", "2026-11-18", "2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23"]), t), 5);
+        assert_eq!(
+            streak(
+                &days(&[
+                    "2026-11-16",
+                    "2026-11-18",
+                    "2026-11-20",
+                    "2026-11-21",
+                    "2026-11-22",
+                    "2026-11-23"
+                ]),
+                t
+            ),
+            5
+        );
         assert_eq!(streak(&HashSet::new(), t), 0);
     }
 
@@ -1113,7 +1618,10 @@ mod tests {
         let cards: Vec<(String, String, Value)> = serde_json::from_str(seed::CARDS).unwrap();
         assert!(cards.len() >= 80);
         for (track, kind, v) in &cards {
-            assert!(matches!(track.as_str(), "code" | "english" | "body"), "{track}");
+            assert!(
+                matches!(track.as_str(), "code" | "english" | "body"),
+                "{track}"
+            );
             assert!(valid_card(kind, v), "bad card: {kind} {v}");
         }
         let w: Vec<Value> = serde_json::from_str(seed::WORKOUTS).unwrap();
@@ -1124,9 +1632,21 @@ mod tests {
     fn seeding_runs_only_when_the_deck_version_changes() {
         let store = Arc::new(Store::in_memory().unwrap());
         Mentor::new(None, store.clone()).unwrap();
-        let count = || store.with_conn(|c| Ok(c.query_row("SELECT count(*) FROM mentor_cards WHERE id = 'seed-0'", [], |r| r.get::<_, i64>(0))?)).unwrap();
+        let count = || {
+            store
+                .with_conn(|c| {
+                    Ok(c.query_row(
+                        "SELECT count(*) FROM mentor_cards WHERE id = 'seed-0'",
+                        [],
+                        |r| r.get::<_, i64>(0),
+                    )?)
+                })
+                .unwrap()
+        };
         assert_eq!(count(), 1);
-        store.with_conn(|c| Ok(c.execute("DELETE FROM mentor_cards WHERE id = 'seed-0'", [])?)).unwrap();
+        store
+            .with_conn(|c| Ok(c.execute("DELETE FROM mentor_cards WHERE id = 'seed-0'", [])?))
+            .unwrap();
         Mentor::new(None, store.clone()).unwrap();
         assert_eq!(count(), 0);
         store.kv_set(CARD_SEED_KEY, "old").unwrap();
@@ -1144,12 +1664,24 @@ mod tests {
         for c in set.iter().filter(|c| c.kind == "word") {
             let opts = c.data["options"].as_array().unwrap();
             assert_eq!(opts.len(), 4);
-            assert_eq!(opts[c.data["answer"].as_u64().unwrap() as usize], c.data["tr"]);
+            assert_eq!(
+                opts[c.data["answer"].as_u64().unwrap() as usize],
+                c.data["tr"]
+            );
         }
         // A miss comes back tomorrow; a hit not before.
         let card = set.iter().find(|c| c.kind != "challenge").unwrap();
         m.answer(&card.id, false, false, 3).unwrap();
-        let due: String = m.store.with_conn(|c| Ok(c.query_row("SELECT due FROM mentor_cards WHERE id = ?1", params![card.id], |r| r.get(0))?)).unwrap();
+        let due: String = m
+            .store
+            .with_conn(|c| {
+                Ok(c.query_row(
+                    "SELECT due FROM mentor_cards WHERE id = ?1",
+                    params![card.id],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
         assert_eq!(due, day_str(today() + Duration::days(1)));
         let st = m.state().unwrap();
         assert_eq!(st.today_xp, 3);
@@ -1160,7 +1692,10 @@ mod tests {
         let m = Mentor::new(None, Arc::new(Store::in_memory().unwrap())).unwrap();
         m.voluntary(Some("workout".into())).unwrap();
         let iv = m.pending().unwrap();
-        assert_eq!((iv.reason.as_str(), iv.screen.as_deref()), ("voluntary", Some("workout")));
+        assert_eq!(
+            (iv.reason.as_str(), iv.screen.as_deref()),
+            ("voluntary", Some("workout"))
+        );
         m.voluntary(Some("settings".into())).unwrap();
         assert_eq!(m.pending().unwrap().screen, None);
         m.voluntary(None).unwrap();
@@ -1168,11 +1703,30 @@ mod tests {
     }
 
     #[test]
+    fn voluntary_game_allows_only_short_drills_and_falls_back_for_removed_board_games() {
+        let m = Mentor::new(None, Arc::new(Store::in_memory().unwrap())).unwrap();
+        for allowed in ["sudoku", "schulte", "memory", "sprint", "words"] {
+            m.voluntary_game(None, Some(allowed.into())).unwrap();
+            let iv = m.pending().unwrap();
+            assert_eq!(iv.screen.as_deref(), Some("games"));
+            assert_eq!(iv.game.as_deref(), Some(allowed));
+        }
+        for removed in ["chess", "checkers", "battleship"] {
+            m.voluntary_game(None, Some(removed.into())).unwrap();
+            let iv = m.pending().unwrap();
+            assert_eq!(iv.screen.as_deref(), Some("games"));
+            assert_eq!(iv.game, None);
+        }
+    }
+
+    #[test]
     fn growth_earns_minutes_and_xp() {
         let m = Mentor::new(None, Arc::new(Store::in_memory().unwrap())).unwrap();
         let before = m.budgets().unwrap();
         assert_eq!(before.0.limit_sec, 10 * 60);
-        let r = m.complete("workout", "body", "Разминка", 3.0, 0, 40, true).unwrap();
+        let r = m
+            .complete("workout", "body", "Разминка", 3.0, 0, 40, true)
+            .unwrap();
         assert_eq!(r.xp, 55);
         assert_eq!(r.earned_sec, 180);
         let after = m.budgets().unwrap();
@@ -1183,11 +1737,159 @@ mod tests {
         let (short, yt, _) = m.budgets().unwrap();
         assert_eq!(short.used_sec, 125);
         assert_eq!(yt.used_sec, 60);
-        let g = m.complete("game", "code", "Спринт счёта", 1.0, 17, 17, false).unwrap();
+        let g = m
+            .complete("game", "code", "Спринт счёта", 1.0, 17, 17, false)
+            .unwrap();
         assert!(g.best);
-        let g2 = m.complete("game", "code", "Спринт счёта", 1.0, 12, 12, false).unwrap();
+        let g2 = m
+            .complete("game", "code", "Спринт счёта", 1.0, 12, 12, false)
+            .unwrap();
         assert!(!g2.best);
         assert_eq!(g2.record, 17);
         assert_eq!(m.best("Спринт счёта"), 17);
+    }
+
+    #[test]
+    fn daily_uses_completed_at_index() {
+        let store = Arc::new(Store::in_memory().unwrap());
+        let plan: Vec<String> = store
+            .with_conn(|conn| {
+                let mut stmt = conn.prepare(
+                    "EXPLAIN QUERY PLAN SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL AND completed_at >= ?1",
+                )?;
+                let rows = stmt.query_map(params!["2026-01-01T00:00:00+00:00"], |r| r.get::<_, String>(3))?;
+                Ok(rows.filter_map(Result::ok).collect())
+            })
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|detail| detail.contains("hub_tasks_completed_at")),
+            "expected hub_tasks_completed_at in query plan, got: {plan:?}"
+        );
+    }
+
+    #[test]
+    fn daily_matches_full_scan_around_midnight_boundaries() {
+        use chrono::TimeZone;
+
+        let store = Arc::new(Store::in_memory().unwrap());
+        let m = Mentor::new(None, store.clone()).unwrap();
+        let target = d("2026-06-15");
+
+        // Build timestamps right before and right after local midnight, plus UTC midnight and extreme offsets.
+        let local_midnight = Local
+            .from_local_datetime(&target.and_hms_opt(0, 0, 0).unwrap())
+            .earliest()
+            .unwrap();
+        let samples = vec![
+            (
+                "before-local-1s",
+                (local_midnight - Duration::seconds(1))
+                    .with_timezone(&Utc)
+                    .to_rfc3339(),
+            ),
+            (
+                "at-local-midnight",
+                local_midnight.with_timezone(&Utc).to_rfc3339(),
+            ),
+            (
+                "after-local-1s",
+                (local_midnight + Duration::seconds(1))
+                    .with_timezone(&Utc)
+                    .to_rfc3339(),
+            ),
+            ("prev-day-utc-end", "2026-06-14T23:59:59+00:00".to_string()),
+            ("target-utc-start", "2026-06-15T00:00:00Z".to_string()),
+            ("target-plus-14", "2026-06-15T00:01:00+14:00".to_string()),
+            ("target-minus-12", "2026-06-15T00:01:00-12:00".to_string()),
+            ("way-older", "2025-01-01T12:00:00+00:00".to_string()),
+        ];
+
+        store
+            .with_conn(|conn| {
+                for (id, ts) in &samples {
+                    conn.execute(
+                        "INSERT INTO hub_tasks(id, title, completed, completed_at, created_at) VALUES(?1, ?1, 1, ?2, ?2)",
+                        params![id, ts],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        // Reference full-scan calculation in Rust.
+        let mut expected: HashMap<NaiveDate, u32> = HashMap::new();
+        for (_, ts) in &samples {
+            if let Ok(t) = DateTime::parse_from_rfc3339(ts) {
+                let day = t.with_timezone(&Local).date_naive();
+                if day >= target {
+                    *expected.entry(day).or_default() += 10;
+                }
+            }
+        }
+
+        let got = m.daily(target).unwrap();
+        assert_eq!(got.len(), expected.len());
+        for (day, xp) in expected {
+            assert_eq!(got.get(&day).map(|v| v.0), Some(xp), "mismatch for {day}");
+        }
+    }
+
+    #[test]
+    fn state_batches_usage_and_deduplicates_scans_and_complete_computes_once() {
+        use std::sync::atomic::Ordering;
+
+        let store = Arc::new(Store::in_memory().unwrap());
+        let m = Mentor::new(None, store.clone()).unwrap();
+        let t = today();
+
+        store
+            .with_conn(|conn| {
+                for i in 0..7 {
+                    let ds = day_str(t - Duration::days(i));
+                    conn.execute(
+                        "INSERT INTO mentor_usage(local_date, site, seconds, closes) VALUES(?1, 'tiktok', ?2, ?3)",
+                        params![ds, 60 * (i + 1), i],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO mentor_usage(local_date, site, seconds, closes) VALUES(?1, 'shorts', ?2, 1)",
+                        params![ds, 30],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO mentor_usage(local_date, site, seconds, closes) VALUES(?1, 'youtube', ?2, 2)",
+                        params![ds, 120 * (i + 1)],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        m.counts.daily.store(0, Ordering::Relaxed);
+        m.counts.usage.store(0, Ordering::Relaxed);
+        m.counts.strict.store(0, Ordering::Relaxed);
+        m.counts.state.store(0, Ordering::Relaxed);
+
+        let st = m.state().unwrap();
+        assert_eq!(m.counts.daily.load(Ordering::Relaxed), 1);
+        assert_eq!(m.counts.usage.load(Ordering::Relaxed), 1);
+        assert_eq!(m.counts.strict.load(Ordering::Relaxed), 1);
+
+        // Verify parity with per-day usage() and budgets().
+        let (short_u, yt_u, closes_u) = m.usage(t).unwrap();
+        assert_eq!(st.short.used_sec, short_u);
+        assert_eq!(st.youtube.used_sec, yt_u);
+        assert_eq!(st.closes_today, closes_u);
+        for (idx, i) in (0..7).rev().enumerate() {
+            let d = t - Duration::days(i);
+            let (s_sec, _, _) = m.usage(d).unwrap();
+            assert_eq!(st.week[idx].date, day_str(d));
+            assert_eq!(st.week[idx].short_min, s_sec / 60);
+        }
+
+        // Verify complete() computes MentorState only once.
+        m.counts.state.store(0, Ordering::Relaxed);
+        m.complete("workout", "body", "Разминка", 3.0, 0, 20, false)
+            .unwrap();
+        assert_eq!(m.counts.state.load(Ordering::Relaxed), 1);
     }
 }

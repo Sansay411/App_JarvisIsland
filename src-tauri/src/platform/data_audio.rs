@@ -54,7 +54,12 @@ mod tests {
     fn ducking_lowers_and_restores_only_what_it_set() {
         assert!((ducked_level(0.8, 0.3) - 0.24).abs() < 1e-6);
         assert_eq!(ducked_level(0.5, 1.5), 0.5);
-        let d = Ducked { pid: 1, process: "music.exe".into(), original: 0.8, ducked: 0.24 };
+        let d = Ducked {
+            pid: 1,
+            process: "music.exe".into(),
+            original: 0.8,
+            ducked: 0.24,
+        };
         assert!(still_ducked(0.24, &d));
         assert!(still_ducked(0.25, &d));
         // The user moved the slider while ducked: theirs stays.

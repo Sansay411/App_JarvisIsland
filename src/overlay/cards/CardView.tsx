@@ -1,8 +1,8 @@
 // Interactive explanation card rendered both in the desktop overlay window
 // and inline inside the workspace chat transcript.
 
-import { memo, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { memo, useMemo, useState } from "react";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../workspace/Markdown";
 import { BarsChart, FlowDiagram, LineChart } from "./Charts";
@@ -64,7 +64,7 @@ function StepsView({ block }: { block: StepsBlock }) {
 
 function TableView({ block }: { block: TableBlock }) {
   return (
-    <div className="jcard-table-wrap">
+    <div className="jcard-table-wrap" tabIndex={0} role="region" aria-label="Таблица">
       <table className="jcard-table">
         {block.headers.some(Boolean) && (
           <thead>
@@ -328,19 +328,13 @@ export const CardView = memo(function CardView({ spec: input, onClose, compact =
           </div>
         </div>
         {onClose && (
-          <button
-            type="button"
-            className="jcard-close"
-            onClick={onClose}
-            aria-label="Закрыть карточку"
-            title="Закрыть"
-          >
+          <button type="button" className="jcard-close" onClick={onClose} aria-label="Закрыть карточку" title="Закрыть">
             <Icon name="close" size={14} />
           </button>
         )}
       </header>
 
-      <div className="jcard-body scroll">
+      <div className="jcard-body scroll" tabIndex={0} role="region" aria-label={spec.title}>
         {spec.blocks.map((block, idx) => (
           <div key={`${block.kind}-${idx}`} className="jcard-block">
             <BlockView block={block} />

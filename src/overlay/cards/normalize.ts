@@ -5,9 +5,9 @@
 // nothing usable remains. Mirrors `src-tauri/src/cards.rs`; keep them in step.
 
 import {
-  CARD_LIMITS,
   type BarItem,
   type Block,
+  CARD_LIMITS,
   type CalloutTone,
   type CardSpec,
   type CompareColumn,
@@ -38,7 +38,10 @@ function isObj(v: unknown): v is Obj {
 /** Drops control characters (keeps new lines and tabs) and trims. */
 function cleanText(s: string): string {
   // eslint-disable-next-line no-control-regex
-  return s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+  return s
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .trim();
 }
 
 export function clampStr(v: unknown, max: number): string {
@@ -52,7 +55,10 @@ export function clampStr(v: unknown, max: number): string {
   if (!raw) return "";
   const chars = Array.from(raw);
   if (chars.length <= max) return raw;
-  return `${chars.slice(0, Math.max(1, max - 1)).join("").trimEnd()}…`;
+  return `${chars
+    .slice(0, Math.max(1, max - 1))
+    .join("")
+    .trimEnd()}…`;
 }
 
 /** First non-empty string among `keys`. */
@@ -288,11 +294,18 @@ function normTable(o: Obj): Block | null {
     clampStr(isObj(h) ? pickRaw(h, ["title", "label", "name", "text"]) : h, CARD_LIMITS.maxCellText),
   );
   const firstRow = rawRows.find((r) => isObj(r));
-  if (!headers.some(Boolean) && isObj(firstRow)) headers = Object.keys(firstRow).map((k) => clampStr(k, CARD_LIMITS.maxCellText));
+  if (!headers.some(Boolean) && isObj(firstRow))
+    headers = Object.keys(firstRow).map((k) => clampStr(k, CARD_LIMITS.maxCellText));
 
   const rowArr = (r: unknown): unknown[] | null => {
     if (Array.isArray(r)) return r;
-    if (typeof r === "string") return r.includes("|") ? r.split("|").map((c) => c.trim()).filter((c, i, a) => c || (i > 0 && i < a.length - 1)) : [r];
+    if (typeof r === "string")
+      return r.includes("|")
+        ? r
+            .split("|")
+            .map((c) => c.trim())
+            .filter((c, i, a) => c || (i > 0 && i < a.length - 1))
+        : [r];
     return null;
   };
   const widest = Math.max(0, ...rawRows.map((r) => rowArr(r)?.length ?? 0));
@@ -344,7 +357,12 @@ function normBars(o: Obj): Block | null {
   const src = pickArr(o, ["items", "bars", "data", "points"]);
   if (src.length > 0) {
     for (const it of src) {
-      if (isObj(it)) push(pickRaw(it, ["label", "name", "key", "x", "title"]), pickRaw(it, ["value", "val", "y", "count", "amount"]), it.highlight ?? it.accent);
+      if (isObj(it))
+        push(
+          pickRaw(it, ["label", "name", "key", "x", "title"]),
+          pickRaw(it, ["value", "val", "y", "count", "amount"]),
+          it.highlight ?? it.accent,
+        );
       else if (Array.isArray(it)) push(it[0], it[1], it[2]);
     }
   } else {
@@ -432,7 +450,8 @@ function normTimeline(o: Obj): Block | null {
 
 function flowTone(it: Obj): "accent" | "muted" | undefined {
   const t = key(clampStr(it.tone ?? it.style ?? it.variant, 16));
-  if (["accent", "highlight", "primary", "key", "main"].includes(t) || toBool(it.highlight) || toBool(it.accent)) return "accent";
+  if (["accent", "highlight", "primary", "key", "main"].includes(t) || toBool(it.highlight) || toBool(it.accent))
+    return "accent";
   if (["muted", "secondary", "dim", "optional", "faded"].includes(t)) return "muted";
   return undefined;
 }
@@ -458,7 +477,12 @@ function normFlow(o: Obj): Block | null {
     if (isObj(n)) {
       const label = pick(n, ["label", "title", "text", "name"], CARD_LIMITS.maxCellText);
       const id = clampStr(pickRaw(n, ["id", "key"]), 48) || clampStr(label, 48);
-      addNode(id, label || clampStr(id, CARD_LIMITS.maxCellText), optPick(n, ["note", "sub", "detail", "description"], CARD_LIMITS.maxCellText), flowTone(n));
+      addNode(
+        id,
+        label || clampStr(id, CARD_LIMITS.maxCellText),
+        optPick(n, ["note", "sub", "detail", "description"], CARD_LIMITS.maxCellText),
+        flowTone(n),
+      );
     } else {
       const label = clampStr(n, CARD_LIMITS.maxCellText);
       addNode(clampStr(label, 48), label);
@@ -568,7 +592,11 @@ function normMath(o: Obj): Block | null {
   for (const it of pickArr(o, ["lines", "steps", "items"])) {
     if (lines.length >= CARD_LIMITS.maxMathLines) break;
     if (isObj(it)) {
-      const expr = pick(it, ["expr", "expression", "formula", "math", "latex", "line", "text"], CARD_LIMITS.maxShortText);
+      const expr = pick(
+        it,
+        ["expr", "expression", "formula", "math", "latex", "line", "text"],
+        CARD_LIMITS.maxShortText,
+      );
       if (!expr) continue;
       const note = optPick(it, ["note", "comment", "explanation", "why", "label"], CARD_LIMITS.maxShortText);
       lines.push(note && note !== expr ? { expr, note } : { expr });
@@ -587,7 +615,15 @@ function normMath(o: Obj): Block | null {
 }
 
 function joinList(v: unknown, max: number): string {
-  return Array.isArray(v) ? clampStr(v.map((x) => clampStr(x, max)).filter(Boolean).join("; "), max) : clampStr(v, max);
+  return Array.isArray(v)
+    ? clampStr(
+        v
+          .map((x) => clampStr(x, max))
+          .filter(Boolean)
+          .join("; "),
+        max,
+      )
+    : clampStr(v, max);
 }
 
 function normDefinition(o: Obj): Block | null {
@@ -607,7 +643,9 @@ function normQuiz(o: Obj): Block | null {
   let flagged: number | null = null;
   for (const opt of pickArr(o, ["options", "choices", "answers", "variants"])) {
     if (options.length >= CARD_LIMITS.maxQuizOptions) break;
-    const text = isObj(opt) ? pick(opt, ["text", "label", "title", "value"], CARD_LIMITS.maxShortText) : clampStr(opt, CARD_LIMITS.maxShortText);
+    const text = isObj(opt)
+      ? pick(opt, ["text", "label", "title", "value"], CARD_LIMITS.maxShortText)
+      : clampStr(opt, CARD_LIMITS.maxShortText);
     if (!text) continue;
     if (isObj(opt) && flagged === null && toBool(opt.correct ?? opt.isCorrect ?? opt.right)) flagged = options.length;
     options.push(text);
@@ -615,15 +653,25 @@ function normQuiz(o: Obj): Block | null {
   if (!question || options.length < 2) return null;
 
   let correct: number | null = flagged;
-  const raw = pickRaw(o, ["correct", "correctIndex", "correct_index", "answerIndex", "answer_index", "answer", "right"]);
+  const raw = pickRaw(o, [
+    "correct",
+    "correctIndex",
+    "correct_index",
+    "answerIndex",
+    "answer_index",
+    "answer",
+    "right",
+  ]);
   if (correct === null && raw !== undefined && typeof raw !== "boolean") {
     const asText = typeof raw === "string" ? cleanText(raw) : typeof raw === "number" ? String(raw) : "";
     const lower = asText.toLowerCase();
     const byText = options.findIndex((opt) => opt.toLowerCase() === lower);
     const n = typeof raw === "number" ? raw : /^[-+]?\d+$/.test(asText) ? Number(asText) : null;
     const letter = Array.from(lower.replace(/[).:\s]+$/, ""));
-    const byLetter = letter.length === 1 ? Math.max(LETTERS_LAT.indexOf(letter[0]!), LETTERS_CYR.indexOf(letter[0]!)) : -1;
-    if (n !== null && Number.isInteger(n) && n >= 0 && n < options.length && (typeof raw === "number" || byText < 0)) correct = n;
+    const byLetter =
+      letter.length === 1 ? Math.max(LETTERS_LAT.indexOf(letter[0]!), LETTERS_CYR.indexOf(letter[0]!)) : -1;
+    if (n !== null && Number.isInteger(n) && n >= 0 && n < options.length && (typeof raw === "number" || byText < 0))
+      correct = n;
     else if (byText >= 0) correct = byText;
     else if (n !== null && Number.isInteger(n)) correct = Math.max(0, Math.min(options.length - 1, n));
     else if (byLetter >= 0 && byLetter < options.length) correct = byLetter;
@@ -631,7 +679,9 @@ function normQuiz(o: Obj): Block | null {
   // Without a known answer the quiz would mark the wrong option right.
   if (correct === null) return null;
   const explanation = optPick(o, ["explanation", "explain", "why", "rationale", "note"], CARD_LIMITS.maxText);
-  return explanation ? { kind: "quiz", question, options, correct, explanation } : { kind: "quiz", question, options, correct };
+  return explanation
+    ? { kind: "quiz", question, options, correct, explanation }
+    : { kind: "quiz", question, options, correct };
 }
 
 function calloutTone(v: string): CalloutTone {

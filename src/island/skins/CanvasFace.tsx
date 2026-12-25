@@ -9,7 +9,7 @@ import type { Activity, Emote } from "../../store/emote";
 import { ActivityGlyph } from "./ActivityGlyph";
 import { createFrameDriver } from "./frameDriver";
 import type { EyeMood, EyesProps } from "./types";
-import { BOX_H, BOX_W, EYE_W, lidClip, type FaceMotion } from "./useFaceMotion";
+import { BOX_H, BOX_W, EYE_W, type FaceMotion, lidClip } from "./useFaceMotion";
 
 export interface FaceFrame {
   ctx: CanvasRenderingContext2D;
@@ -164,43 +164,89 @@ export function CanvasFace({ face, m, pad, draw, glyphColor }: CanvasFaceProps) 
         ctx.restore();
       },
       lid: (side) =>
-        new Path2D(
-          side === "l"
-            ? lidClip(lx, m.yL.get(), hL, lidL, tiltL)
-            : lidClip(rx, m.yR.get(), hR, lidR, tiltR),
-        ),
+        new Path2D(side === "l" ? lidClip(lx, m.yL.get(), hL, lidL, tiltL) : lidClip(rx, m.yR.get(), hR, lidR, tiltR)),
     });
   };
   const frameRef = useRef(frame);
   frameRef.current = frame;
 
-  const { gx, lift, lvl, hL, hR, leftX, rightX, yL, yR, lidL, lidR, tiltL, tiltR, life, hop, widen, blinkL, blinkR, sizeL, sizeR, reduced } = m;
+  const {
+    gx,
+    lift,
+    lvl,
+    hL,
+    hR,
+    leftX,
+    rightX,
+    yL,
+    yR,
+    lidL,
+    lidR,
+    tiltL,
+    tiltR,
+    life,
+    hop,
+    widen,
+    blinkL,
+    blinkR,
+    sizeL,
+    sizeR,
+    reduced,
+  } = m;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const continuous = !reduced && (LIVE.has(mood) || Boolean(activity) || Boolean(emote) || bob || alarm);
     let last: number | null = null;
-    const driver = createFrameDriver((now) => {
-      const dt = continuous && last !== null ? Math.min(0.07, (now - last) / 1000) : 0;
-      last = now;
-      clock.current.t += dt;
-      frameRef.current(dt);
-    }, { request: (cb) => window.requestAnimationFrame(cb), cancel: (id) => window.cancelAnimationFrame(id) }, continuous);
+    const driver = createFrameDriver(
+      (now) => {
+        const dt = continuous && last !== null ? Math.min(0.07, (now - last) / 1000) : 0;
+        last = now;
+        clock.current.t += dt;
+        frameRef.current(dt);
+      },
+      { request: (cb) => window.requestAnimationFrame(cb), cancel: (id) => window.cancelAnimationFrame(id) },
+      continuous,
+    );
     let intersecting = typeof IntersectionObserver === "undefined";
     const sync = () => {
       const visible = intersecting && !document.hidden;
       if (!visible) last = null;
       driver.setVisible(visible);
     };
-    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
-      intersecting = Boolean(entry?.isIntersecting);
-      sync();
-    });
+    const observer =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            intersecting = Boolean(entry?.isIntersecting);
+            sync();
+          });
     observer?.observe(canvas);
     document.addEventListener("visibilitychange", sync);
     window.addEventListener("resize", driver.invalidate);
-    const values = [gx, lift, lvl, hL, hR, leftX, rightX, yL, yR, lidL, lidR, tiltL, tiltR, life, hop, widen, blinkL, blinkR, sizeL, sizeR];
+    const values = [
+      gx,
+      lift,
+      lvl,
+      hL,
+      hR,
+      leftX,
+      rightX,
+      yL,
+      yR,
+      lidL,
+      lidR,
+      tiltL,
+      tiltR,
+      life,
+      hop,
+      widen,
+      blinkL,
+      blinkR,
+      sizeL,
+      sizeR,
+    ];
     const offs = values.map((v) => v.on("change", driver.invalidate));
     sync();
     return () => {
@@ -210,7 +256,37 @@ export function CanvasFace({ face, m, pad, draw, glyphColor }: CanvasFaceProps) 
       window.removeEventListener("resize", driver.invalidate);
       offs.forEach((off) => off());
     };
-  }, [mood, emote, emoteSeq, activity, bob, alarm, scale, pad, reduced, gx, lift, lvl, hL, hR, leftX, rightX, yL, yR, lidL, lidR, tiltL, tiltR, life, hop, widen, blinkL, blinkR, sizeL, sizeR]);
+  }, [
+    mood,
+    emote,
+    emoteSeq,
+    activity,
+    bob,
+    alarm,
+    scale,
+    pad,
+    reduced,
+    gx,
+    lift,
+    lvl,
+    hL,
+    hR,
+    leftX,
+    rightX,
+    yL,
+    yR,
+    lidL,
+    lidR,
+    tiltL,
+    tiltR,
+    life,
+    hop,
+    widen,
+    blinkL,
+    blinkR,
+    sizeL,
+    sizeR,
+  ]);
 
   return (
     <span
@@ -297,14 +373,4 @@ export function arcPoint(u: number, cx: number, cy: number, w: number): [number,
   const x = cx + (u - 0.5) * w;
   const y = cy + 1.6 - Math.sin(u * Math.PI) * w * 0.55;
   return [x, y];
-}
-
-export function tracePath(ctx: CanvasRenderingContext2D, n: number, at: (u: number) => [number, number], close = true) {
-  ctx.beginPath();
-  for (let i = 0; i <= n; i++) {
-    const [x, y] = at(i / n);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  if (close) ctx.closePath();
 }

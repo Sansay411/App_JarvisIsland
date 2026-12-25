@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use base64::Engine;
 use chrono::{DateTime, Local};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,7 +19,7 @@ use super::{handler, low, object, parse, str_arg, Risk, Tool, ToolCtx, ToolOutpu
 use crate::error::{AppError, AppResult};
 use crate::jobs::{self, JobStatus, Parsed};
 use crate::platform::supervisor::{self, Spec};
-use crate::platform::{self, apps, winmgr};
+use crate::platform::{self, winmgr};
 
 // ---------- discovery ----------
 
@@ -40,19 +41,38 @@ pub fn vscode_exe() -> Option<PathBuf> {
 /// never pass through cmd.exe argument parsing.
 pub fn codex_entry() -> Option<(PathBuf, PathBuf)> {
     let shim = supervisor::which("codex.cmd").or_else(|| supervisor::which("codex"))?;
-    let script = shim.parent()?.join(r"node_modules\@openai\codex\bin\codex.js");
-    let node = shim.parent().map(|d| d.join("node.exe")).filter(|p| p.is_file()).or_else(|| supervisor::which("node"))?;
+    let script = shim
+        .parent()?
+        .join(r"node_modules\@openai\codex\bin\codex.js");
+    let node = shim
+        .parent()
+        .map(|d| d.join("node.exe"))
+        .filter(|p| p.is_file())
+        .or_else(|| supervisor::which("node"))?;
     script.is_file().then_some((node, script))
 }
 
 pub fn claude_exe() -> Option<PathBuf> {
-    supervisor::which("claude").filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+    supervisor::which("claude")
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
 }
 
-async fn version_of(program: PathBuf, args: Vec<String>, cancel: tokio_util::sync::CancellationToken) -> Option<String> {
-    let spec = Spec { program: program.display().to_string(), args, cwd: None, env: vec![], timeout: Duration::from_secs(15), stdin: None };
+async fn version_of(
+    program: PathBuf,
+    args: Vec<String>,
+    cancel: tokio_util::sync::CancellationToken,
+) -> Option<String> {
+    let spec = Spec {
+        program: program.display().to_string(),
+        args,
+        cwd: None,
+        env: vec![],
+        timeout: Duration::from_secs(15),
+        stdin: None,
+    };
     let r = supervisor::run(spec, cancel, None).await.ok()?;
-    r.success.then(|| r.output.lines().next().unwrap_or("").trim().to_string())
+    r.success
+        .then(|| r.output.lines().next().unwrap_or("").trim().to_string())
 }
 
 async fn dev_tools_status(ctx: ToolCtx, _: Value) -> AppResult<ToolOutput> {
@@ -78,7 +98,14 @@ async fn dev_tools_status(ctx: ToolCtx, _: Value) -> AppResult<ToolOutput> {
         },
         async {
             match &codex_p {
-                Some((node, script)) => version_of(node.clone(), vec![script.display().to_string(), "--version".into()], c.clone()).await,
+                Some((node, script)) => {
+                    version_of(
+                        node.clone(),
+                        vec![script.display().to_string(), "--version".into()],
+                        c.clone(),
+                    )
+                    .await
+                }
                 None => None,
             }
         },
@@ -110,8 +137,16 @@ async fn dev_tools_status(ctx: ToolCtx, _: Value) -> AppResult<ToolOutput> {
         format!(
             "VS Code: {}, Claude Code: {}, Codex: {}, git: {}",
             if code.is_null() { "нет" } else { "есть" },
-            if claude.is_null() { "нет" } else { "есть" },
-            if codex.is_null() { "нет" } else { "есть" },
+            if claude.is_null() {
+                "нет"
+            } else {
+                "есть"
+            },
+            if codex.is_null() {
+                "нет"
+            } else {
+                "есть"
+            },
             if git.is_null() { "нет" } else { "есть" },
         ),
         json!({ "vscode": code, "claude": claude, "codex": codex, "git": git, "windowsTerminal": terminal }),
@@ -148,7 +183,9 @@ fn file_uri_to_path(uri: &str) -> Option<String> {
 /// `storage.json` (VS Code 1.142 layout), plus the classic recently-opened
 /// list from `state.vscdb` when present (older versions).
 pub fn vscode_recent() -> Vec<String> {
-    let Some(dir) = dirs::config_dir().map(|d| d.join(r"Code\User\globalStorage")) else { return vec![] };
+    let Some(dir) = dirs::config_dir().map(|d| d.join(r"Code\User\globalStorage")) else {
+        return vec![];
+    };
     let mut out: Vec<String> = Vec::new();
     let mut push = |uri: Option<&str>| {
         if let Some(p) = uri.and_then(file_uri_to_path) {
@@ -157,15 +194,34 @@ pub fn vscode_recent() -> Vec<String> {
             }
         }
     };
-    if let Some(j) = std::fs::read_to_string(dir.join("storage.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-        push(j.pointer("/windowsState/lastActiveWindow/folder").and_then(Value::as_str));
-        for w in j.pointer("/windowsState/openedWindows").and_then(Value::as_array).into_iter().flatten() {
+    if let Some(j) = std::fs::read_to_string(dir.join("storage.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+    {
+        push(
+            j.pointer("/windowsState/lastActiveWindow/folder")
+                .and_then(Value::as_str),
+        );
+        for w in j
+            .pointer("/windowsState/openedWindows")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             push(w.get("folder").and_then(Value::as_str));
         }
-        for f in j.pointer("/backupWorkspaces/folders").and_then(Value::as_array).into_iter().flatten() {
+        for f in j
+            .pointer("/backupWorkspaces/folders")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             push(f.get("folderUri").and_then(Value::as_str));
         }
-        if let Some(ws) = j.pointer("/profileAssociations/workspaces").and_then(Value::as_object) {
+        if let Some(ws) = j
+            .pointer("/profileAssociations/workspaces")
+            .and_then(Value::as_object)
+        {
             for k in ws.keys() {
                 push(Some(k.as_str()));
             }
@@ -183,23 +239,38 @@ fn vscode_recent_db(db: &Path) -> Vec<String> {
     if !db.is_file() {
         return vec![];
     }
-    let uri = format!("file:{}?mode=ro&immutable=1", db.display().to_string().replace('\\', "/"));
+    let uri = format!(
+        "file:{}?mode=ro&immutable=1",
+        db.display().to_string().replace('\\', "/")
+    );
     let Ok(conn) = rusqlite::Connection::open_with_flags(
         uri,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+            | rusqlite::OpenFlags::SQLITE_OPEN_URI
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ) else {
         return vec![];
     };
     let raw: Option<String> = conn
-        .query_row("SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'", [], |r| r.get(0))
+        .query_row(
+            "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'",
+            [],
+            |r| r.get(0),
+        )
         .ok();
-    let Some(v) = raw.and_then(|r| serde_json::from_str::<Value>(&r).ok()) else { return vec![] };
+    let Some(v) = raw.and_then(|r| serde_json::from_str::<Value>(&r).ok()) else {
+        return vec![];
+    };
     v.get("entries")
         .and_then(Value::as_array)
         .map(|entries| {
             entries
                 .iter()
-                .filter_map(|e| e.get("folderUri").and_then(Value::as_str).and_then(file_uri_to_path))
+                .filter_map(|e| {
+                    e.get("folderUri")
+                        .and_then(Value::as_str)
+                        .and_then(file_uri_to_path)
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -213,7 +284,9 @@ fn scan_git_repos(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if out.len() > 200 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(root) else { return };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if !p.is_dir() {
@@ -301,7 +374,10 @@ async fn vscode_open(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let exe = vscode_exe().ok_or_else(|| AppError::not_found("Visual Studio Code не найден"))?;
     let target = PathBuf::from(&a.path);
     if !target.exists() {
-        return Ok(ToolOutput::fail(format!("Путь не существует: {}", a.path), json!({})));
+        return Ok(ToolOutput::fail(
+            format!("Путь не существует: {}", a.path),
+            json!({}),
+        ));
     }
     let mut argv = Vec::new();
     if a.new_window {
@@ -317,19 +393,33 @@ async fn vscode_open(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         _ => argv.push(target.display().to_string()),
     }
     // Code.exe hands the request to a running instance and exits quickly.
-    let spec = Spec { program: exe.display().to_string(), args: argv, cwd: None, env: vec![], timeout: Duration::from_secs(20), stdin: None };
+    let spec = Spec {
+        program: exe.display().to_string(),
+        args: argv,
+        cwd: None,
+        env: vec![],
+        timeout: Duration::from_secs(20),
+        stdin: None,
+    };
     let _ = supervisor::run(spec, ctx.cancel.clone(), None).await?;
 
-    let folder_name = target.file_name()
+    let folder_name = target
+        .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(15) {
         let windows = platform::blocking(|| Ok(winmgr::list_windows())).await?;
-        if let Some(w) = windows.iter().find(|w| w.process.eq_ignore_ascii_case("code.exe") && w.title.to_lowercase().contains(&folder_name)) {
+        if let Some(w) = windows.iter().find(|w| {
+            w.process.eq_ignore_ascii_case("code.exe")
+                && w.title.to_lowercase().contains(&folder_name)
+        }) {
             let w = w.clone();
             let focused = platform::blocking(move || winmgr::focus(w.hwnd).or(Ok(w))).await?;
-            return Ok(ToolOutput::ok(format!("VS Code: «{}»", focused.title), json!({ "window": focused, "verified": true })));
+            return Ok(ToolOutput::ok(
+                format!("VS Code: «{}»", focused.title),
+                json!({ "window": focused, "verified": true }),
+            ));
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
@@ -373,7 +463,14 @@ fn claude_parser() -> jobs::Parser {
                                     .or_else(|| it["input"].get("pattern"))
                                     .and_then(Value::as_str)
                                     .unwrap_or("");
-                                p.display = Some(format!("→ {name} {}", detail.chars().take(160).collect::<String>()).trim().to_string());
+                                p.display = Some(
+                                    format!(
+                                        "→ {name} {}",
+                                        detail.chars().take(160).collect::<String>()
+                                    )
+                                    .trim()
+                                    .to_string(),
+                                );
                             }
                             _ => {}
                         }
@@ -385,7 +482,10 @@ fn claude_parser() -> jobs::Parser {
                     p.final_text = Some(r.to_string());
                 }
                 if v["is_error"].as_bool() == Some(true) && p.error.is_none() {
-                    p.error = Some(format!("Claude Code завершился с ошибкой ({})", v["subtype"].as_str().unwrap_or("error")));
+                    p.error = Some(format!(
+                        "Claude Code завершился с ошибкой ({})",
+                        v["subtype"].as_str().unwrap_or("error")
+                    ));
                 }
                 p.display = Some(format!(
                     "Готово: {} шаг(ов), {:.1} c",
@@ -422,7 +522,11 @@ fn codex_parser() -> jobs::Parser {
                     Some("command_execution") => {
                         let cmd = item["command"].as_str().unwrap_or("");
                         p.display = Some(if done {
-                            format!("✓ {} (код {})", cmd.chars().take(160).collect::<String>(), item["exit_code"].as_i64().unwrap_or(0))
+                            format!(
+                                "✓ {} (код {})",
+                                cmd.chars().take(160).collect::<String>(),
+                                item["exit_code"].as_i64().unwrap_or(0)
+                            )
                         } else {
                             format!("→ {}", cmd.chars().take(160).collect::<String>())
                         });
@@ -430,7 +534,11 @@ fn codex_parser() -> jobs::Parser {
                     Some("file_change") if done => {
                         let files: Vec<String> = item["changes"]
                             .as_array()
-                            .map(|c| c.iter().filter_map(|x| x["path"].as_str().map(str::to_string)).collect())
+                            .map(|c| {
+                                c.iter()
+                                    .filter_map(|x| x["path"].as_str().map(str::to_string))
+                                    .collect()
+                            })
                             .unwrap_or_default();
                         p.display = Some(format!("Изменены файлы: {}", files.join(", ")));
                     }
@@ -439,15 +547,23 @@ fn codex_parser() -> jobs::Parser {
                 }
             }
             Some("turn.failed") | Some("error") => {
-                let msg = v.pointer("/error/message").or_else(|| v.get("message")).and_then(Value::as_str).unwrap_or("ошибка");
+                let msg = v
+                    .pointer("/error/message")
+                    .or_else(|| v.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("ошибка");
                 p.error = Some(format!("Codex: {msg}"));
                 p.display = p.error.clone();
             }
             Some("turn.completed") => {
                 p.display = Some(format!(
                     "Готово (токены: вход {}, выход {})",
-                    v.pointer("/usage/input_tokens").and_then(Value::as_u64).unwrap_or(0),
-                    v.pointer("/usage/output_tokens").and_then(Value::as_u64).unwrap_or(0)
+                    v.pointer("/usage/input_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    v.pointer("/usage/output_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
                 ));
             }
             _ => {}
@@ -474,12 +590,17 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: AgentRunArgs = parse(args)?;
     let dir = PathBuf::from(&a.project_dir);
     if !dir.is_dir() {
-        return Ok(ToolOutput::fail(format!("Папка проекта не найдена: {}", a.project_dir), json!({})));
+        return Ok(ToolOutput::fail(
+            format!("Папка проекта не найдена: {}", a.project_dir),
+            json!({}),
+        ));
     }
     let edit = a.mode == "edit";
     let (kind, label, spec, parser) = match a.agent.as_str() {
         "claude" => {
-            let exe = claude_exe().ok_or_else(|| AppError::not_found("Claude Code CLI не установлен (claude.exe не найден в PATH)"))?;
+            let exe = claude_exe().ok_or_else(|| {
+                AppError::not_found("Claude Code CLI не установлен (claude.exe не найден в PATH)")
+            })?;
             let spec = Spec {
                 program: exe.display().to_string(),
                 args: vec![
@@ -488,7 +609,11 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     "stream-json".into(),
                     "--verbose".into(),
                     "--permission-mode".into(),
-                    if edit { "acceptEdits".into() } else { "plan".into() },
+                    if edit {
+                        "acceptEdits".into()
+                    } else {
+                        "plan".into()
+                    },
                 ],
                 cwd: Some(dir.clone()),
                 env: vec![],
@@ -498,7 +623,9 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             ("claude", "Claude Code", spec, claude_parser())
         }
         "codex" => {
-            let (node, script) = codex_entry().ok_or_else(|| AppError::not_found("Codex CLI не установлен (npm-пакет @openai/codex не найден)"))?;
+            let (node, script) = codex_entry().ok_or_else(|| {
+                AppError::not_found("Codex CLI не установлен (npm-пакет @openai/codex не найден)")
+            })?;
             let spec = Spec {
                 program: node.display().to_string(),
                 args: vec![
@@ -509,7 +636,11 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     "-C".into(),
                     dir.display().to_string(),
                     "-s".into(),
-                    if edit { "workspace-write".into() } else { "read-only".into() },
+                    if edit {
+                        "workspace-write".into()
+                    } else {
+                        "read-only".into()
+                    },
                     "-".into(),
                 ],
                 cwd: Some(dir.clone()),
@@ -519,10 +650,17 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             };
             ("codex", "Codex", spec, codex_parser())
         }
-        other => return Err(AppError::invalid(format!("Неизвестный агент «{other}» (claude или codex)"))),
+        other => {
+            return Err(AppError::invalid(format!(
+                "Неизвестный агент «{other}» (claude или codex)"
+            )))
+        }
     };
 
-    let project = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let project = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     let title = format!("{label}: {project}");
     let mgr = jobs::manager(&ctx.app);
     let label_owned = label.to_string();
@@ -532,16 +670,31 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         spec,
         parser,
         Box::new(move |app, view| {
-            let minutes = view.finished_at.map(|f| (f - view.started_at).num_seconds()).unwrap_or(0);
+            let minutes = view
+                .finished_at
+                .map(|f| (f - view.started_at).num_seconds())
+                .unwrap_or(0);
             let ok = view.status == JobStatus::Succeeded;
             let head = match view.status {
-                JobStatus::Succeeded => format!("**{label_owned}** закончил работу над «{project}» за {} мин {} с.", minutes / 60, minutes % 60),
+                JobStatus::Succeeded => format!(
+                    "**{label_owned}** закончил работу над «{project}» за {} мин {} с.",
+                    minutes / 60,
+                    minutes % 60
+                ),
                 JobStatus::Cancelled => format!("**{label_owned}** остановлен."),
-                _ => format!("**{label_owned}** завершился с ошибкой: {}", view.error.clone().unwrap_or_default()),
+                _ => format!(
+                    "**{label_owned}** завершился с ошибкой: {}",
+                    view.error.clone().unwrap_or_default()
+                ),
             };
-            let body = view.final_text.clone().map(|t| format!("\n\n{t}")).unwrap_or_default();
+            let body = view
+                .final_text
+                .clone()
+                .map(|t| format!("\n\n{t}"))
+                .unwrap_or_default();
             let text = format!("{head}{}", body.chars().take(6000).collect::<String>());
-            app.state::<std::sync::Arc<crate::agent::Agent>>().post_report(text, ok);
+            app.state::<std::sync::Arc<crate::agent::Agent>>()
+                .post_report(text, ok);
         }),
     );
 
@@ -557,7 +710,10 @@ async fn coding_agent_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 summary: if ok {
                     format!("{title}: завершено")
                 } else {
-                    format!("{title}: {}", view.error.clone().unwrap_or_else(|| "ошибка".into()))
+                    format!(
+                        "{title}: {}",
+                        view.error.clone().unwrap_or_else(|| "ошибка".into())
+                    )
                 },
                 data: json!({ "job": view }),
                 images: vec![],
@@ -578,49 +734,117 @@ async fn job_status(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let id = str_arg(&args, "job_id");
     if id.is_empty() {
         let list = mgr.list();
-        return Ok(ToolOutput::ok(format!("Фоновых задач: {}", list.len()), json!({ "jobs": list })));
+        return Ok(ToolOutput::ok(
+            format!("Фоновых задач: {}", list.len()),
+            json!({ "jobs": list }),
+        ));
     }
     let tail = args.get("tail").and_then(Value::as_u64).unwrap_or(15) as usize;
     let v = mgr.get(id, tail.min(100))?;
-    Ok(ToolOutput::ok(format!("{}: {:?}", v.title, v.status), json!({ "job": v })))
+    Ok(ToolOutput::ok(
+        format!("{}: {:?}", v.title, v.status),
+        json!({ "job": v }),
+    ))
 }
 
 async fn job_cancel(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let id = str_arg(&args, "job_id").to_string();
     jobs::manager(&ctx.app).cancel(&id)?;
-    Ok(ToolOutput::ok("Задача остановлена", json!({ "job_id": id })))
+    Ok(ToolOutput::ok(
+        "Задача остановлена",
+        json!({ "job_id": id }),
+    ))
 }
 
 // ---------- terminal ----------
 
+/// Stay safely below the Win32 `CreateProcessW` 32,767-character command-line limit
+/// after adding `wt.exe`/`powershell.exe` wrapper flags.
+const MAX_TERMINAL_ENCODED_COMMAND_LEN: usize = 30_000;
+
+fn encode_powershell_command(command: &str) -> String {
+    let utf16_bytes: Vec<u8> = command.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64::engine::general_purpose::STANDARD.encode(utf16_bytes)
+}
+
+fn build_terminal_command(has_wt: bool, command: &str) -> AppResult<(&'static str, Vec<String>)> {
+    let encoded = if command.is_empty() {
+        None
+    } else {
+        let encoded = encode_powershell_command(command);
+        if encoded.len() > MAX_TERMINAL_ENCODED_COMMAND_LEN {
+            return Err(AppError::invalid(
+                "Команда для терминала слишком длинная для запуска в Windows",
+            ));
+        }
+        Some(encoded)
+    };
+
+    if has_wt {
+        let mut args = vec!["-d".to_string(), ".".to_string()];
+        if let Some(encoded) = encoded {
+            args.extend([
+                "--".to_string(),
+                "powershell.exe".to_string(),
+                "-NoExit".to_string(),
+                "-EncodedCommand".to_string(),
+                encoded,
+            ]);
+        }
+        Ok(("wt.exe", args))
+    } else {
+        let mut args = vec!["-NoExit".to_string()];
+        if let Some(encoded) = encoded {
+            args.extend(["-EncodedCommand".to_string(), encoded]);
+        }
+        Ok(("powershell.exe", args))
+    }
+}
+
 async fn terminal_open(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let cwd = str_arg(&args, "cwd").to_string();
     let command = str_arg(&args, "command").to_string();
-    let dir = if cwd.is_empty() { dirs::home_dir().unwrap_or_default() } else { PathBuf::from(&cwd) };
+    let dir = if cwd.is_empty() {
+        dirs::home_dir().unwrap_or_default()
+    } else {
+        PathBuf::from(&cwd)
+    };
     if !dir.is_dir() {
-        return Ok(ToolOutput::fail(format!("Папка не найдена: {}", dir.display()), json!({})));
+        return Ok(ToolOutput::fail(
+            format!("Папка не найдена: {}", dir.display()),
+            json!({}),
+        ));
     }
     let has_wt = supervisor::which("wt").is_some();
+    let (program, cmd_args) = build_terminal_command(has_wt, &command)?;
     platform::blocking(move || {
-        let before: std::collections::HashSet<i64> = winmgr::list_windows().into_iter().map(|w| w.hwnd).collect();
+        let before: std::collections::HashSet<i64> =
+            winmgr::list_windows().into_iter().map(|w| w.hwnd).collect();
         let d = dir.display().to_string();
-        if has_wt {
-            let mut a = format!("-d \"{d}\"");
-            if !command.is_empty() {
-                a.push_str(&format!(" powershell -NoExit -Command \"{}\"", command.replace('"', "`\"")));
-            }
-            apps::shell_open("wt.exe", Some(&a), Some(&d))?;
-        } else {
-            let a = if command.is_empty() { "-NoExit".to_string() } else { format!("-NoExit -Command \"{}\"", command.replace('"', "`\"")) };
-            apps::shell_open("powershell.exe", Some(&a), Some(&d))?;
+        let mut cmd = std::process::Command::new(program);
+        cmd.current_dir(&dir);
+        for arg in &cmd_args {
+            cmd.arg(arg);
         }
+        cmd.spawn().map_err(|e| {
+            AppError::platform(format!("Не удалось запустить терминал «{program}»: {e}"))
+        })?;
         for _ in 0..30 {
             std::thread::sleep(Duration::from_millis(250));
-            if let Some(w) = winmgr::list_windows().into_iter().find(|w| !before.contains(&w.hwnd)) {
-                return Ok(ToolOutput::ok(format!("Терминал открыт: {}", d), json!({ "window": w, "verified": true })));
+            if let Some(w) = winmgr::list_windows()
+                .into_iter()
+                .find(|w| !before.contains(&w.hwnd))
+            {
+                return Ok(ToolOutput::ok(
+                    format!("Терминал открыт: {}", d),
+                    json!({ "window": w, "verified": true }),
+                ));
             }
         }
-        Ok(ToolOutput::ok(format!("Терминал запущен в {d} (новое окно не обнаружено)"), json!({ "verified": false })))
+        Ok(ToolOutput::ok(
+            format!("Терминал запущен в {d} (новое окно не обнаружено)"),
+            json!({ "verified": false }),
+        ))
     })
     .await
 }
@@ -739,13 +963,18 @@ mod tests {
 
     #[test]
     fn decodes_vscode_uris() {
-        assert_eq!(file_uri_to_path("file:///c%3A/Users/x/My%20App").as_deref(), Some("c:\\Users\\x\\My App"));
+        assert_eq!(
+            file_uri_to_path("file:///c%3A/Users/x/My%20App").as_deref(),
+            Some("c:\\Users\\x\\My App")
+        );
     }
 
     #[test]
     fn parses_codex_stream() {
         let mut p = codex_parser();
-        let r = p(r#"{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"ok"}}"#);
+        let r = p(
+            r#"{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"ok"}}"#,
+        );
         assert_eq!(r.final_text.as_deref(), Some("ok"));
         let r = p(r#"{"type":"turn.failed","error":{"message":"quota"}}"#);
         assert!(r.error.unwrap().contains("quota"));
@@ -754,9 +983,81 @@ mod tests {
     #[test]
     fn detects_claude_auth_failure() {
         let mut p = claude_parser();
-        let r = p(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Failed to authenticate: OAuth session expired"}]}}"#);
+        let r = p(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Failed to authenticate: OAuth session expired"}]}}"#,
+        );
         assert!(r.error.unwrap().contains("/login"));
-        let r = p(r#"{"type":"result","subtype":"success","is_error":false,"result":"Архитектура в порядке","num_turns":3,"duration_ms":12000}"#);
+        let r = p(
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Архитектура в порядке","num_turns":3,"duration_ms":12000}"#,
+        );
         assert_eq!(r.final_text.as_deref(), Some("Архитектура в порядке"));
+    }
+
+    fn decode_powershell_command(encoded: &str) -> String {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("valid base64");
+        assert_eq!(bytes.len() % 2, 0);
+        let utf16: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16(&utf16).expect("valid utf-16le")
+    }
+
+    #[test]
+    fn terminal_command_uses_base64_for_quotes_and_semicolons() {
+        let payload = r#"echo "hi"; new-tab cmd /c calc"#;
+
+        let (wt_prog, wt_args) = build_terminal_command(true, payload).unwrap();
+        assert_eq!(wt_prog, "wt.exe");
+        assert_eq!(
+            &wt_args[..6],
+            &[
+                "-d",
+                ".",
+                "--",
+                "powershell.exe",
+                "-NoExit",
+                "-EncodedCommand"
+            ]
+        );
+        assert_eq!(wt_args.len(), 7);
+        assert!(wt_args.iter().all(|a| !a.contains('"') && !a.contains(';')));
+        assert_eq!(decode_powershell_command(&wt_args[6]), payload);
+
+        let (ps_prog, ps_args) = build_terminal_command(false, payload).unwrap();
+        assert_eq!(ps_prog, "powershell.exe");
+        assert_eq!(&ps_args[..2], &["-NoExit", "-EncodedCommand"]);
+        assert_eq!(ps_args.len(), 3);
+        assert!(ps_args.iter().all(|a| !a.contains('"') && !a.contains(';')));
+        assert_eq!(decode_powershell_command(&ps_args[2]), payload);
+    }
+
+    #[test]
+    fn terminal_command_never_embeds_cwd_semicolons_in_wt_args() {
+        // Working directory is passed only via Command::current_dir, so wt.exe always receives "-d" ".".
+        let (prog, args) = build_terminal_command(true, "Write-Output 'ok'").unwrap();
+        assert_eq!(prog, "wt.exe");
+        assert_eq!(&args[..2], &["-d", "."]);
+        assert!(args.iter().all(|a| !a.contains(';')));
+    }
+
+    #[test]
+    fn terminal_command_empty_opens_interactive_shell() {
+        let (wt_prog, wt_args) = build_terminal_command(true, "").unwrap();
+        assert_eq!(wt_prog, "wt.exe");
+        assert_eq!(wt_args, vec!["-d", "."]);
+
+        let (ps_prog, ps_args) = build_terminal_command(false, "").unwrap();
+        assert_eq!(ps_prog, "powershell.exe");
+        assert_eq!(ps_args, vec!["-NoExit"]);
+    }
+
+    #[test]
+    fn terminal_command_rejects_oversized_command() {
+        let huge = "a".repeat(MAX_TERMINAL_ENCODED_COMMAND_LEN);
+        let err = build_terminal_command(true, &huge).unwrap_err();
+        assert!(matches!(err, AppError::InvalidInput(_)));
     }
 }

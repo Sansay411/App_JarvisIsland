@@ -18,6 +18,45 @@ export interface MicMeter {
   error: string | null;
 }
 
+export interface MicMeterDisplay {
+  device: string;
+  error: string | null;
+  speech: boolean;
+  dbText: string;
+  floorText: string;
+  gainText: string;
+  ariaNow: number;
+}
+
+/** Discrete display snapshot for MicCheck; returns `prev` when nothing visible changed. */
+export function nextMeterDisplay(prev: MicMeterDisplay | null, m: MicMeter): MicMeterDisplay {
+  const dbText = formatDb(m.db);
+  const floorText = formatDb(m.floorDb);
+  const gainText = formatGain(m.gainDb);
+  const ariaNow = Math.round(m.db);
+  if (
+    prev &&
+    prev.device === m.device &&
+    prev.error === m.error &&
+    prev.speech === m.speech &&
+    prev.dbText === dbText &&
+    prev.floorText === floorText &&
+    prev.gainText === gainText &&
+    Object.is(prev.ariaNow, ariaNow)
+  ) {
+    return prev;
+  }
+  return {
+    device: m.device,
+    error: m.error,
+    speech: m.speech,
+    dbText,
+    floorText,
+    gainText,
+    ariaNow,
+  };
+}
+
 export interface MicTestResult {
   deviceName: string;
   noiseFloorDb: number;
