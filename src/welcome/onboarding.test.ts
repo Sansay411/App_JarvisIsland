@@ -2,15 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { Settings } from "../settings/SettingsApp";
 import {
   DEFAULT_SPEECH_DOWNLOAD_BYTES,
+  ONBOARDING_MAX_DISMISSALS,
   ONBOARDING_VERSION,
+  STEP_LABELS,
   answersFromSettings,
   applyOnboardingToSettings,
   areSpeechModelsReady,
   buildMemoryFacts,
   formatMegabytes,
   isWakeWordTipActive,
-  mapGoalsToMentorTracks,
   remainingSpeechDownloadBytes,
+  shouldAutoOpenOnboarding,
   welcomeDownloadErrorText,
   type OnboardingAnswers,
 } from "./onboarding";
@@ -29,10 +31,10 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
       outputDevice: "",
       duckMedia: true,
       cloudStt: true,
-    circleToAsk: true,
-    micGainMode: "auto",
-    micGainDb: 0,
-    noiseSuppression: "auto",
+      circleToAsk: true,
+      micGainMode: "auto",
+      micGainDb: 0,
+      noiseSuppression: "auto",
     },
     appearance: { skin: "amber" },
     persona: { userName: "", address: "ty", style: "witty", humor: 65 },
@@ -63,105 +65,106 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
   };
 }
 
-describe("buildMemoryFacts", () => {
-  const baseAnswers: OnboardingAnswers = {
-    userName: "Алексей",
-    address: "ty",
-    style: "warm",
-    occupation: "study",
-    occupationDetail: "Rust",
-    goals: ["coding", "focus"],
-    workStart: "10:00",
-    workEnd: "19:00",
-    wakeTime: "08:00",
-    sleepTime: "23:30",
-    inputDevice: "USB Mic",
-    wakeWord: true,
-  };
-
-  it("creates concise Russian facts for answered steps", () => {
-    const facts = buildMemoryFacts(baseAnswers, new Set());
-    expect(facts).toEqual([
-      "Пользователь — студент, изучает Rust",
-      "Цели и интересы пользователя: фокус и продуктивность, программирование",
-      "Обычный режим дня: подъём около 08:00, сон около 23:30",
-    ]);
-  });
-
-  it("handles verb-led study details and work/projects/other occupations", () => {
-    expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "study", occupationDetail: "изучает системное программирование." }, new Set([3, 4])),
-    ).toEqual(["Пользователь — студент, изучает системное программирование"]);
-
-    expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "work", occupationDetail: "дизайнер интерфейсов" }, new Set([3, 4])),
-    ).toEqual(["Пользователь работает: дизайнер интерфейсов"]);
-
-    expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "projects", occupationDetail: "" }, new Set([3, 4])),
-    ).toEqual(["Пользователь занимается своими проектами"]);
-
-    expect(
-      buildMemoryFacts({ ...baseAnswers, occupation: "other", occupationDetail: "" }, new Set([3, 4])),
-    ).toEqual([]);
-  });
-
-  it("saves nothing for skipped steps or empty rhythm fields", () => {
-    expect(buildMemoryFacts(baseAnswers, new Set([2, 3, 4]))).toEqual([]);
-    expect(buildMemoryFacts({ ...baseAnswers, wakeTime: "07:30", sleepTime: "" }, new Set([2, 3]))).toEqual([
-      "Обычно просыпается около 07:30",
-    ]);
-    expect(buildMemoryFacts({ ...baseAnswers, wakeTime: "", sleepTime: "00:15" }, new Set([2, 3]))).toEqual([
-      "Обычно ложится спать около 00:15",
-    ]);
-    expect(buildMemoryFacts({ ...baseAnswers, wakeTime: "bad", sleepTime: "" }, new Set([2, 3]))).toEqual([]);
+describe("onboarding flow structure", () => {
+  it("defines exactly three steps and stops auto-opening after one dismissal", () => {
+    expect(STEP_LABELS).toHaveLength(3);
+    expect(STEP_LABELS.map((s) => s.step)).toEqual([0, 1, 2]);
+    expect(ONBOARDING_MAX_DISMISSALS).toBe(1);
   });
 });
 
-describe("mapGoalsToMentorTracks", () => {
-  it("maps goals cleanly in canonical order without duplicates", () => {
-    expect(mapGoalsToMentorTracks(["planning", "coding", "focus"])).toEqual(["code", "mind", "projects"]);
-    expect(mapGoalsToMentorTracks(["health", "study"])).toEqual(["english", "mind", "body"]);
+describe("shouldAutoOpenOnboarding", () => {
+  it("opens for a brand-new user with no name or memories", () => {
+    expect(shouldAutoOpenOnboarding(makeSettings(), 0)).toBe(true);
   });
 
-  it("returns null when selected goals do not map to mentor tracks", () => {
-    expect(mapGoalsToMentorTracks(["music"])).toBeNull();
-    expect(mapGoalsToMentorTracks([])).toBeNull();
+  it("skips when already completed", () => {
+    const s = makeSettings({ onboarding: { done: true, version: 1, dismissedCount: 0 } });
+    expect(shouldAutoOpenOnboarding(s, 0)).toBe(false);
+  });
+
+  it("stops auto-opening after a single dismissal", () => {
+    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 0 } }), 0)).toBe(true);
+    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 1 } }), 0)).toBe(false);
+    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 3 } }), 0)).toBe(false);
+  });
+
+  it("treats existing persona name or memories as already onboarded", () => {
+    expect(shouldAutoOpenOnboarding(makeSettings({ persona: { userName: "Мария", address: "vy", style: "warm", humor: 65 } }), 0)).toBe(false);
+    expect(shouldAutoOpenOnboarding(makeSettings({ persona: { userName: "   ", address: "ty", style: "witty", humor: 65 } }), 0)).toBe(true);
+    expect(shouldAutoOpenOnboarding(makeSettings(), 2)).toBe(false);
+  });
+});
+describe("buildMemoryFacts", () => {
+  it("never emits unconfirmed schedule, occupation, or goal memory facts", () => {
+    const answers: OnboardingAnswers = {
+      userName: "Алексей",
+      address: "ty",
+      style: "warm",
+      inputDevice: "USB Mic",
+      wakeWord: true,
+    };
+    expect(buildMemoryFacts(answers, new Set(), new Set([0, 1]))).toEqual([]);
+    expect(buildMemoryFacts(answers, new Set([0]), new Set([1]))).toEqual([]);
   });
 });
 
 describe("applyOnboardingToSettings", () => {
-  it("writes only non-skipped sections and marks onboarding done", () => {
+  it("writes only visited, non-skipped sections and marks onboarding done", () => {
     const base = makeSettings();
     const answers: OnboardingAnswers = {
       ...answersFromSettings(base),
       userName: "  Анна ",
       address: "vy",
       style: "warm",
-      goals: ["coding", "health"],
-      workStart: "10:00",
-      workEnd: "19:30",
       inputDevice: "Shure MV7",
       wakeWord: true,
     };
 
-    const updated = applyOnboardingToSettings(base, answers, new Set([4]));
+    const updated = applyOnboardingToSettings(base, answers, new Set(), new Set([0, 1]));
     expect(updated.persona).toEqual({ userName: "Анна", address: "vy", style: "warm", humor: 65 });
-    expect(updated.mentor.tracks).toEqual(["code", "body"]);
-    // Step 4 was skipped, so work hours remain untouched.
-    expect(updated.planner.workStart).toBe("09:00");
-    expect(updated.planner.workEnd).toBe("18:00");
     expect(updated.voice.inputDevice).toBe("Shure MV7");
     expect(updated.voice.wakeWord).toBe(true);
+    expect(updated.mentor.tracks).toEqual(base.mentor.tracks);
+    expect(updated.planner.workStart).toBe("09:00");
+    expect(updated.planner.workEnd).toBe("18:00");
     expect(updated.onboarding).toEqual({ done: true, version: ONBOARDING_VERSION, dismissedCount: 0 });
   });
 
-  it("preserves mentor tracks when only non-mapped goals are chosen", () => {
+  it("writes zero persona fields when jumping directly to Step 2 without visiting Step 1", () => {
+    const base = makeSettings({
+      persona: { userName: "Исходное", address: "vy", style: "concise", humor: 65 },
+    });
+    const answers: OnboardingAnswers = {
+      userName: "Новое имя",
+      address: "ty",
+      style: "warm",
+      inputDevice: "Shure MV7",
+      wakeWord: true,
+    };
+
+    // Only step 1 (Mic Check) was visited; step 0 (Name & Tone) was never visited.
+    const updated = applyOnboardingToSettings(base, answers, new Set(), new Set([1]));
+    expect(updated.persona).toEqual(base.persona);
+    expect(updated.voice.inputDevice).toBe("Shure MV7");
+    expect(updated.voice.wakeWord).toBe(true);
+    expect(updated.onboarding.done).toBe(true);
+  });
+
+  it("does not overwrite sections that were visited and explicitly skipped", () => {
     const base = makeSettings();
-    const answers: OnboardingAnswers = { ...answersFromSettings(base), goals: ["music"] };
-    const updated = applyOnboardingToSettings(base, answers, new Set([1, 4, 5]));
-    expect(updated.mentor.tracks).toEqual(base.mentor.tracks);
-    expect(updated.persona.userName).toBe("");
+    const answers: OnboardingAnswers = {
+      userName: "Иван",
+      address: "vy",
+      style: "warm",
+      inputDevice: "USB Mic",
+      wakeWord: true,
+    };
+
+    const updated = applyOnboardingToSettings(base, answers, new Set([0, 1]), new Set([0, 1]));
+    expect(updated.persona).toEqual(base.persona);
+    expect(updated.voice.inputDevice).toBe("");
+    expect(updated.voice.wakeWord).toBe(false);
     expect(updated.onboarding.done).toBe(true);
   });
 
@@ -172,7 +175,7 @@ describe("applyOnboardingToSettings", () => {
       inputDevice: "Blue Yeti",
       wakeWord: true,
     };
-    const updated = applyOnboardingToSettings(base, answers, new Set(), { modelsReady: false });
+    const updated = applyOnboardingToSettings(base, answers, new Set(), new Set([0, 1]), { modelsReady: false });
     expect(updated.voice.inputDevice).toBe("Blue Yeti");
     expect(updated.voice.wakeWord).toBe(false);
   });
@@ -184,7 +187,7 @@ describe("applyOnboardingToSettings", () => {
       inputDevice: "Blue Yeti",
       wakeWord: true,
     };
-    const updated = applyOnboardingToSettings(base, answers, new Set(), { modelsReady: true });
+    const updated = applyOnboardingToSettings(base, answers, new Set(), new Set([0, 1]), { modelsReady: true });
     expect(updated.voice.inputDevice).toBe("Blue Yeti");
     expect(updated.voice.wakeWord).toBe(true);
   });

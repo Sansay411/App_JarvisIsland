@@ -1,6 +1,6 @@
-// First-run «Знакомство» flow: a calm, 6-step introduction so JARVIS knows
-// who it is talking to, what matters to them, their daily rhythm, and their
-// microphone from the very first minute. Every step is skippable.
+// First-run «Знакомство» flow: 3 fast-value steps — Name & Tone, Mic Check,
+// and First Try — so new users reach JARVIS voice and chat value within a minute.
+// Every step is skippable and unvisited steps never mutate settings or memory.
 
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, type MotionValue } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,7 +12,6 @@ import { Eyes, type EyeMood } from "../island/Eyes";
 import type { Emote } from "../store/emote";
 import { TitleBar } from "../settings/TitleBar";
 import type { Settings } from "../settings/SettingsApp";
-import { Icon } from "../ui/Icon";
 import {
   clampGain,
   meterFraction,
@@ -22,10 +21,10 @@ import {
   type MicTestPhase,
   type MicTestResult,
 } from "../settings/micLevels";
+import { Icon } from "../ui/Icon";
 import {
   DEFAULT_SPEECH_DOWNLOAD_BYTES,
-  GOAL_OPTIONS,
-  OCCUPATION_OPTIONS,
+  STEP_LABELS,
   STYLE_OPTIONS,
   answersFromSettings,
   applyOnboardingToSettings,
@@ -33,10 +32,8 @@ import {
   buildMemoryFacts,
   formatMegabytes,
   isWakeWordTipActive,
-  mapGoalsToMentorTracks,
   remainingSpeechDownloadBytes,
   welcomeDownloadErrorText,
-  type GoalId,
   type OnboardingAnswers,
   type OnboardingStep,
   type SpeechModelInfo,
@@ -56,6 +53,11 @@ interface ModelProgress {
   total: number;
   state: "downloading" | "done" | "cancelled" | "error";
   error: string | null;
+}
+
+interface BannerError {
+  message: string;
+  retry?: () => void;
 }
 
 const MIC_MONITOR_PING_MS = 2000;
@@ -106,22 +108,22 @@ const FALLBACK_SETTINGS: Settings = {
   onboarding: { done: false, version: 0, dismissedCount: 0 },
 };
 
+const EMPTY_DEVICES: AudioDevices = {
+  inputs: [],
+  outputs: [],
+  defaultInput: null,
+  defaultOutput: null,
+};
+
+/** Strictly for browser preview and QA mode (never shown in live Tauri). */
 const FALLBACK_DEVICES: AudioDevices = {
-  inputs: ["Микрофон (USB Audio)", "Гарнитура (Bluetooth Hands-Free)"],
+  inputs: ["Built-in Microphone", "AirPods Pro (Hands-Free)", "USB Condenser Mic"],
   outputs: ["Динамики (Realtek Audio)"],
-  defaultInput: "Микрофон (USB Audio)",
+  defaultInput: "Built-in Microphone",
   defaultOutput: "Динамики (Realtek Audio)",
 };
 
-const TRACK_LABELS: Record<string, string> = {
-  code: "код",
-  english: "английский",
-  mind: "логика",
-  body: "спорт",
-  projects: "проекты",
-};
-
-const TOTAL_STEPS = 6; // steps 0..5, then step 6 = «Готово»
+const TOTAL_STEPS = STEP_LABELS.length; // 3 steps: 0 (Name & Tone), 1 (Mic Check), 2 (First Try)
 
 function Keycaps({ value }: { value: string }) {
   const keys = value
@@ -155,7 +157,7 @@ function MicMeter({ level, active }: { level: MotionValue<number>; active: boole
         const lit = active && clamped >= threshold * 0.85;
         el.dataset.lit = lit ? "1" : "0";
         const weight = 0.35 + 0.65 * Math.sin(((i + 0.5) / n) * Math.PI);
-        const h = active ? Math.max(4, Math.round(4 + clamped * 20 * weight)) : 4;
+        const h = active ? Math.max(6, Math.round(6 + clamped * 20 * weight)) : 6;
         el.style.height = `${h}px`;
       }
     };
@@ -180,20 +182,24 @@ export interface WelcomeAppProps {
 }
 
 export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode = false, onQaSaved }: WelcomeAppProps = {}) {
+  const isLiveTauri = hasTauri() && !qaMode;
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [dir, setDir] = useState<1 | -1>(1);
   const [baseSettings, setBaseSettings] = useState<Settings>(FALLBACK_SETTINGS);
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => answersFromSettings(FALLBACK_SETTINGS));
   const [skipped, setSkipped] = useState<Set<number>>(() => new Set());
-  const [devices, setDevices] = useState<AudioDevices>(FALLBACK_DEVICES);
+  const [visited, setVisited] = useState<Set<number>>(() => new Set());
+  const [devices, setDevices] = useState<AudioDevices>(() => (isLiveTauri ? EMPTY_DEVICES : FALLBACK_DEVICES));
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [loadingDevices, setLoadingDevices] = useState(false);
   const [modelsReady, setModelsReady] = useState<boolean>(() => initialModelsReady ?? (qaMode || !hasTauri()));
   const [speechDownloadBytes, setSpeechDownloadBytes] = useState<number>(DEFAULT_SPEECH_DOWNLOAD_BYTES);
   const [modelProgress, setModelProgress] = useState<ModelProgress | null>(null);
   const [wakeWordAfterDownload, setWakeWordAfterDownload] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<BannerError | null>(null);
 
-  // Voice monitor & isolated MicLab test state on Step 5.
+  // Voice monitor & isolated MicLab test state on Step 2 (index 1).
   const [micMeterError, setMicMeterError] = useState<string | null>(null);
   const [micTestPhase, setMicTestPhase] = useState<MicTestPhase>("idle");
   const [micTestProgress, setMicTestProgress] = useState(0);
@@ -204,17 +210,6 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   const qaSimTimers = useRef<number[]>([]);
   const qaDownloadTimer = useRef<number | null>(null);
 
-  const micParams = useMemo(
-    () => ({
-      device: answers.inputDevice,
-      gainMode: baseSettings.voice.micGainMode ?? "auto",
-      gainDb: clampGain(baseSettings.voice.micGainDb ?? 0),
-      noise: baseSettings.voice.noiseSuppression ?? "auto",
-    }),
-    [answers.inputDevice, baseSettings.voice.micGainMode, baseSettings.voice.micGainDb, baseSettings.voice.noiseSuppression],
-  );
-  const micParamsRef = useRef(micParams);
-  micParamsRef.current = micParams;
   const micTestRunning = micTestPhase === "silence" || micTestPhase === "speech" || micTestPhase === "analyzing";
   const modelDownloading = modelProgress?.state === "downloading";
   const modelDownloadError = modelProgress?.state === "error" ? welcomeDownloadErrorText(modelProgress.error ?? "") : null;
@@ -229,6 +224,27 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   const [eyeEmoteSeq, setEyeEmoteSeq] = useState(1);
   const reactTimer = useRef<number | undefined>(undefined);
   const reduced = Boolean(useReducedMotion() || baseSettings.reduceMotion);
+
+  const micParams = useMemo(
+    () => ({
+      device: answers.inputDevice,
+      gainMode: baseSettings.voice.micGainMode,
+      gainDb: clampGain(baseSettings.voice.micGainDb),
+      noise: baseSettings.voice.noiseSuppression,
+    }),
+    [answers.inputDevice, baseSettings.voice.micGainDb, baseSettings.voice.micGainMode, baseSettings.voice.noiseSuppression],
+  );
+  const micParamsRef = useRef(micParams);
+  micParamsRef.current = micParams;
+
+  const markVisited = useCallback((s: OnboardingStep) => {
+    setVisited((prev) => {
+      if (prev.has(s)) return prev;
+      const next = new Set(prev);
+      next.add(s);
+      return next;
+    });
+  }, []);
 
   const pulseHappy = useCallback((kind?: Emote) => {
     window.clearTimeout(reactTimer.current);
@@ -246,7 +262,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   // Sync external initialStep changes in QA harness.
   useEffect(() => {
     setStep(initialStep);
-    if (initialStep === 6) {
+    if (initialStep === 2) {
       setEyeMood("happy");
       setEyeEmote("star");
       setEyeEmoteSeq((n) => n + 1);
@@ -284,7 +300,26 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       .catch(() => {});
   }, [qaMode]);
 
-  // Load real settings, audio devices, and STT model readiness in Tauri.
+  const loadAudioDevices = useCallback(async () => {
+    if (!hasTauri() || qaMode) {
+      setDevices(FALLBACK_DEVICES);
+      setAudioError(null);
+      return;
+    }
+    setLoadingDevices(true);
+    setAudioError(null);
+    try {
+      const d = await invoke<AudioDevices>("audio_devices");
+      setDevices(d ?? EMPTY_DEVICES);
+    } catch (e) {
+      setDevices(EMPTY_DEVICES);
+      setAudioError(errorMessage(e) || "Не удалось получить список микрофонов");
+    } finally {
+      setLoadingDevices(false);
+    }
+  }, [qaMode]);
+
+  // Load real settings, audio devices, and STT model readiness in live Tauri.
   useEffect(() => {
     if (!hasTauri() || qaMode) return;
     let active = true;
@@ -300,14 +335,12 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
         setAnswers(answersFromSettings(merged));
       })
       .catch(() => {});
-    void invoke<AudioDevices>("audio_devices")
-      .then((d) => active && d && setDevices(d))
-      .catch(() => {});
+    void loadAudioDevices();
     refreshModels();
     return () => {
       active = false;
     };
-  }, [qaMode, refreshModels]);
+  }, [loadAudioDevices, qaMode, refreshModels]);
 
   // Subscribe to native speech model download events.
   useEffect(() => {
@@ -333,11 +366,12 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   // Auto-enable wake word once an inline download triggered by the wake word switch finishes.
   useEffect(() => {
     if (modelsReady && wakeWordAfterDownload) {
+      markVisited(1);
       setAnswers((a) => ({ ...a, wakeWord: true }));
       setWakeWordAfterDownload(false);
       pulseHappy("heart");
     }
-  }, [modelsReady, pulseHappy, wakeWordAfterDownload]);
+  }, [markVisited, modelsReady, pulseHappy, wakeWordAfterDownload]);
 
   // Gaze tracks the pointer across the welcome window.
   useEffect(() => {
@@ -388,15 +422,15 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
     [],
   );
 
-  // Keep native MicLab monitor running while on Step 5, and release the mic when leaving or closing.
+  // Keep native MicLab monitor running while on Step 2 (index 1), and release the mic when leaving or closing.
   useEffect(() => {
-    if (step !== 5) {
+    if (step !== 1) {
       stopMicActivity();
       return;
     }
 
     if (!hasTauri() || qaMode) {
-      // Browser/QA preview: animate a live level meter immediately on Step 5.
+      // Browser/QA preview: animate a live level meter immediately on Step 2.
       let t = 0;
       const id = window.setInterval(() => {
         t += 0.05;
@@ -455,7 +489,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
     }
     setMicTestResult(null);
     setMicTestError(null);
-    if (step === 5 && hasTauri() && !qaMode && document.visibilityState === "visible") {
+    if (step === 1 && hasTauri() && !qaMode && document.visibilityState === "visible") {
       void invoke("voice_mic_monitor", { on: true, mic: micParams }).catch(() => {});
     }
   }, [step, micParams, qaMode]);
@@ -525,6 +559,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
 
   const startMicTest = useCallback(async () => {
     if (micTestRunning) return;
+    markVisited(1);
     const runId = ++testRunIdRef.current;
     setMicTestResult(null);
     setMicTestError(null);
@@ -589,14 +624,14 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       setMicTestError(errorMessage(e));
       setMicTestPhase("error");
     }
-  }, [answers.inputDevice, devices.defaultInput, micParams, micTestRunning, modelsReady, pulseHappy, qaMode]);
+  }, [answers.inputDevice, devices.defaultInput, markVisited, micParams, micTestRunning, modelsReady, pulseHappy, qaMode]);
 
   const goTo = useCallback(
     (next: OnboardingStep, direction?: 1 | -1) => {
       setError(null);
       setDir(direction ?? (next >= step ? 1 : -1));
       setStep(next);
-      if (next === 6) {
+      if (next === 2) {
         setEyeMood("happy");
         setEyeEmote("star");
         setEyeEmoteSeq((n) => n + 1);
@@ -606,13 +641,13 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   );
 
   const commitAll = useCallback(
-    async (skippedFinal: Set<number>) => {
+    async (skippedFinal: Set<number>, visitedFinal: Set<number>) => {
       stopMicActivity();
       setSaving(true);
       setError(null);
       try {
-        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal, { modelsReady });
-        const facts = buildMemoryFacts(answers, skippedFinal);
+        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal, visitedFinal, { modelsReady });
+        const facts = buildMemoryFacts(answers, skippedFinal, visitedFinal);
         if (hasTauri() && !qaMode) {
           await invoke("settings_save", { settings: updatedSettings });
           for (const text of facts) {
@@ -621,9 +656,12 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
         }
         setBaseSettings(updatedSettings);
         onQaSaved?.({ settings: updatedSettings, facts });
-        goTo(6, 1);
+        goTo(2, 1);
       } catch (e) {
-        setError(`Не удалось сохранить настройки: ${errorMessage(e)}`);
+        setError({
+          message: `Не удалось сохранить настройки: ${errorMessage(e)}`,
+          retry: () => void commitAll(skippedFinal, visitedFinal),
+        });
       } finally {
         setSaving(false);
       }
@@ -637,12 +675,16 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
     nextSkipped.delete(step);
     setSkipped(nextSkipped);
 
-    if (step < 5) {
-      goTo((step + 1) as OnboardingStep, 1);
-    } else if (step === 5) {
-      void commitAll(nextSkipped);
+    const nextVisited = new Set(visited);
+    nextVisited.add(step);
+    setVisited(nextVisited);
+
+    if (step === 0) {
+      goTo(1, 1);
+    } else if (step === 1) {
+      void commitAll(nextSkipped, nextVisited);
     }
-  }, [commitAll, goTo, saving, skipped, step]);
+  }, [commitAll, goTo, saving, skipped, step, visited]);
 
   const handleSkip = useCallback(() => {
     if (saving) return;
@@ -650,29 +692,45 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
     nextSkipped.add(step);
     setSkipped(nextSkipped);
 
-    if (step < 5) {
-      goTo((step + 1) as OnboardingStep, 1);
-    } else if (step === 5) {
-      void commitAll(nextSkipped);
+    if (step === 0) {
+      goTo(1, 1);
+    } else if (step === 1) {
+      void commitAll(nextSkipped, visited);
     }
-  }, [commitAll, goTo, saving, skipped, step]);
+  }, [commitAll, goTo, saving, skipped, step, visited]);
 
   const handleBack = useCallback(() => {
-    if (saving || step <= 0 || step >= 6) return;
+    if (saving || step <= 0 || step >= 2) return;
     goTo((step - 1) as OnboardingStep, -1);
   }, [goTo, saving, step]);
 
-  const handleLater = useCallback(() => {
+  const handleLater = useCallback(async () => {
     stopMicActivity();
+    setError(null);
     if (hasTauri() && !qaMode) {
-      void invoke("welcome_dismiss").catch(() => {});
+      try {
+        await invoke("welcome_dismiss");
+      } catch (e) {
+        setError({
+          message: `Не удалось закрыть окно: ${errorMessage(e)}`,
+          retry: () => void handleLater(),
+        });
+      }
     }
   }, [qaMode, stopMicActivity]);
 
-  const handleFinish = useCallback(() => {
+  const handleFinish = useCallback(async () => {
     stopMicActivity();
+    setError(null);
     if (hasTauri() && !qaMode) {
-      void invoke("welcome_complete").catch(() => {});
+      try {
+        await invoke("welcome_complete");
+      } catch (e) {
+        setError({
+          message: `Не удалось завершить знакомство: ${errorMessage(e)}`,
+          retry: () => void handleFinish(),
+        });
+      }
     }
   }, [qaMode, stopMicActivity]);
 
@@ -683,9 +741,9 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === "Enter" && tag !== "BUTTON" && tag !== "SELECT" && tag !== "TEXTAREA") {
         e.preventDefault();
-        if (step === 6) handleFinish();
+        if (step === 2) void handleFinish();
         else handleNext();
-      } else if (e.altKey && e.key === "ArrowLeft" && step > 0 && step < 6) {
+      } else if (e.altKey && e.key === "ArrowLeft" && step > 0 && step < 2) {
         e.preventDefault();
         handleBack();
       }
@@ -696,19 +754,8 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
 
   const vy = answers.address === "vy";
   const trimmedName = answers.userName.trim();
-  const mappedTracks = useMemo(() => mapGoalsToMentorTracks(answers.goals), [answers.goals]);
-  const activeOccupation = OCCUPATION_OPTIONS.find((o) => o.id === answers.occupation);
 
-  const toggleGoal = (id: GoalId) => {
-    setAnswers((a) => {
-      const has = a.goals.includes(id);
-      const goals = has ? a.goals.filter((g) => g !== id) : [...a.goals, id];
-      if (!has) pulseHappy();
-      return { ...a, goals };
-    });
-  };
-
-  const effectiveMood: EyeMood = step === 5 && micTestRunning ? "listening" : eyeMood;
+  const effectiveMood: EyeMood = step === 1 && micTestRunning ? "listening" : eyeMood;
   const stillEyes = effectiveMood === "listening" || effectiveMood === "speaking" || reduced;
   const wakeWordTipActive = isWakeWordTipActive(answers.wakeWord, modelsReady);
   const wakeWordChecked = modelsReady && answers.wakeWord;
@@ -722,13 +769,13 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
 
   return (
     <div className="welcome" data-motion={reduced ? "reduce" : undefined}>
-      <TitleBar allowMaximize={false} onClose={step === 6 ? handleFinish : handleLater} />
+      <TitleBar allowMaximize={false} onClose={step === 2 ? () => void handleFinish() : () => void handleLater()} />
 
       <header className="w-head" data-tauri-drag-region>
         <div className="w-notch" ref={notchRef}>
           <Eyes
             mood={effectiveMood}
-            level={step === 5 ? micLevel : undefined}
+            level={step === 1 ? micLevel : undefined}
             lookX={stillEyes ? undefined : lookX}
             lookY={stillEyes ? 0 : lookY}
             scale={1.72}
@@ -738,24 +785,39 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
           />
         </div>
 
-        {step < TOTAL_STEPS && (
+        <div className="w-progress">
           <nav className="w-dots" aria-label="Шаги знакомства">
-            {Array.from({ length: TOTAL_STEPS }, (_, idx) => {
+            {STEP_LABELS.map((item, idx) => {
               const active = step === idx;
               const passed = idx < step;
               return (
                 <button
-                  key={idx}
+                  key={item.step}
                   type="button"
                   className={`w-dot${active ? " is-active" : passed ? " is-done" : ""}`}
-                  aria-label={`Шаг ${idx + 1} из ${TOTAL_STEPS}`}
+                  aria-label={`Шаг ${idx + 1} из ${TOTAL_STEPS}: ${item.label}`}
                   aria-current={active ? "step" : undefined}
-                  onClick={() => goTo(idx as OnboardingStep)}
+                  onClick={() => goTo(item.step)}
                 />
               );
             })}
           </nav>
-        )}
+          <div className="w-step-labels" aria-hidden="true">
+            {STEP_LABELS.map((item, idx) => {
+              const active = step === idx;
+              const passed = idx < step;
+              return (
+                <span
+                  key={item.step}
+                  className={`w-step-label${active ? " is-active" : passed ? " is-done" : ""}`}
+                  onClick={() => goTo(item.step)}
+                >
+                  {item.label}
+                </span>
+              );
+            })}
+          </div>
+        </div>
       </header>
 
       <main className="w-stage">
@@ -771,33 +833,14 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
             className={`w-step w-step-${step}`}
           >
             {step === 0 && (
-              <div className="w-hero">
-                <h1>Привет, я Джарвис</h1>
-                <p className="w-lead">
-                  Живу в острове наверху экрана и помогаю с делами, планами и голосом. Давай познакомимся за минуту, чтобы я сразу говорил как надо.
-                </p>
-                <div className="w-pillars" aria-hidden="true">
-                  <div className="w-pillar">
-                    <Icon name="chat" size={16} />
-                    <span>Имя и тон</span>
-                  </div>
-                  <div className="w-pillar">
-                    <Icon name="target" size={16} />
-                    <span>Цели и ритм</span>
-                  </div>
-                  <div className="w-pillar">
-                    <Icon name="mic" size={16} />
-                    <span>Голос</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {step === 1 && (
               <div className="w-form">
-                <div className="w-title-block">
+                <div className="w-title-block is-center">
                   <h1>{vy ? "Как к вам обращаться?" : "Как к тебе обращаться?"}</h1>
-                  <p className="w-sub">Буду иногда называть по имени — без навязчивости.</p>
+                  <p className="w-sub">
+                    {vy
+                      ? "Выберите имя и тон — так я сразу заговорю как нужно."
+                      : "Выбери имя и тон — так я сразу заговорю как нужно."}
+                  </p>
                 </div>
 
                 <div className="w-field-row">
@@ -811,7 +854,10 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     placeholder="Например, Алексей"
                     autoFocus={!qaMode}
                     spellCheck={false}
-                    onChange={(e) => setAnswers((a) => ({ ...a, userName: e.target.value }))}
+                    onChange={(e) => {
+                      markVisited(0);
+                      setAnswers((a) => ({ ...a, userName: e.target.value }));
+                    }}
                     onBlur={() => {
                       if (answers.userName.trim()) pulseHappy("wink");
                     }}
@@ -834,6 +880,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                         aria-checked={answers.address === opt.id}
                         className={`w-seg-btn${answers.address === opt.id ? " is-on" : ""}`}
                         onClick={() => {
+                          markVisited(0);
                           setAnswers((a) => ({ ...a, address: opt.id }));
                           pulseHappy();
                         }}
@@ -857,6 +904,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                           aria-checked={on}
                           className={`w-style-card${on ? " is-on" : ""}`}
                           onClick={() => {
+                            markVisited(0);
                             setAnswers((a) => ({ ...a, style: opt.id }));
                             pulseHappy(opt.id === "witty" ? "wink" : undefined);
                           }}
@@ -871,152 +919,15 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
               </div>
             )}
 
-            {step === 2 && (
+            {step === 1 && (
               <div className="w-form">
-                <div className="w-title-block">
-                  <h1>{vy ? "Чем вы занимаетесь?" : "Чем ты занимаешься?"}</h1>
-                  <p className="w-sub">Запомню в разделе «Память», чтобы лучше понимать контекст задач.</p>
-                </div>
-
-                <div className="w-chips" role="radiogroup" aria-label="Занятие">
-                  {OCCUPATION_OPTIONS.map((opt) => {
-                    const on = answers.occupation === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        className={`w-chip${on ? " is-on" : ""}`}
-                        onClick={() => {
-                          setAnswers((a) => ({ ...a, occupation: a.occupation === opt.id ? null : opt.id }));
-                          if (!on) pulseHappy("determined");
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="w-field-col">
-                  <label className="w-label" htmlFor="w-occupation-detail">
-                    Коротко о главном <span className="w-opt">(необязательно)</span>
-                  </label>
-                  <input
-                    id="w-occupation-detail"
-                    className="w-input"
-                    value={answers.occupationDetail}
-                    placeholder={activeOccupation?.placeholder ?? "Например: разработка на Rust, дизайн, учёба…"}
-                    onChange={(e) => setAnswers((a) => ({ ...a, occupationDetail: e.target.value }))}
-                  />
-                </div>
-              </div>
-            )}
-
-            {step === 3 && (
-              <div className="w-form">
-                <div className="w-title-block">
-                  <h1>Что сейчас важнее всего?</h1>
-                  <p className="w-sub">Можно выбрать несколько — подстрою советы и треки наставника.</p>
-                </div>
-
-                <div className="w-chips w-chips-multi" role="group" aria-label="Цели и интересы">
-                  {GOAL_OPTIONS.map((g) => {
-                    const on = answers.goals.includes(g.id);
-                    return (
-                      <button
-                        key={g.id}
-                        type="button"
-                        aria-pressed={on}
-                        className={`w-chip${on ? " is-on" : ""}`}
-                        onClick={() => toggleGoal(g.id)}
-                      >
-                        {on && <Icon name="check" size={13} className="w-chip-check" />}
-                        <span>{g.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {mappedTracks && (
-                  <p className="w-meta">
-                    Треки наставника: {mappedTracks.map((t) => TRACK_LABELS[t] ?? t).join(", ")}.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {step === 4 && (
-              <div className="w-form">
-                <div className="w-title-block">
-                  <h1>{vy ? "Ваш ритм дня" : "Твой ритм дня"}</h1>
-                  <p className="w-sub">Поможет планировать глубокую работу и не отвлекать не вовремя.</p>
-                </div>
-
-                <div className="w-rhythm-card">
-                  <div className="w-rhythm-row">
-                    <div>
-                      <div className="w-rhythm-title">Рабочие или учебные часы</div>
-                      <div className="w-rhythm-hint">Сохранится в настройках планировщика</div>
-                    </div>
-                    <div className="w-time-pair">
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Начало рабочего дня"
-                        value={answers.workStart}
-                        onChange={(e) => {
-                          setAnswers((a) => ({ ...a, workStart: e.target.value }));
-                          pulseHappy();
-                        }}
-                      />
-                      <span className="w-dash">—</span>
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Конец рабочего дня"
-                        value={answers.workEnd}
-                        onChange={(e) => {
-                          setAnswers((a) => ({ ...a, workEnd: e.target.value }));
-                          pulseHappy();
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="w-rhythm-row">
-                    <div>
-                      <div className="w-rhythm-title">Обычный подъём и сон</div>
-                      <div className="w-rhythm-hint">Запомню в «Памяти» для режима дня</div>
-                    </div>
-                    <div className="w-time-pair">
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Время подъёма"
-                        value={answers.wakeTime}
-                        onChange={(e) => setAnswers((a) => ({ ...a, wakeTime: e.target.value }))}
-                      />
-                      <span className="w-dash">—</span>
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Время сна"
-                        value={answers.sleepTime}
-                        onChange={(e) => setAnswers((a) => ({ ...a, sleepTime: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {step === 5 && (
-              <div className="w-form">
-                <div className="w-title-block">
+                <div className="w-title-block is-center">
                   <h1>Проверим голос</h1>
-                  <p className="w-sub">Можно выбрать микрофон и сразу убедиться, что Джарвис хорошо слышит.</p>
+                  <p className="w-sub">
+                    {vy
+                      ? "Выберите микрофон и проверьте, что Джарвис вас слышит."
+                      : "Выбери микрофон и проверь, что Джарвис тебя слышит."}
+                  </p>
                 </div>
 
                 <div className="w-field-row">
@@ -1027,7 +938,11 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     id="w-mic"
                     className="w-select"
                     value={answers.inputDevice}
-                    onChange={(e) => setAnswers((a) => ({ ...a, inputDevice: e.target.value }))}
+                    disabled={loadingDevices}
+                    onChange={(e) => {
+                      markVisited(1);
+                      setAnswers((a) => ({ ...a, inputDevice: e.target.value }));
+                    }}
                   >
                     <option value="">По умолчанию{devices.defaultInput ? ` (${devices.defaultInput})` : ""}</option>
                     {devices.inputs.map((d) => (
@@ -1038,6 +953,20 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                   </select>
                 </div>
 
+                {audioError && (
+                  <div className="w-inline-error" role="alert">
+                    <span>Не удалось загрузить микрофоны: {audioError}</span>
+                    <button
+                      type="button"
+                      className="w-error-retry"
+                      disabled={loadingDevices}
+                      onClick={() => void loadAudioDevices()}
+                    >
+                      {loadingDevices ? "Обновляю…" : "Повторить"}
+                    </button>
+                  </div>
+                )}
+
                 <div className="w-voice-box">
                   <div className="w-voice-top">
                     <div className="w-voice-copy">
@@ -1045,10 +974,13 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                         {micTestRunning
                           ? phasePrompt(micTestPhase)
                           : modelsReady
-                            ? "Скажите: «Джарвис, какая сегодня погода?»"
+                            ? vy
+                              ? "Скажите: «Джарвис, какая сегодня погода?»"
+                              : "Скажи: «Джарвис, какая сегодня погода?»"
                             : "Уровень выбранного микрофона"}
                       </div>
-                      <div className="w-voice-state">
+                      <div className={`w-voice-state${micTestRunning ? " is-listening" : ""}`}>
+                        {micTestRunning && <span className="w-voice-dot" aria-hidden="true" />}
                         {micMeterError ? (
                           <span className="w-voice-err">{micMeterError}</span>
                         ) : micTestRunning ? (
@@ -1058,7 +990,9 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                         ) : micTestResult ? (
                           micTestResult.advice
                         ) : modelsReady ? (
-                          "Нажмите «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                          vy
+                            ? "Нажмите «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                            : "Нажми «Проверить», чтобы убедиться, что Джарвис чисто слышит"
                         ) : (
                           "Говорите в микрофон — уровень видно сразу, проверка речи откроется после загрузки модели"
                         )}
@@ -1093,6 +1027,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                       </span>
                     </div>
                   )}
+                  <p className="w-voice-note">Проверка работает локально и не меняет настройки до сохранения</p>
                 </div>
 
                 {!modelsReady && (
@@ -1155,6 +1090,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     aria-label="Откликаться на имя"
                     className={`w-switch${wakeWordChecked ? " is-on" : ""}${!modelsReady && wakeWordAfterDownload ? " is-pending" : ""}`}
                     onClick={() => {
+                      markVisited(1);
                       if (modelsReady) {
                         setAnswers((a) => ({ ...a, wakeWord: !a.wakeWord }));
                         pulseHappy();
@@ -1172,12 +1108,14 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
               </div>
             )}
 
-            {step === 6 && (
+            {step === 2 && (
               <div className="w-done">
                 <div className="w-title-block is-center">
                   <h1>{trimmedName ? `Готово, ${trimmedName}!` : "Всё готово!"}</h1>
                   <p className="w-sub">
-                    {vy ? "Я запомнил ваши предпочтения. Три короткие подсказки на старт:" : "Я всё запомнил. Три короткие подсказки на старт:"}
+                    {vy
+                      ? "Я запомнил ваши настройки. Попробуйте первую команду:"
+                      : "Я запомнил твои настройки. Попробуй первую команду:"}
                   </p>
                 </div>
 
@@ -1188,7 +1126,11 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     </span>
                     <div className="w-tip-body">
                       <strong>Быстрый чат</strong>
-                      <span>Открыть или свернуть окно разговора с любого экрана</span>
+                      <span>
+                        {vy
+                          ? "Откройте или сверните окно разговора с любого экрана"
+                          : "Открой или сверни окно разговора с любого экрана"}
+                      </span>
                     </div>
                     <Keycaps value={baseSettings.shortcuts.workspace} />
                   </li>
@@ -1200,8 +1142,12 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                       <strong>{wakeWordTipActive ? "Голосом: «Джарвис, …»" : "Голосовой режим"}</strong>
                       <span>
                         {wakeWordTipActive
-                          ? "Зовите по имени или включайте клавишей"
-                          : "Включайте голосовой режим клавишей или кнопкой на острове"}
+                          ? vy
+                            ? "Зовите по имени или включайте клавишей"
+                            : "Зови по имени или включай клавишей"
+                          : vy
+                            ? "Включайте голосовой режим клавишей или кнопкой на острове"
+                            : "Включай голосовой режим клавишей или кнопкой на острове"}
                       </span>
                     </div>
                     <Keycaps value={baseSettings.shortcuts.voice} />
@@ -1224,21 +1170,31 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
 
       {error && (
         <div className="w-error" role="alert">
-          {error}
+          <span>{error.message}</span>
+          {error.retry && (
+            <button type="button" className="w-error-retry" onClick={error.retry}>
+              Повторить
+            </button>
+          )}
         </div>
       )}
 
       <footer className="w-foot">
         {step === 0 ? (
           <>
-            <button type="button" className="w-btn w-btn-ghost" onClick={handleLater}>
+            <button type="button" className="w-btn w-btn-ghost" disabled={saving} onClick={() => void handleLater()}>
               Позже
             </button>
-            <button type="button" className="w-btn w-btn-primary" onClick={handleNext}>
-              Познакомиться
-            </button>
+            <div className="w-foot-right">
+              <button type="button" className="w-btn w-btn-ghost" disabled={saving} onClick={handleSkip}>
+                Пропустить
+              </button>
+              <button type="button" className="w-btn w-btn-primary" disabled={saving} onClick={handleNext}>
+                Дальше
+              </button>
+            </div>
           </>
-        ) : step < 6 ? (
+        ) : step === 1 ? (
           <>
             <button type="button" className="w-btn w-btn-ghost" disabled={saving} onClick={handleBack}>
               Назад
@@ -1248,13 +1204,13 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                 Пропустить
               </button>
               <button type="button" className="w-btn w-btn-primary" disabled={saving} onClick={handleNext}>
-                {saving ? "Сохраняю…" : step === 5 ? "Сохранить" : "Дальше"}
+                {saving ? "Сохраняю…" : "Сохранить"}
               </button>
             </div>
           </>
         ) : (
           <div className="w-foot-center">
-            <button type="button" className="w-btn w-btn-primary w-btn-wide" onClick={handleFinish}>
+            <button type="button" className="w-btn w-btn-primary w-btn-wide" onClick={() => void handleFinish()}>
               Готово
             </button>
           </div>
