@@ -703,7 +703,9 @@ function AzureVoice({
         Дополнительное подключение через личный ключ Azure Speech (тариф Free F0 — 500 000 символов в месяц). Не требуется для работы встроенных голосов Edge Neural HD.
       </p>
       <Row label="Регион" hint="Как в Azure, латиницей: westeurope, eastus, swedencentral…">
-        <input className="mono" value={region} spellCheck={false} onChange={(e) => setRegion(e.target.value.trim().toLowerCase())} />
+        {({ id, hintId }) => (
+          <input id={id} aria-describedby={hintId} className="mono" value={region} spellCheck={false} onChange={(e) => setRegion(e.target.value.trim().toLowerCase())} />
+        )}
       </Row>
       <KeyField
         kind="azure"
@@ -761,24 +763,24 @@ function KeyField({
     <Row
       label="API-ключ"
       hint={`Хранится в ${platformCopy.keyStoreLocation}, не в файлах приложения.${kind === "llm" ? " Отправляется только на адрес, для которого сохранён." : kind === "gemini" ? " Один ключ для модели и голосов Gemini, уходит только в Google (aistudio.google.com/apikey)." : ""}`}
+      group={!editing}
     >
-      {editing ? (
-        <div className="inline">
-          <input
-            type="password"
-            value={value}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Вставьте ключ"
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && value.trim() && void save()}
-          />
-          <button className="btn btn-primary" disabled={!value.trim()} onClick={() => void save()}>
-            Сохранить
-          </button>
-          {has && (
-            <button className="btn" onClick={() => setEditing(false)}>
-              Отмена
+      {({ id, hintId }) =>
+        editing ? (
+          <div className="inline">
+            <input
+              id={id}
+              aria-describedby={hintId}
+              type="password"
+              value={value}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Вставьте ключ"
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && value.trim() && void save()}
+            />
+            <button className="btn btn-primary" disabled={!value.trim()} onClick={() => void save()}>
+              Сохранить
             </button>
           )}
         </div>
@@ -1085,18 +1087,24 @@ function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string
             {editing.id ? `Редактирование сценария «${editing.title}»` : "Новый сценарий автопилота"}
           </div>
           <Row label="Название">
-            <input
-              value={editing.title}
-              placeholder="Например, Глубокая работа"
-              onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-            />
+            {({ id }) => (
+              <input
+                id={id}
+                value={editing.title}
+                placeholder="Например, Глубокая работа"
+                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+              />
+            )}
           </Row>
           <Row label="Краткое описание">
-            <input
-              value={editing.subtitle}
-              placeholder="Фокус 45 мин · чистый стол · код + браузер"
-              onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
-            />
+            {({ id }) => (
+              <input
+                id={id}
+                value={editing.subtitle}
+                placeholder="Фокус 45 мин · чистый стол · код + браузер"
+                onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
+              />
+            )}
           </Row>
           <Row label="Значок">
             <Segmented
@@ -1113,12 +1121,16 @@ function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string
             />
           </Row>
           <Row label="Инструкция для агента" hint="Какие инструменты вызвать и какой результат получить.">
-            <textarea
-              rows={3}
-              value={editing.prompt}
-              placeholder="Сверни лишние окна и включи фокус на 45 минут…"
-              onChange={(e) => setEditing({ ...editing, prompt: e.target.value })}
-            />
+            {({ id, hintId }) => (
+              <textarea
+                id={id}
+                aria-describedby={hintId}
+                rows={3}
+                value={editing.prompt}
+                placeholder="Сверни лишние окна и включи фокус на 45 минут…"
+                onChange={(e) => setEditing({ ...editing, prompt: e.target.value })}
+              />
+            )}
           </Row>
           <Row label="Выполнять в режиме Автопилота" hint="Разрешить умеренные действия с окнами и таймером без лишних вопросов.">
             <Switch

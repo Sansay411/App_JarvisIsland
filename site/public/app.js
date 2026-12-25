@@ -164,6 +164,7 @@ const EN = {
   "foot.changelog": "What’s new",
   "wait.title": "Pro opens soon",
   "wait.lead": "Leave your e-mail and we’ll write once, when Pro can be bought.",
+  "wait.emailLabel": "E-mail address",
   "wait.cta": "Tell me",
 };
 

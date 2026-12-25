@@ -102,6 +102,7 @@ function FallbackRows({
                 ? "Если основная модель упёрлась в лимит, ключ не подошёл или провайдер недоступен, шаг продолжит запасная."
                 : undefined
             }
+            group
           >
             <div className="inline">
               <select
@@ -250,6 +251,8 @@ function modelFilter(models: ModelOption[], query: string, showAll: boolean): Mo
 }
 
 function ModelCombobox({
+  id,
+  ariaDescribedBy,
   value,
   placeholder,
   models,
@@ -257,6 +260,8 @@ function ModelCombobox({
   onChange,
   onRefresh,
 }: {
+  id?: string;
+  ariaDescribedBy?: string;
   value: string;
   placeholder: string;
   models: ModelOption[];

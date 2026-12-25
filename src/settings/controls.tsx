@@ -5,14 +5,32 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RadioGroup, RadioItem } from "../ui/RadioGroup";
 import type { SaveMode } from "./autoSave";
 
-export function Row({ label, hint, children, wide }: { label: ReactNode; hint?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <div className={`row${wide ? " is-wide" : ""}`}>
       <div className="row-text">
-        <div className="row-label">{label}</div>
-        {hint && <div className="row-hint">{hint}</div>}
+        {isSingleControl ? (
+          <label className="row-label" id={labelId} htmlFor={controlId}>
+            {label}
+          </label>
+        ) : (
+          <div className="row-label" id={labelId}>
+            {label}
+          </div>
+        )}
+        {hint && (
+          <div className="row-hint" id={hintId}>
+            {hint}
+          </div>
+        )}
       </div>
-      <div className="row-control">{children}</div>
+      <div
+        className="row-control"
+        role={!isSingleControl && hasControl ? "group" : undefined}
+        aria-labelledby={!isSingleControl && hasControl ? labelId : undefined}
+        aria-describedby={!isSingleControl && hasControl ? hintId : undefined}
+      >
+        {content}
+      </div>
     </div>
   );
 }
@@ -30,6 +48,9 @@ function parseListText(raw: string, separator: "\n" | ","): string[] {
 
 /** Multi-item textarea that preserves trailing spaces, commas and newlines while typing. */
 export function ListTextarea({
+  id,
+  ariaLabel,
+  ariaDescribedBy,
   values,
   separator,
   rows = 3,
@@ -38,6 +59,9 @@ export function ListTextarea({
   spellCheck = false,
   onChange,
 }: {
+  id?: string;
+  ariaLabel?: string;
+  ariaDescribedBy?: string;
   values: string[];
   separator: "\n" | ",";
   rows?: number;
@@ -58,6 +82,9 @@ export function ListTextarea({
 
   return (
     <textarea
+      id={id}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       className={className}
       rows={rows}
       value={raw}
@@ -82,6 +109,9 @@ export function ListTextarea({
 
 /** Number input that allows free typing/backspacing and clamps on blur. */
 export function ClampedNumberInput({
+  id,
+  ariaLabel,
+  ariaDescribedBy,
   value,
   min,
   max,
@@ -89,6 +119,9 @@ export function ClampedNumberInput({
   className = "narrow",
   onChange,
 }: {
+  id?: string;
+  ariaLabel?: string;
+  ariaDescribedBy?: string;
   value: number;
   min: number;
   max: number;
@@ -114,6 +147,9 @@ export function ClampedNumberInput({
 
   return (
     <input
+      id={id}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       className={className}
       type="number"
       min={min}
@@ -134,10 +170,13 @@ export function ClampedNumberInput({
 
 /** Time input with an optional inline clear button when clearing disables the schedule. */
 export function ClearableTimeInput({
+  id,
   value,
   ariaLabel,
+  ariaDescribedBy,
   onChange,
 }: {
+  id?: string;
   value: string;
   ariaLabel?: string;
   onChange: (next: string, mode?: SaveMode) => void;

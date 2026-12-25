@@ -169,17 +169,20 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
           <div className="routine-inline-form">
             <div className="routine-form-row">
               <input
+                aria-label="Название сценария"
                 value={title}
                 placeholder="Название сценария (напр. Режим кода)"
                 onChange={(e) => setTitle(e.target.value)}
               />
               <input
+                aria-label="Краткое описание сценария"
                 value={subtitle}
                 placeholder="Краткое описание"
                 onChange={(e) => setSubtitle(e.target.value)}
               />
             </div>
             <textarea
+              aria-label="Инструкция для Джарвиса"
               rows={2}
               value={prompt}
               placeholder="Поручение Джарвису: какие окна разложить, что проверить или запустить…"
@@ -297,17 +300,20 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
         <div className="routine-inline-form">
           <div className="routine-form-row">
             <input
+              aria-label="Название сценария"
               value={title}
               placeholder="Название (напр. Чистый рабочий стол)"
               onChange={(e) => setTitle(e.target.value)}
             />
             <input
+              aria-label="Краткое описание сценария"
               value={subtitle}
               placeholder="Подзаголовок"
               onChange={(e) => setSubtitle(e.target.value)}
             />
           </div>
           <textarea
+            aria-label="Инструкция для Джарвиса"
             rows={2}
             value={prompt}
             placeholder="Инструкция для Джарвиса…"

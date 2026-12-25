@@ -222,6 +222,7 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
           ref={ref}
           rows={1}
           value={text}
+          aria-label={pendingArea ? "Вопрос про выделенную область экрана" : "Сообщение для Джарвиса"}
           placeholder={pendingArea ? "Что спросить про эту область?" : "Вопрос или задача для Джарвиса…"}
           onChange={(e) => {
             if (e.target.value.length > 0) stopInvitedVoice();
