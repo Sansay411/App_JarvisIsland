@@ -148,11 +148,66 @@ export function buildMemoryFacts(
   return facts;
 }
 
+export interface SpeechModelInfo {
+  id: string;
+  kind: "stt" | "vad" | "tts";
+  size?: number;
+  installed: boolean;
+}
+
+export interface ApplyOnboardingOptions {
+  /** Whether local speech models (STT + VAD) are installed. Defaults to true. */
+  modelsReady?: boolean;
+}
+
+/** Combined size of gigaam-v4 + silero-vad (~168 MB) used before stt_models resolves. */
+export const DEFAULT_SPEECH_DOWNLOAD_BYTES = 166_999_918 + 643_854;
+
+/** True when at least one local STT model and one VAD model are installed. */
+export function areSpeechModelsReady(models: readonly Pick<SpeechModelInfo, "kind" | "installed">[]): boolean {
+  const sttReady = models.some((m) => m.kind === "stt" && m.installed);
+  const vadReady = models.some((m) => m.kind === "vad" && m.installed);
+  return sttReady && vadReady;
+}
+
+/** Remaining bytes to download for gigaam-v4 + silero-vad. */
+export function remainingSpeechDownloadBytes(models: readonly SpeechModelInfo[]): number {
+  const target = models.filter((m) => m.id === "gigaam-v4" || m.id === "silero-vad");
+  if (target.length === 0) return DEFAULT_SPEECH_DOWNLOAD_BYTES;
+  const remaining = target.filter((m) => !m.installed).reduce((sum, m) => sum + (m.size ?? 0), 0);
+  return remaining > 0 ? remaining : DEFAULT_SPEECH_DOWNLOAD_BYTES;
+}
+
+/** Format bytes in megabytes for inline download labels (e.g. «168 МБ»). */
+export function formatMegabytes(bytes: number): string {
+  const mb = Math.max(1, Math.round(bytes / 1_000_000));
+  return `${mb} МБ`;
+}
+
+/** Friendly Russian error message for speech model download failures. */
+export function welcomeDownloadErrorText(message: string): string {
+  const lower = message.toLowerCase();
+  if (message.includes("повреждён")) return message;
+  if (lower.includes("no space") || lower.includes("not enough space") || lower.includes("disk full")) {
+    return "Не хватает места на диске. Освободите место и попробуйте ещё раз.";
+  }
+  if (message.includes("нет данных") || lower.includes("timed out") || lower.includes("timeout")) {
+    return "Загрузка остановилась. Проверьте интернет и попробуйте ещё раз.";
+  }
+  return "Не удалось скачать речевую модель. Проверьте интернет и попробуйте ещё раз.";
+}
+
+/** Step 6 only advertises wake word activation when both enabled and backed by local models. */
+export function isWakeWordTipActive(wakeWord: boolean, modelsReady: boolean): boolean {
+  return Boolean(wakeWord && modelsReady);
+}
+
 /** Apply non-skipped onboarding answers to a copy of the user's settings. */
 export function applyOnboardingToSettings(
   base: Settings,
   answers: OnboardingAnswers,
   skippedSteps: ReadonlySet<number>,
+  options?: ApplyOnboardingOptions,
 ): Settings {
   const next: Settings = structuredClone(base);
 
@@ -176,7 +231,8 @@ export function applyOnboardingToSettings(
 
   if (!skippedSteps.has(5)) {
     next.voice.inputDevice = answers.inputDevice;
-    next.voice.wakeWord = answers.wakeWord;
+    const canEnableWakeWord = options?.modelsReady ?? true;
+    next.voice.wakeWord = canEnableWakeWord ? answers.wakeWord : false;
   }
 
   next.onboarding = {

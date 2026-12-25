@@ -14,16 +14,32 @@ import { TitleBar } from "../settings/TitleBar";
 import type { Settings } from "../settings/SettingsApp";
 import { Icon } from "../ui/Icon";
 import {
+  clampGain,
+  meterFraction,
+  phasePrompt,
+  testProgress,
+  type MicMeter as NativeMicMeter,
+  type MicTestPhase,
+  type MicTestResult,
+} from "../settings/micLevels";
+import {
+  DEFAULT_SPEECH_DOWNLOAD_BYTES,
   GOAL_OPTIONS,
   OCCUPATION_OPTIONS,
   STYLE_OPTIONS,
   answersFromSettings,
   applyOnboardingToSettings,
+  areSpeechModelsReady,
   buildMemoryFacts,
+  formatMegabytes,
+  isWakeWordTipActive,
   mapGoalsToMentorTracks,
+  remainingSpeechDownloadBytes,
+  welcomeDownloadErrorText,
   type GoalId,
   type OnboardingAnswers,
   type OnboardingStep,
+  type SpeechModelInfo,
 } from "./onboarding";
 import "./welcome.css";
 
@@ -34,11 +50,16 @@ interface AudioDevices {
   defaultOutput: string | null;
 }
 
-interface SpeechModel {
+interface ModelProgress {
   id: string;
-  kind: "stt" | "vad" | "tts";
-  installed: boolean;
+  done: number;
+  total: number;
+  state: "downloading" | "done" | "cancelled" | "error";
+  error: string | null;
 }
+
+const MIC_MONITOR_PING_MS = 2000;
+const PRIMARY_STT_MODEL_ID = "gigaam-v4";
 
 const FALLBACK_SETTINGS: Settings = {
   provider: { preset: "jarvis-cloud", baseUrl: "", model: "deepseek-flash", visionModel: "", temperature: 0.3 },
@@ -153,29 +174,51 @@ function MicMeter({ level, active }: { level: MotionValue<number>; active: boole
 
 export interface WelcomeAppProps {
   initialStep?: OnboardingStep;
+  initialModelsReady?: boolean;
   qaMode?: boolean;
   onQaSaved?: (payload: { settings: Settings; facts: string[] }) => void;
 }
 
-export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved }: WelcomeAppProps = {}) {
+export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode = false, onQaSaved }: WelcomeAppProps = {}) {
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [dir, setDir] = useState<1 | -1>(1);
   const [baseSettings, setBaseSettings] = useState<Settings>(FALLBACK_SETTINGS);
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => answersFromSettings(FALLBACK_SETTINGS));
   const [skipped, setSkipped] = useState<Set<number>>(() => new Set());
   const [devices, setDevices] = useState<AudioDevices>(FALLBACK_DEVICES);
-  const [modelsReady, setModelsReady] = useState<boolean>(true);
+  const [modelsReady, setModelsReady] = useState<boolean>(() => initialModelsReady ?? (qaMode || !hasTauri()));
+  const [speechDownloadBytes, setSpeechDownloadBytes] = useState<number>(DEFAULT_SPEECH_DOWNLOAD_BYTES);
+  const [modelProgress, setModelProgress] = useState<ModelProgress | null>(null);
+  const [wakeWordAfterDownload, setWakeWordAfterDownload] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Voice test state on Step 5.
-  const [micTesting, setMicTesting] = useState(false);
-  const [micStatus, setMicStatus] = useState<string | null>(null);
-  const [micHint, setMicHint] = useState<string | null>(null);
-  const [heardText, setHeardText] = useState<string>("");
+  // Voice monitor & isolated MicLab test state on Step 5.
+  const [micMeterError, setMicMeterError] = useState<string | null>(null);
+  const [micTestPhase, setMicTestPhase] = useState<MicTestPhase>("idle");
+  const [micTestProgress, setMicTestProgress] = useState(0);
+  const [micTestResult, setMicTestResult] = useState<MicTestResult | null>(null);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
   const micLevel = useMotionValue(0);
-  const browserMicCleanup = useRef<(() => void) | null>(null);
+  const testRunIdRef = useRef(0);
   const qaSimTimers = useRef<number[]>([]);
+  const qaDownloadTimer = useRef<number | null>(null);
+
+  const micParams = useMemo(
+    () => ({
+      device: answers.inputDevice,
+      gainMode: baseSettings.voice.micGainMode ?? "auto",
+      gainDb: clampGain(baseSettings.voice.micGainDb ?? 0),
+      noise: baseSettings.voice.noiseSuppression ?? "auto",
+    }),
+    [answers.inputDevice, baseSettings.voice.micGainMode, baseSettings.voice.micGainDb, baseSettings.voice.noiseSuppression],
+  );
+  const micParamsRef = useRef(micParams);
+  micParamsRef.current = micParams;
+  const micTestRunning = micTestPhase === "silence" || micTestPhase === "speech" || micTestPhase === "analyzing";
+  const modelDownloading = modelProgress?.state === "downloading";
+  const modelDownloadError = modelProgress?.state === "error" ? welcomeDownloadErrorText(modelProgress.error ?? "") : null;
+  const modelDownloadPct = modelDownloading ? Math.min(100, (modelProgress.done / Math.max(1, modelProgress.total)) * 100) : 0;
 
   // Eye presence: gaze + reactive mood & one-shot emotes.
   const notchRef = useRef<HTMLDivElement>(null);
@@ -217,6 +260,30 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     }
   }, [initialStep]);
 
+  // Sync external initialModelsReady changes in QA harness.
+  useEffect(() => {
+    if (typeof initialModelsReady === "boolean") {
+      setModelsReady(initialModelsReady);
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+        qaDownloadTimer.current = null;
+      }
+      setModelProgress(null);
+      setWakeWordAfterDownload(false);
+    }
+  }, [initialModelsReady]);
+
+  const refreshModels = useCallback(() => {
+    if (!hasTauri() || qaMode) return;
+    void invoke<SpeechModelInfo[]>("stt_models")
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        setModelsReady(areSpeechModelsReady(list));
+        setSpeechDownloadBytes(remainingSpeechDownloadBytes(list));
+      })
+      .catch(() => {});
+  }, [qaMode]);
+
   // Load real settings, audio devices, and STT model readiness in Tauri.
   useEffect(() => {
     if (!hasTauri() || qaMode) return;
@@ -236,18 +303,41 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     void invoke<AudioDevices>("audio_devices")
       .then((d) => active && d && setDevices(d))
       .catch(() => {});
-    void invoke<SpeechModel[]>("stt_models")
-      .then((list) => {
-        if (!active || !Array.isArray(list)) return;
-        const sttReady = list.some((m) => m.kind === "stt" && m.installed);
-        const vadReady = list.some((m) => m.kind === "vad" && m.installed);
-        setModelsReady(sttReady && vadReady);
-      })
-      .catch(() => {});
+    refreshModels();
     return () => {
       active = false;
     };
-  }, [qaMode]);
+  }, [qaMode, refreshModels]);
+
+  // Subscribe to native speech model download events.
+  useEffect(() => {
+    if (!hasTauri() || qaMode) return;
+    let alive = true;
+    const off = listen<ModelProgress>("voice:model", (e) => {
+      if (!alive) return;
+      if (e.payload.id !== PRIMARY_STT_MODEL_ID && e.payload.id !== "silero-vad") return;
+      setModelProgress(e.payload);
+      if (e.payload.state !== "downloading") {
+        if (e.payload.state === "cancelled" || e.payload.state === "error") {
+          setWakeWordAfterDownload(false);
+        }
+        refreshModels();
+      }
+    });
+    return () => {
+      alive = false;
+      void off.then((f) => f());
+    };
+  }, [qaMode, refreshModels]);
+
+  // Auto-enable wake word once an inline download triggered by the wake word switch finishes.
+  useEffect(() => {
+    if (modelsReady && wakeWordAfterDownload) {
+      setAnswers((a) => ({ ...a, wakeWord: true }));
+      setWakeWordAfterDownload(false);
+      pulseHappy("heart");
+    }
+  }, [modelsReady, pulseHappy, wakeWordAfterDownload]);
 
   // Gaze tracks the pointer across the welcome window.
   useEffect(() => {
@@ -275,158 +365,231 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     };
   }, [lookX, reduced]);
 
-  const stopMicTest = useCallback(() => {
+  const stopMicActivity = useCallback(() => {
+    testRunIdRef.current += 1;
     for (const t of qaSimTimers.current) window.clearTimeout(t);
     qaSimTimers.current = [];
-    browserMicCleanup.current?.();
-    browserMicCleanup.current = null;
-    setMicTesting(false);
-    setMicStatus(null);
+    setMicTestPhase("idle");
+    setMicTestProgress(0);
     micLevel.set(0);
     if (hasTauri() && !qaMode) {
-      void invoke("voice_stop").catch(() => {});
+      void invoke("voice_mic_monitor", { on: false, mic: micParamsRef.current }).catch(() => {});
     }
   }, [micLevel, qaMode]);
 
-  // Clean up mic test when leaving step 5 or unmounting.
+  // Clean up simulated download timer on unmount.
+  useEffect(
+    () => () => {
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+        qaDownloadTimer.current = null;
+      }
+    },
+    [],
+  );
+
+  // Keep native MicLab monitor running while on Step 5, and release the mic when leaving or closing.
   useEffect(() => {
-    if (step !== 5 && micTesting) {
-      stopMicTest();
+    if (step !== 5) {
+      stopMicActivity();
+      return;
     }
-  }, [step, micTesting, stopMicTest]);
-
-  useEffect(() => () => stopMicTest(), [stopMicTest]);
-
-  // Listen to native voice events while testing microphone on Step 5.
-  useEffect(() => {
-    if (!micTesting || !hasTauri() || qaMode) return;
-    let alive = true;
-    const unsubs = [
-      listen<{ input: number; output: number }>("voice:level", (e) => {
-        if (alive) micLevel.set(e.payload.input);
-      }),
-      listen<{ role: "user" | "assistant"; text: string; final: boolean }>("voice:transcript", (e) => {
-        if (!alive || e.payload.role !== "user") return;
-        const text = e.payload.text.trim();
-        if (!text) return;
-        setHeardText((prev) => (e.payload.final ? text : prev ? `${prev} ${text}` : text));
-        if (e.payload.final) {
-          pulseHappy("heart");
-        }
-      }),
-      listen<{ state: string; error: string | null }>("voice:state", (e) => {
-        if (!alive) return;
-        const { state, error: err } = e.payload;
-        if (state === "connecting") setMicStatus("Подключаю микрофон…");
-        else if (state === "listening") setMicStatus("Слушаю — скажите фразу");
-        else if (state === "hearing") setMicStatus("Слышу вас…");
-        else if (state === "thinking" || state === "speaking") setMicStatus("Распознано");
-        else if (state === "error") {
-          setMicHint(err || "Не удалось открыть микрофон");
-          setMicTesting(false);
-          micLevel.set(0);
-        }
-      }),
-    ];
-    return () => {
-      alive = false;
-      unsubs.forEach((p) => void p.then((off) => off()));
-    };
-  }, [micTesting, micLevel, pulseHappy, qaMode]);
-
-  // Browser Web Audio fallback for live level meter when native STT isn't ready.
-  const startBrowserMeter = useCallback(async (): Promise<boolean> => {
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const ctx = new AudioContext();
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      src.connect(analyser);
-      const buf = new Float32Array(analyser.fftSize);
-      let raf = 0;
-      const tick = () => {
-        analyser.getFloatTimeDomainData(buf);
-        let sum = 0;
-        for (const v of buf) sum += v * v;
-        const rms = Math.sqrt(sum / buf.length);
-        const db = 20 * Math.log10(Math.max(rms, 1e-5));
-        micLevel.set(Math.max(0, Math.min(1, (db + 52) / 42)));
-        raf = requestAnimationFrame(tick);
-      };
-      raf = requestAnimationFrame(tick);
-      browserMicCleanup.current = () => {
-        cancelAnimationFrame(raf);
-        stream.getTracks().forEach((t) => t.stop());
-        void ctx.close().catch(() => {});
-      };
-      return true;
-    } catch {
-      return false;
-    }
-  }, [micLevel]);
-
-  const startMicTest = useCallback(async () => {
-    setMicHint(null);
-    setHeardText("");
-    setMicTesting(true);
 
     if (!hasTauri() || qaMode) {
-      setMicStatus("Слушаю — скажите фразу");
+      // Browser/QA preview: animate a live level meter immediately on Step 5.
       let t = 0;
-      const iv = window.setInterval(() => {
-        t += 1;
-        const wave = 0.22 + 0.58 * Math.abs(Math.sin(t * 0.42)) * Math.abs(Math.cos(t * 0.19));
-        micLevel.set(wave);
-      }, 65);
-      qaSimTimers.current.push(iv);
-      const done = window.setTimeout(() => {
-        setHeardText("Джарвис, привет");
-        setMicStatus("Отлично слышно!");
-        pulseHappy("heart");
-      }, 1400);
-      qaSimTimers.current.push(done);
-      return;
+      const id = window.setInterval(() => {
+        t += 0.05;
+        const word = Math.max(0, Math.sin(t * 2.1)) * Math.abs(Math.sin(t * 9));
+        micLevel.set(meterFraction(-62 + word * 42));
+      }, 50);
+      return () => {
+        window.clearInterval(id);
+        micLevel.set(0);
+      };
     }
 
-    if (!baseSettings.voice.enabled) {
-      const ok = await startBrowserMeter();
-      setMicStatus(ok ? "Микрофон работает" : null);
-      setMicHint("Голосовой режим сейчас выключен — включить его можно в Настройках → Голос.");
-      if (!ok) setMicTesting(false);
+    let alive = true;
+    const ping = () => {
+      if (document.visibilityState === "visible") {
+        void invoke("voice_mic_monitor", { on: true, mic: micParamsRef.current }).catch(() => {});
+      }
+    };
+    ping();
+    const keepalive = window.setInterval(ping, MIC_MONITOR_PING_MS);
+    const onUnload = () => {
+      void invoke("voice_mic_monitor", { on: false, mic: micParamsRef.current }).catch(() => {});
+    };
+    window.addEventListener("beforeunload", onUnload);
+
+    const offMeter = listen<NativeMicMeter>("voice:mic-meter", (e) => {
+      if (!alive) return;
+      micLevel.set(meterFraction(e.payload.db));
+      setMicMeterError(e.payload.error);
+    });
+    const offTest = listen<{ phase: MicTestPhase; progress: number }>("voice:mic-test", (e) => {
+      if (!alive) return;
+      if (e.payload.phase === "done" || e.payload.phase === "error") return;
+      setMicTestPhase(e.payload.phase);
+      setMicTestProgress(e.payload.progress);
+    });
+
+    return () => {
+      alive = false;
+      testRunIdRef.current += 1;
+      window.clearInterval(keepalive);
+      window.removeEventListener("beforeunload", onUnload);
+      void offMeter.then((f) => f());
+      void offTest.then((f) => f());
+      void invoke("voice_mic_monitor", { on: false, mic: micParamsRef.current }).catch(() => {});
+      micLevel.set(0);
+    };
+  }, [step, micLevel, qaMode, stopMicActivity]);
+
+  // Switch the live native meter immediately whenever the selected input device or conditioning params change.
+  const firstMicParams = useRef(true);
+  useEffect(() => {
+    if (firstMicParams.current) {
+      firstMicParams.current = false;
       return;
     }
+    setMicTestResult(null);
+    setMicTestError(null);
+    if (step === 5 && hasTauri() && !qaMode && document.visibilityState === "visible") {
+      void invoke("voice_mic_monitor", { on: true, mic: micParams }).catch(() => {});
+    }
+  }, [step, micParams, qaMode]);
 
-    if (!modelsReady) {
-      const ok = await startBrowserMeter();
-      setMicStatus(ok ? "Микрофон работает" : null);
-      setMicHint("Речевая модель ещё не скачана: уровень виден уже сейчас, а распознавание заработает после загрузки в Настройках → Голос.");
-      if (!ok) setMicTesting(false);
+  const startModelDownload = useCallback(async () => {
+    if (modelDownloading) return;
+
+    if (!hasTauri() || qaMode) {
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+      }
+      const total = speechDownloadBytes;
+      let done = 0;
+      setModelProgress({ id: PRIMARY_STT_MODEL_ID, done: 0, total, state: "downloading", error: null });
+      qaDownloadTimer.current = window.setInterval(() => {
+        done = Math.min(total, done + Math.round(total * 0.08));
+        if (done >= total) {
+          if (qaDownloadTimer.current !== null) {
+            window.clearInterval(qaDownloadTimer.current);
+            qaDownloadTimer.current = null;
+          }
+          setModelProgress({ id: PRIMARY_STT_MODEL_ID, done: total, total, state: "done", error: null });
+          setModelsReady(true);
+        } else {
+          setModelProgress({ id: PRIMARY_STT_MODEL_ID, done, total, state: "downloading", error: null });
+        }
+      }, 120);
       return;
     }
 
     try {
-      // Save chosen input device first so VoiceManager opens the selected mic.
-      if (answers.inputDevice !== baseSettings.voice.inputDevice) {
-        const next = structuredClone(baseSettings);
-        next.voice.inputDevice = answers.inputDevice;
-        await invoke("settings_save", { settings: next });
-        setBaseSettings(next);
-      }
-      setMicStatus("Подключаю микрофон…");
-      await invoke("voice_toggle");
+      setModelProgress({
+        id: PRIMARY_STT_MODEL_ID,
+        done: 0,
+        total: speechDownloadBytes,
+        state: "downloading",
+        error: null,
+      });
+      await invoke("stt_download", { id: PRIMARY_STT_MODEL_ID });
     } catch (e) {
-      const ok = await startBrowserMeter();
-      setMicHint(errorMessage(e));
-      if (!ok) {
-        setMicTesting(false);
-        setMicStatus(null);
-      } else {
-        setMicStatus("Микрофон работает (проверка уровня)");
+      const msg = errorMessage(e);
+      if (!msg.toLowerCase().includes("отмен")) {
+        setWakeWordAfterDownload(false);
+        setModelProgress({
+          id: PRIMARY_STT_MODEL_ID,
+          done: 0,
+          total: speechDownloadBytes,
+          state: "error",
+          error: msg,
+        });
       }
     }
-  }, [answers.inputDevice, baseSettings, micLevel, modelsReady, pulseHappy, qaMode, startBrowserMeter]);
+  }, [modelDownloading, qaMode, speechDownloadBytes]);
+
+  const cancelModelDownload = useCallback(() => {
+    setWakeWordAfterDownload(false);
+    if (!hasTauri() || qaMode) {
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+        qaDownloadTimer.current = null;
+      }
+      setModelProgress(null);
+      return;
+    }
+    void invoke("stt_download_cancel").catch(() => {});
+  }, [qaMode]);
+
+  const startMicTest = useCallback(async () => {
+    if (micTestRunning) return;
+    const runId = ++testRunIdRef.current;
+    setMicTestResult(null);
+    setMicTestError(null);
+    setMicTestPhase("silence");
+    setMicTestProgress(0);
+
+    if (!hasTauri() || qaMode) {
+      const phases: ReadonlyArray<readonly [MicTestPhase, number]> = [
+        ["silence", 900],
+        ["speech", 1600],
+        ["analyzing", 400],
+      ];
+      for (const [phase, ms] of phases) {
+        if (runId !== testRunIdRef.current) return;
+        setMicTestPhase(phase);
+        const start = performance.now();
+        while (performance.now() - start < ms) {
+          if (runId !== testRunIdRef.current) return;
+          setMicTestProgress((performance.now() - start) / ms);
+          await new Promise<void>((resolve) => {
+            const id = window.setTimeout(resolve, 60);
+            qaSimTimers.current.push(id);
+          });
+        }
+      }
+      if (runId !== testRunIdRef.current) return;
+      const demo: MicTestResult = {
+        deviceName: answers.inputDevice || devices.defaultInput || "Микрофон (демо)",
+        noiseFloorDb: -63,
+        postFloorDb: -84,
+        speechLevelDb: -41,
+        postSpeechDb: -21,
+        snrDb: 22,
+        appliedGainDb: 21,
+        recommendedGainDb: 21,
+        transcript: modelsReady ? "Джарвис, какая сегодня погода?" : "",
+        wakeDetected: modelsReady,
+        sttAvailable: modelsReady,
+        advice: modelsReady
+          ? "Микрофон настроен отлично — голос и обращение слышно чисто."
+          : "Микрофон слышно хорошо. Скачайте речевую модель ниже, чтобы проверить распознавание фразы.",
+        severity: "ok",
+      };
+      setMicTestResult(demo);
+      setMicTestPhase("done");
+      setMicTestProgress(1);
+      pulseHappy("heart");
+      return;
+    }
+
+    try {
+      const result = await invoke<MicTestResult>("voice_mic_test", { mic: micParams });
+      if (runId !== testRunIdRef.current) return;
+      setMicTestResult(result);
+      setMicTestPhase("done");
+      setMicTestProgress(1);
+      if (result.severity !== "error" || result.transcript.trim().length > 0) {
+        pulseHappy("heart");
+      }
+    } catch (e) {
+      if (runId !== testRunIdRef.current) return;
+      setMicTestError(errorMessage(e));
+      setMicTestPhase("error");
+    }
+  }, [answers.inputDevice, devices.defaultInput, micParams, micTestRunning, modelsReady, pulseHappy, qaMode]);
 
   const goTo = useCallback(
     (next: OnboardingStep, direction?: 1 | -1) => {
@@ -444,11 +607,11 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
 
   const commitAll = useCallback(
     async (skippedFinal: Set<number>) => {
-      stopMicTest();
+      stopMicActivity();
       setSaving(true);
       setError(null);
       try {
-        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal);
+        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal, { modelsReady });
         const facts = buildMemoryFacts(answers, skippedFinal);
         if (hasTauri() && !qaMode) {
           await invoke("settings_save", { settings: updatedSettings });
@@ -465,7 +628,7 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
         setSaving(false);
       }
     },
-    [answers, baseSettings, goTo, onQaSaved, qaMode, stopMicTest],
+    [answers, baseSettings, goTo, modelsReady, onQaSaved, qaMode, stopMicActivity],
   );
 
   const handleNext = useCallback(() => {
@@ -500,18 +663,18 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
   }, [goTo, saving, step]);
 
   const handleLater = useCallback(() => {
-    stopMicTest();
+    stopMicActivity();
     if (hasTauri() && !qaMode) {
       void invoke("welcome_dismiss").catch(() => {});
     }
-  }, [qaMode, stopMicTest]);
+  }, [qaMode, stopMicActivity]);
 
   const handleFinish = useCallback(() => {
-    stopMicTest();
+    stopMicActivity();
     if (hasTauri() && !qaMode) {
       void invoke("welcome_complete").catch(() => {});
     }
-  }, [qaMode, stopMicTest]);
+  }, [qaMode, stopMicActivity]);
 
   // Keyboard navigation: Enter advances, Alt+ArrowLeft steps back.
   useEffect(() => {
@@ -545,8 +708,11 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     });
   };
 
-  const effectiveMood: EyeMood = step === 5 && micTesting ? "listening" : eyeMood;
+  const effectiveMood: EyeMood = step === 5 && micTestRunning ? "listening" : eyeMood;
   const stillEyes = effectiveMood === "listening" || effectiveMood === "speaking" || reduced;
+  const wakeWordTipActive = isWakeWordTipActive(answers.wakeWord, modelsReady);
+  const wakeWordChecked = modelsReady && answers.wakeWord;
+  const micTestTotalProgress = testProgress(micTestPhase, micTestProgress);
 
   const slideVariants = {
     enter: (d: number) => (reduced ? { opacity: 0 } : { opacity: 0, x: d * 24 }),
@@ -562,7 +728,7 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
         <div className="w-notch" ref={notchRef}>
           <Eyes
             mood={effectiveMood}
-            level={step === 5 && micTesting ? micLevel : undefined}
+            level={step === 5 ? micLevel : undefined}
             lookX={stillEyes ? undefined : lookX}
             lookY={stillEyes ? 0 : lookY}
             scale={1.72}
@@ -874,47 +1040,130 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
 
                 <div className="w-voice-box">
                   <div className="w-voice-top">
-                    <div>
-                      <div className="w-voice-prompt">Скажите: «Джарвис, привет»</div>
+                    <div className="w-voice-copy">
+                      <div className="w-voice-prompt">
+                        {micTestRunning
+                          ? phasePrompt(micTestPhase)
+                          : modelsReady
+                            ? "Скажите: «Джарвис, какая сегодня погода?»"
+                            : "Уровень выбранного микрофона"}
+                      </div>
                       <div className="w-voice-state">
-                        {micStatus ?? (micTesting ? "Слушаю…" : "Нажмите кнопку, чтобы проверить звук")}
+                        {micMeterError ? (
+                          <span className="w-voice-err">{micMeterError}</span>
+                        ) : micTestRunning ? (
+                          "Изолированная проверка — без записи в чат"
+                        ) : micTestError ? (
+                          <span className="w-voice-err">{micTestError}</span>
+                        ) : micTestResult ? (
+                          micTestResult.advice
+                        ) : modelsReady ? (
+                          "Нажмите «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                        ) : (
+                          "Говорите в микрофон — уровень видно сразу, проверка речи откроется после загрузки модели"
+                        )}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className={`w-btn ${micTesting ? "w-btn-quiet" : "w-btn-primary"}`}
-                      onClick={() => (micTesting ? stopMicTest() : void startMicTest())}
+                      className={`w-btn ${micTestRunning ? "w-btn-quiet" : "w-btn-primary"}`}
+                      disabled={micTestRunning}
+                      onClick={() => void startMicTest()}
                     >
                       <Icon name="mic" size={14} />
-                      <span>{micTesting ? "Остановить" : "Проверить"}</span>
+                      <span>{micTestRunning ? "Слушаю…" : micTestResult || micTestError ? "Ещё раз" : "Проверить"}</span>
                     </button>
                   </div>
 
-                  <MicMeter level={micLevel} active={micTesting} />
+                  <MicMeter level={micLevel} active={!micMeterError} />
 
-                  {heardText && (
-                    <div className="w-heard" role="status">
-                      <Icon name="check" size={13} />
-                      <span>Услышал: «{heardText}»</span>
+                  {micTestRunning && (
+                    <div className="w-progress-bar" aria-hidden="true">
+                      <span style={{ transform: `scaleX(${micTestTotalProgress})` }} />
                     </div>
                   )}
-                  {micHint && <p className="w-voice-hint">{micHint}</p>}
+
+                  {micTestResult && !micTestRunning && micTestResult.sttAvailable && (
+                    <div className={`w-heard${micTestResult.transcript ? "" : " is-empty"}`} role="status">
+                      <Icon name={micTestResult.transcript ? "check" : "alert"} size={13} />
+                      <span>
+                        {micTestResult.transcript
+                          ? `Услышал: «${micTestResult.transcript}»`
+                          : "Речь не разобрана — проверьте микрофон и попробуйте ещё раз"}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                <div className="w-switch-row">
+                {!modelsReady && (
+                  <div className="w-model-card">
+                    <div className="w-model-info">
+                      <div className="w-rhythm-title">Локальная речевая модель</div>
+                      <div className="w-rhythm-hint">
+                        {modelDownloadError ? (
+                          <span className="w-voice-err">{modelDownloadError}</span>
+                        ) : modelDownloading ? (
+                          modelDownloadPct >= 100
+                            ? "Распаковка модели распознавания…"
+                            : `Скачиваю GigaAM v4 и Silero VAD — ${Math.floor(modelDownloadPct)}%`
+                        ) : (
+                          "Нужна для распознавания фраз и отклика на «Джарвис, …»"
+                        )}
+                      </div>
+                      {modelDownloading && (
+                        <div className="w-progress-bar" aria-hidden="true">
+                          <span style={{ width: `${modelDownloadPct}%` }} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="w-model-actions">
+                      {modelDownloading ? (
+                        <button type="button" className="w-btn w-btn-quiet w-btn-sm" onClick={cancelModelDownload}>
+                          Отмена
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="w-btn w-btn-primary w-btn-sm"
+                          onClick={() => void startModelDownload()}
+                        >
+                          <Icon name="drop" size={14} />
+                          <span>
+                            {modelDownloadError ? "Повторить" : `Скачать, ${formatMegabytes(speechDownloadBytes)}`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className={`w-switch-row${!modelsReady ? " is-pending" : ""}`}>
                   <div>
                     <div className="w-rhythm-title">Откликаться на «Джарвис, …»</div>
-                    <div className="w-rhythm-hint">Держать микрофон готовым к обращению по имени</div>
+                    <div className="w-rhythm-hint">
+                      {modelsReady
+                        ? "Держать микрофон готовым к обращению по имени"
+                        : modelDownloading && wakeWordAfterDownload
+                          ? "Ожидает загрузки модели — включится сразу после скачивания"
+                          : "Доступно после загрузки речевой модели — нажмите, чтобы скачать и включить"}
+                    </div>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={answers.wakeWord}
+                    aria-checked={wakeWordChecked}
                     aria-label="Откликаться на имя"
-                    className={`w-switch${answers.wakeWord ? " is-on" : ""}`}
+                    className={`w-switch${wakeWordChecked ? " is-on" : ""}${!modelsReady && wakeWordAfterDownload ? " is-pending" : ""}`}
                     onClick={() => {
-                      setAnswers((a) => ({ ...a, wakeWord: !a.wakeWord }));
-                      pulseHappy();
+                      if (modelsReady) {
+                        setAnswers((a) => ({ ...a, wakeWord: !a.wakeWord }));
+                        pulseHappy();
+                      } else if (modelDownloading) {
+                        setWakeWordAfterDownload((v) => !v);
+                      } else {
+                        setWakeWordAfterDownload(true);
+                        void startModelDownload();
+                      }
                     }}
                   >
                     <span />
@@ -948,8 +1197,12 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                       <Icon name="mic" size={16} />
                     </span>
                     <div className="w-tip-body">
-                      <strong>Голосом: «Джарвис, …»</strong>
-                      <span>{answers.wakeWord ? "Зовите по имени или включайте клавишей" : "Включайте голосовой режим клавишей или кнопкой на острове"}</span>
+                      <strong>{wakeWordTipActive ? "Голосом: «Джарвис, …»" : "Голосовой режим"}</strong>
+                      <span>
+                        {wakeWordTipActive
+                          ? "Зовите по имени или включайте клавишей"
+                          : "Включайте голосовой режим клавишей или кнопкой на острове"}
+                      </span>
                     </div>
                     <Keycaps value={baseSettings.shortcuts.voice} />
                   </li>

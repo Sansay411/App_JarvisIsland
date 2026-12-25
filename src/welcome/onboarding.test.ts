@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "../settings/SettingsApp";
 import {
+  DEFAULT_SPEECH_DOWNLOAD_BYTES,
   ONBOARDING_VERSION,
   answersFromSettings,
   applyOnboardingToSettings,
+  areSpeechModelsReady,
   buildMemoryFacts,
+  formatMegabytes,
+  isWakeWordTipActive,
   mapGoalsToMentorTracks,
+  remainingSpeechDownloadBytes,
+  welcomeDownloadErrorText,
   type OnboardingAnswers,
 } from "./onboarding";
 
@@ -158,4 +164,74 @@ describe("applyOnboardingToSettings", () => {
     expect(updated.persona.userName).toBe("");
     expect(updated.onboarding.done).toBe(true);
   });
+
+  it("forces voice.wakeWord to false when local speech models are not ready", () => {
+    const base = makeSettings();
+    const answers: OnboardingAnswers = {
+      ...answersFromSettings(base),
+      inputDevice: "Blue Yeti",
+      wakeWord: true,
+    };
+    const updated = applyOnboardingToSettings(base, answers, new Set(), { modelsReady: false });
+    expect(updated.voice.inputDevice).toBe("Blue Yeti");
+    expect(updated.voice.wakeWord).toBe(false);
+  });
+
+  it("saves voice.wakeWord when local speech models are ready", () => {
+    const base = makeSettings();
+    const answers: OnboardingAnswers = {
+      ...answersFromSettings(base),
+      inputDevice: "Blue Yeti",
+      wakeWord: true,
+    };
+    const updated = applyOnboardingToSettings(base, answers, new Set(), { modelsReady: true });
+    expect(updated.voice.inputDevice).toBe("Blue Yeti");
+    expect(updated.voice.wakeWord).toBe(true);
+  });
 });
+
+describe("welcome speech model helpers", () => {
+  it("requires both an installed STT model and an installed VAD model", () => {
+    expect(areSpeechModelsReady([])).toBe(false);
+    expect(areSpeechModelsReady([{ kind: "stt", installed: true }])).toBe(false);
+    expect(areSpeechModelsReady([{ kind: "vad", installed: true }])).toBe(false);
+    expect(
+      areSpeechModelsReady([
+        { kind: "stt", installed: true },
+        { kind: "vad", installed: false },
+      ]),
+    ).toBe(false);
+    expect(
+      areSpeechModelsReady([
+        { kind: "stt", installed: true },
+        { kind: "vad", installed: true },
+      ]),
+    ).toBe(true);
+  });
+
+  it("computes remaining download size for gigaam-v4 and silero-vad", () => {
+    expect(remainingSpeechDownloadBytes([])).toBe(DEFAULT_SPEECH_DOWNLOAD_BYTES);
+    expect(
+      remainingSpeechDownloadBytes([
+        { id: "gigaam-v4", kind: "stt", size: 167_000_000, installed: false },
+        { id: "silero-vad", kind: "vad", size: 644_000, installed: true },
+      ]),
+    ).toBe(167_000_000);
+    expect(formatMegabytes(DEFAULT_SPEECH_DOWNLOAD_BYTES)).toBe("168 МБ");
+  });
+
+  it("maps download errors to clear Russian guidance", () => {
+    expect(welcomeDownloadErrorText("No space left on device")).toContain("места на диске");
+    expect(welcomeDownloadErrorText("request timed out")).toContain("Загрузка остановилась");
+    expect(welcomeDownloadErrorText("Файл повреждён")).toBe("Файл повреждён");
+    expect(welcomeDownloadErrorText("connection reset")).toContain("Не удалось скачать");
+  });
+
+  it("advertises wake word on Step 6 only when enabled and models are ready", () => {
+    expect(isWakeWordTipActive(true, true)).toBe(true);
+    expect(isWakeWordTipActive(true, false)).toBe(false);
+    expect(isWakeWordTipActive(false, true)).toBe(false);
+    expect(isWakeWordTipActive(false, false)).toBe(false);
+  });
+});
+
