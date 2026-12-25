@@ -28,7 +28,7 @@ const rememberCategory = (c: string) => {
 
 /** Place a floating card beside `anchor`, inside the window. */
 function useFloating(anchor: DOMRect, gap = 12) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -44,19 +44,6 @@ function useFloating(anchor: DOMRect, gap = 12) {
     setPos({ left, top });
   }, [anchor, gap]);
   return { ref, style: pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 } };
-}
-
-function useEscape(onClose: () => void) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", k, true);
-    return () => window.removeEventListener("keydown", k, true);
-  }, [onClose]);
 }
 
 const QUARTERS = Array.from({ length: 96 }, (_, i) => i * 15);
@@ -149,7 +136,6 @@ export function QuickCreate({
   const [category, setCategory] = useState(lastCategory);
   const [editTime, setEditTime] = useState(false);
   const { ref, style } = useFloating(anchor);
-  useEscape(onClose);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => inputRef.current?.focus(), []);
 
@@ -180,9 +166,8 @@ export function QuickCreate({
   };
 
   return (
-    <div className="pl-pop-layer" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className="pl-pop pl-quick" style={style} role="dialog" aria-label="Новое мероприятие">
-        <div className="pl-pop-bar">
+    <ModalDialog dialogRef={ref} className="pl-pop pl-quick" style={style} ariaLabel="Новое мероприятие" onClose={onClose}>
+      <div className="pl-pop-bar">
           <button type="button" className="pl-icon-btn" aria-label="Закрыть" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
@@ -262,8 +247,7 @@ export function QuickCreate({
             Сохранить
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -277,7 +261,6 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
   const [askSeries, setAskSeries] = useState(false);
   const [colors, setColors] = useState(false);
   const { ref, style } = useFloating(anchor);
-  useEscape(onClose);
   const color = eventColor(ev);
   const start = parseLocal(ev.start);
   const end = parseLocal(ev.end);
@@ -317,9 +300,8 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
   };
 
   return (
-    <div className="pl-pop-layer" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className="pl-pop pl-card" style={style} role="dialog" aria-label={ev.title}>
-        <div className="pl-pop-bar">
+    <ModalDialog dialogRef={ref} className="pl-pop pl-card" style={style} ariaLabel={ev.title || "Мероприятие"} onClose={onClose}>
+      <div className="pl-pop-bar">
           <button type="button" className="pl-icon-btn" aria-label="Изменить" title="Изменить (E)" onClick={() => onEdit(ev)}>
             <Icon name="edit" size={20} />
           </button>
@@ -412,8 +394,7 @@ export function EventCard({ ev, anchor, onClose, onEdit }: { ev: CalEvent; ancho
             {ev.done ? "Выполнено" : "Отметить выполненным"}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -444,7 +425,6 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
   const [category, setCategory] = useState(ev?.category ?? init.category ?? lastCategory());
   const [color, setColor] = useState(ev?.color ?? "");
   const [repeat, setRepeat] = useState<"none" | "daily" | "weekdays" | "weekly">("none");
-  useEscape(onClose);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => titleRef.current?.focus(), []);
 
@@ -469,9 +449,8 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
   };
 
   return (
-    <div className="pl-modal-layer" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pl-editor" role="dialog" aria-label={ev ? "Изменить мероприятие" : "Новое мероприятие"}>
-        <div className="pl-editor-bar">
+    <ModalDialog className="pl-editor" ariaLabel={ev ? "Изменить мероприятие" : "Новое мероприятие"} onClose={onClose}>
+      <div className="pl-editor-bar">
           <button type="button" className="pl-icon-btn" aria-label="Закрыть" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
@@ -545,7 +524,6 @@ export function EventEditor({ init, onClose }: { init: EditorInit; onClose: () =
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

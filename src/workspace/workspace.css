@@ -853,7 +853,6 @@
   padding: 5px 8px;
   font-size: 11.5px;
   color: var(--text-1);
-  outline: none;
   resize: none;
 }
 .routine-inline-form input:focus,
@@ -1635,17 +1634,23 @@
 .composer-box:focus-within {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
+.composer-box:has(textarea:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .composer-box textarea {
   flex: 1;
   resize: none;
   border: 0;
-  outline: none;
   background: transparent;
   padding: 5px 0;
   font-size: var(--fs-13);
   line-height: 1.45;
   max-height: 104px;
   user-select: text;
+}
+.composer-box textarea:focus-visible {
+  outline: none;
 }
 .composer-box textarea::placeholder {
   color: var(--text-3);
