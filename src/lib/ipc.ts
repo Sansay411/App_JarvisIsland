@@ -42,9 +42,27 @@ export function errorMessage(e: unknown): string {
   return String(e);
 }
 
+export function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 const noopAsync = async (): Promise<void> => {};
 
 export const ipc = {
+  openUrl: async (url: string): Promise<void> => {
+    const trimmed = url.trim();
+    if (!isSafeHttpUrl(trimmed)) return;
+    if (isTauri()) {
+      await invoke<void>("open_url", { url: trimmed });
+    } else if (typeof window !== "undefined") {
+      window.open(trimmed, "_blank", "noopener,noreferrer");
+    }
+  },
   island: {
     setShape: (shape: ShapeRect) => (isTauri() ? invoke<void>("island_set_shape", { shape }) : noopAsync()),
     beginInput: () => (isTauri() ? invoke<void>("island_begin_input") : noopAsync()),
