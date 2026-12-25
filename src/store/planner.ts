@@ -63,14 +63,14 @@ export interface SyncStatus {
 /** Google Calendar's event colours, in its own order and Russian names. */
 export const COLORS: Array<{ id: string; label: string; hex: string }> = [
   { id: "tomato", label: "Томатный", hex: "#d50000" },
-  { id: "flamingo", label: "Фламинго", hex: "#e67c73" },
-  { id: "tangerine", label: "Мандариновый", hex: "#f4511e" },
+  { id: "flamingo", label: "Фламинго", hex: "#c64b43" },
+  { id: "tangerine", label: "Мандариновый", hex: "#c93b0e" },
   { id: "banana", label: "Банановый", hex: "#f6bf26" },
-  { id: "sage", label: "Шалфей", hex: "#33b679" },
+  { id: "sage", label: "Шалфей", hex: "#1d8252" },
   { id: "basil", label: "Базилик", hex: "#0b8043" },
-  { id: "peacock", label: "Павлин", hex: "#039be5" },
+  { id: "peacock", label: "Павлин", hex: "#0277bd" },
   { id: "blueberry", label: "Черника", hex: "#3f51b5" },
-  { id: "lavender", label: "Лаванда", hex: "#7986cb" },
+  { id: "lavender", label: "Лаванда", hex: "#5c6bc0" },
   { id: "grape", label: "Виноград", hex: "#8e24aa" },
   { id: "graphite", label: "Графит", hex: "#616161" },
 ];
@@ -84,7 +84,7 @@ export const CATEGORIES: Array<{ id: string; label: string; color: string }> = [
   { id: "google", label: "Google Календарь", color: "peacock" },
 ];
 
-export const hexOf = (color: string) => COLORS.find((c) => c.id === color)?.hex ?? "#039be5";
+export const hexOf = (color: string) => COLORS.find((c) => c.id === color)?.hex ?? "#0277bd";
 export const categoryOf = (id: string) => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[4]!;
 export const eventColor = (e: Pick<CalEvent, "color" | "category">) => (e.color ? e.color : categoryOf(e.category).color);
 export const eventHex = (e: Pick<CalEvent, "color" | "category">) => hexOf(eventColor(e));

@@ -790,7 +790,6 @@ body.planner-window {
   word-break: break-word;
 }
 .pl-ev-time {
-  opacity: 0.92;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

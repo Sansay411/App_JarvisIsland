@@ -18,14 +18,14 @@
 
   /* Hardware lines */
   --line: rgba(255, 255, 255, 0.065);
-  --line-strong: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.38);
   --rim: rgba(255, 255, 255, 0.14);
 
   /* Hardware text */
   --text-1: #f2f2f0;
-  --text-2: #a4a4aa;
-  --text-3: #6c6c74;
-  --text-4: #4a4a52;
+  --text-2: #b4b4bc;
+  --text-3: #9696a2;
+  --text-4: #868692;
 
   /* Presence */
   --amber: #ffb23f;
@@ -48,7 +48,7 @@
   --on-bone: #0a0a0c;
 
   /* Task rings: one quiet neutral ring for every task */
-  --ring-neutral: #5d5d66;
+  --ring-neutral: #7c7c88;
 
   /* Contribution calendar: graphite to amber */
   --heat-0: #17161a;
@@ -158,8 +158,8 @@
   /* Semantic text */
   --ink-1: #16161a;
   --ink-2: #4a4b52;
-  --ink-3: #85868e;
-  --amber-ink: #b86a07;
+  --ink-3: #666870;
+  --amber-ink: #995400;
   --on-amber: #1d1405;
 
   /* Semantic borders */
