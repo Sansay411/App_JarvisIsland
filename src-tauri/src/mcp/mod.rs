@@ -17,11 +17,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures_util::stream::{self, StreamExt};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::types::ToolSpec;
@@ -47,6 +48,8 @@ const IDLE: Duration = Duration::from_secs(600);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const CALL_TIMEOUT: Duration = Duration::from_secs(180);
+/// Cap concurrent MCP server launches during batch import and background reloads.
+const MAX_CONCURRENT_PROBES: usize = 4;
 /// OpenAI-compatible APIs accept tool names up to 64 characters.
 const MAX_NAME: usize = 64;
 const MAX_DESCRIPTION: usize = 1000;
@@ -274,22 +277,55 @@ pub struct Hub {
 
 /// Holds each server at most once: a burst of `tools/list_changed`
 /// notifications becomes one reload, and the queue never outgrows the list
-/// of servers. A notification during a reload queues one more.
+/// of servers. A notification during an active reload queues at most one
+/// follow-up reload once the active reload finishes.
 #[derive(Clone)]
 struct ReloadQueue {
     tx: tokio::sync::mpsc::UnboundedSender<String>,
-    queued: Arc<Mutex<HashSet<String>>>,
+    state: Arc<Mutex<ReloadState>>,
+}
+
+#[derive(Default)]
+struct ReloadState {
+    queued: HashSet<String>,
+    active: HashSet<String>,
 }
 
 impl ReloadQueue {
+    fn new(tx: tokio::sync::mpsc::UnboundedSender<String>) -> Self {
+        Self { tx, state: Arc::default() }
+    }
+
     fn push(&self, id: &str) {
-        if self.queued.lock().insert(id.to_string()) {
+        let mut st = self.state.lock();
+        if st.queued.insert(id.to_string()) && !st.active.contains(id) {
             let _ = self.tx.send(id.to_string());
         }
     }
 
-    fn taken(&self, id: &str) {
-        self.queued.lock().remove(id);
+    fn start(&self, id: &str) -> bool {
+        let mut st = self.state.lock();
+        st.queued.remove(id);
+        st.active.insert(id.to_string())
+    }
+
+    fn finish(&self, id: &str) {
+        let mut st = self.state.lock();
+        st.active.remove(id);
+        if st.queued.contains(id) {
+            let _ = self.tx.send(id.to_string());
+        }
+    }
+}
+
+struct ReloadGuard {
+    reloads: ReloadQueue,
+    id: String,
+}
+
+impl Drop for ReloadGuard {
+    fn drop(&mut self) {
+        self.reloads.finish(&self.id);
     }
 }
 
@@ -454,7 +490,7 @@ impl Hub {
         let mut cache: BTreeMap<String, Vec<ToolDef>> = store.kv_get(KV_TOOLS).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let servers = configs.into_iter().map(|c| (c.id.clone(), Server::new(c.clone(), cache.remove(&c.id).unwrap_or_default()))).collect();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        let reloads = ReloadQueue { tx, queued: Arc::default() };
+        let reloads = ReloadQueue::new(tx);
         let home = store.kv_get(KV_HOME).and_then(|s| serde_json::from_str(&s).ok());
         Arc::new(Hub {
             app,
@@ -472,12 +508,18 @@ impl Hub {
     }
 
     fn persist(&self) -> AppResult<()> {
-        let servers = self.servers.read();
-        let configs: Vec<&ServerConfig> = servers.values().map(|s| &s.config).collect();
-        let tools: BTreeMap<&String, Vec<ToolDef>> = servers.iter().map(|(id, s)| (id, s.tools.read().clone())).collect();
+        let (configs_json, tools_json) = {
+            let servers = self.servers.read();
+            let configs: Vec<&ServerConfig> = servers.values().map(|s| &s.config).collect();
+            let tools: BTreeMap<&String, Vec<ToolDef>> = servers.iter().map(|(id, s)| (id, s.tools.read().clone())).collect();
+            (
+                serde_json::to_string(&configs).unwrap_or_else(|_| "[]".into()),
+                serde_json::to_string(&tools).unwrap_or_else(|_| "{}".into()),
+            )
+        };
         let store = self.store();
-        store.kv_set(KV_SERVERS, &serde_json::to_string(&configs).unwrap_or_else(|_| "[]".into()))?;
-        store.kv_set(KV_TOOLS, &serde_json::to_string(&tools).unwrap_or_else(|_| "{}".into()))
+        store.kv_set(KV_SERVERS, &configs_json)?;
+        store.kv_set(KV_TOOLS, &tools_json)
     }
 
     fn changed(&self) {
@@ -649,12 +691,17 @@ impl Hub {
         }
     }
 
-    async fn reload_tools(self: &Arc<Self>, server: &Arc<Server>) -> AppResult<usize> {
+    async fn reload_tools_in_memory(self: &Arc<Self>, server: &Arc<Server>) -> AppResult<usize> {
         let conn = self.connection(server, &CancellationToken::new()).await?;
         let raw = conn.list_tools(LIST_TIMEOUT).await.map_err(|e| conn.explain(e))?;
         let tools: Vec<ToolDef> = raw.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect();
         let n = tools.len();
         *server.tools.write() = tools;
+        Ok(n)
+    }
+
+    async fn reload_tools(self: &Arc<Self>, server: &Arc<Server>) -> AppResult<usize> {
+        let n = self.reload_tools_in_memory(server).await?;
         self.persist()?;
         self.changed();
         Ok(n)
@@ -770,54 +817,11 @@ impl Hub {
     }
 
     /// Add or replace a server. `secrets: None` keeps the stored ones.
-    pub async fn upsert(self: &Arc<Self>, mut config: ServerConfig, secrets: Option<Secrets>, previous_id: Option<String>) -> AppResult<()> {
-        config.name = config.name.trim().to_string();
-        if config.name.is_empty() {
-            return Err(AppError::invalid("Укажите название сервера"));
-        }
-        config.id = slug(if config.id.trim().is_empty() { &config.name } else { &config.id }, 24);
-        if config.id.is_empty() {
-            config.id = format!("server{}", self.servers.read().len() + 1);
-        }
-        match &mut config.transport {
-            TransportConfig::Stdio { command, .. } if command.trim().is_empty() => return Err(AppError::invalid("Укажите команду запуска")),
-            TransportConfig::Http { url } if url.trim().is_empty() => return Err(AppError::invalid("Укажите адрес сервера")),
-            TransportConfig::Stdio { command, .. } => *command = command.trim().to_string(),
-            TransportConfig::Http { url } => *url = url.trim().to_string(),
-        }
-        let replacing = previous_id.filter(|p| self.servers.read().contains_key(p));
-        if replacing.as_deref() != Some(config.id.as_str()) && self.servers.read().contains_key(&config.id) {
-            return Err(AppError::invalid(format!("Сервер с идентификатором «{}» уже есть", config.id)));
-        }
-        // Stored headers belong to the address they were entered for: a server
-        // moved to another origin or transport gets none until typed again.
-        let same_endpoint = replacing.as_ref().and_then(|p| self.servers.read().get(p).map(|s| s.config.transport.clone())).is_some_and(|old| {
-            match (&old, &config.transport) {
-                (TransportConfig::Stdio { .. }, TransportConfig::Stdio { .. }) => true,
-                (TransportConfig::Http { url: a }, TransportConfig::Http { url: b }) => same_origin(a, b),
-                _ => false,
-            }
-        });
-        let secrets = match secrets {
-            Some(s) => s,
-            None if same_endpoint => replacing.as_deref().map(Secrets::load).unwrap_or_default(),
-            None => Secrets::default(),
-        };
-        config.env_keys = secrets.env.keys().cloned().collect();
-        config.header_keys = secrets.headers.keys().cloned().collect();
-        secrets.save(&config.id)?;
-        let tools = replacing.as_ref().and_then(|p| self.servers.read().get(p).map(|s| s.tools.read().clone())).unwrap_or_default();
-        if let Some(p) = &replacing {
-            self.servers.write().remove(p);
-            if p != &config.id {
-                let _ = secrets::delete(&Secrets::target(p));
-            }
-        }
-        let server = Server::new(config.clone(), tools);
-        self.servers.write().insert(config.id.clone(), server.clone());
+    pub async fn upsert(self: &Arc<Self>, config: ServerConfig, secrets: Option<Secrets>, previous_id: Option<String>) -> AppResult<()> {
+        let server = register_server(&self.servers, config, secrets, previous_id, |id, s| s.save(id))?;
         self.persist()?;
         self.changed();
-        if config.enabled {
+        if server.config.enabled {
             self.probe(&server).await;
         }
         Ok(())
@@ -830,6 +834,14 @@ impl Hub {
         }
     }
 
+    /// Start a server to learn its tools in memory without persisting; callers
+    /// batch [`Hub::persist`] once after all probes finish.
+    async fn probe_in_memory(self: &Arc<Self>, server: &Arc<Server>) {
+        if let Err(e) = self.reload_tools_in_memory(server).await {
+            tracing::warn!(server = %server.config.id, "mcp probe failed: {e}");
+        }
+    }
+
     pub async fn refresh(self: &Arc<Self>, id: &str) -> AppResult<usize> {
         let server = self.servers.read().get(id).cloned().ok_or_else(|| AppError::not_found("Сервер не найден"))?;
         *server.conn.lock().await = None;
@@ -838,18 +850,20 @@ impl Hub {
 
     pub async fn import(self: &Arc<Self>, text: &str) -> AppResult<Vec<String>> {
         let parsed = parse_import(text)?;
-        let mut added = Vec::new();
-        for (mut config, secrets) in parsed {
-            let base = config.id.clone();
-            let mut n = 2;
-            while self.servers.read().contains_key(&config.id) {
-                config.id = format!("{base}{n}");
-                n += 1;
-            }
-            added.push(config.name.clone());
-            self.upsert(config, Some(secrets), None).await?;
-        }
-        Ok(added)
+        run_import_batch(
+            &self.servers,
+            parsed,
+            |id, s| s.save(id),
+            || self.persist(),
+            || self.changed(),
+            |server| {
+                let hub = self.clone();
+                async move {
+                    hub.probe_in_memory(&server).await;
+                }
+            },
+        )
+        .await
     }
 
     pub fn remove(&self, id: &str) -> AppResult<()> {
@@ -904,7 +918,7 @@ impl Hub {
 
     /// Shut down servers nobody used for [`IDLE`]; reload tool lists that changed.
     pub fn spawn_background(self: &Arc<Self>) {
-        if let Some(mut rx) = self.reload_rx.lock().take() {
+        if let Some(rx) = self.reload_rx.lock().take() {
             // Enabled servers whose tools were never read: learn them after start-up.
             for s in self.servers.read().values().filter(|s| s.config.enabled && s.tools.read().is_empty()) {
                 self.reloads.push(&s.config.id);
@@ -912,13 +926,16 @@ impl Hub {
             let hub = self.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(8)).await;
-                while let Some(id) = rx.recv().await {
-                    hub.reloads.taken(&id);
-                    let Some(server) = hub.servers.read().get(&id).cloned() else { continue };
-                    if let Err(e) = hub.reload_tools(&server).await {
-                        tracing::warn!(server = %id, "mcp tools reload failed: {e}");
+                drain_reloads(rx, hub.reloads.clone(), MAX_CONCURRENT_PROBES, move |id| {
+                    let hub = hub.clone();
+                    async move {
+                        let Some(server) = hub.servers.read().get(&id).cloned() else { return };
+                        if let Err(e) = hub.reload_tools(&server).await {
+                            tracing::warn!(server = %id, "mcp tools reload failed: {e}");
+                        }
                     }
-                }
+                })
+                .await;
             });
         }
         // Home Assistant: keep the device map and states fresh while connected.
@@ -969,6 +986,166 @@ fn same_origin(a: &str, b: &str) -> bool {
     match (url::Url::parse(a), url::Url::parse(b)) {
         (Ok(a), Ok(b)) => a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default(),
         _ => false,
+    }
+}
+
+fn validate_config(config: &mut ServerConfig) -> AppResult<()> {
+    config.name = config.name.trim().to_string();
+    if config.name.is_empty() {
+        return Err(AppError::invalid("Укажите название сервера"));
+    }
+    match &mut config.transport {
+        TransportConfig::Stdio { command, .. } if command.trim().is_empty() => return Err(AppError::invalid("Укажите команду запуска")),
+        TransportConfig::Http { url } if url.trim().is_empty() => return Err(AppError::invalid("Укажите адрес сервера")),
+        TransportConfig::Stdio { command, .. } => *command = command.trim().to_string(),
+        TransportConfig::Http { url } => *url = url.trim().to_string(),
+    }
+    Ok(())
+}
+
+/// Validate, save secrets, and insert a server without persisting or probing.
+fn register_server(
+    servers: &RwLock<BTreeMap<String, Arc<Server>>>,
+    mut config: ServerConfig,
+    secrets: Option<Secrets>,
+    previous_id: Option<String>,
+    mut save_secrets: impl FnMut(&str, &Secrets) -> AppResult<()>,
+) -> AppResult<Arc<Server>> {
+    validate_config(&mut config)?;
+    config.id = slug(if config.id.trim().is_empty() { &config.name } else { &config.id }, 24);
+    let (replacing, same_endpoint, tools) = {
+        let map = servers.read();
+        if config.id.is_empty() {
+            config.id = format!("server{}", map.len() + 1);
+        }
+        let replacing = previous_id.filter(|p| map.contains_key(p));
+        if replacing.as_deref() != Some(config.id.as_str()) && map.contains_key(&config.id) {
+            return Err(AppError::invalid(format!("Сервер с идентификатором «{}» уже есть", config.id)));
+        }
+        // Stored headers belong to the address they were entered for: a server
+        // moved to another origin or transport gets none until typed again.
+        let same_endpoint = replacing.as_ref().and_then(|p| map.get(p).map(|s| s.config.transport.clone())).is_some_and(|old| {
+            match (&old, &config.transport) {
+                (TransportConfig::Stdio { .. }, TransportConfig::Stdio { .. }) => true,
+                (TransportConfig::Http { url: a }, TransportConfig::Http { url: b }) => same_origin(a, b),
+                _ => false,
+            }
+        });
+        let tools = replacing.as_ref().and_then(|p| map.get(p).map(|s| s.tools.read().clone())).unwrap_or_default();
+        (replacing, same_endpoint, tools)
+    };
+    let secrets = match secrets {
+        Some(s) => s,
+        None if same_endpoint => replacing.as_deref().map(Secrets::load).unwrap_or_default(),
+        None => Secrets::default(),
+    };
+    config.env_keys = secrets.env.keys().cloned().collect();
+    config.header_keys = secrets.headers.keys().cloned().collect();
+    save_secrets(&config.id, &secrets)?;
+    let server = Server::new(config.clone(), tools);
+    {
+        let mut map = servers.write();
+        if let Some(p) = &replacing {
+            map.remove(p);
+        }
+        map.insert(config.id.clone(), server.clone());
+    }
+    if let Some(p) = &replacing {
+        if p != &config.id {
+            let _ = secrets::delete(&Secrets::target(p));
+        }
+    }
+    Ok(server)
+}
+
+/// Register all parsed servers in one batch, persist once, probe enabled
+/// servers concurrently under [`MAX_CONCURRENT_PROBES`], then persist once more.
+async fn run_import_batch<F, Fut>(
+    servers: &RwLock<BTreeMap<String, Arc<Server>>>,
+    mut parsed: Vec<(ServerConfig, Secrets)>,
+    mut save_secrets: impl FnMut(&str, &Secrets) -> AppResult<()>,
+    mut persist: impl FnMut() -> AppResult<()>,
+    mut changed: impl FnMut(),
+    probe_one: F,
+) -> AppResult<Vec<String>>
+where
+    F: Fn(Arc<Server>) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    for (config, _) in &mut parsed {
+        validate_config(config)?;
+    }
+    let mut added = Vec::with_capacity(parsed.len());
+    let mut inserted_ids = Vec::with_capacity(parsed.len());
+    let mut to_probe = Vec::new();
+    for (mut config, secrets) in parsed {
+        let base = if config.id.trim().is_empty() {
+            format!("server{}", servers.read().len() + 1)
+        } else {
+            config.id.clone()
+        };
+        config.id = base.clone();
+        {
+            let map = servers.read();
+            let mut n = 2;
+            while map.contains_key(&config.id) {
+                config.id = format!("{base}{n}");
+                n += 1;
+            }
+        }
+        match register_server(servers, config, Some(secrets), None, &mut save_secrets) {
+            Ok(server) => {
+                inserted_ids.push(server.config.id.clone());
+                added.push(server.config.name.clone());
+                if server.config.enabled {
+                    to_probe.push(server);
+                }
+            }
+            Err(e) => {
+                let mut map = servers.write();
+                for id in inserted_ids {
+                    map.remove(&id);
+                }
+                return Err(e);
+            }
+        }
+    }
+    persist()?;
+    changed();
+    if !to_probe.is_empty() {
+        stream::iter(to_probe).map(probe_one).buffer_unordered(MAX_CONCURRENT_PROBES).collect::<Vec<()>>().await;
+        persist()?;
+        changed();
+    }
+    Ok(added)
+}
+
+/// Drain queued server reload IDs with bounded concurrency while keeping
+/// per-server deduplication via [`ReloadQueue`].
+async fn drain_reloads<F, Fut>(
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    reloads: ReloadQueue,
+    max_concurrent: usize,
+    reload_one: F,
+) where
+    F: Fn(String) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let sem = Arc::new(Semaphore::new(max_concurrent));
+    let reload_one = Arc::new(reload_one);
+    while let Some(id) = rx.recv().await {
+        let Ok(permit) = sem.clone().acquire_owned().await else { break };
+        if !reloads.start(&id) {
+            drop(permit);
+            continue;
+        }
+        let guard = ReloadGuard { reloads: reloads.clone(), id: id.clone() };
+        let reload_one = reload_one.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _guard = guard;
+            reload_one(id).await;
+        });
     }
 }
 
@@ -1047,5 +1224,255 @@ mod tests {
         assert!(s.get("$schema").is_none());
         assert_eq!(s["properties"], json!({}));
         assert_eq!(clean_schema(&Value::Null)["type"], "object");
+    }
+
+    #[tokio::test]
+    async fn import_batches_persistence_and_probes_concurrently() {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::sync::Notify;
+
+        let text = r#"{ "mcpServers": {
+            "a_slow":  { "command": "npx", "args": ["slow"] },
+            "b_fast1": { "command": "npx", "args": ["fast1"] },
+            "c_fast2": { "command": "npx", "args": ["fast2"] },
+            "d_fast3": { "command": "npx", "args": ["fast3"] },
+            "e_fast4": { "command": "npx", "args": ["fast4"] },
+            "f_off":   { "command": "npx", "args": ["off"], "disabled": true }
+        } }"#;
+        let parsed = parse_import(text).unwrap();
+        let servers = RwLock::new(BTreeMap::new());
+        let persist_calls = Arc::new(AtomicUsize::new(0));
+        let changed_calls = Arc::new(AtomicUsize::new(0));
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let max_in_flight = Arc::new(AtomicUsize::new(0));
+        let finished = Arc::new(Mutex::new(Vec::<String>::new()));
+        let fast_done = Arc::new(AtomicUsize::new(0));
+        let release_slow = Arc::new(Notify::new());
+
+        let persist_counter = persist_calls.clone();
+        let changed_counter = changed_calls.clone();
+        let servers_ref = &servers;
+
+        let added = run_import_batch(
+            servers_ref,
+            parsed,
+            |_id, _s| Ok(()),
+            || {
+                persist_counter.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            || {
+                changed_counter.fetch_add(1, Ordering::SeqCst);
+            },
+            |server| {
+                let in_flight = in_flight.clone();
+                let max_in_flight = max_in_flight.clone();
+                let finished = finished.clone();
+                let fast_done = fast_done.clone();
+                let release_slow = release_slow.clone();
+                async move {
+                    let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_in_flight.fetch_max(cur, Ordering::SeqCst);
+                    if server.config.id == "a_slow" {
+                        // Wait until all 4 healthy servers have finished; would deadlock if sequential.
+                        tokio::time::timeout(Duration::from_secs(2), release_slow.notified())
+                            .await
+                            .expect("healthy servers should finish while slow server is stalled");
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(15)).await;
+                        *server.tools.write() = vec![ToolDef {
+                            name: format!("tool_{}", server.config.id),
+                            title: None,
+                            description: String::new(),
+                            input_schema: empty_schema(),
+                            annotations: Annotations::default(),
+                        }];
+                        if fast_done.fetch_add(1, Ordering::SeqCst) + 1 == 4 {
+                            release_slow.notify_one();
+                        }
+                    }
+                    finished.lock().push(server.config.id.clone());
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(added.len(), 6);
+        assert_eq!(persist_calls.load(Ordering::SeqCst), 2, "import must persist exactly twice (before and after probes)");
+        assert_eq!(changed_calls.load(Ordering::SeqCst), 2);
+        assert!(max_in_flight.load(Ordering::SeqCst) > 1, "probes must run concurrently");
+        assert!(max_in_flight.load(Ordering::SeqCst) <= MAX_CONCURRENT_PROBES, "concurrency must respect MAX_CONCURRENT_PROBES");
+        let order = finished.lock().clone();
+        assert_eq!(order.len(), 5, "disabled server must not be probed");
+        assert_eq!(order.last().map(String::as_str), Some("a_slow"), "healthy servers must finish before stalled server");
+        assert_eq!(servers.read()["b_fast1"].tools.read().len(), 1);
+        assert!(servers.read()["f_off"].tools.read().is_empty());
+    }
+
+    #[tokio::test]
+    async fn import_with_only_disabled_servers_persists_once() {
+        use std::sync::atomic::AtomicUsize;
+
+        let text = r#"{ "mcpServers": {
+            "off1": { "command": "npx", "args": ["a"], "disabled": true },
+            "off2": { "command": "npx", "args": ["b"], "disabled": true }
+        } }"#;
+        let parsed = parse_import(text).unwrap();
+        let servers = RwLock::new(BTreeMap::new());
+        let persist_calls = Arc::new(AtomicUsize::new(0));
+        let probed = Arc::new(AtomicUsize::new(0));
+
+        let persist_counter = persist_calls.clone();
+        let probed_counter = probed.clone();
+        let added = run_import_batch(
+            &servers,
+            parsed,
+            |_id, _s| Ok(()),
+            || {
+                persist_counter.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            || {},
+            |_server| {
+                let probed_counter = probed_counter.clone();
+                async move {
+                    probed_counter.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(added.len(), 2);
+        assert_eq!(persist_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(probed.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn background_reloads_run_concurrently_up_to_limit() {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::sync::Notify;
+
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let reloads = ReloadQueue::new(tx);
+        for id in ["hang", "s1", "s2", "s3", "s4"] {
+            reloads.push(id);
+        }
+
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let max_in_flight = Arc::new(AtomicUsize::new(0));
+        let healthy_done = Arc::new(AtomicUsize::new(0));
+        let release_hang = Arc::new(Notify::new());
+        let all_done = Arc::new(Notify::new());
+
+        let worker = {
+            let reloads = reloads.clone();
+            let in_flight = in_flight.clone();
+            let max_in_flight = max_in_flight.clone();
+            let healthy_done = healthy_done.clone();
+            let release_hang = release_hang.clone();
+            let all_done = all_done.clone();
+            tokio::spawn(async move {
+                drain_reloads(rx, reloads, 3, move |id| {
+                    let in_flight = in_flight.clone();
+                    let max_in_flight = max_in_flight.clone();
+                    let healthy_done = healthy_done.clone();
+                    let release_hang = release_hang.clone();
+                    let all_done = all_done.clone();
+                    async move {
+                        let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_in_flight.fetch_max(cur, Ordering::SeqCst);
+                        if id == "hang" {
+                            release_hang.notified().await;
+                            all_done.notify_one();
+                        } else {
+                            tokio::time::sleep(Duration::from_millis(15)).await;
+                            if healthy_done.fetch_add(1, Ordering::SeqCst) + 1 == 4 {
+                                release_hang.notify_one();
+                            }
+                        }
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+                    }
+                })
+                .await;
+            })
+        };
+
+        tokio::time::timeout(Duration::from_secs(2), all_done.notified())
+            .await
+            .expect("healthy servers must complete while one reload is hanging");
+        assert_eq!(healthy_done.load(Ordering::SeqCst), 4);
+        assert!(max_in_flight.load(Ordering::SeqCst) > 1);
+        assert!(max_in_flight.load(Ordering::SeqCst) <= 3);
+        worker.abort();
+    }
+
+    #[tokio::test]
+    async fn reload_queue_deduplicates_during_active_reload() {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::sync::Notify;
+
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let reloads = ReloadQueue::new(tx);
+        // Burst before start collapses to one reload.
+        reloads.push("alpha");
+        reloads.push("alpha");
+        reloads.push("alpha");
+
+        let runs = Arc::new(AtomicUsize::new(0));
+        let concurrent_for_alpha = Arc::new(AtomicUsize::new(0));
+        let max_concurrent_for_alpha = Arc::new(AtomicUsize::new(0));
+        let first_started = Arc::new(Notify::new());
+        let allow_first_finish = Arc::new(Notify::new());
+        let second_done = Arc::new(Notify::new());
+
+        let worker = {
+            let reloads = reloads.clone();
+            let runs = runs.clone();
+            let concurrent_for_alpha = concurrent_for_alpha.clone();
+            let max_concurrent_for_alpha = max_concurrent_for_alpha.clone();
+            let first_started = first_started.clone();
+            let allow_first_finish = allow_first_finish.clone();
+            let second_done = second_done.clone();
+            tokio::spawn(async move {
+                drain_reloads(rx, reloads, MAX_CONCURRENT_PROBES, move |_id| {
+                    let runs = runs.clone();
+                    let concurrent_for_alpha = concurrent_for_alpha.clone();
+                    let max_concurrent_for_alpha = max_concurrent_for_alpha.clone();
+                    let first_started = first_started.clone();
+                    let allow_first_finish = allow_first_finish.clone();
+                    let second_done = second_done.clone();
+                    async move {
+                        let cur = concurrent_for_alpha.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_concurrent_for_alpha.fetch_max(cur, Ordering::SeqCst);
+                        let run_no = runs.fetch_add(1, Ordering::SeqCst) + 1;
+                        if run_no == 1 {
+                            first_started.notify_one();
+                            allow_first_finish.notified().await;
+                        } else if run_no == 2 {
+                            second_done.notify_one();
+                        }
+                        concurrent_for_alpha.fetch_sub(1, Ordering::SeqCst);
+                    }
+                })
+                .await;
+            })
+        };
+
+        tokio::time::timeout(Duration::from_secs(2), first_started.notified()).await.unwrap();
+        // Burst of notifications during the active reload must schedule at most one follow-up.
+        reloads.push("alpha");
+        reloads.push("alpha");
+        reloads.push("alpha");
+        allow_first_finish.notify_one();
+
+        tokio::time::timeout(Duration::from_secs(2), second_done.notified()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        assert_eq!(runs.load(Ordering::SeqCst), 2, "expected initial reload plus one deduplicated follow-up");
+        assert_eq!(max_concurrent_for_alpha.load(Ordering::SeqCst), 1, "same server must not reload concurrently");
+        worker.abort();
     }
 }
