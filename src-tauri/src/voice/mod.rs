@@ -104,16 +104,6 @@ pub struct TtsStatusPayload {
     pub latency_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TtsBenchResult {
-    pub voice: String,
-    pub first_chunk_ms: u64,
-    pub total_ms: u64,
-    pub samples: usize,
-    pub cached_ms: u64,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TtsRequestEvent {
@@ -840,62 +830,6 @@ impl VoiceManager {
 
     pub fn tts_status(&self) -> TtsStatusPayload {
         self.tts_status.lock().clone()
-    }
-
-    /// Live synthesis + 2-tier cache speed benchmark for Settings → Голос.
-    pub async fn tts_benchmark(self: &Arc<Self>, voice: Option<String>) -> AppResult<TtsBenchResult> {
-        let settings = self.app.state::<AppState>().store.settings();
-        let effective_voice = voice
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or(&settings.voice.tts_voice);
-        let effective_voice = tts::voice_for_model(effective_voice, settings.local_speech_only());
-        let rate = settings.voice.tts_rate.clamp(0.5, 2.0);
-        let speech = self.speech.clone();
-
-        tokio::task::spawn_blocking(move || {
-            let cached_speaker = speech.get(&effective_voice, rate)?;
-            let phrase = "Добрый день. Системы в норме, готов к работе.";
-
-            // Pass 1: Live uncached streaming synthesis to measure real first-chunk & total time.
-            let t0 = Instant::now();
-            let mut first_chunk_ms = None;
-            let mut all_samples = Vec::new();
-            cached_speaker.speaker.synthesize_stream(phrase, &mut |pcm| {
-                if first_chunk_ms.is_none() && !pcm.is_empty() {
-                    first_chunk_ms = Some(t0.elapsed().as_millis() as u64);
-                }
-                all_samples.extend_from_slice(pcm);
-                true
-            })?;
-            let total_ms = t0.elapsed().as_millis() as u64;
-            let first_ms = first_chunk_ms.unwrap_or(total_ms);
-
-            // Populate 2-tier cache, then measure cold-disk + RAM lookup time.
-            cached_speaker
-                .cache
-                .put(&cached_speaker.voice_id, cached_speaker.rate_bits, phrase, &all_samples);
-            let disk_probe = tts::PcmCache::default();
-            let t_cache = Instant::now();
-            let _ = disk_probe
-                .get(&cached_speaker.voice_id, cached_speaker.rate_bits, phrase)
-                .or_else(|| {
-                    cached_speaker
-                        .cache
-                        .get(&cached_speaker.voice_id, cached_speaker.rate_bits, phrase)
-                });
-            let cached_ms = t_cache.elapsed().as_millis() as u64;
-
-            Ok(TtsBenchResult {
-                voice: cached_speaker.voice_id.clone(),
-                first_chunk_ms: first_ms,
-                total_ms,
-                samples: all_samples.len(),
-                cached_ms,
-            })
-        })
-        .await
-        .map_err(|e| AppError::internal(e.to_string()))?
     }
 
     /// Shortcut, mic button: start a conversation or end it.

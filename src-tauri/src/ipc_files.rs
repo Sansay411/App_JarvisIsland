@@ -51,13 +51,6 @@ pub async fn reminder_cancel(reminders: State<'_, Arc<crate::reminders::Reminder
     crate::platform::blocking(move || reminders.cancel(id)).await
 }
 
-/// Skip only the next occurrence of a repeating reminder.
-#[tauri::command]
-pub async fn reminder_skip(reminders: State<'_, Arc<crate::reminders::Reminders>>, id: i64) -> AppResult<Option<String>> {
-    let reminders = reminders.inner().clone();
-    crate::platform::blocking(move || Ok(reminders.skip(id)?.map(|d| d.to_rfc3339()))).await
-}
-
 /// «+1 мин» / «−1 мин» on a running timer.
 #[tauri::command]
 pub async fn reminder_extend(reminders: State<'_, Arc<crate::reminders::Reminders>>, id: i64, seconds: i64) -> AppResult<()> {

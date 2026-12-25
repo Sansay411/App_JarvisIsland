@@ -23,7 +23,6 @@ import type {
   ShelfItem,
   TaskColor,
   TaskItem,
-  TtsBenchResult,
   TtsSpeakOptions,
   TtsSpeakOutcome,
   TtsStatePayload,
@@ -50,7 +49,6 @@ export const ipc = {
     setShape: (shape: ShapeRect) => (isTauri() ? invoke<void>("island_set_shape", { shape }) : noopAsync()),
     beginInput: () => (isTauri() ? invoke<void>("island_begin_input") : noopAsync()),
     endInput: (restore: boolean) => (isTauri() ? invoke<void>("island_end_input", { restore }) : noopAsync()),
-    setHidden: (hidden: boolean) => (isTauri() ? invoke<void>("island_set_hidden", { hidden }) : noopAsync()),
   },
   settings: {
     open: () => (isTauri() ? invoke<void>("settings_open") : noopAsync()),
@@ -85,7 +83,6 @@ export const ipc = {
       }),
     stop: () => invoke<void>("tts_stop"),
     status: () => invoke<TtsStatePayload>("tts_status"),
-    benchmark: (voice?: string | null) => invoke<TtsBenchResult>("tts_benchmark", { voice: voice ?? null }),
   },
   bluetooth: {
     devices: () => (isTauri() ? invoke<BtDevice[]>("bluetooth_devices") : Promise.resolve<BtDevice[]>([])),

@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::error::AppResult;
-use crate::platform::{self, apps, audio, brightness, display, island::ShapeRect, media, winmgr};
+use crate::platform::{self, apps, audio, brightness, display, island::ShapeRect, media};
 use crate::state::AppState;
 
 // ---------- island ----------
@@ -39,11 +39,6 @@ pub fn island_begin_input(state: State<'_, AppState>) -> AppResult<()> {
 #[tauri::command]
 pub fn island_end_input(state: State<'_, AppState>, restore: bool) -> AppResult<()> {
     state.island.end_input(restore)
-}
-
-#[tauri::command]
-pub fn island_set_hidden(state: State<'_, AppState>, hidden: bool) {
-    state.island.set_user_hidden(hidden);
 }
 
 // ---------- updates ----------
@@ -138,22 +133,6 @@ pub async fn media_seek(position_ms: i64) -> AppResult<()> {
 // ---------- windows & apps ----------
 
 #[tauri::command]
-pub async fn windows_list() -> AppResult<Vec<winmgr::WindowInfo>> {
-    platform::blocking(|| Ok(winmgr::list_windows())).await
-}
-
-#[tauri::command]
-pub async fn window_focus(hwnd: i64) -> AppResult<winmgr::WindowInfo> {
-    platform::blocking(move || winmgr::focus(hwnd)).await
-}
-
-#[tauri::command]
-pub async fn apps_search(state: State<'_, AppState>, query: String) -> AppResult<Vec<apps::AppEntry>> {
-    let index = state.apps.clone();
-    platform::blocking(move || index.search(&query, 8)).await
-}
-
-#[tauri::command]
 pub async fn app_launch(state: State<'_, AppState>, id: String) -> AppResult<apps::LaunchOutcome> {
     let index = state.apps.clone();
     platform::blocking(move || {
@@ -210,13 +189,6 @@ pub fn job_cancel(jobs: State<'_, std::sync::Arc<crate::jobs::JobManager>>, id: 
 
 // ---------- voice ----------
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VoiceStatus {
-    pub state: crate::voice::VoiceState,
-    pub metrics: crate::voice::VoiceMetrics,
-}
-
 #[tauri::command]
 pub async fn voice_toggle(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) -> AppResult<bool> {
     let voice = voice.inner().clone();
@@ -226,11 +198,6 @@ pub async fn voice_toggle(voice: State<'_, std::sync::Arc<crate::voice::VoiceMan
 #[tauri::command]
 pub fn voice_stop(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) {
     voice.end_conversation();
-}
-
-#[tauri::command]
-pub fn voice_status(voice: State<'_, std::sync::Arc<crate::voice::VoiceManager>>) -> VoiceStatus {
-    VoiceStatus { state: voice.state(), metrics: voice.metrics.lock().clone() }
 }
 
 /// Settings → Голос: keep the processed microphone meter running (`on`,
