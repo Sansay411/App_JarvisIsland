@@ -59,11 +59,19 @@ pub async fn agent_history(agent: State<'_, Arc<Agent>>) -> AppResult<Vec<Histor
     platform::blocking(move || Ok(agent.history())).await
 }
 
+async fn set_full_control_in_store(store: Arc<crate::store::Store>, enabled: bool) -> AppResult<bool> {
+    platform::blocking(move || {
+        let mut settings = store.settings();
+        settings.agent.full_control = enabled;
+        store.save_settings(&settings)?;
+        Ok(enabled)
+    })
+    .await
+}
+
 #[tauri::command]
-pub fn agent_set_full_control(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<bool> {
-    let mut settings = state.store.settings();
-    settings.agent.full_control = enabled;
-    state.store.save_settings(&settings)?;
+pub async fn agent_set_full_control(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<bool> {
+    let enabled = set_full_control_in_store(state.store.clone(), enabled).await?;
     let _ = app.emit("settings:changed", ());
     Ok(enabled)
 }
@@ -899,20 +907,46 @@ pub fn maybe_open_welcome(app: &AppHandle) {
     });
 }
 
-fn record_welcome_dismiss(app: &AppHandle, store: &crate::store::Store) {
-    if WELCOME_HANDLED.swap(true, Ordering::AcqRel) {
-        return;
-    }
+fn persist_welcome_dismiss(store: &crate::store::Store) -> bool {
     let mut settings = store.settings();
     if settings.onboarding.done {
-        return;
+        return false;
     }
     settings.onboarding.dismissed_count = settings.onboarding.dismissed_count.saturating_add(1);
     if let Err(e) = store.save_settings(&settings) {
         tracing::warn!("onboarding dismiss not saved: {e}");
+        false
     } else {
+        true
+    }
+}
+
+fn record_welcome_dismiss(app: &AppHandle, store: &crate::store::Store) {
+    if WELCOME_HANDLED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if persist_welcome_dismiss(store) {
         let _ = app.emit("settings:changed", ());
     }
+}
+
+async fn dismiss_welcome_in_store(store: Arc<crate::store::Store>, handled: &AtomicBool) -> AppResult<bool> {
+    if handled.swap(true, Ordering::AcqRel) {
+        return Ok(false);
+    }
+    platform::blocking(move || Ok(persist_welcome_dismiss(&store))).await
+}
+
+async fn complete_welcome_in_store(store: Arc<crate::store::Store>, handled: &AtomicBool) -> AppResult<WelcomeGreeting> {
+    handled.store(true, Ordering::Release);
+    platform::blocking(move || {
+        let mut settings = store.settings();
+        settings.onboarding.done = true;
+        settings.onboarding.version = ONBOARDING_VERSION;
+        store.save_settings(&settings)?;
+        Ok(welcome_greeting(&settings.persona.user_name, &settings.persona.address, &settings.shortcuts.workspace))
+    })
+    .await
 }
 
 pub fn on_welcome_destroyed(app: &AppHandle) {
@@ -925,8 +959,10 @@ pub async fn welcome_open(app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn welcome_dismiss(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
-    record_welcome_dismiss(&app, &state.store);
+pub async fn welcome_dismiss(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    if dismiss_welcome_in_store(state.store.clone(), &WELCOME_HANDLED).await? {
+        let _ = app.emit("settings:changed", ());
+    }
     if let Some(w) = app.get_webview_window(WELCOME_LABEL) {
         let _ = w.close();
     }
@@ -934,22 +970,23 @@ pub fn welcome_dismiss(app: AppHandle, state: State<'_, AppState>) -> AppResult<
 }
 
 #[tauri::command]
-pub fn welcome_complete(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
-    WELCOME_HANDLED.store(true, Ordering::Release);
-    let mut settings = state.store.settings();
-    settings.onboarding.done = true;
-    settings.onboarding.version = ONBOARDING_VERSION;
-    state.store.save_settings(&settings)?;
+pub async fn welcome_complete(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let greeting = complete_welcome_in_store(state.store.clone(), &WELCOME_HANDLED).await?;
     let _ = app.emit("settings:changed", ());
 
-    let greeting = welcome_greeting(&settings.persona.user_name, &settings.persona.address, &settings.shortcuts.workspace);
     let _ = app.emit_to(crate::platform::island::LABEL, "island:emote", "heart");
     let _ = app.emit_to(
         crate::platform::island::LABEL,
         "island:greet",
         serde_json::json!({ "title": greeting.title, "sub": greeting.sub }),
     );
-    app.state::<Arc<Agent>>().post_report(greeting.chat_line, true);
+    let agent = app.state::<Arc<Agent>>().inner().clone();
+    let chat_line = greeting.chat_line;
+    platform::blocking(move || {
+        agent.post_report(chat_line, true);
+        Ok(())
+    })
+    .await?;
 
     if let Some(w) = app.get_webview_window(WELCOME_LABEL) {
         let _ = w.close();
@@ -1110,5 +1147,76 @@ mod tests {
         // A repeated/stale line for the first layer must not erase its completion.
         assert_eq!(track_layer_progress(&mut layers, "a", "pulling a", 20, 100), (110, 200));
         assert_eq!(track_layer_progress(&mut layers, "b", "already exists", 0, 100), (200, 200));
+    }
+
+    fn hold_store_lock(store: Arc<crate::store::Store>) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let _ = store.with_conn(|_| {
+                let _ = locked_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                Ok(())
+            });
+        });
+        locked_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        (release_tx, handle)
+    }
+
+    #[tokio::test]
+    async fn agent_set_full_control_offloads_when_store_is_locked() {
+        let store = Arc::new(crate::store::Store::in_memory().unwrap());
+        let (release_tx, holder) = hold_store_lock(store.clone());
+
+        let mut fut = Box::pin(set_full_control_in_store(store.clone(), true));
+        // On a current_thread runtime, timeout only fires if the handler yields
+        // instead of blocking the calling thread on Store's mutex.
+        assert!(tokio::time::timeout(Duration::from_millis(25), &mut fut).await.is_err());
+
+        let _ = release_tx.send(());
+        holder.join().unwrap();
+
+        assert!(fut.await.unwrap());
+        assert!(store.settings().agent.full_control);
+
+        assert!(!set_full_control_in_store(store.clone(), false).await.unwrap());
+        assert!(!store.settings().agent.full_control);
+    }
+
+    #[tokio::test]
+    async fn welcome_dismiss_and_complete_offload_when_store_is_locked() {
+        let store = Arc::new(crate::store::Store::in_memory().unwrap());
+        let handled = AtomicBool::new(false);
+
+        let (release_tx, holder) = hold_store_lock(store.clone());
+        let mut dismiss_fut = Box::pin(dismiss_welcome_in_store(store.clone(), &handled));
+        assert!(tokio::time::timeout(Duration::from_millis(25), &mut dismiss_fut).await.is_err());
+        // WELCOME_HANDLED is marked before awaiting the blocking save so a
+        // concurrent window-destroy event cannot double-count dismissal.
+        assert!(handled.load(Ordering::Acquire));
+
+        let _ = release_tx.send(());
+        holder.join().unwrap();
+
+        assert!(dismiss_fut.await.unwrap());
+        assert_eq!(store.settings().onboarding.dismissed_count, 1);
+        // Second dismissal with the same flag is a no-op.
+        assert!(!dismiss_welcome_in_store(store.clone(), &handled).await.unwrap());
+        assert_eq!(store.settings().onboarding.dismissed_count, 1);
+
+        let complete_handled = AtomicBool::new(false);
+        let (release_tx, holder) = hold_store_lock(store.clone());
+        let mut complete_fut = Box::pin(complete_welcome_in_store(store.clone(), &complete_handled));
+        assert!(tokio::time::timeout(Duration::from_millis(25), &mut complete_fut).await.is_err());
+        assert!(complete_handled.load(Ordering::Acquire));
+
+        let _ = release_tx.send(());
+        holder.join().unwrap();
+
+        let greeting = complete_fut.await.unwrap();
+        assert!(!greeting.title.is_empty());
+        let saved = store.settings();
+        assert!(saved.onboarding.done);
+        assert_eq!(saved.onboarding.version, ONBOARDING_VERSION);
     }
 }
