@@ -194,7 +194,12 @@ function applyLang() {
   }
   document.documentElement.lang = lang;
   document.title = META[lang].title;
-  $("#lang").textContent = lang === "en" ? "RU" : "EN";
+  const langBtn = $("#lang");
+  langBtn.textContent = lang === "en" ? "RU" : "EN";
+  langBtn.setAttribute(
+    "aria-label",
+    lang === "en" ? "RU: Переключить язык на русский" : "EN: Switch language to English",
+  );
   $$(".stat b").forEach((b, i) => (b.textContent = META[lang].stats[i]));
   renderMarquee();
   renderPrice();

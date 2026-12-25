@@ -5,6 +5,12 @@ import { useEffect, useState } from "react";
 import { addDays, isoDate, MONTHS, sameDay, startOfDay, startOfMonth, startOfWeek, WEEKDAYS_MINI } from "./dates";
 import { Icon } from "../ui/Icon";
 
+const DAY_LABEL_FMT = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
 export function MiniMonth({ anchor, now, rangeStart, rangeDays, onPick }: { anchor: Date; now: Date; rangeStart: Date; rangeDays: number; onPick: (d: Date) => void }) {
   const [month, setMonth] = useState(() => startOfMonth(anchor));
   useEffect(() => setMonth(startOfMonth(anchor)), [anchor]);
@@ -41,7 +47,7 @@ export function MiniMonth({ anchor, now, rangeStart, rangeDays, onPick }: { anch
             .filter(Boolean)
             .join(" ");
           return (
-            <button key={isoDate(d)} type="button" className={cls} onClick={() => onPick(d)} aria-label={isoDate(d)}>
+            <button key={isoDate(d)} type="button" className={cls} onClick={() => onPick(d)} aria-label={DAY_LABEL_FMT.format(d)}>
               {d.getDate()}
             </button>
           );
