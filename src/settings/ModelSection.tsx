@@ -60,6 +60,17 @@ export interface FallbackModel {
 /** Presets a backup can use without asking for another key. */
 const BACKUP_PRESETS = ["jarvis-cloud", "gemini", "ollama", "lmstudio"];
 
+/** Preset options available in the backup model selector. */
+export function fallbackOptions(provider: ProviderDraft, presets: ProviderPreset[]): ProviderPreset[] {
+  if (provider.mode === "cloud") {
+    return presets.filter((p) => p.id !== "jarvis-cloud" && p.id !== "auto" && p.id !== "custom");
+  }
+  const isCloudPreset = provider.preset === "jarvis-cloud";
+  return presets.filter(
+    (p) => (BACKUP_PRESETS.includes(p.id) || p.id === provider.preset) && (!isCloudPreset || p.id !== "jarvis-cloud"),
+  );
+}
+
 function FallbackRows({
   provider,
   presets,
@@ -69,8 +80,9 @@ function FallbackRows({
   presets: ProviderPreset[];
   onChange: (next: FallbackModel[], mode?: SaveMode) => void;
 }) {
-  const list = provider.fallbacks ?? [];
-  const options = presets.filter((p) => BACKUP_PRESETS.includes(p.id) || p.id === provider.preset);
+  const isCloud = provider.mode === "cloud" || provider.preset === "jarvis-cloud";
+  const list = (provider.fallbacks ?? []).filter((fb) => !isCloud || (fb.preset !== "jarvis-cloud" && fb.preset !== "auto"));
+  const options = fallbackOptions(provider, presets);
   const rows = [...list.slice(0, 2), ...(list.length < 2 ? [{ preset: "", model: "" }] : [])];
   const update = (i: number, patch: Partial<FallbackModel>, mode: SaveMode = "immediate") => {
     const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r)).filter((r) => r.preset);
@@ -1125,7 +1137,7 @@ export function ModelSection({
 
         {preset.id === "auto" ? (
           <p className="probe-key-hint">Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.</p>
-        ) : !cloud && provider.mode !== "local" ? (
+        ) : provider.mode !== "local" ? (
           <FallbackRows provider={provider} presets={presets} onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)} />
         ) : null}
         <datalist id="gemini-models">

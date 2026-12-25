@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { errorMessage } from "../lib/ipc";
+import { errorMessage, isAppError } from "../lib/ipc";
 import type {
   AgentEvent,
   AgentPhase,
@@ -69,6 +69,8 @@ export type ChatItem =
       text: string;
       retry?: RetryPayload;
       providerError?: boolean;
+      code?: string;
+      resetAt?: number;
     };
 
 export interface RunningToolInfo {
@@ -451,6 +453,11 @@ export const useAgent = create<AgentStore>((set, get) => ({
         useArea.setState({ pending: area });
       }
       const providerError = isProviderSetupError(errText) || get().status?.configured === false;
+      const errCode = isAppError(e) ? e.code : undefined;
+      const resetAt =
+        errCode === "jarvis_limit" && isAppError(e) && typeof e.retryAfterSecs === "number" && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs >= 0
+          ? Date.now() + e.retryAfterSecs * 1000
+          : undefined;
       set((s) => ({
         ...(s.activeTurn === turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
         failedDraft: { id: uid(), text, attachments },
@@ -463,6 +470,8 @@ export const useAgent = create<AgentStore>((set, get) => ({
             text: errText,
             retry: area ? { text, attachments, area } : { text, attachments },
             providerError,
+            ...(errCode ? { code: errCode } : {}),
+            ...(resetAt !== undefined ? { resetAt } : {}),
           },
         ],
       }));
@@ -819,6 +828,12 @@ export function applyAgentEvent(ev: AgentEvent) {
         .filter(Boolean)
         .join("\n\n");
 
+      const errorCode = ev.errorCode;
+      const resetAt =
+        errorCode === "jarvis_limit" && typeof ev.retryAfterSecs === "number" && Number.isFinite(ev.retryAfterSecs) && ev.retryAfterSecs >= 0
+          ? Date.now() + ev.retryAfterSecs * 1000
+          : undefined;
+
       set((s) => ({
         ...(s.activeTurn === ev.turnId ? { activeTurn: null, phase: null, waitUntil: null } : {}),
         flash,
@@ -841,6 +856,8 @@ export function applyAgentEvent(ev: AgentEvent) {
                   text: errText,
                   ...(retry ? { retry } : {}),
                   providerError: isProviderSetupError(errText) || s.status?.configured === false,
+                  ...(errorCode ? { code: errorCode } : {}),
+                  ...(resetAt !== undefined ? { resetAt } : {}),
                 },
               ]
             : status === "cancelled"

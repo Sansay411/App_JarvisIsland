@@ -18,7 +18,7 @@ import { useIsland } from "./store/island";
 import { usePrefs } from "./store/prefs";
 import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
 
-type QaScene = "workspace-active" | "workspace-resilience" | "workspace-empty" | "settings-general" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene = "workspace-active" | "workspace-resilience" | "workspace-empty" | "workspace-quota" | "settings-general" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
 
 const QA_DIAGNOSTICS: DiagnosticsSnapshot = {
   uptimeSecs: 5412,
@@ -317,6 +317,36 @@ function seedResilienceWorkspace(withConfirm = false) {
   });
 }
 
+function seedQuotaWorkspace() {
+  usePrefs.setState({
+    fullControl: false,
+    autoSpeakReplies: false,
+  });
+  useAgent.setState({
+    status: { configured: true, provider: "Jarvis Cloud", model: "deepseek-flash", problem: null },
+    activeTurn: null,
+    phase: null,
+    planTurnId: null,
+    planSteps: [],
+    items: [
+      {
+        kind: "user",
+        id: "u-quota",
+        text: "Собери краткую сводку по новым задачам на сегодня.",
+        attachments: [],
+      },
+      {
+        kind: "notice",
+        id: "n-quota",
+        tone: "error",
+        code: "jarvis_limit",
+        text: "Дневной лимит Jarvis Cloud исчерпан (до 00:00 UTC).",
+        resetAt: Date.now() + 5 * 3600 * 1000 + 24 * 60 * 1000 + 18 * 1000,
+      },
+    ],
+  });
+}
+
 function seedEmptyWorkspace() {
   usePrefs.setState({
     fullControl: true,
@@ -478,6 +508,7 @@ function getInitialScene(): QaScene {
   if (
     p === "workspace-empty" ||
     p === "workspace-resilience" ||
+    p === "workspace-quota" ||
     p === "settings-general" ||
     p === "settings-voice" ||
     p === "settings-behaviour" ||
@@ -502,6 +533,7 @@ function QaWorkspaceApp() {
     const initial = getInitialScene();
     if (initial === "workspace-empty") seedEmptyWorkspace();
     else if (initial === "workspace-resilience") seedResilienceWorkspace(false);
+    else if (initial === "workspace-quota") seedQuotaWorkspace();
     else seedActiveWorkspace(false);
   }, []);
 
@@ -510,6 +542,7 @@ function QaWorkspaceApp() {
     if (next === "workspace-active") seedActiveWorkspace(withConfirm);
     if (next === "workspace-resilience") seedResilienceWorkspace(withConfirm);
     if (next === "workspace-empty") seedEmptyWorkspace();
+    if (next === "workspace-quota") seedQuotaWorkspace();
   };
 
   const toggleConfirm = () => {
@@ -527,7 +560,7 @@ function QaWorkspaceApp() {
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
-      {scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty" ? (
+      {scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty" || scene === "workspace-quota" ? (
         <IslandWorkspaceFrame />
       ) : scene === "settings-general" ? (
         <SettingsApp

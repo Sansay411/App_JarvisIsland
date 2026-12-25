@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "./SettingsApp";
+import { fallbackOptions, type ProviderPreset } from "./ModelSection";
 import { chooseMode, isLoopbackEndpoint, presetsForMode, selectOfflineOllamaProvider } from "./settingsMode";
 
 const presets = [
@@ -59,5 +60,24 @@ describe("settings modes", () => {
     expect(isLoopbackEndpoint("https://localhost.example/v1")).toBe(false);
     expect(isLoopbackEndpoint("http://127.example.com/v1")).toBe(false);
     expect(isLoopbackEndpoint("file://localhost/v1")).toBe(false);
+  });
+
+  it("offers non-cloud backup presets in cloud mode and hides jarvis-cloud", () => {
+    const fullPresets: ProviderPreset[] = [
+      { id: "jarvis-cloud", label: "Jarvis Cloud", baseUrl: "https://jarvis-cloud.credo-x5.workers.dev/v1", defaultModel: "deepseek-flash", needsKey: false, dashscope: false },
+      { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-flash", needsKey: true, dashscope: false },
+      { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", defaultModel: "gemini-3.1-flash-lite", needsKey: true, dashscope: false },
+      { id: "auto", label: "Auto", baseUrl: "https://jarvis-cloud.credo-x5.workers.dev/v1", defaultModel: "deepseek-flash", needsKey: false, dashscope: false },
+      { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434/v1", defaultModel: "", needsKey: false, dashscope: false },
+      { id: "lmstudio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", defaultModel: "", needsKey: false, dashscope: false },
+      { id: "custom", label: "Custom", baseUrl: "", defaultModel: "", needsKey: true, dashscope: false },
+    ];
+    const cloudProvider = { mode: "cloud" as const, preset: "jarvis-cloud", baseUrl: "", model: "deepseek-flash", visionModel: "", temperature: 0.3 };
+    expect(fallbackOptions(cloudProvider, fullPresets).map((p) => p.id)).toEqual([
+      "deepseek",
+      "gemini",
+      "ollama",
+      "lmstudio",
+    ]);
   });
 });

@@ -56,8 +56,22 @@ export type AgentEvent =
     }
   | { type: "plan_updated"; turnId: string; steps: PlanStep[] }
   | { type: "planUpdated"; turnId: string; steps: PlanStep[] }
-  | { type: "turnFinished"; turnId: string; status: "completed" | "cancelled" | "failed" | "ignored"; error: string | null }
-  | { type: "turn_done"; turnId: string; status?: "completed" | "cancelled" | "failed" | "ignored"; error?: string | null }
+  | {
+      type: "turnFinished";
+      turnId: string;
+      status: "completed" | "cancelled" | "failed" | "ignored";
+      error: string | null;
+      errorCode?: string;
+      retryAfterSecs?: number;
+    }
+  | {
+      type: "turn_done";
+      turnId: string;
+      status?: "completed" | "cancelled" | "failed" | "ignored";
+      error?: string | null;
+      errorCode?: string;
+      retryAfterSecs?: number;
+    }
   | { type: "report"; text: string; tone: "ok" | "error" }
   | { type: "notice"; text: string; tone: "warn" | "info" | "error" }
   | { type: "waiting"; turnId: string; seconds: number };
