@@ -26,9 +26,9 @@ mod system;
 mod weather;
 mod web;
 
+pub use dev::{claude_exe, codex_entry, vscode_exe, vscode_recent};
 pub use files::image_data_url;
 pub use screen::sensitive_text;
-pub use dev::{claude_exe, codex_entry, vscode_exe, vscode_recent};
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -81,10 +81,20 @@ pub struct ToolOutput {
 
 impl ToolOutput {
     pub fn ok(summary: impl Into<String>, data: Value) -> Self {
-        ToolOutput { ok: true, summary: summary.into(), data, images: Vec::new() }
+        ToolOutput {
+            ok: true,
+            summary: summary.into(),
+            data,
+            images: Vec::new(),
+        }
     }
     pub fn fail(summary: impl Into<String>, data: Value) -> Self {
-        ToolOutput { ok: false, summary: summary.into(), data, images: Vec::new() }
+        ToolOutput {
+            ok: false,
+            summary: summary.into(),
+            data,
+            images: Vec::new(),
+        }
     }
 }
 
@@ -141,7 +151,8 @@ pub fn low(_: &Value) -> Risk {
 
 /// Parse tool arguments into a typed struct with a model-readable error.
 pub fn parse<T: serde::de::DeserializeOwned>(args: Value) -> AppResult<T> {
-    serde_json::from_value(args).map_err(|e| AppError::invalid(format!("Некорректные аргументы инструмента: {e}")))
+    serde_json::from_value(args)
+        .map_err(|e| AppError::invalid(format!("Некорректные аргументы инструмента: {e}")))
 }
 
 pub fn str_arg<'a>(args: &'a Value, key: &str) -> &'a str {
@@ -225,16 +236,29 @@ fn rewrite_schema_meta(v: &mut Value, description_limit: Option<usize>) {
             }
             for (key, value) in map {
                 match key.as_str() {
-                    "properties" | "patternProperties" | "definitions" | "$defs" | "dependentSchemas" | "dependencies" => {
+                    "properties" | "patternProperties" | "definitions" | "$defs"
+                    | "dependentSchemas" | "dependencies" => {
                         if let Value::Object(schemas) = value {
                             for schema in schemas.values_mut() {
                                 rewrite_schema_meta(schema, description_limit);
                             }
                         }
                     }
-                    "items" | "additionalItems" | "prefixItems" | "contains" | "additionalProperties"
-                    | "unevaluatedItems" | "unevaluatedProperties" | "propertyNames"
-                    | "allOf" | "anyOf" | "oneOf" | "not" | "if" | "then" | "else" => {
+                    "items"
+                    | "additionalItems"
+                    | "prefixItems"
+                    | "contains"
+                    | "additionalProperties"
+                    | "unevaluatedItems"
+                    | "unevaluatedProperties"
+                    | "propertyNames"
+                    | "allOf"
+                    | "anyOf"
+                    | "oneOf"
+                    | "not"
+                    | "if"
+                    | "then"
+                    | "else" => {
                         rewrite_schema_meta(value, description_limit);
                     }
                     _ => {}
@@ -285,7 +309,11 @@ pub fn compact_offline_spec(spec: &mut ToolSpec) {
     if spec.name == "speak_aloud" {
         // Offline speech must use the configured local voice; an optional
         // cloud voice id would silently turn a local reply into a network call.
-        if let Some(props) = spec.parameters.get_mut("properties").and_then(Value::as_object_mut) {
+        if let Some(props) = spec
+            .parameters
+            .get_mut("properties")
+            .and_then(Value::as_object_mut)
+        {
             props.remove("voice");
         }
     }
@@ -322,7 +350,11 @@ fn builtin_tools() -> Vec<Tool> {
 pub(crate) fn builtin_specs() -> Vec<ToolSpec> {
     builtin_tools()
         .into_iter()
-        .map(|t| ToolSpec { name: t.name.to_string(), description: t.description.to_string(), parameters: t.schema })
+        .map(|t| ToolSpec {
+            name: t.name.to_string(),
+            description: t.description.to_string(),
+            parameters: t.schema,
+        })
         .collect()
 }
 
@@ -338,24 +370,42 @@ impl Registry {
     /// Risk (assessed from the arguments), title and concurrency of a tool.
     pub fn describe(&self, name: &str, args: &Value) -> Option<ToolMeta> {
         if let Some(t) = self.tools.get(name) {
-            return Some(ToolMeta { name: t.name.to_string(), risk: (t.risk)(args), title: (t.title)(args), parallel_safe: t.parallel_safe });
+            return Some(ToolMeta {
+                name: t.name.to_string(),
+                risk: (t.risk)(args),
+                title: (t.title)(args),
+                parallel_safe: t.parallel_safe,
+            });
         }
         let m = self.mcp.describe(name, args)?;
-        Some(ToolMeta { name: name.to_string(), risk: m.risk, title: m.title, parallel_safe: m.parallel_safe })
+        Some(ToolMeta {
+            name: name.to_string(),
+            risk: m.risk,
+            title: m.title,
+            parallel_safe: m.parallel_safe,
+        })
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
         let mut specs: Vec<ToolSpec> = self
             .tools
             .values()
-            .map(|t| ToolSpec { name: t.name.to_string(), description: t.description.to_string(), parameters: t.schema.clone() })
+            .map(|t| ToolSpec {
+                name: t.name.to_string(),
+                description: t.description.to_string(),
+                parameters: t.schema.clone(),
+            })
             .collect();
         specs.extend(self.mcp.specs());
         specs
     }
 
     pub fn names(&self) -> Vec<String> {
-        self.tools.keys().map(|n| n.to_string()).chain(self.mcp.names()).collect()
+        self.tools
+            .keys()
+            .map(|n| n.to_string())
+            .chain(self.mcp.names())
+            .collect()
     }
 
     /// Run a tool with its timeout and the task's cancellation token.
@@ -364,7 +414,10 @@ impl Registry {
             // MCP calls keep their own start-up and call timeouts.
             return self.mcp.call(name, args, &ctx.cancel).await;
         }
-        let tool = self.tools.get(name).ok_or_else(|| AppError::not_found(format!("Инструмент «{name}» не существует")))?;
+        let tool = self
+            .tools
+            .get(name)
+            .ok_or_else(|| AppError::not_found(format!("Инструмент «{name}» не существует")))?;
         let fut = (tool.handler)(ctx.clone(), args);
         tokio::select! {
             _ = ctx.cancel.cancelled() => Err(AppError::Cancelled),
@@ -387,14 +440,26 @@ mod tests {
 
     #[test]
     fn compact_schemas_keep_skill_description_parameter() {
-        let original = builtin_specs().into_iter().find(|spec| spec.name == "skill_save").unwrap();
+        let original = builtin_specs()
+            .into_iter()
+            .find(|spec| spec.name == "skill_save")
+            .unwrap();
         let mut online = original.clone();
         compact_online_spec(&mut online);
-        assert_eq!(online.parameters["properties"]["description"]["type"], json!("string"));
-        assert_eq!(online.parameters["required"], original.parameters["required"]);
+        assert_eq!(
+            online.parameters["properties"]["description"]["type"],
+            json!("string")
+        );
+        assert_eq!(
+            online.parameters["required"],
+            original.parameters["required"]
+        );
         let mut offline = original;
         compact_offline_spec(&mut offline);
-        assert_eq!(offline.parameters["properties"]["description"]["type"], json!("string"));
+        assert_eq!(
+            offline.parameters["properties"]["description"]["type"],
+            json!("string")
+        );
     }
 
     #[test]
@@ -413,46 +478,74 @@ mod tests {
             "required": ["default"]
         });
         compact_online_schema(&mut schema);
-        assert_eq!(schema, json!({
-            "properties": {
-                "default": { "type": "object", "enum": [{"title": "keep", "default": true}] },
-                "examples": {},
-                "$schema": {},
-                "title": { "anyOf": [{ "description": format!("{}…", "я".repeat(71)) }] },
-                "verbose": { "description": "Short hint" },
-                "malformed": { "description": null }
-            },
-            "required": ["default"]
-        }));
+        assert_eq!(
+            schema,
+            json!({
+                "properties": {
+                    "default": { "type": "object", "enum": [{"title": "keep", "default": true}] },
+                    "examples": {},
+                    "$schema": {},
+                    "title": { "anyOf": [{ "description": format!("{}…", "я".repeat(71)) }] },
+                    "verbose": { "description": "Short hint" },
+                    "malformed": { "description": null }
+                },
+                "required": ["default"]
+            })
+        );
     }
 
     #[test]
     fn compact_offline_tools_exist_in_the_registry() {
         let registered: BTreeSet<&str> = builtin_tools().into_iter().map(|t| t.name).collect();
-        let missing: Vec<&&str> = COMPACT_OFFLINE_TOOLS.iter().filter(|name| !registered.contains(*name)).collect();
-        assert!(missing.is_empty(), "compact offline tools missing from registry: {missing:?}");
+        let missing: Vec<&&str> = COMPACT_OFFLINE_TOOLS
+            .iter()
+            .filter(|name| !registered.contains(*name))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "compact offline tools missing from registry: {missing:?}"
+        );
     }
 
     #[test]
     fn compact_specs_keep_required_schema_but_drop_teaching_prose() {
         let mut specs = builtin_specs();
-        let original = specs.iter().find(|s| s.name == "reminder_create").unwrap().clone();
+        let original = specs
+            .iter()
+            .find(|s| s.name == "reminder_create")
+            .unwrap()
+            .clone();
         let mut compact = original.clone();
         compact_offline_spec(&mut compact);
-        assert!(serde_json::to_string(&compact).unwrap().len() < serde_json::to_string(&original).unwrap().len());
+        assert!(
+            serde_json::to_string(&compact).unwrap().len()
+                < serde_json::to_string(&original).unwrap().len()
+        );
         assert_eq!(compact.parameters["required"], json!(["kind"]));
         assert!(compact.parameters["properties"]["repeat"]["properties"]["days"].is_object());
-        assert!(compact.parameters["properties"]["repeat"]["properties"]["days"].get("description").is_none());
-        let mut speak = specs.iter().find(|s| s.name == "speak_aloud").unwrap().clone();
+        assert!(
+            compact.parameters["properties"]["repeat"]["properties"]["days"]
+                .get("description")
+                .is_none()
+        );
+        let mut speak = specs
+            .iter()
+            .find(|s| s.name == "speak_aloud")
+            .unwrap()
+            .clone();
         compact_offline_spec(&mut speak);
         assert!(speak.parameters["properties"].get("voice").is_none());
         // Ollama's Qwen XML parser can emit malformed markup for the optional
         // enum in reminders_list; the backend validates the filter instead.
         let reminders = specs.iter().find(|s| s.name == "reminders_list").unwrap();
-        assert!(reminders.parameters["properties"]["kind"].get("enum").is_none());
+        assert!(reminders.parameters["properties"]["kind"]
+            .get("enum")
+            .is_none());
         let mut compact_reminders = reminders.clone();
         compact_offline_spec(&mut compact_reminders);
-        assert!(compact_reminders.description.contains("timer, reminder or action"));
+        assert!(compact_reminders
+            .description
+            .contains("timer, reminder or action"));
         assert!(!specs.is_empty());
         for spec in &mut specs {
             compact_offline_spec(spec);
@@ -464,14 +557,24 @@ mod tests {
     /// tool must be added there, and so get its own animation.
     #[test]
     fn frontend_tool_list_matches_the_registry() {
-        let listed: BTreeSet<String> = serde_json::from_str(include_str!("../../../src/store/toolNames.json")).unwrap();
-        let registered: BTreeSet<String> = builtin_tools().into_iter().map(|t| t.name.to_string()).collect();
+        let listed: BTreeSet<String> =
+            serde_json::from_str(include_str!("../../../src/store/toolNames.json")).unwrap();
+        let registered: BTreeSet<String> = builtin_tools()
+            .into_iter()
+            .map(|t| t.name.to_string())
+            .collect();
         let missing: Vec<&String> = registered.difference(&listed).collect();
-        assert!(missing.is_empty(), "add to src/store/toolNames.json: {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "add to src/store/toolNames.json: {missing:?}"
+        );
         // The macOS build has fewer executive tools; the list follows Windows.
         if cfg!(windows) {
             let stale: Vec<&String> = listed.difference(&registered).collect();
-            assert!(stale.is_empty(), "no longer registered, remove from src/store/toolNames.json: {stale:?}");
+            assert!(
+                stale.is_empty(),
+                "no longer registered, remove from src/store/toolNames.json: {stale:?}"
+            );
         }
     }
 }

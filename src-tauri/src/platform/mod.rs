@@ -128,8 +128,12 @@ where
 /// loading speech models, indexing apps — must not make the desktop stutter.
 #[cfg(windows)]
 pub fn in_background<T>(f: impl FnOnce() -> T) -> T {
-    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END};
-    let lowered = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) }.is_ok();
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        THREAD_MODE_BACKGROUND_END,
+    };
+    let lowered =
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) }.is_ok();
     let out = f();
     if lowered {
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
@@ -183,7 +187,9 @@ mod data_uia;
 mod data_winmgr;
 
 #[cfg(target_os = "macos")]
-pub fn in_background<T>(f: impl FnOnce() -> T) -> T { f() }
+pub fn in_background<T>(f: impl FnOnce() -> T) -> T {
+    f()
+}
 
 #[cfg(windows)]
 pub use windows::Win32::Foundation::HWND;

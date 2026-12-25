@@ -9,9 +9,16 @@ use crate::error::AppResult;
 use crate::store::clips::Clip;
 
 #[tauri::command]
-pub async fn clips_list(clips: State<'_, Arc<Clips>>, query: Option<String>, limit: Option<u32>) -> AppResult<Vec<Clip>> {
+pub async fn clips_list(
+    clips: State<'_, Arc<Clips>>,
+    query: Option<String>,
+    limit: Option<u32>,
+) -> AppResult<Vec<Clip>> {
     let clips = Arc::clone(clips.inner());
-    crate::platform::blocking(move || clips.list(query.as_deref().unwrap_or(""), limit.unwrap_or(60))).await
+    crate::platform::blocking(move || {
+        clips.list(query.as_deref().unwrap_or(""), limit.unwrap_or(60))
+    })
+    .await
 }
 
 #[tauri::command]

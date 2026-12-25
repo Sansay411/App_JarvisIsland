@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+};
 
 use crate::error::{AppError, AppResult};
 use crate::platform::display::{self, MonitorInfo, Rect};
@@ -155,8 +157,10 @@ impl AreaManager {
     }
 
     pub fn sync_settings(&self, s: &Settings) {
-        self.circle_enabled.store(s.voice.circle_to_ask, Ordering::Relaxed);
-        self.allow_screen.store(s.privacy.allow_screen, Ordering::Relaxed);
+        self.circle_enabled
+            .store(s.voice.circle_to_ask, Ordering::Relaxed);
+        self.allow_screen
+            .store(s.privacy.allow_screen, Ordering::Relaxed);
     }
 
     pub fn pending_preview(&self) -> Option<PendingAreaPreview> {
@@ -183,7 +187,9 @@ impl AreaManager {
 
     pub fn clear_pending(&self) {
         if self.pending.lock().take().is_some() {
-            let _ = self.app.emit(EVT_PENDING, Option::<PendingAreaPreview>::None);
+            let _ = self
+                .app
+                .emit(EVT_PENDING, Option::<PendingAreaPreview>::None);
         }
     }
 
@@ -191,7 +197,9 @@ impl AreaManager {
     pub fn take_pending(&self) -> Option<PendingArea> {
         let area = self.pending.lock().take();
         if area.is_some() {
-            let _ = self.app.emit(EVT_PENDING, Option::<PendingAreaPreview>::None);
+            let _ = self
+                .app
+                .emit(EVT_PENDING, Option::<PendingAreaPreview>::None);
         }
         area
     }
@@ -244,13 +252,19 @@ impl AreaManager {
                 }
             }
 
-            if !self.circle_enabled.load(Ordering::Relaxed) || !self.allow_screen.load(Ordering::Relaxed) {
+            if !self.circle_enabled.load(Ordering::Relaxed)
+                || !self.allow_screen.load(Ordering::Relaxed)
+            {
                 trail.clear();
                 std::thread::sleep(Duration::from_millis(80));
                 continue;
             }
             if self.picker.lock().is_some()
-                || self.pending.lock().as_ref().is_some_and(|a| a.source != AreaSource::Circle)
+                || self
+                    .pending
+                    .lock()
+                    .as_ref()
+                    .is_some_and(|a| a.source != AreaSource::Circle)
             {
                 trail.clear();
                 std::thread::sleep(Duration::from_millis(80));
@@ -260,7 +274,10 @@ impl AreaManager {
             if let Some((x, y)) = display::cursor_position() {
                 let now = Instant::now();
                 trail.push_back((x as f64, y as f64, now));
-                while trail.front().is_some_and(|(_, _, t)| now.duration_since(*t) > CIRCLE_WINDOW) {
+                while trail
+                    .front()
+                    .is_some_and(|(_, _, t)| now.duration_since(*t) > CIRCLE_WINDOW)
+                {
                     trail.pop_front();
                 }
                 while trail.len() > 180 {
@@ -351,7 +368,8 @@ pub fn open_picker(app: &AppHandle) -> AppResult<()> {
     if let Some(existing) = app.get_webview_window(PICKER_LABEL) {
         let should_toggle_close = {
             let g = area_mgr.picker.lock();
-            g.as_ref().is_some_and(|s| s.opened_at.elapsed() > Duration::from_millis(250))
+            g.as_ref()
+                .is_some_and(|s| s.opened_at.elapsed() > Duration::from_millis(250))
         };
         if should_toggle_close {
             drop(existing);
@@ -366,7 +384,11 @@ pub fn open_picker(app: &AppHandle) -> AppResult<()> {
     let monitor = display::monitor_for_cursor()
         .or_else(display::primary_monitor)
         .ok_or_else(|| AppError::platform("Не удалось определить монитор под курсором"))?;
-    let scale = if cfg!(target_os = "macos") { 1.0 } else { monitor.scale.max(0.5) };
+    let scale = if cfg!(target_os = "macos") {
+        1.0
+    } else {
+        monitor.scale.max(0.5)
+    };
 
     let windows: Vec<PickerWindowRect> = winmgr::list_visible_windows_with_frames()
         .into_iter()
@@ -435,18 +457,39 @@ fn position_picker_window(window: &tauri::WebviewWindow, b: Rect) {
         unsafe {
             let h = HWND(hwnd.0);
             let flags = SWP_NOACTIVATE | SWP_NOSENDCHANGING;
-            let _ = SetWindowPos(h, Some(HWND_TOPMOST), b.x, b.y, b.width.max(1), b.height.max(1), flags);
-            let _ = SetWindowPos(h, Some(HWND_TOPMOST), b.x, b.y, b.width.max(1), b.height.max(1), flags);
+            let _ = SetWindowPos(
+                h,
+                Some(HWND_TOPMOST),
+                b.x,
+                b.y,
+                b.width.max(1),
+                b.height.max(1),
+                flags,
+            );
+            let _ = SetWindowPos(
+                h,
+                Some(HWND_TOPMOST),
+                b.x,
+                b.y,
+                b.width.max(1),
+                b.height.max(1),
+                flags,
+            );
         }
         return;
     }
     let _ = window.set_position(PhysicalPosition::new(b.x, b.y));
-    let _ = window.set_size(PhysicalSize::new(b.width.max(1) as u32, b.height.max(1) as u32));
+    let _ = window.set_size(PhysicalSize::new(
+        b.width.max(1) as u32,
+        b.height.max(1) as u32,
+    ));
     let _ = window.set_position(PhysicalPosition::new(b.x, b.y));
 }
 
 pub fn picker_ready(app: &AppHandle) {
-    let Some(area_mgr) = app.try_state::<Arc<AreaManager>>() else { return };
+    let Some(area_mgr) = app.try_state::<Arc<AreaManager>>() else {
+        return;
+    };
     let bounds = {
         let mut g = area_mgr.picker.lock();
         let Some(s) = g.as_mut() else { return };
@@ -457,7 +500,9 @@ pub fn picker_ready(app: &AppHandle) {
         s.opened_at = Instant::now();
         s.monitor.bounds
     };
-    let Some(window) = app.get_webview_window(PICKER_LABEL) else { return };
+    let Some(window) = app.get_webview_window(PICKER_LABEL) else {
+        return;
+    };
     position_picker_window(&window, bounds);
     let _ = window.show();
     #[cfg(windows)]
@@ -468,10 +513,13 @@ pub fn picker_ready(app: &AppHandle) {
 }
 
 pub fn on_picker_focus_lost(app: &AppHandle) {
-    let Some(area_mgr) = app.try_state::<Arc<AreaManager>>() else { return };
+    let Some(area_mgr) = app.try_state::<Arc<AreaManager>>() else {
+        return;
+    };
     let should_cancel = {
         let g = area_mgr.picker.lock();
-        g.as_ref().is_some_and(|s| s.ready_shown && s.opened_at.elapsed() > Duration::from_millis(350))
+        g.as_ref()
+            .is_some_and(|s| s.ready_shown && s.opened_at.elapsed() > Duration::from_millis(350))
     };
     if should_cancel {
         cancel_picker(app);
@@ -485,7 +533,8 @@ fn style_picker_window(window: &tauri::WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND,
         };
         let raw = hwnd.0 as isize;
         capture::set_excluded_from_capture(raw, true);
@@ -541,7 +590,13 @@ pub fn cancel_picker(app: &AppHandle) {
 }
 
 /// Confirm a dragged logical rect (in monitor-local CSS pixels).
-pub async fn confirm_rect(app: AppHandle, x1: f64, y1: f64, x2: f64, y2: f64) -> AppResult<PendingAreaPreview> {
+pub async fn confirm_rect(
+    app: AppHandle,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+) -> AppResult<PendingAreaPreview> {
     let session = app
         .state::<Arc<AreaManager>>()
         .picker
@@ -549,7 +604,14 @@ pub async fn confirm_rect(app: AppHandle, x1: f64, y1: f64, x2: f64, y2: f64) ->
         .take()
         .ok_or_else(|| AppError::invalid("Выбор области уже завершён"))?;
 
-    let Some(rect) = logical_to_physical_rect(x1, y1, x2, y2, session.monitor.bounds, session.logical_scale) else {
+    let Some(rect) = logical_to_physical_rect(
+        x1,
+        y1,
+        x2,
+        y2,
+        session.monitor.bounds,
+        session.logical_scale,
+    ) else {
         close_picker_window(&app);
         return Err(AppError::invalid("Выбранная область слишком маленькая"));
     };
@@ -569,7 +631,12 @@ pub async fn confirm_rect(app: AppHandle, x1: f64, y1: f64, x2: f64, y2: f64) ->
 }
 
 /// Confirm a single click on the picker: pick the whole window under `(local_x, local_y)`.
-pub async fn confirm_click(app: AppHandle, local_x: f64, local_y: f64, hwnd_hint: Option<i64>) -> AppResult<PendingAreaPreview> {
+pub async fn confirm_click(
+    app: AppHandle,
+    local_x: f64,
+    local_y: f64,
+    hwnd_hint: Option<i64>,
+) -> AppResult<PendingAreaPreview> {
     let session = app
         .state::<Arc<AreaManager>>()
         .picker
@@ -586,19 +653,24 @@ pub async fn confirm_click(app: AppHandle, local_x: f64, local_y: f64, hwnd_hint
     let chosen = hwnd_hint
         .and_then(|h| session.windows.iter().find(|w| w.hwnd == h).cloned())
         .or_else(|| {
-            session.windows.iter().find(|w| {
-                phys_x >= w.rect.x
-                    && phys_y >= w.rect.y
-                    && phys_x < w.rect.x + w.rect.width
-                    && phys_y < w.rect.y + w.rect.height
-            }).cloned()
+            session
+                .windows
+                .iter()
+                .find(|w| {
+                    phys_x >= w.rect.x
+                        && phys_y >= w.rect.y
+                        && phys_x < w.rect.x + w.rect.width
+                        && phys_y < w.rect.y + w.rect.height
+                })
+                .cloned()
         });
 
     let (rect, title) = match chosen {
         Some(w) => (w.rect, Some(w.title)),
         None => {
             // Fall back to a live platform hit-test, then to the monitor bounds.
-            let live = platform::blocking(move || Ok(winmgr::window_at_point(phys_x, phys_y))).await?;
+            let live =
+                platform::blocking(move || Ok(winmgr::window_at_point(phys_x, phys_y))).await?;
             match live {
                 Some(w) => {
                     let r = clamp_rect(w.rect, session.monitor.bounds).unwrap_or(w.rect);
@@ -640,7 +712,9 @@ async fn finish_picker_capture(
     }
 
     let title_for_task = window_title.clone();
-    let area = platform::blocking(move || capture_and_encode(rect, &exclude, source, title_for_task)).await?;
+    let area =
+        platform::blocking(move || capture_and_encode(rect, &exclude, source, title_for_task))
+            .await?;
     let preview = area.preview();
 
     let manager = app.state::<Arc<AreaManager>>();
@@ -747,7 +821,13 @@ pub fn logical_to_physical_rect(
     monitor_bounds: Rect,
     scale: f64,
 ) -> Option<Rect> {
-    if !x1.is_finite() || !y1.is_finite() || !x2.is_finite() || !y2.is_finite() || !scale.is_finite() || scale <= 0.0 {
+    if !x1.is_finite()
+        || !y1.is_finite()
+        || !x2.is_finite()
+        || !y2.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+    {
         return None;
     }
     let lx1 = x1.min(x2);
@@ -770,7 +850,11 @@ pub fn logical_to_physical_rect(
 
 /// Convert a physical-pixel rect into monitor-local logical CSS coordinates
 /// `(x, y, width, height)` after clamping to `monitor_bounds`.
-pub fn physical_to_local_logical(rect: Rect, monitor_bounds: Rect, scale: f64) -> Option<(f64, f64, f64, f64)> {
+pub fn physical_to_local_logical(
+    rect: Rect,
+    monitor_bounds: Rect,
+    scale: f64,
+) -> Option<(f64, f64, f64, f64)> {
     if !scale.is_finite() || scale <= 0.0 {
         return None;
     }
@@ -811,7 +895,11 @@ pub fn detect_circle_scaled(points: &[(f64, f64)], scale: f64) -> Option<Rect> {
     if points.len() < 5 {
         return None;
     }
-    let scale = if scale.is_finite() && scale > 0.5 { scale } else { 1.0 };
+    let scale = if scale.is_finite() && scale > 0.5 {
+        scale
+    } else {
+        1.0
+    };
     let min_step = MIN_STEP_PX * scale;
     let min_bbox = MIN_BBOX_SIDE * scale;
 
@@ -821,12 +909,16 @@ pub fn detect_circle_scaled(points: &[(f64, f64)], scale: f64) -> Option<Rect> {
         if !x.is_finite() || !y.is_finite() {
             continue;
         }
-        if pts.last().is_none_or(|&prev| dist(prev, (x, y)) >= min_step) {
+        if pts
+            .last()
+            .is_none_or(|&prev| dist(prev, (x, y)) >= min_step)
+        {
             pts.push((x, y));
         }
     }
     if let Some(&(lx, ly)) = points.last() {
-        if lx.is_finite() && ly.is_finite() && pts.last().is_some_and(|&p| dist(p, (lx, ly)) > 0.0) {
+        if lx.is_finite() && ly.is_finite() && pts.last().is_some_and(|&p| dist(p, (lx, ly)) > 0.0)
+        {
             pts.push((lx, ly));
         }
     }
@@ -850,10 +942,18 @@ pub fn detect_circle_scaled(points: &[(f64, f64)], scale: f64) -> Option<Rect> {
         let mut path_len = 0.0;
 
         for (i, &(x, y)) in sub.iter().enumerate() {
-            if x < min_x { min_x = x; }
-            if x > max_x { max_x = x; }
-            if y < min_y { min_y = y; }
-            if y > max_y { max_y = y; }
+            if x < min_x {
+                min_x = x;
+            }
+            if x > max_x {
+                max_x = x;
+            }
+            if y < min_y {
+                min_y = y;
+            }
+            if y > max_y {
+                max_y = y;
+            }
             if i > 0 {
                 path_len += dist(sub[i - 1], (x, y));
             }
@@ -955,7 +1055,15 @@ mod tests {
     use super::*;
     use std::f64::consts::TAU;
 
-    fn sample_ellipse(cx: f64, cy: f64, rx: f64, ry: f64, n: usize, sweep: f64, ccw: bool) -> Vec<(f64, f64)> {
+    fn sample_ellipse(
+        cx: f64,
+        cy: f64,
+        rx: f64,
+        ry: f64,
+        n: usize,
+        sweep: f64,
+        ccw: bool,
+    ) -> Vec<(f64, f64)> {
         let dir = if ccw { -1.0 } else { 1.0 };
         (0..=n)
             .map(|i| {
@@ -967,28 +1075,97 @@ mod tests {
 
     #[test]
     fn normalizes_and_clamps_including_negative_monitors() {
-        assert_eq!(normalize_rect(300, 400, 100, 50), Rect { x: 100, y: 50, width: 200, height: 350 });
-        assert_eq!(normalize_rect(-50, -20, -250, -120), Rect { x: -250, y: -120, width: 200, height: 100 });
-
-        let left_monitor = Rect { x: -1920, y: -120, width: 1920, height: 1080 };
         assert_eq!(
-            clamp_rect(Rect { x: -2000, y: -200, width: 300, height: 300 }, left_monitor),
-            Some(Rect { x: -1920, y: -120, width: 220, height: 220 })
+            normalize_rect(300, 400, 100, 50),
+            Rect {
+                x: 100,
+                y: 50,
+                width: 200,
+                height: 350
+            }
+        );
+        assert_eq!(
+            normalize_rect(-50, -20, -250, -120),
+            Rect {
+                x: -250,
+                y: -120,
+                width: 200,
+                height: 100
+            }
+        );
+
+        let left_monitor = Rect {
+            x: -1920,
+            y: -120,
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(
+            clamp_rect(
+                Rect {
+                    x: -2000,
+                    y: -200,
+                    width: 300,
+                    height: 300
+                },
+                left_monitor
+            ),
+            Some(Rect {
+                x: -1920,
+                y: -120,
+                width: 220,
+                height: 220
+            })
         );
         // Outside monitor entirely -> None.
-        assert_eq!(clamp_rect(Rect { x: 100, y: 100, width: 200, height: 200 }, left_monitor), None);
+        assert_eq!(
+            clamp_rect(
+                Rect {
+                    x: 100,
+                    y: 100,
+                    width: 200,
+                    height: 200
+                },
+                left_monitor
+            ),
+            None
+        );
         // Zero-width -> None.
-        assert_eq!(clamp_rect(Rect { x: -500, y: 0, width: 0, height: 100 }, left_monitor), None);
+        assert_eq!(
+            clamp_rect(
+                Rect {
+                    x: -500,
+                    y: 0,
+                    width: 0,
+                    height: 100
+                },
+                left_monitor
+            ),
+            None
+        );
     }
 
     #[test]
     fn converts_logical_and_physical_rects_across_dpi_and_monitors() {
         // Secondary monitor to the left at 150% DPI.
-        let mon = Rect { x: -2880, y: 0, width: 2880, height: 1620 };
+        let mon = Rect {
+            x: -2880,
+            y: 0,
+            width: 2880,
+            height: 1620,
+        };
         let scale = 1.5;
         // Dragged from bottom-right to top-left in logical CSS pixels.
         let phys = logical_to_physical_rect(500.0, 400.0, 100.0, 200.0, mon, scale).unwrap();
-        assert_eq!(phys, Rect { x: -2880 + 150, y: 300, width: 600, height: 300 });
+        assert_eq!(
+            phys,
+            Rect {
+                x: -2880 + 150,
+                y: 300,
+                width: 600,
+                height: 300
+            }
+        );
 
         // Round-trip back to local logical coordinates.
         let (lx, ly, lw, lh) = physical_to_local_logical(phys, mon, scale).unwrap();
@@ -999,12 +1176,33 @@ mod tests {
 
         // Selection extending past monitor edge is clamped.
         let clamped = logical_to_physical_rect(-40.0, 10.0, 2000.0, 1200.0, mon, scale).unwrap();
-        assert_eq!(clamped, Rect { x: -2880, y: 15, width: 2880, height: 1605 });
+        assert_eq!(
+            clamped,
+            Rect {
+                x: -2880,
+                y: 15,
+                width: 2880,
+                height: 1605
+            }
+        );
 
         // Fractional 125% DPI on negative Y monitor.
-        let top_mon = Rect { x: 0, y: -1080, width: 1920, height: 1080 };
+        let top_mon = Rect {
+            x: 0,
+            y: -1080,
+            width: 1920,
+            height: 1080,
+        };
         let r125 = logical_to_physical_rect(80.0, 40.0, 240.0, 120.0, top_mon, 1.25).unwrap();
-        assert_eq!(r125, Rect { x: 100, y: -1030, width: 200, height: 100 });
+        assert_eq!(
+            r125,
+            Rect {
+                x: 100,
+                y: -1030,
+                width: 200,
+                height: 100
+            }
+        );
 
         // Tiny drag (< 2px) rejected.
         assert!(logical_to_physical_rect(10.0, 10.0, 10.5, 10.5, mon, scale).is_none());
@@ -1012,11 +1210,26 @@ mod tests {
 
     #[test]
     fn expands_and_clamps_circle_bbox() {
-        let mon = Rect { x: -1920, y: 0, width: 1920, height: 1080 };
-        let raw = Rect { x: -1915, y: 10, width: 100, height: 80 };
+        let mon = Rect {
+            x: -1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let raw = Rect {
+            x: -1915,
+            y: 10,
+            width: 100,
+            height: 80,
+        };
         assert_eq!(
             expand_rect(raw, 20, mon),
-            Some(Rect { x: -1920, y: 0, width: 125, height: 110 })
+            Some(Rect {
+                x: -1920,
+                y: 0,
+                width: 125,
+                height: 110
+            })
         );
     }
 
@@ -1078,7 +1291,10 @@ mod tests {
         pts.extend(sample_ellipse(400.0, 400.0, 80.0, 80.0, 36, TAU, false));
         let r = detect_circle(&pts).expect("circle after approach");
         // Bbox should tightly match the circle, not include (50, 50).
-        assert!(r.x >= 315 && r.y >= 315, "unexpected bbox including approach: {r:?}");
+        assert!(
+            r.x >= 315 && r.y >= 315,
+            "unexpected bbox including approach: {r:?}"
+        );
         assert!(r.width <= 170 && r.height <= 170, "unexpected size: {r:?}");
     }
 
@@ -1089,21 +1305,37 @@ mod tests {
         assert!(detect_circle(&horiz).is_none());
 
         // Diagonal line and back-and-forth scribble along a diagonal.
-        let mut diag: Vec<(f64, f64)> = (0..20).map(|i| (100.0 + i as f64 * 10.0, 100.0 + i as f64 * 8.0)).collect();
-        diag.extend((0..20).rev().map(|i| (100.0 + i as f64 * 10.0, 104.0 + i as f64 * 8.0)));
+        let mut diag: Vec<(f64, f64)> = (0..20)
+            .map(|i| (100.0 + i as f64 * 10.0, 100.0 + i as f64 * 8.0))
+            .collect();
+        diag.extend(
+            (0..20)
+                .rev()
+                .map(|i| (100.0 + i as f64 * 10.0, 104.0 + i as f64 * 8.0)),
+        );
         assert!(detect_circle(&diag).is_none());
 
         // Zig-zag across a 240x120 box returning near start.
         let mut zigzag = vec![
-            (100.0, 100.0), (160.0, 220.0), (220.0, 100.0), (280.0, 220.0), (340.0, 100.0),
-            (280.0, 210.0), (220.0, 110.0), (160.0, 210.0), (105.0, 105.0),
+            (100.0, 100.0),
+            (160.0, 220.0),
+            (220.0, 100.0),
+            (280.0, 220.0),
+            (340.0, 100.0),
+            (280.0, 210.0),
+            (220.0, 110.0),
+            (160.0, 210.0),
+            (105.0, 105.0),
         ];
         // Subdivide segments so it has plenty of points like a 60 Hz mouse trail.
         let mut dense_zz = Vec::new();
         for w in zigzag.windows(2) {
             for k in 0..4 {
                 let t = k as f64 / 4.0;
-                dense_zz.push((w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t));
+                dense_zz.push((
+                    w[0].0 + (w[1].0 - w[0].0) * t,
+                    w[0].1 + (w[1].1 - w[0].1) * t,
+                ));
             }
         }
         zigzag.push((100.0, 100.0));

@@ -86,7 +86,11 @@ fn delete_title(args: &Value) -> String {
 }
 
 fn install_title(args: &Value) -> String {
-    if args.get("preview_only").and_then(Value::as_bool).unwrap_or(false) {
+    if args
+        .get("preview_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         "Предпросмотр навыка по ссылке".into()
     } else {
         "Установить навык по ссылке".into()
@@ -98,7 +102,11 @@ async fn skill_save(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let source = match a.source.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some("user") => Some(SkillSource::User),
         Some("learned") => Some(SkillSource::Learned),
-        Some("installed") => return Err(AppError::invalid("Для установки по ссылке используйте skill_install")),
+        Some("installed") => {
+            return Err(AppError::invalid(
+                "Для установки по ссылке используйте skill_install",
+            ))
+        }
         _ => Some(SkillSource::Learned),
     };
     let saved = skills_store(&ctx).save(SkillSaveInput {

@@ -148,7 +148,10 @@ const MAX_RETAINED: usize = 24_000;
 /// Read one `\n`-terminated line, keeping at most `max` bytes of it: a
 /// process that writes without newlines cannot grow our memory. Returns the
 /// line (without `\n`) and whether it was cut, or `None` at end of stream.
-pub(crate) async fn read_line_capped<R: tokio::io::AsyncBufRead + Unpin>(r: &mut R, max: usize) -> std::io::Result<Option<(Vec<u8>, bool)>> {
+pub(crate) async fn read_line_capped<R: tokio::io::AsyncBufRead + Unpin>(
+    r: &mut R,
+    max: usize,
+) -> std::io::Result<Option<(Vec<u8>, bool)>> {
     let mut out = Vec::new();
     let (mut cut, mut any) = (false, false);
     loop {
@@ -195,11 +198,19 @@ impl Retained {
     }
 }
 
-pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink>) -> AppResult<ProcessResult> {
+pub async fn run(
+    spec: Spec,
+    cancel: CancellationToken,
+    on_line: Option<LineSink>,
+) -> AppResult<ProcessResult> {
     let started = Instant::now();
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
-        .stdin(if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if spec.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -211,7 +222,9 @@ pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink
         cmd.env(k, v);
     }
     let mut child = cmd.spawn().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => AppError::not_found(format!("Программа «{}» не найдена", spec.program)),
+        std::io::ErrorKind::NotFound => {
+            AppError::not_found(format!("Программа «{}» не найдена", spec.program))
+        }
         _ => AppError::platform(format!("Не удалось запустить «{}»: {e}", spec.program)),
     })?;
 
@@ -231,11 +244,26 @@ pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink
         });
     }
 
-    let retained = Arc::new(parking_lot::Mutex::new(Retained { text: String::new(), truncated: false }));
+    let retained = Arc::new(parking_lot::Mutex::new(Retained {
+        text: String::new(),
+        truncated: false,
+    }));
     let mut readers = Vec::new();
     for (stream, is_err) in [
-        (child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), false),
-        (child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), true),
+        (
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+            false,
+        ),
+        (
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+            true,
+        ),
     ] {
         let Some(stream) = stream else { continue };
         let retained = retained.clone();
@@ -243,7 +271,9 @@ pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink
         readers.push(tokio::spawn(async move {
             let mut reader = BufReader::new(stream);
             while let Ok(Some((raw, cut))) = read_line_capped(&mut reader, MAX_LINE_BYTES).await {
-                let mut line = String::from_utf8_lossy(&raw).trim_end_matches('\r').to_string();
+                let mut line = String::from_utf8_lossy(&raw)
+                    .trim_end_matches('\r')
+                    .to_string();
                 if cut {
                     line.push('…');
                 }
@@ -270,7 +300,10 @@ pub async fn run(spec: Spec, cancel: CancellationToken, on_line: Option<LineSink
         // A grandchild can keep the pipe open: stop reading rather than
         // leave the task behind.
         let abort = r.abort_handle();
-        if tokio::time::timeout(Duration::from_secs(2), r).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(2), r)
+            .await
+            .is_err()
+        {
             abort.abort();
         }
     }
@@ -304,7 +337,9 @@ mod tests {
 
     #[tokio::test]
     async fn suspended_child_runs_after_joining_the_job() {
-        let r = run(spec(&["/c", "echo hello"]), CancellationToken::new(), None).await.unwrap();
+        let r = run(spec(&["/c", "echo hello"]), CancellationToken::new(), None)
+            .await
+            .unwrap();
         assert!(r.success);
         assert!(r.output.contains("hello"));
     }
@@ -313,7 +348,9 @@ mod tests {
     async fn endless_line_is_cut_not_buffered() {
         // 200 KB on one line: kept to MAX_LINE_BYTES and marked as cut.
         let script = "powershell -NoProfile -Command \"[Console]::Out.Write('x' * 200000)\"";
-        let r = run(spec(&["/c", script]), CancellationToken::new(), None).await.unwrap();
+        let r = run(spec(&["/c", script]), CancellationToken::new(), None)
+            .await
+            .unwrap();
         assert!(r.success);
         assert!(r.output.chars().filter(|c| *c == 'x').count() <= MAX_LINE_BYTES);
     }

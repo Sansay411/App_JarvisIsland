@@ -364,7 +364,10 @@ fn migrate_reminders(conn: &Connection) -> AppResult<()> {
         conn.execute("ALTER TABLE reminders ADD COLUMN repeat_json TEXT", [])?;
     }
     if !cols.iter().any(|c| c == "runs") {
-        conn.execute("ALTER TABLE reminders ADD COLUMN runs INTEGER NOT NULL DEFAULT 0", [])?;
+        conn.execute(
+            "ALTER TABLE reminders ADD COLUMN runs INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
     }
     Ok(())
 }
@@ -504,7 +507,9 @@ impl Store {
     pub fn kv_get(&self, key: &str) -> Option<String> {
         self.conn
             .lock()
-            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| r.get(0))
+            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
+                r.get(0)
+            })
             .optional()
             .ok()
             .flatten()
@@ -581,13 +586,23 @@ impl Store {
             "SELECT payload, tool_title, tool_ok, created_at FROM messages WHERE conversation_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map(params![conversation_id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<bool>>(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<bool>>(2)?,
+                r.get::<_, String>(3)?,
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
             let (payload, tool_title, tool_ok, created_at) = row?;
             if let Ok(message) = serde_json::from_str::<ChatMessage>(&payload) {
-                out.push(StoredMessage { message, tool_title, tool_ok, created_at });
+                out.push(StoredMessage {
+                    message,
+                    tool_title,
+                    tool_ok,
+                    created_at,
+                });
             }
         }
         Ok(out)
@@ -596,7 +611,11 @@ impl Store {
     pub fn latest_conversation(&self) -> Option<String> {
         self.conn
             .lock()
-            .query_row("SELECT id FROM conversations ORDER BY updated_at DESC LIMIT 1", [], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM conversations ORDER BY updated_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
             .optional()
             .ok()
             .flatten()
@@ -833,7 +852,13 @@ impl Store {
         Ok(())
     }
 
-    pub fn task_finished(&self, id: &str, status: &str, steps: u32, error: Option<&str>) -> AppResult<()> {
+    pub fn task_finished(
+        &self,
+        id: &str,
+        status: &str,
+        steps: u32,
+        error: Option<&str>,
+    ) -> AppResult<()> {
         self.conn.lock().execute(
             "UPDATE tasks SET status = ?2, steps = ?3, error = ?4, finished_at = ?5 WHERE id = ?1",
             params![id, status, steps, error, now()],
@@ -860,7 +885,15 @@ impl Store {
         Ok(rows.filter_map(Result::ok).collect())
     }
 
-    pub fn audit(&self, task_id: Option<&str>, tool: &str, risk: &str, args: &str, decision: &str, outcome: Option<&str>) {
+    pub fn audit(
+        &self,
+        task_id: Option<&str>,
+        tool: &str,
+        risk: &str,
+        args: &str,
+        decision: &str,
+        outcome: Option<&str>,
+    ) {
         let res = self.conn.lock().execute(
             "INSERT INTO audit_log(at, task_id, tool, risk, args, decision, outcome) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![now(), task_id, tool, risk, args, decision, outcome],
@@ -874,19 +907,30 @@ impl Store {
 
     pub fn add_memory(&self, text: &str) -> AppResult<i64> {
         let conn = self.conn.lock();
-        conn.execute("INSERT INTO memories(text, created_at) VALUES(?1, ?2)", params![text, now()])?;
+        conn.execute(
+            "INSERT INTO memories(text, created_at) VALUES(?1, ?2)",
+            params![text, now()],
+        )?;
         Ok(conn.last_insert_rowid())
     }
 
     pub fn memories(&self) -> AppResult<Vec<Memory>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT id, text, created_at FROM memories ORDER BY id")?;
-        let rows = stmt.query_map([], |r| Ok(Memory { id: r.get(0)?, text: r.get(1)?, created_at: r.get(2)? }))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Memory {
+                id: r.get(0)?,
+                text: r.get(1)?,
+                created_at: r.get(2)?,
+            })
+        })?;
         Ok(rows.filter_map(Result::ok).collect())
     }
 
     pub fn delete_memory(&self, id: i64) -> AppResult<()> {
-        self.conn.lock().execute("DELETE FROM memories WHERE id = ?1", params![id])?;
+        self.conn
+            .lock()
+            .execute("DELETE FROM memories WHERE id = ?1", params![id])?;
         Ok(())
     }
 
@@ -920,7 +964,8 @@ impl Store {
         )?;
         let rows = stmt.query_map([], |r| {
             let repeat_raw: Option<String> = r.get(7)?;
-            let repeat = repeat_raw.and_then(|s| serde_json::from_str::<crate::repeat::RepeatRule>(&s).ok());
+            let repeat =
+                repeat_raw.and_then(|s| serde_json::from_str::<crate::repeat::RepeatRule>(&s).ok());
             let repeat_label = repeat.as_ref().map(crate::repeat::describe_rule);
             let runs = r.get::<_, i64>(8).unwrap_or(0).max(0) as u32;
             Ok(Reminder {
@@ -950,7 +995,10 @@ impl Store {
     }
 
     pub fn finish_reminder(&self, id: i64) -> AppResult<bool> {
-        Ok(self.conn.lock().execute("UPDATE reminders SET done = 1 WHERE id = ?1 AND done = 0", params![id])? == 1)
+        Ok(self.conn.lock().execute(
+            "UPDATE reminders SET done = 1 WHERE id = ?1 AND done = 0",
+            params![id],
+        )? == 1)
     }
 
     /// Finish only if still pending at `expected_due_at` (atomic claim for repeating actions whose series ended).
@@ -967,13 +1015,20 @@ impl Store {
 
     /// Move to a new time and arm it again.
     pub fn reschedule_reminder(&self, id: i64, due_at: &str) -> AppResult<bool> {
-        Ok(self.conn.lock().execute("UPDATE reminders SET due_at = ?2, fired_at = NULL, done = 0 WHERE id = ?1", params![id, due_at])? == 1)
+        Ok(self.conn.lock().execute(
+            "UPDATE reminders SET due_at = ?2, fired_at = NULL, done = 0 WHERE id = ?1",
+            params![id, due_at],
+        )? == 1)
     }
 
     pub fn extend_reminder(&self, id: i64, seconds: i64) -> AppResult<bool> {
         let conn = self.conn.lock();
         let due: Option<String> = conn
-            .query_row("SELECT due_at FROM reminders WHERE id = ?1 AND done = 0", params![id], |r| r.get(0))
+            .query_row(
+                "SELECT due_at FROM reminders WHERE id = ?1 AND done = 0",
+                params![id],
+                |r| r.get(0),
+            )
             .optional()?;
         let Some(due) = due else { return Ok(false) };
         let due = chrono::DateTime::parse_from_rfc3339(&due)
@@ -1002,7 +1057,13 @@ impl Store {
     }
 
     /// Atomically advance a pending repeating reminder if `due_at` still matches.
-    pub fn advance_reminder_if_due(&self, id: i64, expected_due_at: &str, next_due_at: &str, runs: u32) -> AppResult<bool> {
+    pub fn advance_reminder_if_due(
+        &self,
+        id: i64,
+        expected_due_at: &str,
+        next_due_at: &str,
+        runs: u32,
+    ) -> AppResult<bool> {
         Ok(self
             .conn
             .lock()
@@ -1029,7 +1090,10 @@ mod tests {
         assert_eq!(cfg.provider.effective_base_url(), crate::cloud::API);
         assert_eq!(cfg.persona.user_name, "Павел");
         assert!(cfg.voice.wake_word);
-        assert_eq!(s.kv_get("llm_key_origin").as_deref(), Some("https://llm.alem.ai"));
+        assert_eq!(
+            s.kv_get("llm_key_origin").as_deref(),
+            Some("https://llm.alem.ai")
+        );
     }
 
     #[test]
@@ -1042,16 +1106,26 @@ mod tests {
         s.save_settings(&cfg).unwrap();
         let loaded = s.settings();
         assert_eq!(loaded.provider.preset, "custom");
-        assert_eq!(loaded.provider.effective_base_url(), "https://llm.alem.ai/v1");
+        assert_eq!(
+            loaded.provider.effective_base_url(),
+            "https://llm.alem.ai/v1"
+        );
         assert_eq!(loaded.provider.model, "qwen3-8");
     }
 
     #[test]
     fn unbound_legacy_key_cannot_be_mistaken_for_a_deepseek_key() {
         let s = Store::in_memory().unwrap();
-        s.kv_set("settings", r#"{"provider":{"preset":"alem","model":"qwen3-8"}}"#).unwrap();
+        s.kv_set(
+            "settings",
+            r#"{"provider":{"preset":"alem","model":"qwen3-8"}}"#,
+        )
+        .unwrap();
         assert_eq!(s.settings().provider.model, "deepseek-flash");
-        assert_eq!(s.kv_get("llm_key_origin").as_deref(), Some("https://llm.alem.ai"));
+        assert_eq!(
+            s.kv_get("llm_key_origin").as_deref(),
+            Some("https://llm.alem.ai")
+        );
     }
 
     #[test]
@@ -1106,7 +1180,11 @@ mod tests {
     #[test]
     fn settings_saved_before_appearance_default_to_amber_skin() {
         let s = Store::in_memory().unwrap();
-        s.kv_set("settings", r#"{"persona":{"userName":"Павел","style":"warm"}}"#).unwrap();
+        s.kv_set(
+            "settings",
+            r#"{"persona":{"userName":"Павел","style":"warm"}}"#,
+        )
+        .unwrap();
         let cfg = s.settings();
         assert_eq!(cfg.appearance.skin, "amber");
         assert_eq!(cfg.persona.user_name, "Павел");
@@ -1115,13 +1193,20 @@ mod tests {
     #[test]
     fn humour_level_from_before_the_slider_follows_the_manner() {
         let s = Store::in_memory().unwrap();
-        s.kv_set("settings", r#"{"persona":{"style":"concise"}}"#).unwrap();
+        s.kv_set("settings", r#"{"persona":{"style":"concise"}}"#)
+            .unwrap();
         assert_eq!(s.settings().persona.humor, 10);
-        s.kv_set("settings", r#"{"persona":{"style":"witty"}}"#).unwrap();
+        s.kv_set("settings", r#"{"persona":{"style":"witty"}}"#)
+            .unwrap();
         assert_eq!(s.settings().persona.humor, 65);
-        s.kv_set("settings", r#"{"persona":{"style":"sarcastic","humor":90}}"#).unwrap();
+        s.kv_set(
+            "settings",
+            r#"{"persona":{"style":"sarcastic","humor":90}}"#,
+        )
+        .unwrap();
         assert_eq!(s.settings().persona.humor, 90);
-        s.kv_set("settings", r#"{"persona":{"style":"pirate","humor":30}}"#).unwrap();
+        s.kv_set("settings", r#"{"persona":{"style":"pirate","humor":30}}"#)
+            .unwrap();
         let p = s.settings().persona;
         assert_eq!((p.style.as_str(), p.humor), ("witty", 30));
         assert_eq!(Store::in_memory().unwrap().settings().persona.humor, 65);
@@ -1130,12 +1215,15 @@ mod tests {
     #[test]
     fn unknown_skin_falls_back_to_amber() {
         let s = Store::in_memory().unwrap();
-        s.kv_set("settings", r#"{"appearance":{"skin":"neon"}}"#).unwrap();
+        s.kv_set("settings", r#"{"appearance":{"skin":"neon"}}"#)
+            .unwrap();
         assert_eq!(s.settings().appearance.skin, "amber");
-        s.kv_set("settings", r#"{"appearance":{"skin":"pixel"}}"#).unwrap();
+        s.kv_set("settings", r#"{"appearance":{"skin":"pixel"}}"#)
+            .unwrap();
         assert_eq!(s.settings().appearance.skin, "pixel");
         // Removed looks (orb, ice, minimal) go back to the default.
-        s.kv_set("settings", r#"{"appearance":{"skin":"orb"}}"#).unwrap();
+        s.kv_set("settings", r#"{"appearance":{"skin":"orb"}}"#)
+            .unwrap();
         assert_eq!(s.settings().appearance.skin, "amber");
     }
 
@@ -1144,7 +1232,10 @@ mod tests {
     #[test]
     fn skin_ids_match_the_frontend() {
         let ts = include_str!("../../../src/island/skins/types.ts");
-        let ids: Vec<&str> = ts.match_indices("id: \"").map(|(i, m)| ts[i + m.len()..].split('"').next().unwrap()).collect();
+        let ids: Vec<&str> = ts
+            .match_indices("id: \"")
+            .map(|(i, m)| ts[i + m.len()..].split('"').next().unwrap())
+            .collect();
         assert_eq!(ids, super::settings::SKINS);
     }
 
@@ -1152,8 +1243,15 @@ mod tests {
     fn messages_roundtrip() {
         let s = Store::in_memory().unwrap();
         s.create_conversation("c1").unwrap();
-        s.append_message("c1", &ChatMessage::text(Role::User, "привет"), None, None).unwrap();
-        s.append_message("c1", &ChatMessage::tool_result("t1", "{}"), Some("Громкость"), Some(true)).unwrap();
+        s.append_message("c1", &ChatMessage::text(Role::User, "привет"), None, None)
+            .unwrap();
+        s.append_message(
+            "c1",
+            &ChatMessage::tool_result("t1", "{}"),
+            Some("Громкость"),
+            Some(true),
+        )
+        .unwrap();
         let m = s.messages("c1").unwrap();
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].message.joined_text(), "привет");
@@ -1165,14 +1263,19 @@ mod tests {
     fn concurrent_timer_extensions_accumulate_and_cannot_reopen_finished_timers() {
         let store = Store::in_memory().unwrap();
         let due = Utc::now() + chrono::Duration::minutes(10);
-        let id = store.add_reminder("timer", "timer", &due.to_rfc3339()).unwrap();
+        let id = store
+            .add_reminder("timer", "timer", &due.to_rfc3339())
+            .unwrap();
         std::thread::scope(|scope| {
             let first = scope.spawn(|| store.extend_reminder(id, 60).unwrap());
             let second = scope.spawn(|| store.extend_reminder(id, 60).unwrap());
             assert!(first.join().unwrap());
             assert!(second.join().unwrap());
         });
-        assert_eq!(store.open_reminders().unwrap()[0].due_at, (due + chrono::Duration::minutes(2)).to_rfc3339());
+        assert_eq!(
+            store.open_reminders().unwrap()[0].due_at,
+            (due + chrono::Duration::minutes(2)).to_rfc3339()
+        );
         assert!(store.finish_reminder(id).unwrap());
         assert!(!store.extend_reminder(id, 60).unwrap());
         assert!(store.open_reminders().unwrap().is_empty());
@@ -1216,13 +1319,25 @@ mod tests {
             until: None,
             count: Some(5),
         };
-        let id = s.add_reminder_with_repeat("reminder", "пить воду", "2026-11-25T04:00:00Z", Some(&rule)).unwrap();
+        let id = s
+            .add_reminder_with_repeat("reminder", "пить воду", "2026-11-25T04:00:00Z", Some(&rule))
+            .unwrap();
         let list = s.open_reminders().unwrap();
         let added = list.iter().find(|r| r.id == id).unwrap();
         assert_eq!(added.repeat.as_ref(), Some(&rule));
-        assert_eq!(added.repeat_label.as_deref(), Some("по будням в 09:00, 5 раз"));
-        assert!(s.advance_reminder_if_due(id, "2026-11-25T04:00:00Z", "2026-11-26T04:00:00Z", 1).unwrap());
-        let updated = s.open_reminders().unwrap().into_iter().find(|r| r.id == id).unwrap();
+        assert_eq!(
+            added.repeat_label.as_deref(),
+            Some("по будням в 09:00, 5 раз")
+        );
+        assert!(s
+            .advance_reminder_if_due(id, "2026-11-25T04:00:00Z", "2026-11-26T04:00:00Z", 1)
+            .unwrap());
+        let updated = s
+            .open_reminders()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap();
         assert_eq!(updated.due_at, "2026-11-26T04:00:00Z");
         assert_eq!(updated.runs, 1);
     }

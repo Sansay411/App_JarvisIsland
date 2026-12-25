@@ -90,7 +90,11 @@ pub struct Floor {
 
 impl Default for Floor {
     fn default() -> Self {
-        Floor { db: -70.0, seeded: false, speech_db: SPEECH_REF_DB }
+        Floor {
+            db: -70.0,
+            seeded: false,
+            speech_db: SPEECH_REF_DB,
+        }
     }
 }
 
@@ -368,7 +372,8 @@ pub(super) fn silero_detector(model: &Path, silence: f32) -> AppResult<VoiceActi
         provider: Some("cpu".into()),
         debug: false,
     };
-    VoiceActivityDetector::create(&cfg, MAX_SPEECH_S + 10.0).ok_or_else(|| AppError::platform("Не удалось загрузить детектор речи"))
+    VoiceActivityDetector::create(&cfg, MAX_SPEECH_S + 10.0)
+        .ok_or_else(|| AppError::platform("Не удалось загрузить детектор речи"))
 }
 
 impl Vad {
@@ -459,12 +464,19 @@ mod tests {
         for _ in 0..40 {
             f.learn(-78.0);
         }
-        assert!(!f.passes_echo_guard(-55.0), "before any speech the guard is the normal one");
+        assert!(
+            !f.passes_echo_guard(-55.0),
+            "before any speech the guard is the normal one"
+        );
         for i in 0..200 {
             // Syllables: louder vowels, weaker consonants.
             f.learn_speech(if i % 3 == 0 { -46.0 } else { -56.0 });
         }
-        assert!((f.speech_db + 47.0).abs() < 4.0, "speech level {}", f.speech_db);
+        assert!(
+            (f.speech_db + 47.0).abs() < 4.0,
+            "speech level {}",
+            f.speech_db
+        );
         assert!(f.passes_echo_guard(-55.0), "the quiet user can interrupt");
         assert!(!f.passes_echo_guard(-74.0), "faint pickup still does not");
         // Room noise never counts as the user's speech.

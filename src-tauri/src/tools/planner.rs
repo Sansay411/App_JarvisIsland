@@ -42,7 +42,8 @@ fn day(s: Option<&str>) -> AppResult<NaiveDate> {
     match s.map(str::trim).unwrap_or("") {
         "" | "today" | "сегодня" => Ok(today),
         "tomorrow" | "завтра" => Ok(today + CDur::days(1)),
-        other => NaiveDate::parse_from_str(other.get(..10).unwrap_or(other), "%Y-%m-%d").map_err(|_| AppError::invalid(format!("Дата «{other}» ожидается как ГГГГ-ММ-ДД"))),
+        other => NaiveDate::parse_from_str(other.get(..10).unwrap_or(other), "%Y-%m-%d")
+            .map_err(|_| AppError::invalid(format!("Дата «{other}» ожидается как ГГГГ-ММ-ДД"))),
     }
 }
 
@@ -56,8 +57,14 @@ fn resolve(p: &Planner, id: Option<&str>, title: Option<&str>) -> AppResult<Stri
         return Err(AppError::invalid("Нужен id или название события"));
     }
     let today = Local::now().date_naive();
-    let list = p.list(&(today - CDur::days(7)).format("%Y-%m-%d").to_string(), &(today + CDur::days(60)).format("%Y-%m-%d").to_string())?;
-    list.iter().find(|e| e.title.to_lowercase().contains(&q)).map(|e| e.id.clone()).ok_or_else(|| AppError::not_found("Такого события в календаре нет"))
+    let list = p.list(
+        &(today - CDur::days(7)).format("%Y-%m-%d").to_string(),
+        &(today + CDur::days(60)).format("%Y-%m-%d").to_string(),
+    )?;
+    list.iter()
+        .find(|e| e.title.to_lowercase().contains(&q))
+        .map(|e| e.id.clone())
+        .ok_or_else(|| AppError::not_found("Такого события в календаре нет"))
 }
 
 async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -70,11 +77,19 @@ async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 Some(t) => day(Some(t))? + CDur::days(1),
                 None => from + CDur::days(1),
             };
-            let evs = p.list(&from.format("%Y-%m-%d").to_string(), &to.format("%Y-%m-%d").to_string())?;
-            Ok(ToolOutput::ok(format!("Событий: {}", evs.len()), json!({ "events": evs })))
+            let evs = p.list(
+                &from.format("%Y-%m-%d").to_string(),
+                &to.format("%Y-%m-%d").to_string(),
+            )?;
+            Ok(ToolOutput::ok(
+                format!("Событий: {}", evs.len()),
+                json!({ "events": evs }),
+            ))
         }
         "create" => {
-            let start = a.start.ok_or_else(|| AppError::invalid("Нужно начало: ГГГГ-ММ-ДДTЧЧ:ММ или ГГГГ-ММ-ДД"))?;
+            let start = a.start.ok_or_else(|| {
+                AppError::invalid("Нужно начало: ГГГГ-ММ-ДДTЧЧ:ММ или ГГГГ-ММ-ДД")
+            })?;
             let made = p.create(EventInput {
                 title: a.title.unwrap_or_default(),
                 start,
@@ -88,11 +103,19 @@ async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             })?;
             let first = made.first().cloned();
             let summary = match &first {
-                Some(e) if made.len() > 1 => format!("В календаре: «{}», {} повторов с {}", e.title, made.len(), e.start),
+                Some(e) if made.len() > 1 => format!(
+                    "В календаре: «{}», {} повторов с {}",
+                    e.title,
+                    made.len(),
+                    e.start
+                ),
                 Some(e) => format!("В календаре: «{}» {} – {}", e.title, e.start, e.end),
                 None => "Событие не создано".into(),
             };
-            Ok(ToolOutput::ok(summary, json!({ "created": made, "verified": first.is_some() })))
+            Ok(ToolOutput::ok(
+                summary,
+                json!({ "created": made, "verified": first.is_some() }),
+            ))
         }
         "update" | "move" => {
             let by_title = a.id.is_none();
@@ -110,7 +133,10 @@ async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     ..Default::default()
                 },
             )?;
-            Ok(ToolOutput::ok(format!("Изменено: «{}» {} – {}", e.title, e.start, e.end), json!({ "event": e, "verified": true })))
+            Ok(ToolOutput::ok(
+                format!("Изменено: «{}» {} – {}", e.title, e.start, e.end),
+                json!({ "event": e, "verified": true }),
+            ))
         }
         "delete" => {
             let id = resolve(&p, a.id.as_deref(), a.title.as_deref())?;
@@ -119,7 +145,14 @@ async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         }
         "suggest" => {
             let d = day(a.date.as_deref())?;
-            let blocks = crate::planner::suggest::suggest(&ctx.app, &p, d, Local::now().naive_local(), a.wishes.as_deref()).await?;
+            let blocks = crate::planner::suggest::suggest(
+                &ctx.app,
+                &p,
+                d,
+                Local::now().naive_local(),
+                a.wishes.as_deref(),
+            )
+            .await?;
             Ok(ToolOutput::ok(
                 format!("Предложено блоков: {}. Их ещё нет в календаре: поставьте выбранные одним вызовом plan.", blocks.len()),
                 json!({ "blocks": blocks }),
@@ -132,18 +165,28 @@ async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             for i in 0..a.days.unwrap_or(1).clamp(1, 7) {
                 let d = from + CDur::days(i as i64);
                 let c = crate::planner::suggest::context(&p, d, now)?;
-                let free: Vec<String> = crate::planner::suggest::free_slots(&c).iter().map(|(s, e)| format!("{}-{}", s.format("%H:%M"), e.format("%H:%M"))).collect();
+                let free: Vec<String> = crate::planner::suggest::free_slots(&c)
+                    .iter()
+                    .map(|(s, e)| format!("{}-{}", s.format("%H:%M"), e.format("%H:%M")))
+                    .collect();
                 let events = p.day(d)?;
                 days.push(json!({ "date": d.format("%Y-%m-%d").to_string(), "weekday": crate::planner::suggest::weekday_ru(d), "free": free, "events": events }));
             }
-            Ok(ToolOutput::ok(format!("Свободное время на {} дн.", days.len()), json!({ "days": days })))
+            Ok(ToolOutput::ok(
+                format!("Свободное время на {} дн.", days.len()),
+                json!({ "days": days }),
+            ))
         }
         "plan" => {
             let blocks = a.blocks.unwrap_or_default();
             if blocks.is_empty() {
-                return Err(AppError::invalid("Нужен список blocks: title, start, end (ГГГГ-ММ-ДДTЧЧ:ММ), category"));
+                return Err(AppError::invalid(
+                    "Нужен список blocks: title, start, end (ГГГГ-ММ-ДДTЧЧ:ММ), category",
+                ));
             }
-            let (ok, bad) = crate::planner::suggest::check_blocks(blocks, |d| crate::planner::suggest::busy_of(&p, d));
+            let (ok, bad) = crate::planner::suggest::check_blocks(blocks, |d| {
+                crate::planner::suggest::busy_of(&p, d)
+            });
             let mut created = Vec::new();
             for b in ok {
                 created.extend(p.create(EventInput {
@@ -159,23 +202,41 @@ async fn calendar_manage(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             let summary = if skipped.is_empty() {
                 format!("В календаре блоков: {}", created.len())
             } else {
-                format!("В календаре блоков: {}, не поставлено: {} (см. skipped)", created.len(), skipped.len())
+                format!(
+                    "В календаре блоков: {}, не поставлено: {} (см. skipped)",
+                    created.len(),
+                    skipped.len()
+                )
             };
-            Ok(ToolOutput { ok: !created.is_empty(), summary, data: json!({ "created": created, "skipped": skipped, "verified": !created.is_empty() }), images: vec![] })
+            Ok(ToolOutput {
+                ok: !created.is_empty(),
+                summary,
+                data: json!({ "created": created, "skipped": skipped, "verified": !created.is_empty() }),
+                images: vec![],
+            })
         }
         "open" => {
             crate::ipc_planner::open_window(&ctx.app, a.date.clone())?;
-            Ok(ToolOutput::ok("Планировщик открыт", json!({ "verified": true })))
+            Ok(ToolOutput::ok(
+                "Планировщик открыт",
+                json!({ "verified": true }),
+            ))
         }
-        other => Err(AppError::invalid(format!("Неизвестное действие calendar_manage: {other}"))),
+        other => Err(AppError::invalid(format!(
+            "Неизвестное действие calendar_manage: {other}"
+        ))),
     }
 }
 
 async fn growth(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let m = ctx.app.state::<Arc<Mentor>>().inner().clone();
     if str_arg(&args, "action") == "reset" {
-        let screen = Some(str_arg(&args, "screen")).filter(|s| !s.is_empty()).map(str::to_string);
-        let game = Some(str_arg(&args, "game")).filter(|s| !s.is_empty()).map(str::to_string);
+        let screen = Some(str_arg(&args, "screen"))
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let game = Some(str_arg(&args, "game"))
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let summary = match (screen.as_deref(), game.as_deref()) {
             (_, Some(_)) | (Some("games"), _) => "Открыты игры в «Перезагрузке»",
             (Some("feed"), _) => "Открыта лента знаний",
@@ -197,7 +258,10 @@ async fn growth(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         s.short.used_sec / 60,
         s.short.limit_sec / 60
     );
-    Ok(ToolOutput::ok(summary, serde_json::to_value(&s).unwrap_or(Value::Null)))
+    Ok(ToolOutput::ok(
+        summary,
+        serde_json::to_value(&s).unwrap_or(Value::Null),
+    ))
 }
 
 fn calendar_risk(a: &Value) -> super::Risk {
@@ -215,7 +279,12 @@ fn calendar_title(a: &Value) -> String {
         "delete" => "Удалить событие".into(),
         "suggest" => "Спланировать день".into(),
         "free" => "Свободное время".into(),
-        "plan" => format!("В календарь: план, блоков {}", a.get("blocks").and_then(Value::as_array).map_or(0, Vec::len)),
+        "plan" => format!(
+            "В календарь: план, блоков {}",
+            a.get("blocks")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+        ),
         "open" => "Открыть планировщик".into(),
         _ => "Календарь".into(),
     }

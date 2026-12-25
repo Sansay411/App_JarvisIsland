@@ -158,7 +158,9 @@ pub fn resolve_skill_urls(raw: &str) -> AppResult<Vec<String>> {
             }
             "tree" => {
                 if segs.len() < 4 {
-                    return Err(AppError::invalid("Ссылка GitHub должна указывать на ветку или папку"));
+                    return Err(AppError::invalid(
+                        "Ссылка GitHub должна указывать на ветку или папку",
+                    ));
                 }
                 let branch = segs[3];
                 let rest = if segs.len() > 4 {
@@ -191,7 +193,10 @@ pub fn resolve_skill_urls(raw: &str) -> AppResult<Vec<String>> {
     }
 
     if host == "gist.github.com" && segs.len() >= 2 {
-        return Ok(vec![format!("https://gist.githubusercontent.com/{}/{}/raw", segs[0], segs[1])]);
+        return Ok(vec![format!(
+            "https://gist.githubusercontent.com/{}/{}/raw",
+            segs[0], segs[1]
+        )]);
     }
 
     Ok(vec![url.to_string()])
@@ -209,7 +214,12 @@ pub fn validate_text_payload(content_type: Option<&str>, bytes: &[u8]) -> AppRes
         )));
     }
     if let Some(ct) = content_type {
-        let mime = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let mime = ct
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         let allowed = mime.is_empty()
             || mime == "text/plain"
             || mime == "text/markdown"
@@ -222,12 +232,18 @@ pub fn validate_text_payload(content_type: Option<&str>, bytes: &[u8]) -> AppRes
         }
     }
     if bytes.contains(&0) {
-        return Err(AppError::invalid("Файл не похож на текст (обнаружены бинарные данные)"));
+        return Err(AppError::invalid(
+            "Файл не похож на текст (обнаружены бинарные данные)",
+        ));
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| AppError::invalid("Файл должен быть в кодировке UTF-8"))?;
     let head = text.trim_start_matches('\u{feff}').trim_start();
-    let lower_head: String = head.chars().take(32).collect::<String>().to_ascii_lowercase();
+    let lower_head: String = head
+        .chars()
+        .take(32)
+        .collect::<String>()
+        .to_ascii_lowercase();
     if lower_head.starts_with("<!doctype html") || lower_head.starts_with("<html") {
         return Err(AppError::invalid(
             "По ссылке открылась HTML-страница вместо текста SKILL.md",
@@ -382,7 +398,9 @@ pub async fn fetch_skill_text(input_url: &str, cancel: &CancellationToken) -> Ap
 
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_FOUND && idx + 1 < candidates.len() {
-            last_err = Some(AppError::not_found("Файл SKILL.md по этой ссылке не найден (404)"));
+            last_err = Some(AppError::not_found(
+                "Файл SKILL.md по этой ссылке не найден (404)",
+            ));
             continue;
         }
         if !status.is_success() {
@@ -438,7 +456,8 @@ mod tests {
     #[test]
     fn converts_github_blob_raw_tree_and_repo_urls() {
         assert_eq!(
-            resolve_skill_urls("https://github.com/acme/tools/blob/main/skills/report/SKILL.md").unwrap(),
+            resolve_skill_urls("https://github.com/acme/tools/blob/main/skills/report/SKILL.md")
+                .unwrap(),
             vec!["https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"]
         );
         assert_eq!(
@@ -461,11 +480,15 @@ mod tests {
             ]
         );
         assert_eq!(
-            resolve_skill_urls("https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md").unwrap(),
+            resolve_skill_urls(
+                "https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"
+            )
+            .unwrap(),
             vec!["https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"]
         );
         assert_eq!(
-            resolve_skill_urls("https://raw.githubusercontent.com/acme/tools/main/skills/report").unwrap(),
+            resolve_skill_urls("https://raw.githubusercontent.com/acme/tools/main/skills/report")
+                .unwrap(),
             vec!["https://raw.githubusercontent.com/acme/tools/main/skills/report/SKILL.md"]
         );
     }
@@ -650,12 +673,20 @@ mod tests {
 
     #[test]
     fn validates_text_payload_and_size_cap() {
-        assert!(validate_text_payload(Some("text/plain; charset=utf-8"), b"# Skill\nSteps").is_ok());
-        assert!(validate_text_payload(Some("text/markdown"), b"---\nname: Test\n---\nBody").is_ok());
+        assert!(
+            validate_text_payload(Some("text/plain; charset=utf-8"), b"# Skill\nSteps").is_ok()
+        );
+        assert!(
+            validate_text_payload(Some("text/markdown"), b"---\nname: Test\n---\nBody").is_ok()
+        );
         assert!(validate_text_payload(Some("text/html"), b"<html>nope</html>").is_err());
-        assert!(validate_text_payload(Some("text/plain"), b"<!DOCTYPE html><html></html>").is_err());
+        assert!(
+            validate_text_payload(Some("text/plain"), b"<!DOCTYPE html><html></html>").is_err()
+        );
         assert!(validate_text_payload(Some("image/png"), b"\x89PNG").is_err());
         assert!(validate_text_payload(None, b"abc\0def").is_err());
-        assert!(validate_text_payload(Some("text/plain"), &vec![b'a'; MAX_FETCH_BYTES + 1]).is_err());
+        assert!(
+            validate_text_payload(Some("text/plain"), &vec![b'a'; MAX_FETCH_BYTES + 1]).is_err()
+        );
     }
 }

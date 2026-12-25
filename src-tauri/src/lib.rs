@@ -13,46 +13,48 @@
 pub mod agent;
 pub mod ai;
 pub mod area;
+pub mod bluetooth;
 pub mod brain;
 pub mod brief;
-pub mod bluetooth;
 pub mod cards;
-pub mod cloud;
 pub mod clips;
+pub mod cloud;
 pub mod error;
 pub mod filekit;
 pub mod geo;
 pub mod github;
 pub mod hub;
 mod ipc;
+mod ipc_agent;
 mod ipc_area;
 mod ipc_clips;
 mod ipc_files;
 mod ipc_hub;
-pub mod jobs;
-pub mod learn;
 mod ipc_mcp;
 mod ipc_mentor;
 mod ipc_planner;
 mod ipc_skills;
 pub mod ipc_tts;
+pub mod jobs;
+pub mod learn;
+mod logging;
 pub mod mcp;
 pub mod mentor;
-mod ipc_agent;
-mod logging;
 pub mod overlay;
 pub mod planner;
 pub mod platform;
 pub mod reminders;
-pub mod skills;
 pub mod repeat;
 pub mod screen_text;
 pub mod stopwatch;
 pub mod support;
 pub mod telegram;
 mod shortcuts;
+pub mod skills;
 mod state;
+pub mod stopwatch;
 pub mod store;
+pub mod telegram;
 pub mod tools;
 pub mod updater;
 pub mod util;
@@ -71,16 +73,48 @@ use state::AppState;
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let chat = MenuItem::with_id(app, "chat", "Открыть чат", true, None::<&str>)?;
-    let area_pick = MenuItem::with_id(app, "area_pick", "Выделить область (Ctrl+Alt+A)", true, None::<&str>)?;
+    let area_pick = MenuItem::with_id(
+        app,
+        "area_pick",
+        "Выделить область (Ctrl+Alt+A)",
+        true,
+        None::<&str>,
+    )?;
     let games_item = MenuItem::with_id(app, "games", "Игры (Перезагрузка)", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "toggle", "Показать или скрыть остров", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(
+        app,
+        "toggle",
+        "Показать или скрыть остров",
+        true,
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
     let update = MenuItem::with_id(app, "update", "Проверить обновления", true, None::<&str>)?;
-    let cancel = MenuItem::with_id(app, "cancel", "Остановить текущую задачу", true, None::<&str>)?;
+    let cancel = MenuItem::with_id(
+        app,
+        "cancel",
+        "Остановить текущую задачу",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Выйти из JARVIS", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&chat, &area_pick, &games_item, &toggle, &sep, &cancel, &settings, &update, &sep2, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &chat,
+            &area_pick,
+            &games_item,
+            &toggle,
+            &sep,
+            &cancel,
+            &settings,
+            &update,
+            &sep2,
+            &quit,
+        ],
+    )?;
     TrayIconBuilder::with_id("jarvis")
         .icon(app.default_window_icon().cloned().expect("bundled icon"))
         .tooltip("JARVIS")
@@ -97,13 +131,16 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = area::open_picker(&app) {
                         tracing::warn!("tray area_pick failed: {e}");
-                        app.state::<Arc<agent::Agent>>().post_report(e.to_string(), false);
+                        app.state::<Arc<agent::Agent>>()
+                            .post_report(e.to_string(), false);
                         emit_command(&app, "open-workspace");
                     }
                 });
             }
             "games" => {
-                let _ = app.state::<Arc<mentor::Mentor>>().voluntary(Some("games".into()));
+                let _ = app
+                    .state::<Arc<mentor::Mentor>>()
+                    .voluntary(Some("games".into()));
             }
             "cancel" => app.state::<Arc<agent::Agent>>().cancel(),
             "settings" => {
@@ -121,11 +158,20 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                     match updates.check(&app).await {
                         Ok(Some(_)) => {
                             if let Err(e) = updates.install(&app).await {
-                                app.state::<Arc<agent::Agent>>().post_report(e.to_string(), false);
+                                app.state::<Arc<agent::Agent>>()
+                                    .post_report(e.to_string(), false);
                             }
                         }
-                        Ok(None) => app.state::<Arc<agent::Agent>>().post_report(format!("Установлена последняя версия Джарвиса — {}.", env!("CARGO_PKG_VERSION")), true),
-                        Err(e) => app.state::<Arc<agent::Agent>>().post_report(e.to_string(), false),
+                        Ok(None) => app.state::<Arc<agent::Agent>>().post_report(
+                            format!(
+                                "Установлена последняя версия Джарвиса — {}.",
+                                env!("CARGO_PKG_VERSION")
+                            ),
+                            true,
+                        ),
+                        Err(e) => app
+                            .state::<Arc<agent::Agent>>()
+                            .post_report(e.to_string(), false),
                     }
                 });
             }
@@ -133,7 +179,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, button_state: tauri::tray::MouseButtonState::Up, .. } = event {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
                 let app = tray.app_handle();
                 app.state::<AppState>().island.set_user_hidden(false);
                 emit_command(app, "open-workspace");
@@ -166,7 +217,10 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
     // user's own after running in a fresh one).
     if let Some(pos) = argv.iter().position(|a| a == "--conversation") {
         if let Some(id) = argv.get(pos + 1) {
-            if let Err(e) = app.state::<Arc<agent::Agent>>().use_conversation(id.clone()) {
+            if let Err(e) = app
+                .state::<Arc<agent::Agent>>()
+                .use_conversation(id.clone())
+            {
                 tracing::warn!("--conversation: {e}");
             }
         }
@@ -182,8 +236,11 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
             } else if cmd == "quit" {
                 app.state::<Arc<voice::VoiceManager>>().stop();
                 app.state::<Arc<agent::Agent>>().cancel();
-                let handle=app.clone();
-                tauri::async_runtime::spawn(async move {tokio::time::sleep(Duration::from_millis(500)).await;handle.exit(0);});
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    handle.exit(0);
+                });
             } else if cmd == "stop-voice" {
                 app.state::<Arc<voice::VoiceManager>>().stop();
             } else if cmd == "new-conversation" {
@@ -195,11 +252,16 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = area::open_picker(&handle) {
                         tracing::warn!("area-pick failed: {e}");
-                        handle.state::<Arc<agent::Agent>>().post_report(e.to_string(), false);
+                        handle
+                            .state::<Arc<agent::Agent>>()
+                            .post_report(e.to_string(), false);
                         emit_command(&handle, "open-workspace");
                     }
                 });
-            } else if matches!(cmd.as_str(), "toggle-workspace" | "open-workspace" | "toggle-voice") {
+            } else if matches!(
+                cmd.as_str(),
+                "toggle-workspace" | "open-workspace" | "toggle-voice"
+            ) {
                 app.state::<AppState>().island.set_user_hidden(false);
                 emit_command(app, cmd);
             }
@@ -259,7 +321,10 @@ pub fn run() {
             // surfaces the running instance instead of starting another.
             shortcuts::launch(app, argv);
         }))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -294,16 +359,23 @@ pub fn run() {
             let mcp = mcp::Hub::new(app.handle().clone());
             mcp.spawn_background();
             app.manage(mcp.clone());
-            app.manage(Arc::new(skills::SkillStore::new(data_dir.join("skills"), Some(app.handle().clone()))));
+            app.manage(Arc::new(skills::SkillStore::new(
+                data_dir.join("skills"),
+                Some(app.handle().clone()),
+            )));
             let registry = Arc::new(tools::Registry::new(mcp));
             app.manage(agent::Agent::new(app.handle().clone(), registry));
             let hub = hub::Hub::new(app.handle().clone())?;
             hub.spawn();
             app.manage(hub);
-            let planner = planner::Planner::new(app.handle().clone(), app.state::<AppState>().store.clone());
+            let planner =
+                planner::Planner::new(app.handle().clone(), app.state::<AppState>().store.clone());
             planner::google::spawn(planner.clone());
             app.manage(planner);
-            let mentor = mentor::Mentor::new(Some(app.handle().clone()), app.state::<AppState>().store.clone())?;
+            let mentor = mentor::Mentor::new(
+                Some(app.handle().clone()),
+                app.state::<AppState>().store.clone(),
+            )?;
             mentor::guard::spawn(app.handle().clone(), mentor.clone());
             app.manage(mentor.clone());
             let bot = Arc::new(telegram::Bot::default());
@@ -356,7 +428,10 @@ pub fn run() {
             // have loaded, at background priority.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(12)).await;
-                let _ = platform::blocking(move || platform::in_background(|| apps.ensure_fresh(Duration::from_secs(600)))).await;
+                let _ = platform::blocking(move || {
+                    platform::in_background(|| apps.ensure_fresh(Duration::from_secs(600)))
+                })
+                .await;
             });
 
             if let Err(e) = sync_autostart(app.handle(), settings.launch_at_startup) {
@@ -389,7 +464,8 @@ pub fn run() {
             if window.label() == area::PICKER_LABEL {
                 match event {
                     WindowEvent::Destroyed => {
-                        if let Some(mgr) = window.app_handle().try_state::<Arc<area::AreaManager>>() {
+                        if let Some(mgr) = window.app_handle().try_state::<Arc<area::AreaManager>>()
+                        {
                             mgr.on_picker_destroyed();
                         }
                     }

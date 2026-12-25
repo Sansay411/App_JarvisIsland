@@ -9,19 +9,20 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
-    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT,
-    VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_ADD, VK_DECIMAL, VK_DIVIDE, VK_MULTIPLY,
-    VK_SUBTRACT,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE,
+    MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
+    MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_ADD,
+    VK_BACK, VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1,
+    VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT,
+    VK_SHIFT, VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, SetCursorPos, WindowFromPoint,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
-    WM_RBUTTONUP,
+    GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, SetCursorPos,
+    WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEMOVE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
 use crate::error::{AppError, AppResult};
@@ -39,14 +40,31 @@ fn send(inputs: &[INPUT]) -> AppResult<()> {
 fn mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: i32) -> INPUT {
     INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx,
+                dy,
+                mouseData: data as u32,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
     }
 }
 
 fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
     }
 }
 
@@ -59,7 +77,9 @@ fn normalise(x: i32, y: i32) -> AppResult<(i32, i32)> {
         let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
         let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
         if x < vx || y < vy || x >= vx + vw || y >= vy + vh {
-            return Err(AppError::invalid(format!("Точка ({x}, {y}) за пределами экранов")));
+            return Err(AppError::invalid(format!(
+                "Точка ({x}, {y}) за пределами экранов"
+            )));
         }
         let nx = ((x - vx) as i64 * 65535 / (vw - 1).max(1) as i64) as i32;
         let ny = ((y - vy) as i64 * 65535 / (vh - 1).max(1) as i64) as i32;
@@ -69,7 +89,12 @@ fn normalise(x: i32, y: i32) -> AppResult<(i32, i32)> {
 
 pub fn move_to(x: i32, y: i32) -> AppResult<()> {
     let (nx, ny) = normalise(x, y)?;
-    send(&[mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0)])
+    send(&[mouse(
+        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+        nx,
+        ny,
+        0,
+    )])
 }
 
 pub fn cursor_pos() -> AppResult<(i32, i32)> {
@@ -129,18 +154,39 @@ pub fn background_click(x: i32, y: i32, button: Button, count: u32) -> AppResult
         if !ScreenToClient(hwnd, &mut client).as_bool() {
             return Ok(false);
         }
-        let lparam = LPARAM((((client.y as i16 as u16) as isize) << 16) | ((client.x as i16 as u16) as isize));
+        let lparam = LPARAM(
+            (((client.y as i16 as u16) as isize) << 16) | ((client.x as i16 as u16) as isize),
+        );
         let _ = PostMessageW(Some(hwnd), WM_MOUSEMOVE, WPARAM(0), lparam);
         let (down_msg, up_msg, dbl_msg, mk_flag) = match button {
-            Button::Left => (WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WPARAM(0x0001)),
-            Button::Right => (WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDBLCLK, WPARAM(0x0002)),
-            Button::Middle => (WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK, WPARAM(0x0010)),
+            Button::Left => (
+                WM_LBUTTONDOWN,
+                WM_LBUTTONUP,
+                WM_LBUTTONDBLCLK,
+                WPARAM(0x0001),
+            ),
+            Button::Right => (
+                WM_RBUTTONDOWN,
+                WM_RBUTTONUP,
+                WM_RBUTTONDBLCLK,
+                WPARAM(0x0002),
+            ),
+            Button::Middle => (
+                WM_MBUTTONDOWN,
+                WM_MBUTTONUP,
+                WM_MBUTTONDBLCLK,
+                WPARAM(0x0010),
+            ),
         };
         for i in 0..count.clamp(1, 3) {
             if i > 0 {
                 std::thread::sleep(Duration::from_millis(25));
             }
-            let press = if i == 1 && count >= 2 { dbl_msg } else { down_msg };
+            let press = if i == 1 && count >= 2 {
+                dbl_msg
+            } else {
+                down_msg
+            };
             if PostMessageW(Some(hwnd), press, mk_flag, lparam).is_err() {
                 return Ok(false);
             }
@@ -252,8 +298,14 @@ fn vk_for(name: &str) -> Option<(VIRTUAL_KEY, bool)> {
         "down" => return ext(VK_DOWN),
         "left" => return ext(VK_LEFT),
         "right" => return ext(VK_RIGHT),
-        f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u16>().is_ok_and(|v| (1..=24).contains(&v)) => {
-            (VIRTUAL_KEY(VK_F1.0 + f[1..].parse::<u16>().unwrap() - 1), false)
+        f if f.len() >= 2
+            && f.starts_with('f')
+            && f[1..].parse::<u16>().is_ok_and(|v| (1..=24).contains(&v)) =>
+        {
+            (
+                VIRTUAL_KEY(VK_F1.0 + f[1..].parse::<u16>().unwrap() - 1),
+                false,
+            )
         }
         c if c.chars().count() == 1 => {
             let ch = c.chars().next().unwrap().to_ascii_uppercase();
@@ -272,16 +324,27 @@ pub fn key_chord(chord: &str) -> AppResult<()> {
     // A lone symbol ("*", "+", "=", "%") is typed as that character, which
     // works on every keyboard layout.
     let trimmed = chord.trim();
-    if trimmed.chars().count() == 1 && !trimmed.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+    if trimmed.chars().count() == 1
+        && !trimmed
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+    {
         return type_text(trimmed);
     }
-    let parts: Vec<&str> = chord.split('+').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> = chord
+        .split('+')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
     if parts.is_empty() {
         return Err(AppError::invalid("Пустое сочетание клавиш"));
     }
     let mut keys = Vec::new();
     for p in &parts {
-        keys.push(vk_for(p).ok_or_else(|| AppError::invalid(format!("Неизвестная клавиша «{p}»")))?);
+        keys.push(
+            vk_for(p).ok_or_else(|| AppError::invalid(format!("Неизвестная клавиша «{p}»")))?,
+        );
     }
     let flags = |ext: bool, up: bool| {
         let mut f = KEYBD_EVENT_FLAGS(0);

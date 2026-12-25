@@ -11,13 +11,40 @@ use super::{handler, object, Risk, Tool, ToolCtx, ToolOutput};
 use crate::error::{AppError, AppResult};
 
 const ACTIONS: &[&str] = &[
-    "telegram", "zip", "unzip", "convert:png", "convert:jpg", "convert:webp", "strip_meta", "to_pdf", "pdf:png", "ocr", "extract_text",
-    "remux:mp4", "remux:mkv", "extract_audio", "frame", "compress", "convert:flac", "convert:wav", "convert:mp3", "transcribe", "copy_files",
-    "reveal", "open",
+    "telegram",
+    "zip",
+    "unzip",
+    "convert:png",
+    "convert:jpg",
+    "convert:webp",
+    "strip_meta",
+    "to_pdf",
+    "pdf:png",
+    "ocr",
+    "extract_text",
+    "remux:mp4",
+    "remux:mkv",
+    "extract_audio",
+    "frame",
+    "compress",
+    "convert:flac",
+    "convert:wav",
+    "convert:mp3",
+    "transcribe",
+    "copy_files",
+    "reveal",
+    "open",
 ];
 
 fn paths_of(args: &Value) -> Vec<String> {
-    args.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    args.get("paths")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn resolve_paths(args: &Value, attachments: &[String]) -> AppResult<Vec<String>> {
@@ -40,7 +67,9 @@ pub(crate) fn resolve_paths(args: &Value, attachments: &[String]) -> AppResult<V
         paths = crate::filekit::SHOWN.lock().clone();
     }
     if paths.is_empty() {
-        return Err(AppError::invalid("Не указаны файлы — перетащите их на остров или назовите путь"));
+        return Err(AppError::invalid(
+            "Не указаны файлы — перетащите их на остров или назовите путь",
+        ));
     }
     Ok(paths)
 }
@@ -95,7 +124,10 @@ async fn file_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     })
     .await?;
     let text = out.text.map(|t| t.chars().take(6000).collect::<String>());
-    Ok(ToolOutput::ok(out.message, json!({ "outputs": out.outputs, "text": text })))
+    Ok(ToolOutput::ok(
+        out.message,
+        json!({ "outputs": out.outputs, "text": text }),
+    ))
 }
 
 fn risk(args: &Value) -> Risk {

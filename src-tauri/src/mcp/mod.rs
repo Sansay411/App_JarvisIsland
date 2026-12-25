@@ -106,7 +106,11 @@ impl Secrets {
         format!("JARVIS/mcp/{id}")
     }
     fn load(id: &str) -> Secrets {
-        secrets::get(&Self::target(id)).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        secrets::get(&Self::target(id))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
     fn save(&self, id: &str) -> AppResult<()> {
         if self.env.is_empty() && self.headers.is_empty() {
@@ -115,7 +119,9 @@ impl Secrets {
         let text = serde_json::to_string(self).map_err(|e| AppError::internal(e.to_string()))?;
         // Credential Manager holds at most 2560 bytes per entry.
         if text.len() > 2500 {
-            return Err(AppError::invalid("Слишком длинные значения переменных и заголовков (больше 2,5 КБ)"));
+            return Err(AppError::invalid(
+                "Слишком длинные значения переменных и заголовков (больше 2,5 КБ)",
+            ));
         }
         secrets::set(&Self::target(id), &text)
     }
@@ -163,14 +169,22 @@ impl ToolDef {
         }
     }
     fn label(&self) -> &str {
-        self.annotations.title.as_deref().or(self.title.as_deref()).filter(|t| !t.trim().is_empty()).unwrap_or(&self.name)
+        self.annotations
+            .title
+            .as_deref()
+            .or(self.title.as_deref())
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or(&self.name)
     }
 }
 
 impl Server {
     /// A Home Assistant server: it lends the Assist tools.
     fn is_home(&self) -> bool {
-        self.tools.read().iter().any(|t| home::is_home_tool(home::base(&t.name)))
+        self.tools
+            .read()
+            .iter()
+            .any(|t| home::is_home_tool(home::base(&t.name)))
     }
 }
 
@@ -197,7 +211,11 @@ struct Server {
 
 impl Server {
     fn new(config: ServerConfig, tools: Vec<ToolDef>) -> Arc<Server> {
-        let state = if config.enabled { State::Idle } else { State::Off };
+        let state = if config.enabled {
+            State::Idle
+        } else {
+            State::Off
+        };
         Arc::new(Server {
             config,
             tools: RwLock::new(tools),
@@ -334,25 +352,49 @@ fn slug(s: &str, max: usize) -> String {
     let mut out: String = s
         .trim()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
         .collect();
     while out.contains("__") {
         out = out.replace("__", "_");
     }
     let out = out.trim_matches('_');
-    out.chars().take(max).collect::<String>().trim_end_matches('_').to_string()
+    out.chars()
+        .take(max)
+        .collect::<String>()
+        .trim_end_matches('_')
+        .to_string()
 }
 
 /// `mcp__<server>__<tool>` within 64 characters, unique within `taken`.
 fn exposed_name(server: &str, tool: &str, taken: &mut HashSet<String>) -> String {
     let base = format!("{PREFIX}{server}__");
     let room = MAX_NAME.saturating_sub(base.len());
-    let t: String = tool.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    let t: String = tool
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let mut name = format!("{base}{}", t.chars().take(room).collect::<String>());
     let mut n = 2;
     while taken.contains(&name) {
         let suffix = format!("_{n}");
-        name = format!("{base}{}{suffix}", t.chars().take(room.saturating_sub(suffix.len())).collect::<String>());
+        name = format!(
+            "{base}{}{suffix}",
+            t.chars()
+                .take(room.saturating_sub(suffix.len()))
+                .collect::<String>()
+        );
         n += 1;
     }
     taken.insert(name.clone());
@@ -384,18 +426,34 @@ fn truncate(s: &str, max: usize) -> String {
 fn to_output(server: &str, tool: &str, result: &Value) -> ToolOutput {
     let mut texts = Vec::new();
     let mut images = Vec::new();
-    for item in result.get("content").and_then(Value::as_array).into_iter().flatten() {
+    for item in result
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         match item.get("type").and_then(Value::as_str).unwrap_or("") {
-            "text" => texts.push(item.get("text").and_then(Value::as_str).unwrap_or("").to_string()),
+            "text" => texts.push(
+                item.get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            ),
             "image" => {
-                let (mime, data) = (item.get("mimeType").and_then(Value::as_str), item.get("data").and_then(Value::as_str));
+                let (mime, data) = (
+                    item.get("mimeType").and_then(Value::as_str),
+                    item.get("data").and_then(Value::as_str),
+                );
                 if let (Some(m), Some(d)) = (mime, data) {
                     images.push(format!("data:{m};base64,{d}"));
                 }
             }
             "resource" => {
                 let r = item.get("resource");
-                let uri = r.and_then(|r| r.get("uri")).and_then(Value::as_str).unwrap_or("");
+                let uri = r
+                    .and_then(|r| r.get("uri"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 match r.and_then(|r| r.get("text")).and_then(Value::as_str) {
                     Some(t) => texts.push(format!("[{uri}]\n{t}")),
                     None => texts.push(format!("[двоичный ресурс {uri}]")),
@@ -411,12 +469,19 @@ fn to_output(server: &str, tool: &str, result: &Value) -> ToolOutput {
         }
     }
     let text = truncate(&texts.join("\n\n"), MAX_TEXT);
-    let failed = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    let failed = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut data = json!({ "server": server, "tool": tool, "text": text });
     if let Some(s) = result.get("structuredContent") {
         data["structured"] = s.clone();
     }
-    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let first = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     let summary = if failed {
         format!("{server}: ошибка — {}", truncate(first, 140))
     } else if first.is_empty() {
@@ -424,7 +489,11 @@ fn to_output(server: &str, tool: &str, result: &Value) -> ToolOutput {
     } else {
         format!("{server}: {}", truncate(first, 140))
     };
-    let mut out = if failed { ToolOutput::fail(summary, data) } else { ToolOutput::ok(summary, data) };
+    let mut out = if failed {
+        ToolOutput::fail(summary, data)
+    } else {
+        ToolOutput::ok(summary, data)
+    };
     out.images = images;
     out
 }
@@ -432,40 +501,84 @@ fn to_output(server: &str, tool: &str, result: &Value) -> ToolOutput {
 /// The `mcpServers` object of Claude Desktop / Cursor / VS Code configs
 /// (`servers` in VS Code), or one server given bare.
 pub fn parse_import(text: &str) -> AppResult<Vec<(ServerConfig, Secrets)>> {
-    let v: Value = serde_json::from_str(text.trim()).map_err(|e| AppError::invalid(format!("Это не JSON: {e}")))?;
+    let v: Value = serde_json::from_str(text.trim())
+        .map_err(|e| AppError::invalid(format!("Это не JSON: {e}")))?;
     let map = v
         .get("mcpServers")
         .or_else(|| v.get("servers"))
         .or_else(|| v.get("mcp").and_then(|m| m.get("servers")))
         .and_then(Value::as_object)
         .cloned()
-        .or_else(|| (v.get("command").is_some() || v.get("url").is_some()).then(|| {
-            let mut m = serde_json::Map::new();
-            m.insert("server".into(), v.clone());
-            m
-        }))
-        .or_else(|| v.as_object().filter(|o| o.values().all(|s| s.get("command").is_some() || s.get("url").is_some())).cloned())
+        .or_else(|| {
+            (v.get("command").is_some() || v.get("url").is_some()).then(|| {
+                let mut m = serde_json::Map::new();
+                m.insert("server".into(), v.clone());
+                m
+            })
+        })
+        .or_else(|| {
+            v.as_object()
+                .filter(|o| {
+                    o.values()
+                        .all(|s| s.get("command").is_some() || s.get("url").is_some())
+                })
+                .cloned()
+        })
         .ok_or_else(|| AppError::invalid("Не нашёл серверов: ожидается объект «mcpServers»"))?;
     let strings = |v: Option<&Value>| -> BTreeMap<String, String> {
         v.and_then(Value::as_object)
-            .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect())
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let mut out = Vec::new();
     for (key, s) in map {
-        let transport = if let Some(url) = s.get("url").or_else(|| s.get("serverUrl")).and_then(Value::as_str) {
+        let transport = if let Some(url) = s
+            .get("url")
+            .or_else(|| s.get("serverUrl"))
+            .and_then(Value::as_str)
+        {
             if s.get("type").and_then(Value::as_str) == Some("sse") {
-                return Err(AppError::unsupported(format!("«{key}»: старый транспорт SSE не поддерживается — нужен адрес Streamable HTTP")));
+                return Err(AppError::unsupported(format!(
+                    "«{key}»: старый транспорт SSE не поддерживается — нужен адрес Streamable HTTP"
+                )));
             }
-            TransportConfig::Http { url: url.to_string() }
+            TransportConfig::Http {
+                url: url.to_string(),
+            }
         } else if let Some(cmd) = s.get("command").and_then(Value::as_str) {
-            let args = s.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-            let cwd = s.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
-            TransportConfig::Stdio { command: cmd.to_string(), args, cwd }
+            let args = s
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cwd = s
+                .get("cwd")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            TransportConfig::Stdio {
+                command: cmd.to_string(),
+                args,
+                cwd,
+            }
         } else {
-            return Err(AppError::invalid(format!("«{key}»: нет ни command, ни url")));
+            return Err(AppError::invalid(format!(
+                "«{key}»: нет ни command, ни url"
+            )));
         };
-        let secrets = Secrets { env: strings(s.get("env")), headers: strings(s.get("headers")) };
+        let secrets = Secrets {
+            env: strings(s.get("env")),
+            headers: strings(s.get("headers")),
+        };
         let config = ServerConfig {
             id: slug(&key, 24),
             name: key.clone(),
@@ -486,9 +599,23 @@ pub fn parse_import(text: &str) -> AppResult<Vec<(ServerConfig, Secrets)>> {
 impl Hub {
     pub fn new(app: AppHandle) -> Arc<Hub> {
         let store = app.state::<AppState>().store.clone();
-        let configs: Vec<ServerConfig> = store.kv_get(KV_SERVERS).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let mut cache: BTreeMap<String, Vec<ToolDef>> = store.kv_get(KV_TOOLS).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let servers = configs.into_iter().map(|c| (c.id.clone(), Server::new(c.clone(), cache.remove(&c.id).unwrap_or_default()))).collect();
+        let configs: Vec<ServerConfig> = store
+            .kv_get(KV_SERVERS)
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let mut cache: BTreeMap<String, Vec<ToolDef>> = store
+            .kv_get(KV_TOOLS)
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let servers = configs
+            .into_iter()
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    Server::new(c.clone(), cache.remove(&c.id).unwrap_or_default()),
+                )
+            })
+            .collect();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let reloads = ReloadQueue::new(tx);
         let home = store.kv_get(KV_HOME).and_then(|s| serde_json::from_str(&s).ok());
@@ -526,7 +653,13 @@ impl Hub {
         let _ = self.app.emit(EVT, ());
     }
 
-    fn set_state(&self, server: &Server, state: State, error: Option<String>, info: Option<String>) {
+    fn set_state(
+        &self,
+        server: &Server,
+        state: State,
+        error: Option<String>,
+        info: Option<String>,
+    ) {
         let mut s = server.state.lock();
         s.0 = state;
         s.1 = error;
@@ -549,7 +682,11 @@ impl Hub {
                 if s.config.disabled_tools.contains(&t.name) {
                     continue;
                 }
-                out.push((exposed_name(&s.config.id, &t.name, &mut taken), s.clone(), t.clone()));
+                out.push((
+                    exposed_name(&s.config.id, &t.name, &mut taken),
+                    s.clone(),
+                    t.clone(),
+                ));
             }
         }
         out
@@ -559,7 +696,10 @@ impl Hub {
         if !name.starts_with(PREFIX) {
             return None;
         }
-        self.exposed().into_iter().find(|(n, ..)| n == name).map(|(_, s, t)| (s, t))
+        self.exposed()
+            .into_iter()
+            .find(|(n, ..)| n == name)
+            .map(|(_, s, t)| (s, t))
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
@@ -567,7 +707,10 @@ impl Hub {
             .into_iter()
             .map(|(name, s, t)| ToolSpec {
                 name,
-                description: truncate(&format!("[MCP-сервер «{}»] {}", s.config.name, t.description.trim()), MAX_DESCRIPTION),
+                description: truncate(
+                    &format!("[MCP-сервер «{}»] {}", s.config.name, t.description.trim()),
+                    MAX_DESCRIPTION,
+                ),
                 parameters: clean_schema(&t.input_schema),
             })
             .collect()
@@ -583,12 +726,24 @@ impl Hub {
         let (s, t) = self.find(name)?;
         let risk = if s.is_home() {
             let snap = self.home.read();
-            home::risk(home::base(&t.name), args, snap.as_ref().filter(|h| h.server == s.config.id))
-                .unwrap_or(if t.annotations.read_only_hint == Some(true) { Risk::Low } else { Risk::Moderate })
+            home::risk(
+                home::base(&t.name),
+                args,
+                snap.as_ref().filter(|h| h.server == s.config.id),
+            )
+            .unwrap_or(if t.annotations.read_only_hint == Some(true) {
+                Risk::Low
+            } else {
+                Risk::Moderate
+            })
         } else {
             t.risk()
         };
-        Some(Meta { risk, title: format!("{} · {}", s.config.name, t.label()), parallel_safe: risk == Risk::Low })
+        Some(Meta {
+            risk,
+            title: format!("{} · {}", s.config.name, t.label()),
+            parallel_safe: risk == Risk::Low,
+        })
     }
 
     // ---------- Home Assistant ----------
@@ -597,12 +752,18 @@ impl Hub {
     pub fn home(&self) -> Option<home::Snapshot> {
         let snap = self.home.read().clone()?;
         let servers = self.servers.read();
-        servers.get(&snap.server).filter(|s| s.config.enabled && s.is_home()).map(|_| snap)
+        servers
+            .get(&snap.server)
+            .filter(|s| s.config.enabled && s.is_home())
+            .map(|_| snap)
     }
 
     /// Exposed name of `GetLiveContext` and its server, when Home Assistant is connected.
     fn live_context_tool(&self) -> Option<(String, Arc<Server>)> {
-        self.exposed().into_iter().find(|(_, s, t)| home::base(&t.name) == "GetLiveContext" && s.is_home()).map(|(n, s, _)| (n, s))
+        self.exposed()
+            .into_iter()
+            .find(|(_, s, t)| home::base(&t.name) == "GetLiveContext" && s.is_home())
+            .map(|(n, s, _)| (n, s))
     }
 
     /// Where a word the user taught for a Home Assistant device or room
@@ -634,10 +795,15 @@ impl Hub {
 
     /// Read every device and its state from Home Assistant now.
     pub async fn refresh_home(self: &Arc<Self>) -> AppResult<usize> {
-        let (name, server) = self.live_context_tool().ok_or_else(|| AppError::not_found("Home Assistant не подключён"))?;
-        let out = self.call_raw(&name, json!({}), &CancellationToken::new()).await?;
+        let (name, server) = self
+            .live_context_tool()
+            .ok_or_else(|| AppError::not_found("Home Assistant не подключён"))?;
+        let out = self
+            .call_raw(&name, json!({}), &CancellationToken::new())
+            .await?;
         let text = out.data.get("text").and_then(Value::as_str).unwrap_or("");
-        self.keep_home(&server, text).ok_or_else(|| AppError::internal("Home Assistant не вернул список устройств"))
+        self.keep_home(&server, text)
+            .ok_or_else(|| AppError::internal("Home Assistant не вернул список устройств"))
     }
 
     /// A change was made: read the new states in a moment (one refresh for a burst).
@@ -656,7 +822,11 @@ impl Hub {
     }
 
     /// The live connection, starting the server if it is not running.
-    async fn connection(self: &Arc<Self>, server: &Arc<Server>, cancel: &CancellationToken) -> AppResult<Arc<Connection>> {
+    async fn connection(
+        self: &Arc<Self>,
+        server: &Arc<Server>,
+        cancel: &CancellationToken,
+    ) -> AppResult<Arc<Connection>> {
         let mut slot = tokio::select! {
             _ = cancel.cancelled() => return Err(AppError::Cancelled),
             g = server.conn.lock() => g,
@@ -684,7 +854,11 @@ impl Hub {
                 Ok(c)
             }
             Err(e) => {
-                let state = if matches!(e, AppError::Cancelled) { State::Idle } else { State::Failed };
+                let state = if matches!(e, AppError::Cancelled) {
+                    State::Idle
+                } else {
+                    State::Failed
+                };
                 self.set_state(server, state, Some(e.to_string()), None);
                 Err(e)
             }
@@ -693,8 +867,14 @@ impl Hub {
 
     async fn reload_tools_in_memory(self: &Arc<Self>, server: &Arc<Server>) -> AppResult<usize> {
         let conn = self.connection(server, &CancellationToken::new()).await?;
-        let raw = conn.list_tools(LIST_TIMEOUT).await.map_err(|e| conn.explain(e))?;
-        let tools: Vec<ToolDef> = raw.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect();
+        let raw = conn
+            .list_tools(LIST_TIMEOUT)
+            .await
+            .map_err(|e| conn.explain(e))?;
+        let tools: Vec<ToolDef> = raw
+            .into_iter()
+            .filter_map(|t| serde_json::from_value(t).ok())
+            .collect();
         let n = tools.len();
         *server.tools.write() = tools;
         Ok(n)
@@ -707,14 +887,27 @@ impl Hub {
         Ok(n)
     }
 
-    pub async fn call(self: &Arc<Self>, name: &str, args: Value, cancel: &CancellationToken) -> AppResult<ToolOutput> {
-        let unfiltered = ["name", "area", "domain", "floor"].iter().all(|k| args.get(k).is_none_or(|v| v.as_str().is_some_and(str::is_empty)));
+    pub async fn call(
+        self: &Arc<Self>,
+        name: &str,
+        args: Value,
+        cancel: &CancellationToken,
+    ) -> AppResult<ToolOutput> {
+        let unfiltered = ["name", "area", "domain", "floor"].iter().all(|k| {
+            args.get(k)
+                .is_none_or(|v| v.as_str().is_some_and(str::is_empty))
+        });
         let out = self.call_raw(name, args, cancel).await?;
         if let Some((server, tool)) = self.find(name).filter(|(s, _)| s.is_home()) {
             let base = home::base(&tool.name);
             if base == "GetLiveContext" && unfiltered && out.ok {
                 // The model read the whole home: that is a fresh snapshot too.
-                let text = out.data.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                let text = out
+                    .data
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 self.keep_home(&server, &text);
             } else if out.ok && (home::is_control(base) || base == "call_action") {
                 self.refresh_home_soon();
@@ -723,14 +916,23 @@ impl Hub {
         Ok(out)
     }
 
-    async fn call_raw(self: &Arc<Self>, name: &str, args: Value, cancel: &CancellationToken) -> AppResult<ToolOutput> {
-        let (server, tool) = self.find(name).ok_or_else(|| AppError::not_found(format!("Инструмента «{name}» нет")))?;
+    async fn call_raw(
+        self: &Arc<Self>,
+        name: &str,
+        args: Value,
+        cancel: &CancellationToken,
+    ) -> AppResult<ToolOutput> {
+        let (server, tool) = self
+            .find(name)
+            .ok_or_else(|| AppError::not_found(format!("Инструмента «{name}» нет")))?;
         let params = json!({ "name": tool.name, "arguments": if args.is_object() { args } else { json!({}) } });
         // One retry when the server died or forgot the session since last time.
         for attempt in 0..2 {
             let conn = self.connection(&server, cancel).await?;
             *server.last_used.lock() = Instant::now();
-            let res = conn.request("tools/call", params.clone(), CALL_TIMEOUT, cancel).await;
+            let res = conn
+                .request("tools/call", params.clone(), CALL_TIMEOUT, cancel)
+                .await;
             *server.last_used.lock() = Instant::now();
             match res {
                 Ok(v) => return Ok(to_output(&server.config.name, tool.label(), &v)),
@@ -744,7 +946,11 @@ impl Hub {
     }
 
     pub fn views(&self) -> Vec<ServerView> {
-        self.servers.read().values().map(|s| Self::view_of(s)).collect()
+        self.servers
+            .read()
+            .values()
+            .map(|s| Self::view_of(s))
+            .collect()
     }
 
     pub fn view(&self, id: &str) -> Option<ServerView> {
@@ -799,14 +1005,22 @@ impl Hub {
             },
         };
         self.secret_prompts.lock().remove(&prompt_id);
-        let _ = self.app.emit(EVT_SECRET_PROMPT_CLOSED, json!({ "promptId": prompt_id }));
+        let _ = self
+            .app
+            .emit(EVT_SECRET_PROMPT_CLOSED, json!({ "promptId": prompt_id }));
         outcome
     }
 
     /// Deliver secret values (or `None` on cancel) from the island prompt.
-    pub fn submit_secrets(&self, prompt_id: &str, values: Option<BTreeMap<String, String>>) -> AppResult<()> {
+    pub fn submit_secrets(
+        &self,
+        prompt_id: &str,
+        values: Option<BTreeMap<String, String>>,
+    ) -> AppResult<()> {
         let tx = self.secret_prompts.lock().remove(prompt_id);
-        let _ = self.app.emit(EVT_SECRET_PROMPT_CLOSED, json!({ "promptId": prompt_id }));
+        let _ = self
+            .app
+            .emit(EVT_SECRET_PROMPT_CLOSED, json!({ "promptId": prompt_id }));
         match tx {
             Some(tx) => {
                 let _ = tx.send(values);
@@ -843,7 +1057,12 @@ impl Hub {
     }
 
     pub async fn refresh(self: &Arc<Self>, id: &str) -> AppResult<usize> {
-        let server = self.servers.read().get(id).cloned().ok_or_else(|| AppError::not_found("Сервер не найден"))?;
+        let server = self
+            .servers
+            .read()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| AppError::not_found("Сервер не найден"))?;
         *server.conn.lock().await = None;
         self.reload_tools(&server).await
     }
@@ -875,7 +1094,12 @@ impl Hub {
     }
 
     fn edit(&self, id: &str, f: impl FnOnce(&mut ServerConfig)) -> AppResult<Arc<Server>> {
-        let old = self.servers.read().get(id).cloned().ok_or_else(|| AppError::not_found("Сервер не найден"))?;
+        let old = self
+            .servers
+            .read()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| AppError::not_found("Сервер не найден"))?;
         let mut config = old.config.clone();
         f(&mut config);
         let server = Server::new(config, old.tools.read().clone());
@@ -920,7 +1144,12 @@ impl Hub {
     pub fn spawn_background(self: &Arc<Self>) {
         if let Some(rx) = self.reload_rx.lock().take() {
             // Enabled servers whose tools were never read: learn them after start-up.
-            for s in self.servers.read().values().filter(|s| s.config.enabled && s.tools.read().is_empty()) {
+            for s in self
+                .servers
+                .read()
+                .values()
+                .filter(|s| s.config.enabled && s.tools.read().is_empty())
+            {
                 self.reloads.push(&s.config.id);
             }
             let hub = self.clone();
@@ -968,11 +1197,17 @@ impl Hub {
                     if s.last_used.lock().elapsed() < IDLE {
                         continue;
                     }
-                    let Ok(mut slot) = s.conn.try_lock() else { continue };
+                    let Ok(mut slot) = s.conn.try_lock() else {
+                        continue;
+                    };
                     if slot.take().is_some() {
                         tracing::info!(server = %s.config.id, "mcp server idle, stopped");
                         drop(slot);
-                        let state = if s.config.enabled { State::Idle } else { State::Off };
+                        let state = if s.config.enabled {
+                            State::Idle
+                        } else {
+                            State::Off
+                        };
                         hub.set_state(&s, state, None, None);
                     }
                 }
@@ -984,7 +1219,11 @@ impl Hub {
 /// Scheme, host and port match (the path may differ).
 fn same_origin(a: &str, b: &str) -> bool {
     match (url::Url::parse(a), url::Url::parse(b)) {
-        (Ok(a), Ok(b)) => a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default(),
+        (Ok(a), Ok(b)) => {
+            a.scheme() == b.scheme()
+                && a.host_str() == b.host_str()
+                && a.port_or_known_default() == b.port_or_known_default()
+        }
         _ => false,
     }
 }
@@ -1156,12 +1395,18 @@ mod tests {
     #[test]
     fn names_fit_the_tool_alphabet_and_length() {
         let mut taken = HashSet::new();
-        assert_eq!(exposed_name("github", "create_issue", &mut taken), "mcp__github__create_issue");
+        assert_eq!(
+            exposed_name("github", "create_issue", &mut taken),
+            "mcp__github__create_issue"
+        );
         let long = exposed_name("github", &"x".repeat(100), &mut taken);
         assert_eq!(long.len(), MAX_NAME);
         let dup = exposed_name("github", &"x".repeat(100), &mut taken);
         assert!(dup.len() <= MAX_NAME && dup != long && dup.ends_with("_2"));
-        assert_eq!(exposed_name("fs", "read.file", &mut taken), "mcp__fs__read_file");
+        assert_eq!(
+            exposed_name("fs", "read.file", &mut taken),
+            "mcp__fs__read_file"
+        );
         assert_eq!(slug("My GitHub (work)", 24), "my_github_work");
         assert_eq!(slug("Файлы", 24), "");
     }
@@ -1173,7 +1418,11 @@ mod tests {
             title: None,
             description: String::new(),
             input_schema: empty_schema(),
-            annotations: Annotations { title: None, read_only_hint: ro, destructive_hint: d },
+            annotations: Annotations {
+                title: None,
+                read_only_hint: ro,
+                destructive_hint: d,
+            },
         };
         assert_eq!(tool(Some(true), None).risk(), Risk::Low);
         assert_eq!(tool(None, None).risk(), Risk::Moderate);
@@ -1191,15 +1440,26 @@ mod tests {
         let servers = parse_import(text).unwrap();
         assert_eq!(servers.len(), 3);
         let (fs, _) = servers.iter().find(|(c, _)| c.id == "filesystem").unwrap();
-        assert!(matches!(&fs.transport, TransportConfig::Stdio { command, args, .. } if command == "npx" && args.len() == 3));
+        assert!(
+            matches!(&fs.transport, TransportConfig::Stdio { command, args, .. } if command == "npx" && args.len() == 3)
+        );
         let (gh, gs) = servers.iter().find(|(c, _)| c.id == "github").unwrap();
         assert_eq!(gh.env_keys, vec!["GITHUB_TOKEN".to_string()]);
         assert_eq!(gs.env["GITHUB_TOKEN"], "secret");
         let (remote, rs) = servers.iter().find(|(c, _)| c.id == "remote").unwrap();
-        assert!(matches!(&remote.transport, TransportConfig::Http { url } if url == "https://example.com/mcp"));
+        assert!(
+            matches!(&remote.transport, TransportConfig::Http { url } if url == "https://example.com/mcp")
+        );
         assert_eq!(rs.headers["Authorization"], "Bearer x");
-        assert!(parse_import(r#"{"mcpServers":{"old":{"type":"sse","url":"http://x/sse"}}}"#).is_err());
-        assert_eq!(parse_import(r#"{"command":"uvx","args":["mcp-server-time"]}"#).unwrap().len(), 1);
+        assert!(
+            parse_import(r#"{"mcpServers":{"old":{"type":"sse","url":"http://x/sse"}}}"#).is_err()
+        );
+        assert_eq!(
+            parse_import(r#"{"command":"uvx","args":["mcp-server-time"]}"#)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -1213,14 +1473,20 @@ mod tests {
         assert_eq!(out.summary, "GitHub: Found 2 issues");
         assert_eq!(out.images, vec!["data:image/png;base64,AAAA".to_string()]);
         assert_eq!(out.data["structured"]["count"], 2);
-        let err = to_output("GitHub", "search", &json!({ "content": [{ "type": "text", "text": "rate limited" }], "isError": true }));
+        let err = to_output(
+            "GitHub",
+            "search",
+            &json!({ "content": [{ "type": "text", "text": "rate limited" }], "isError": true }),
+        );
         assert!(!err.ok);
         assert!(err.summary.contains("ошибка"));
     }
 
     #[test]
     fn schemas_are_cleaned_for_providers() {
-        let s = clean_schema(&json!({ "$schema": "http://json-schema.org/draft-07/schema#", "type": "object" }));
+        let s = clean_schema(
+            &json!({ "$schema": "http://json-schema.org/draft-07/schema#", "type": "object" }),
+        );
         assert!(s.get("$schema").is_none());
         assert_eq!(s["properties"], json!({}));
         assert_eq!(clean_schema(&Value::Null)["type"], "object");

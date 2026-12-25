@@ -42,8 +42,14 @@ impl ElementTarget {
         self.snapshot_id.is_some()
             || self.element_id.is_some()
             || self.name.as_deref().is_some_and(|s| !s.trim().is_empty())
-            || self.control_type.as_deref().is_some_and(|s| !s.trim().is_empty())
-            || self.automation_id.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self
+                .control_type
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            || self
+                .automation_id
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
     }
 }
 
@@ -136,7 +142,11 @@ struct ResolvedTarget {
 
 /// Build a comfortable ring rectangle around a single screen point `(cx, cy)`.
 pub fn point_to_ring_rect(cx: i32, cy: i32, scale: f64) -> Rect {
-    let s = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
+    let s = if scale > 0.0 && scale.is_finite() {
+        scale
+    } else {
+        1.0
+    };
     let size = (48.0 * s).round() as i32;
     Rect {
         x: cx - size / 2,
@@ -247,13 +257,19 @@ fn resolve_coords(
     capture_id: Option<u64>,
 ) -> AppResult<ResolvedTarget> {
     let (Some(x), Some(y)) = (x, y) else {
-        return Err(AppError::invalid("Укажите целевой элемент (element) или координаты (x, y)"));
+        return Err(AppError::invalid(
+            "Укажите целевой элемент (element) или координаты (x, y)",
+        ));
     };
     let rect = match (w, h) {
-        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => screen::to_screen_rect(x, y, w, h, space, capture_id)?,
+        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
+            screen::to_screen_rect(x, y, w, h, space, capture_id)?
+        }
         _ => {
             let (sx, sy) = screen::to_screen_point(x, y, space, capture_id)?;
-            let scale = display::monitor_for_point(sx, sy).map(|m| m.scale).unwrap_or(1.0);
+            let scale = display::monitor_for_point(sx, sy)
+                .map(|m| m.scale)
+                .unwrap_or(1.0);
             point_to_ring_rect(sx, sy, scale)
         }
     };
@@ -286,12 +302,17 @@ async fn resolve_target(
                 return Ok(ResolvedTarget {
                     rect: m.rect,
                     source: "uia",
-                    element_name: if m.name.is_empty() { None } else { Some(m.name) },
+                    element_name: if m.name.is_empty() {
+                        None
+                    } else {
+                        Some(m.name)
+                    },
                     role: Some(m.role),
                 });
             }
-            let hwnd = target_window_hwnd(el.window.as_deref(), island_hwnd, &history)
-                .ok_or_else(|| AppError::not_found("Не найдено целевое окно для поиска элемента"))?;
+            let hwnd = target_window_hwnd(el.window.as_deref(), island_hwnd, &history).ok_or_else(
+                || AppError::not_found("Не найдено целевое окно для поиска элемента"),
+            )?;
             let q = uia::ElementQuery {
                 name: el.name,
                 control_type: el.control_type,
@@ -301,7 +322,11 @@ async fn resolve_target(
             Ok(ResolvedTarget {
                 rect: m.rect,
                 source: "uia",
-                element_name: if m.name.is_empty() { None } else { Some(m.name) },
+                element_name: if m.name.is_empty() {
+                    None
+                } else {
+                    Some(m.name)
+                },
                 role: Some(m.role),
             })
         })
@@ -368,13 +393,20 @@ impl Drop for StopOnDrop {
     }
 }
 
-async fn wait_for_click(ctx: &ToolCtx, rect: Rect, margin: i32, timeout: Duration) -> AppResult<WaitOutcome> {
+async fn wait_for_click(
+    ctx: &ToolCtx,
+    rect: Rect,
+    margin: i32,
+    timeout: Duration,
+) -> AppResult<WaitOutcome> {
     let app = ctx.app.clone();
     let cancel = ctx.cancel.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let _guard = StopOnDrop(stop.clone());
     platform::blocking(move || {
-        let (init_l, init_esc) = read_live_input().map(|(_, _, l, e)| (l, e)).unwrap_or((false, false));
+        let (init_l, init_esc) = read_live_input()
+            .map(|(_, _, l, e)| (l, e))
+            .unwrap_or((false, false));
         let mut detector = ClickWaitState::new(init_l, init_esc);
         let deadline = Instant::now() + timeout;
 
@@ -446,7 +478,12 @@ async fn screen_point(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             "seconds": seconds,
         }));
     }
-    if let Some(text) = a.caption.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(text) = a
+        .caption
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         items.push(json!({
             "kind": "caption",
             "id": format!("point-caption-{}", uuid::Uuid::new_v4().simple()),
@@ -493,12 +530,21 @@ fn mark_shape(s: Option<&str>) -> &'static str {
 /// each target in turn and says `say` in a bubble.
 async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: MarkArgs = parse(args)?;
-    let say = a.say.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let say = a
+        .say
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     if a.marks.is_empty() && say.is_none() {
-        return Err(AppError::invalid("Нужна хотя бы одна цель в marks или текст say"));
+        return Err(AppError::invalid(
+            "Нужна хотя бы одна цель в marks или текст say",
+        ));
     }
     if a.marks.len() > MAX_MARKS {
-        return Err(AppError::invalid(format!("Не больше {MAX_MARKS} обводок за раз")));
+        return Err(AppError::invalid(format!(
+            "Не больше {MAX_MARKS} обводок за раз"
+        )));
     }
     let island = ctx.state().island.hwnd() as i64;
     let history = ctx.state().history.clone();
@@ -532,19 +578,35 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         if let Some(text) = m.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             // Fast read first; small text is read again at twice the size.
             for sharp in [false, true] {
-                let cache = if sharp { &mut sharp_lines } else { &mut screen_lines };
+                let cache = if sharp {
+                    &mut sharp_lines
+                } else {
+                    &mut screen_lines
+                };
                 if cache.is_none() {
-                    let region = window.or_else(|| display::list_monitors().into_iter().find(|m| m.primary).map(|m| m.bounds));
+                    let region = window.or_else(|| {
+                        display::list_monitors()
+                            .into_iter()
+                            .find(|m| m.primary)
+                            .map(|m| m.bounds)
+                    });
                     *cache = match region {
                         Some(r) => {
                             let ex = exclude.clone();
-                            platform::blocking(move || crate::screen_text::read(r, &ex, if sharp { 2 } else { 1 })).await.ok()
+                            platform::blocking(move || {
+                                crate::screen_text::read(r, &ex, if sharp { 2 } else { 1 })
+                            })
+                            .await
+                            .ok()
                         }
                         None => None,
                     }
                     .or(Some(Vec::new()));
                 }
-                if let Some(r) = cache.as_deref().and_then(|l| crate::screen_text::find_near(l, text, near)) {
+                if let Some(r) = cache
+                    .as_deref()
+                    .and_then(|l| crate::screen_text::find_near(l, text, near))
+                {
                     found = Some((r, "text", Some(text.to_string())));
                     break;
                 }
@@ -554,8 +616,20 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             }
         }
         let has_coords = m.x.is_some() && m.y.is_some();
-        if found.is_none() && (m.element.as_ref().is_some_and(ElementTarget::is_present) || has_coords) {
-            let t = resolve_target(&ctx, m.element, m.x, m.y, m.w, m.h, a.space.clone(), a.capture_id).await?;
+        if found.is_none()
+            && (m.element.as_ref().is_some_and(ElementTarget::is_present) || has_coords)
+        {
+            let t = resolve_target(
+                &ctx,
+                m.element,
+                m.x,
+                m.y,
+                m.w,
+                m.h,
+                a.space.clone(),
+                a.capture_id,
+            )
+            .await?;
             let mut rect = t.rect;
             let mut source = t.source;
             if source == "coords" {
@@ -565,7 +639,12 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 let snapped = platform::blocking(move || {
                     let (cx, cy) = (guess.x + guess.width / 2, guess.y + guess.height / 2);
                     let element = uia::rect_at_point(cx, cy);
-                    let around = Rect { x: guess.x - 80, y: guess.y - 60, width: guess.width + 160, height: guess.height + 120 };
+                    let around = Rect {
+                        x: guess.x - 80,
+                        y: guess.y - 60,
+                        width: guess.width + 160,
+                        height: guess.height + 120,
+                    };
                     let lines = crate::screen_text::read(around, &ex, 2).unwrap_or_default();
                     Ok(crate::screen_text::snap(guess, element, &lines))
                 })
@@ -579,7 +658,9 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             }
             found = Some((rect, source, t.element_name));
         }
-        let Some((r, source, name)) = found else { continue };
+        let Some((r, source, name)) = found else {
+            continue;
+        };
         let what = m.label.clone().or(name).unwrap_or_else(|| "область".into());
         shown.push(json!({ "what": what, "rect": r, "source": source }));
         items.push(json!({
@@ -618,22 +699,31 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         (1, _) => format!("Обвёл: {}", shown[0]["what"].as_str().unwrap_or("")),
         (n, _) => format!("Обвёл на экране: {n}"),
     };
-    Ok(ToolOutput::ok(summary, json!({ "marks": shown, "not_found": missed, "seconds": seconds })))
+    Ok(ToolOutput::ok(
+        summary,
+        json!({ "marks": shown, "not_found": missed, "seconds": seconds }),
+    ))
 }
 
 async fn screen_clear(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
     overlay::clear(&ctx.app)?;
-    Ok(ToolOutput::ok("Подсветка экрана убрана", json!({ "cleared": true })))
+    Ok(ToolOutput::ok(
+        "Подсветка экрана убрана",
+        json!({ "cleared": true }),
+    ))
 }
 
 async fn guide_step(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: GuideStepArgs = parse(args)?;
     let text = a.text.trim().to_string();
     if text.is_empty() {
-        return Err(AppError::invalid("Текст шага обучения (text) не может быть пустым"));
+        return Err(AppError::invalid(
+            "Текст шага обучения (text) не может быть пустым",
+        ));
     }
 
-    let has_target = a.element.as_ref().is_some_and(ElementTarget::is_present) || (a.x.is_some() && a.y.is_some());
+    let has_target = a.element.as_ref().is_some_and(ElementTarget::is_present)
+        || (a.x.is_some() && a.y.is_some());
     let wait_mode = a.wait.trim().to_lowercase();
     let is_final = a.done || matches!((a.step, a.total), (Some(s), Some(t)) if t > 0 && s >= t);
 
@@ -654,13 +744,18 @@ async fn guide_step(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         if should_speak_guide(&ctx) {
             crate::hub::request_tts(&ctx.app, &text, None, None, true);
         }
-        return Ok(ToolOutput::ok("Обучение завершено", json!({ "status": "done", "completed": true })));
+        return Ok(ToolOutput::ok(
+            "Обучение завершено",
+            json!({ "status": "done", "completed": true }),
+        ));
     }
 
     let target = if has_target {
         Some(resolve_target(&ctx, a.element, a.x, a.y, a.w, a.h, a.space, a.capture_id).await?)
     } else if wait_mode == "click" {
-        return Err(AppError::invalid("Для guide_step с wait=\"click\" нужно указать element или координаты (x, y)"));
+        return Err(AppError::invalid(
+            "Для guide_step с wait=\"click\" нужно указать element или координаты (x, y)",
+        ));
     } else {
         None
     };
@@ -707,7 +802,11 @@ async fn guide_step(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             crate::hub::request_tts(&ctx.app, &text, None, None, true);
         }
         return Ok(ToolOutput::ok(
-            if is_final { "Готово" } else { "Шаг показан" },
+            if is_final {
+                "Готово"
+            } else {
+                "Шаг показан"
+            },
             json!({
                 "status": if is_final { "done" } else { "shown" },
                 "rect": target.as_ref().map(|t| t.rect),
@@ -722,8 +821,17 @@ async fn guide_step(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let mon_scale = display::monitor_for_point(r.x + r.width / 2, r.y + r.height / 2)
         .map(|m| m.scale)
         .unwrap_or(1.0);
-    let margin_px = (a.margin.unwrap_or(DEFAULT_CLICK_MARGIN_CSS).clamp(0.0, 64.0) * mon_scale).round() as i32;
-    let timeout = Duration::from_secs(a.timeout_seconds.unwrap_or(DEFAULT_GUIDE_TIMEOUT_SECS).clamp(10, MAX_GUIDE_TIMEOUT_SECS));
+    let margin_px = (a
+        .margin
+        .unwrap_or(DEFAULT_CLICK_MARGIN_CSS)
+        .clamp(0.0, 64.0)
+        * mon_scale)
+        .round() as i32;
+    let timeout = Duration::from_secs(
+        a.timeout_seconds
+            .unwrap_or(DEFAULT_GUIDE_TIMEOUT_SECS)
+            .clamp(10, MAX_GUIDE_TIMEOUT_SECS),
+    );
 
     overlay::reset_guide_cancel();
     overlay::set_guide_active(true);
@@ -983,14 +1091,43 @@ mod tests {
 
     #[test]
     fn point_to_ring_rect_centers_and_scales_with_dpi() {
-        assert_eq!(point_to_ring_rect(200, 100, 1.0), Rect { x: 176, y: 76, width: 48, height: 48 });
-        assert_eq!(point_to_ring_rect(200, 100, 1.5), Rect { x: 164, y: 64, width: 72, height: 72 });
-        assert_eq!(point_to_ring_rect(200, 100, 2.0), Rect { x: 152, y: 52, width: 96, height: 96 });
+        assert_eq!(
+            point_to_ring_rect(200, 100, 1.0),
+            Rect {
+                x: 176,
+                y: 76,
+                width: 48,
+                height: 48
+            }
+        );
+        assert_eq!(
+            point_to_ring_rect(200, 100, 1.5),
+            Rect {
+                x: 164,
+                y: 64,
+                width: 72,
+                height: 72
+            }
+        );
+        assert_eq!(
+            point_to_ring_rect(200, 100, 2.0),
+            Rect {
+                x: 152,
+                y: 52,
+                width: 96,
+                height: 96
+            }
+        );
     }
 
     #[test]
     fn click_in_target_respects_margin_and_edges() {
-        let r = Rect { x: 100, y: 200, width: 80, height: 32 };
+        let r = Rect {
+            x: 100,
+            y: 200,
+            width: 80,
+            height: 32,
+        };
         assert!(point_in_target_rect(r, 140, 216, 0));
         assert!(point_in_target_rect(r, 100, 200, 0));
         assert!(point_in_target_rect(r, 180, 232, 0));
@@ -998,28 +1135,52 @@ mod tests {
         assert!(point_in_target_rect(r, 90, 216, 12));
         assert!(point_in_target_rect(r, 192, 244, 12));
         assert!(!point_in_target_rect(r, 193, 216, 12));
-        assert!(!point_in_target_rect(Rect { x: 0, y: 0, width: 0, height: 10 }, 0, 5, 10));
+        assert!(!point_in_target_rect(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 10
+            },
+            0,
+            5,
+            10
+        ));
     }
 
     #[test]
     fn click_wait_state_is_edge_triggered_and_ignores_held_keys() {
-        let r = Rect { x: 100, y: 100, width: 60, height: 30 };
+        let r = Rect {
+            x: 100,
+            y: 100,
+            width: 60,
+            height: 30,
+        };
         // Mouse already pressed when step starts: must NOT trigger until released and pressed again.
         let mut s = ClickWaitState::new(true, false);
         assert_eq!(s.poll(r, 10, 120, 115, true, false), WaitInputEvent::None);
         assert_eq!(s.poll(r, 10, 120, 115, false, false), WaitInputEvent::None);
 
         // Fresh click outside target -> ClickedOutside.
-        assert_eq!(s.poll(r, 10, 400, 400, true, false), WaitInputEvent::ClickedOutside);
+        assert_eq!(
+            s.poll(r, 10, 400, 400, true, false),
+            WaitInputEvent::ClickedOutside
+        );
         // Holding mouse down does not re-fire.
         assert_eq!(s.poll(r, 10, 120, 115, true, false), WaitInputEvent::None);
         assert_eq!(s.poll(r, 10, 120, 115, false, false), WaitInputEvent::None);
 
         // Fresh click inside target -> ClickedInside.
-        assert_eq!(s.poll(r, 10, 125, 115, true, false), WaitInputEvent::ClickedInside);
+        assert_eq!(
+            s.poll(r, 10, 125, 115, true, false),
+            WaitInputEvent::ClickedInside
+        );
 
         // Fresh Escape press -> EscPressed (takes precedence).
-        assert_eq!(s.poll(r, 10, 125, 115, false, true), WaitInputEvent::EscPressed);
+        assert_eq!(
+            s.poll(r, 10, 125, 115, false, true),
+            WaitInputEvent::EscPressed
+        );
         assert_eq!(s.poll(r, 10, 125, 115, false, true), WaitInputEvent::None);
     }
 
@@ -1027,7 +1188,10 @@ mod tests {
     fn overlay_tools_metadata_is_valid() {
         let list = tools();
         let names: Vec<&str> = list.iter().map(|t| t.name).collect();
-        assert_eq!(names, ["screen_point", "screen_mark", "screen_clear", "guide_step"]);
+        assert_eq!(
+            names,
+            ["screen_point", "screen_mark", "screen_clear", "guide_step"]
+        );
         for t in &list {
             assert_eq!(t.schema["type"], "object");
             assert_eq!(t.schema["additionalProperties"], false);
@@ -1036,6 +1200,9 @@ mod tests {
         }
         let guide = list.iter().find(|t| t.name == "guide_step").unwrap();
         assert!(guide.timeout.as_secs() > MAX_GUIDE_TIMEOUT_SECS + 5);
-        assert_eq!(guide.schema["properties"]["timeout_seconds"]["maximum"], MAX_GUIDE_TIMEOUT_SECS);
+        assert_eq!(
+            guide.schema["properties"]["timeout_seconds"]["maximum"],
+            MAX_GUIDE_TIMEOUT_SECS
+        );
     }
 }
