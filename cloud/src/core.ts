@@ -11,9 +11,32 @@ function b64url(bytes: ArrayBuffer): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+const HMAC_KEY_CACHE_MAX = 8;
+const hmacKeys = new Map<string, Promise<CryptoKey>>();
+
+function hmacKey(secret: string): Promise<CryptoKey> {
+  const cached = hmacKeys.get(secret);
+  if (cached) {
+    hmacKeys.delete(secret);
+    hmacKeys.set(secret, cached);
+    return cached;
+  }
+  if (hmacKeys.size >= HMAC_KEY_CACHE_MAX) {
+    const oldest = hmacKeys.keys().next().value;
+    if (oldest !== undefined) hmacKeys.delete(oldest);
+  }
+  const pending = crypto.subtle
+    .importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+    .catch((err) => {
+      if (hmacKeys.get(secret) === pending) hmacKeys.delete(secret);
+      throw err;
+    });
+  hmacKeys.set(secret, pending);
+  return pending;
+}
+
 async function hmac(secret: string, data: string): Promise<ArrayBuffer> {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return crypto.subtle.sign("HMAC", key, enc.encode(data));
+  return crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(data));
 }
 
 /** `j1.<device>.<signature>`: checked without a database lookup. */
@@ -75,17 +98,45 @@ export const ttsUnits = (text: string) => Math.max(1, Math.ceil([...text].length
 export const sttUnits = (seconds: number) => Math.max(1, Math.ceil(seconds / 15));
 export const STT_BYTES_PER_SECOND = 32_000;
 
+/** UTF-8 byte length of a string without allocating a byte buffer.
+ *  Matches `TextEncoder`: lone UTF-16 surrogates count as 3 bytes (U+FFFD). */
+export function utf8ByteLength(text: string): number {
+  const len = text.length;
+  let bytes = len;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    if (c <= 0x7f) continue;
+    if (c <= 0x7ff) {
+      bytes += 1;
+    } else {
+      bytes += 2;
+      if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) i++;
+      }
+    }
+  }
+  return bytes;
+}
+
+/** Extract a `usage` object from a single SSE line, or null. */
+export function usageFromSseLine(line: string): TokenUsage | null {
+  const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
+  if (!trimmed.startsWith("data:") || !trimmed.includes('"usage"')) return null;
+  try {
+    return (JSON.parse(trimmed.slice(5)) as { usage?: TokenUsage | null }).usage ?? null;
+  } catch {
+    // a partial or foreign line
+    return null;
+  }
+}
+
 /** The last `usage` object in an SSE stream of chat chunks. */
 export function usageFromSse(sse: string): TokenUsage | null {
   let found: TokenUsage | null = null;
   for (const line of sse.split("\n")) {
-    if (!line.startsWith("data:") || !line.includes('"usage"')) continue;
-    try {
-      const u = (JSON.parse(line.slice(5)) as { usage?: TokenUsage | null }).usage;
-      if (u) found = u;
-    } catch {
-      // a partial or foreign line
-    }
+    const u = usageFromSseLine(line);
+    if (u) found = u;
   }
   return found;
 }
