@@ -4,18 +4,17 @@
 // island open.
 
 import { AnimatePresence, motion } from "motion/react";
-import { DECK_SPRING, deckFadeVariants, deckVariants } from "../motion";
+import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { Icon, type IconName } from "../../ui/Icon";
 import { ipc, isTauri } from "../../lib/ipc";
 import { hasActiveMedia, useSystem } from "../../store/system";
-import { useIsland } from "../../store/island";
+import { useIsland, type TopLevelDeck } from "../../store/island";
 import { usePrefs } from "../../store/prefs";
 import { instant, useInterfaceReducedMotion } from "../../styles/motion";
 import { useHub } from "../../store/hub";
 import { useTts } from "../../store/tts";
 import { toggleVoice, useVoice } from "../../store/voice";
-import type { PeekDeck } from "../geometry";
 import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
 import { JobsStrip } from "./JobsStrip";
 import { ClocksStrip } from "./ClocksStrip";
@@ -31,7 +30,7 @@ import { WeatherGlyph } from "../../ui/WeatherGlyph";
 
 // Four tabs keep the brow clear of the eyes. «Звук» opens from the headset
 // chip, the year map from «Рост».
-const DECKS: Array<{ id: PeekDeck; label: string; icon: IconName }> = [
+const DECKS: Array<{ id: TopLevelDeck; label: string; icon: IconName }> = [
   { id: "nook", label: "Обзор", icon: "nook" },
   { id: "focus", label: "Фокус", icon: "target" },
   { id: "growth", label: "Рост", icon: "grid" },
@@ -60,6 +59,7 @@ function NookPlayer() {
 
 export function PeekView() {
   const peekDeck = useIsland((s) => s.peekDeck);
+  const lastTopDeck = useIsland((s) => s.lastTopDeck);
   const focusBannerDismissed = useIsland((s) => s.focusBannerDismissed);
   const forceFocusBanner = useIsland((s) => s.forceFocusBanner);
   const setIsland = useIsland((s) => s.set);
@@ -99,9 +99,8 @@ export function PeekView() {
     const now = performance.now();
     if (now - wheelLock.current < 320) return;
     wheelLock.current = now;
-    const curIdx = DECKS.findIndex((d) => d.id === peekDeck);
-    const nextIdx = e.deltaX > 0 ? Math.min(DECKS.length - 1, curIdx + 1) : Math.max(0, curIdx - 1);
-    if (nextIdx !== curIdx) setDeck(DECKS[nextIdx]!.id);
+    const next = resolveSwipeDeck(peekDeck, lastTopDeck, e.deltaX);
+    if (next) setDeck(next);
   };
 
   return (

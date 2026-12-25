@@ -251,7 +251,14 @@ export function GrowthDeck() {
             <i style={{ width: `${st.guard && !st.strict ? usedPct : 100}%` }} />
           </div>
           <span className="growth-sub">{videoSub}</span>
-          <button type="button" className="growth-week" onClick={() => setDeck("activity")} title="Карта года">
+          <div className="growth-week-head">
+            <span className="growth-week-label">7 дней</span>
+            <button type="button" className="growth-map-btn" onClick={() => setDeck("activity")}>
+              <span>Карта года</span>
+              <Icon name="chevron" size={11} />
+            </button>
+          </div>
+          <div className="growth-week" aria-label="Активность за 7 дней">
             {st.week.map((d) => (
               <span
                 key={d.date}
@@ -262,7 +269,7 @@ export function GrowthDeck() {
                 <em>{WD[(new Date(d.date + "T12:00").getDay() + 6) % 7]}</em>
               </span>
             ))}
-          </button>
+          </div>
         </div>
       </div>
 
