@@ -333,6 +333,15 @@ const ToolGroup = memo(
   (prev, next) => prev.tools.length === next.tools.length && prev.tools.every((t, i) => t === next.tools[i]),
 );
 
+/** Show the starter routine deck until the user starts a real turn
+ *  (keeping it visible below passive assistant greetings and notices). */
+export function shouldShowStarterDeck(items: readonly ChatItem[], activeTurn: string | null): boolean {
+  if (activeTurn !== null) return false;
+  return !items.some(
+    (it) => it.kind === "user" || it.kind === "tool" || (it.kind === "assistant" && it.streaming),
+  );
+}
+
 function EmptyState() {
   const status = useAgent((s) => s.status);
   if (status && !status.configured) {
@@ -393,6 +402,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     setSpeakingMsgId(id);
     void workspaceIpc.tts.speak(text, { interrupt: true });
   }, []);
+
+  const showStarterDeck = shouldShowStarterDeck(items, active);
 
   const statusText =
     active && waitLeft > 0
@@ -492,58 +503,58 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
         }}
       >
         {visible ? (
-          items.length === 0 ? (
-            <EmptyState />
-          ) : (
-            rows.map((row) => {
-              if (row.kind === "tools") return <ToolGroup key={row.id} tools={row.tools} />;
-              const it = row.item;
-              switch (it.kind) {
-                case "user":
-                  return (
-                    <div key={it.id} className="msg-user">
-                      <div className="bubble">{it.text}</div>
-                      {(it.area || it.attachments.length > 0) && (
-                        <div className="msg-attachments">
-                          {it.area && (
-                            <span className="chip chip-area is-sent" title={`Область ${it.area.width}×${it.area.height}`}>
-                              <img className="chip-area-thumb" src={it.area.thumbDataUrl} alt="" />
-                              <span className="chip-area-text">
-                                Область {it.area.width}×{it.area.height}
+          <>
+            {items.length > 0 &&
+              rows.map((row) => {
+                if (row.kind === "tools") return <ToolGroup key={row.id} tools={row.tools} />;
+                const it = row.item;
+                switch (it.kind) {
+                  case "user":
+                    return (
+                      <div key={it.id} className="msg-user">
+                        <div className="bubble">{it.text}</div>
+                        {(it.area || it.attachments.length > 0) && (
+                          <div className="msg-attachments">
+                            {it.area && (
+                              <span className="chip chip-area is-sent" title={`Область ${it.area.width}×${it.area.height}`}>
+                                <img className="chip-area-thumb" src={it.area.thumbDataUrl} alt="" />
+                                <span className="chip-area-text">
+                                  Область {it.area.width}×{it.area.height}
+                                </span>
                               </span>
-                            </span>
-                          )}
-                          {it.attachments.map((p) => (
-                            <span key={p} className="chip" title={p}>
-                              <Icon name="file" size={12} />
-                              {p.split(/[\\/]/).pop()}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                case "assistant":
-                  return (
-                    <AssistantMessage
-                      key={it.id}
-                      item={it}
-                      speakingId={speakingMsgId}
-                      onSpeakStart={handleSpeakMessage}
-                    />
-                  );
-                case "tool":
-                  return <ToolRow key={it.id} item={it} />;
-                case "notice":
-                  return (
-                    <div key={it.id} className={`notice notice-${it.tone}`}>
-                      {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}
-                      {it.text}
-                    </div>
-                  );
-              }
-            })
-          )
+                            )}
+                            {it.attachments.map((p) => (
+                              <span key={p} className="chip" title={p}>
+                                <Icon name="file" size={12} />
+                                {p.split(/[\\/]/).pop()}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  case "assistant":
+                    return (
+                      <AssistantMessage
+                        key={it.id}
+                        item={it}
+                        speakingId={speakingMsgId}
+                        onSpeakStart={handleSpeakMessage}
+                      />
+                    );
+                  case "tool":
+                    return <ToolRow key={it.id} item={it} />;
+                  case "notice":
+                    return (
+                      <div key={it.id} className={`notice notice-${it.tone}`}>
+                        {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} />}
+                        {it.text}
+                      </div>
+                    );
+                }
+              })}
+            {showStarterDeck && <EmptyState />}
+          </>
         ) : null}
       </div>
 
