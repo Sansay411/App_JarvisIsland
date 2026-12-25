@@ -3,10 +3,11 @@
 // (working day and Google Calendar sync with the user's own OAuth client)
 // and «Telegram» (the user's own bot: token, binding, schedule).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage, isTauri } from "../lib/ipc";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { ClearableTimeInput, ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Switch } from "./controls";
 import type { SaveMode } from "./autoSave";
 import type { Settings } from "./SettingsApp";
@@ -101,29 +102,37 @@ export function CalendarSection({ draft, set, notify }: Props) {
   const put = (patch: Partial<Settings["planner"]>, mode: SaveMode = "immediate") =>
     set((s) => ({ ...s, planner: { ...s.planner, ...patch } }), mode);
   const [st, setSt] = useState<SyncStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
+  const reqRef = useRef(0);
+
+  const refresh = useCallback(() => {
+    if (!isTauri()) return;
+    const seq = ++reqRef.current;
+    void invoke<SyncStatus>("planner_google_status")
+      .then((s) => {
+        if (seq !== reqRef.current) return;
+        setSt(s);
+        setStatusError(null);
+        setClientId((prev) => prev || s.clientId);
+      })
+      .catch((e) => {
+        if (seq !== reqRef.current) return;
+        setStatusError(errorMessage(e));
+      });
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return;
-    let cancelled = false;
-    const refresh = () => {
-      invoke<SyncStatus>("planner_google_status")
-        .then((s) => {
-          if (cancelled) return;
-          setSt(s);
-          setClientId((prev) => prev || s.clientId);
-        })
-        .catch(() => {});
-    };
     refresh();
     const unlistenPromise = listen("planner:sync", refresh);
     return () => {
-      cancelled = true;
+      reqRef.current += 1;
       void unlistenPromise.then((fn) => fn());
     };
-  }, []);
+  }, [refresh]);
 
   const run = async (cmd: string, args: Record<string, unknown> = {}, ok?: string) => {
     if (!isTauri()) {
@@ -134,6 +143,7 @@ export function CalendarSection({ draft, set, notify }: Props) {
     try {
       const s = await invoke<SyncStatus>(cmd, args);
       setSt(s);
+      setStatusError(null);
       if (cmd === "planner_google_connect") setSecret("");
       if (ok) notify("ok", ok);
     } catch (e) {
@@ -174,6 +184,14 @@ export function CalendarSection({ draft, set, notify }: Props) {
       </Group>
 
       <Group title="Google Календарь">
+        {statusError && (
+          <AsyncErrorBanner
+            title="Не удалось проверить статус Google Календаря"
+            detail={statusError}
+            onRetry={refresh}
+            compact
+          />
+        )}
         <Row
           label={st?.connected ? `Подключён${st.account ? `: ${st.account}` : ""}` : "Не подключён"}
           hint={
@@ -246,26 +264,36 @@ export function TelegramSection({ draft, set, notify }: Props) {
   const put = (patch: Partial<Settings["telegram"]>, mode: SaveMode = "immediate") =>
     set((s) => ({ ...s, telegram: { ...s.telegram, ...patch } }), mode);
   const [st, setSt] = useState<BotStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const reqRef = useRef(0);
+
+  const refresh = useCallback(() => {
+    if (!isTauri()) return;
+    const seq = ++reqRef.current;
+    void invoke<BotStatus>("telegram_status")
+      .then((next) => {
+        if (seq !== reqRef.current) return;
+        setSt(next);
+        setStatusError(null);
+      })
+      .catch((e) => {
+        if (seq !== reqRef.current) return;
+        // Background polling updates inline error banner without spamming toasts.
+        setStatusError(errorMessage(e));
+      });
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return;
-    let cancelled = false;
-    const refresh = () => {
-      invoke<BotStatus>("telegram_status")
-        .then((next) => {
-          if (!cancelled) setSt(next);
-        })
-        .catch(() => {});
-    };
     refresh();
     const id = window.setInterval(refresh, 4000);
     return () => {
-      cancelled = true;
+      reqRef.current += 1;
       window.clearInterval(id);
     };
-  }, []);
+  }, [refresh]);
 
   const run = async (cmd: string, args: Record<string, unknown> = {}, ok?: string): Promise<boolean> => {
     if (!isTauri()) {
@@ -275,6 +303,7 @@ export function TelegramSection({ draft, set, notify }: Props) {
     setBusy(true);
     try {
       setSt(await invoke<BotStatus>(cmd, args));
+      setStatusError(null);
       if (ok) notify("ok", ok);
       return true;
     } catch (e) {
@@ -288,6 +317,14 @@ export function TelegramSection({ draft, set, notify }: Props) {
   return (
     <>
       <Group title="Бот">
+        {statusError && (
+          <AsyncErrorBanner
+            title="Не удалось проверить статус Telegram-бота"
+            detail={statusError}
+            onRetry={refresh}
+            compact
+          />
+        )}
         <Row
           label={st?.hasToken ? (st.username ? `@${st.username}` : "Токен сохранён") : "Бот не настроен"}
           hint={

@@ -4,7 +4,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BoardGameId } from "../games/types";
+import { useAsyncData } from "../lib/useAsyncData";
 import { mentorIpc } from "../store/mentor";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { ART, type ArtName } from "./art";
 
 const BOARD_GAMES: Array<{ id: BoardGameId; art: ArtName; title: string; meta: string; text: string }> = [
@@ -50,7 +52,17 @@ const LENGTH = 60;
 export function GamePicker({ onPick }: { onPick: (g: GameId) => void }) {
   const [best, setBest] = useState<Partial<Record<GameId, number>>>({});
   useEffect(() => {
-    void Promise.all(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then((all) => setBest(Object.fromEntries(all)));
+    let cancelled = false;
+    void Promise.allSettled(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then((results) => {
+      if (cancelled) return;
+      const entries = results
+        .filter((r): r is PromiseFulfilledResult<readonly [Exclude<GameId, BoardGameId>, number]> => r.status === "fulfilled")
+        .map((r) => r.value);
+      setBest(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   return (
     <div className="rs-games-wrap">
@@ -107,7 +119,18 @@ export function Game({ game, onDone }: { game: GameId; onDone: (score: number) =
   const finished = useRef(false);
 
   useEffect(() => {
-    void mentorIpc.best(GAME_TITLE[game]).then(setBest);
+    let cancelled = false;
+    void mentorIpc
+      .best(GAME_TITLE[game])
+      .then((v) => {
+        if (!cancelled) setBest(v);
+      })
+      .catch(() => {
+        /* high score is non-blocking metadata; keep game playable */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [game]);
   useEffect(() => {
     if (left <= 0) {
@@ -167,11 +190,9 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
 }
 
 function Words({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
-  const [pairs, setPairs] = useState<Array<[string, string]>>([]);
+  const wordsState = useAsyncData(() => mentorIpc.words(), []);
+  const pairs = wordsState.status === "ready" ? wordsState.data : [];
   const [k, setK] = useState(0);
-  useEffect(() => {
-    void mentorIpc.words().then(setPairs);
-  }, []);
   const [opts, setOpts] = useState<string[]>([]);
   useEffect(() => {
     if (pairs.length < 4) return;
@@ -187,7 +208,10 @@ function Words({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  if (pairs.length < 4) return <div className="rs-loading">Загружаю слова…</div>;
+  if (wordsState.status === "error") {
+    return <AsyncErrorBanner title="Не удалось загрузить слова" detail={wordsState.error} onRetry={wordsState.retry} compact />;
+  }
+  if (wordsState.status === "loading" || pairs.length < 4) return <div className="rs-loading">Загружаю слова…</div>;
   const [word, tr] = pairs[k % pairs.length]!;
   function pick(o: string) {
     onAnswer(o === tr);

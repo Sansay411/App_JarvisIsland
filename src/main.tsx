@@ -5,6 +5,7 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { WindowErrorBoundary } from "./ui/WindowErrorBoundary";
 
 const label = getCurrentWebviewWindow().label;
 const root = createRoot(document.getElementById("root")!);
@@ -14,9 +15,11 @@ if (label === "areapick") {
   document.body.classList.add("areapick-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <AreaPick />
-      </Suspense>
+      <WindowErrorBoundary windowLabel="areapick" variant="compact">
+        <Suspense fallback={null}>
+          <AreaPick />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "overlay") {
@@ -24,9 +27,11 @@ if (label === "areapick") {
   document.body.classList.add("overlay-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Overlay />
-      </Suspense>
+      <WindowErrorBoundary windowLabel="overlay" variant="compact">
+        <Suspense fallback={null}>
+          <Overlay />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "reset") {
@@ -34,9 +39,11 @@ if (label === "areapick") {
   document.body.classList.add("reset-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Reset />
-      </Suspense>
+      <WindowErrorBoundary windowLabel="reset" variant="standard">
+        <Suspense fallback={null}>
+          <Reset />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "planner") {
@@ -44,9 +51,11 @@ if (label === "areapick") {
   document.body.classList.add("planner-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Planner />
-      </Suspense>
+      <WindowErrorBoundary windowLabel="planner" variant="standard">
+        <Suspense fallback={null}>
+          <Planner />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "welcome") {
@@ -54,9 +63,11 @@ if (label === "areapick") {
   document.body.classList.add("welcome-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Welcome />
-      </Suspense>
+      <WindowErrorBoundary windowLabel="welcome" variant="standard">
+        <Suspense fallback={null}>
+          <Welcome />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "settings") {
@@ -64,9 +75,11 @@ if (label === "areapick") {
   document.body.classList.add("settings-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Settings />
-      </Suspense>
+      <WindowErrorBoundary windowLabel="settings" variant="standard">
+        <Suspense fallback={null}>
+          <Settings />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else {
@@ -75,7 +88,9 @@ if (label === "areapick") {
     async ([{ Island }, system, agent, prefs, jobs, voice, files, reminders, stopwatch, emotes, clips, mentor, agenda, mcpPrompt, area]) => {
       root.render(
         <StrictMode>
-          <Island />
+          <WindowErrorBoundary windowLabel="island" variant="compact">
+            <Island />
+          </WindowErrorBoundary>
         </StrictMode>,
       );
       mentor.watchMoments(() => emotes.emote("star"));

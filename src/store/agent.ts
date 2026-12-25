@@ -234,11 +234,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
           void workspaceIpc.tts.speak(`Выполняю запрос: ${text}. Все исполнительные модули активны.`, { interrupt: true });
         }
       }, 450);
-<<<<<<< HEAD
       return { ok: true };
-=======
-      return true;
->>>>>>> origin/stitch/workspace-chat-resilience-polish-jm1-98f353fb-4eef-4407-9d7d-21ac0bd33cdd
     }
     const optimisticId = uid();
     const turnId = crypto.randomUUID();
