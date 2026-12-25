@@ -319,7 +319,19 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
     // An MCP tool is high only when its server calls it destructive. Sending
     // a file to Telegram leaves the computer, so it is always asked about.
     // Installing a remote skill requires reviewing its preview every time.
-    matches!(tool, "input_key" | "input_click" | "ui_act" | "shell_run" | "terminal_open" | "connect_service" | "skill_install" | "open_target")
+    matches!(
+        tool,
+        "input_key"
+            | "input_click"
+            | "input_type"
+            | "input_sequence"
+            | "ui_act"
+            | "shell_run"
+            | "terminal_open"
+            | "connect_service"
+            | "skill_install"
+            | "open_target"
+    )
         || tool.starts_with(crate::mcp::PREFIX)
         || (tool == "file_action" && args.get("action").and_then(Value::as_str) == Some("telegram"))
 }
@@ -1721,16 +1733,35 @@ impl Agent {
             {
                 Risk::Low
             }
-            // Enter in a messenger or mail client sends a message to someone:
-            // always confirmed, with the window (chat) shown. Live use: a voice
-            // note for «Избранное» was typed and sent with no question asked.
+            // Enter in a messenger or mail client sends a message to someone;
+            // any keystroke in a terminal/Run dialog or OS launcher chord can
+            // execute commands: resolve the actual target window first.
             "input_key" => {
-                let submits = crate::tools::screen::is_submit_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
-                if submits && crate::platform::winmgr::foreground_window().is_some_and(|w| crate::tools::screen::is_messaging_window(&w)) {
-                    Risk::High
-                } else {
-                    base
+                if base == Risk::High {
+                    return base;
                 }
+                let keys = args.get("keys").and_then(Value::as_str).unwrap_or("");
+                let target_args = args.clone();
+                let target = crate::platform::blocking(move || Ok(crate::tools::screen::resolve_target_window(&target_args)))
+                    .await
+                    .ok()
+                    .flatten();
+                base.max(crate::tools::screen::key_risk_for_window(keys, target.as_ref()))
+            }
+            "input_type" => {
+                if base == Risk::High {
+                    return base;
+                }
+                let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+                if !crate::tools::screen::has_newline(text) {
+                    return base;
+                }
+                let target_args = args.clone();
+                let target = crate::platform::blocking(move || Ok(crate::tools::screen::resolve_target_window(&target_args)))
+                    .await
+                    .ok()
+                    .flatten();
+                base.max(crate::tools::screen::type_risk_for_window(text, target.as_ref()))
             }
             "input_click" => {
                 // The description comes from the model, so it cannot prove a
@@ -1745,11 +1776,33 @@ impl Agent {
                     Some((x, y)) => crate::platform::blocking(move || Ok(crate::platform::uia::names_at_point(x, y))).await.ok().flatten(),
                     None => None,
                 };
-                match names {
-                    Some(n) if n.iter().any(|n| crate::tools::sensitive_text(n)) => Risk::High,
-                    Some(n) if !n.is_empty() => base,
-                    _ => Risk::Moderate,
+                crate::tools::screen::classify_uia_point(names.as_deref(), base)
+            }
+            "input_sequence" => {
+                if base == Risk::High {
+                    return base;
                 }
+                let target_args = args.clone();
+                let points = crate::tools::screen::sequence_pointer_points(args);
+                let (target, observations) = match crate::platform::blocking(move || {
+                    let target = crate::tools::screen::resolve_target_window(&target_args);
+                    let observations = points
+                        .into_iter()
+                        .map(|pt| {
+                            pt.map(|(x, y)| crate::tools::screen::PointObservation {
+                                names: crate::platform::uia::names_at_point(x, y),
+                                window: crate::platform::winmgr::window_at_point(x, y),
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    Ok((target, observations))
+                })
+                .await
+                {
+                    Ok(res) => res,
+                    Err(_) => (None, Vec::new()),
+                };
+                crate::tools::screen::sequence_effective_risk(args, target.as_ref(), &observations, base)
             }
             "ui_act" => {
                 // Pressing a control whose name says "Send", "Delete", "Buy"…
@@ -1848,11 +1901,17 @@ impl Agent {
             Some(cmd) => cmd.to_string(),
             None => serde_json::to_string_pretty(args).unwrap_or_default(),
         };
-        // Keyboard and mouse act on the foreground window: say which one (in a
-        // messenger its title is the chat — the recipient).
+        // Keyboard and mouse act on the target (or foreground) window: say which
+        // one (in a messenger its title is the chat — the recipient).
         if call.name.starts_with("input_") {
-            if let Some(w) = crate::platform::winmgr::foreground_window() {
-                let sends = crate::tools::screen::is_messaging_window(&w) && (call.name == "input_key" || call.name == "input_sequence");
+            let target_args = args.clone();
+            let target = crate::platform::blocking(move || Ok(crate::tools::screen::resolve_target_window(&target_args)))
+                .await
+                .ok()
+                .flatten();
+            if let Some(w) = target {
+                let sends = crate::tools::screen::is_messaging_window(&w)
+                    && matches!(call.name.as_str(), "input_key" | "input_type" | "input_sequence");
                 if sends {
                     title = format!("Отправить сообщение — {}", w.process.trim_end_matches(".exe"));
                 }
@@ -2087,6 +2146,15 @@ mod tests {
     #[test]
     fn high_risk_terminal_open_stays_confirmed_in_full_control() {
         assert!(still_confirmed("terminal_open", &serde_json::json!({"command": "Remove-Item -Recurse C:\\tmp"})));
+    }
+
+    #[test]
+    fn high_risk_gui_input_tools_stay_confirmed_in_full_control() {
+        assert!(still_confirmed("input_sequence", &serde_json::json!({"steps": []})));
+        assert!(still_confirmed("input_type", &serde_json::json!({"text": "hello\n"})));
+        assert!(still_confirmed("input_key", &serde_json::json!({"keys": "win+r"})));
+        assert!(still_confirmed("input_click", &serde_json::json!({"x": 0, "y": 0})));
+        assert!(still_confirmed("ui_act", &serde_json::json!({"snapshot_id": 1})));
     }
 
     #[test]

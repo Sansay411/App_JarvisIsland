@@ -94,6 +94,18 @@ const MESSAGING_TITLES: &[&str] = &[
     "messenger", "сообщения", "messages", "вконтакте", "vk.com", "mail",
 ];
 
+/// Terminal emulators and shells where keystrokes or newlines execute commands.
+const TERMINAL_PROCESSES: &[&str] = &[
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "windowsterminal.exe",
+    "wt.exe",
+    "conhost.exe",
+    "terminal",
+    "iterm2",
+];
+
 /// Whether text typed into `w` and confirmed with Enter reaches other people.
 pub fn is_messaging_window(w: &winmgr::WindowInfo) -> bool {
     let process = w.process.to_lowercase();
@@ -101,15 +113,93 @@ pub fn is_messaging_window(w: &winmgr::WindowInfo) -> bool {
     MESSAGING_PROCESSES.contains(&process.as_str()) || (BROWSERS.contains(&process.as_str()) && MESSAGING_TITLES.iter().any(|t| title.contains(t)))
 }
 
+/// Whether `w` is a terminal emulator, shell, or the Windows Run dialog.
+pub fn is_terminal_window(w: &winmgr::WindowInfo) -> bool {
+    let process = w.process.to_lowercase();
+    if TERMINAL_PROCESSES.contains(&process.as_str()) {
+        return true;
+    }
+    if process == "explorer.exe" {
+        let class = w.class_name.to_lowercase();
+        let is_dialog_class = class.is_empty() || class == "#32770";
+        if is_dialog_class {
+            let title = w.title.trim().to_lowercase();
+            return title == "run" || title == "выполнить" || title.starts_with("run ") || title.starts_with("выполнить ");
+        }
+    }
+    false
+}
+
+/// Normalize a key chord string into sorted, deduplicated canonical key tokens.
+fn normalize_chord_parts(keys: &str) -> Vec<String> {
+    let mut parts: Vec<String> = keys
+        .split('+')
+        .map(|p| match p.trim().to_lowercase().as_str() {
+            "control" => "ctrl".to_string(),
+            "meta" | "super" | "cmd" | "command" => "win".to_string(),
+            "return" => "enter".to_string(),
+            "del" => "delete".to_string(),
+            other => other.to_string(),
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.sort();
+    parts.dedup();
+    parts
+}
+
 /// Keys that submit what was typed (send a message, an email, a form).
 pub fn is_submit_key(keys: &str) -> bool {
-    let k = keys.to_lowercase().replace(' ', "").replace("return", "enter");
-    matches!(k.as_str(), "enter" | "ctrl+enter" | "alt+s" | "ctrl+s+enter")
+    let parts = normalize_chord_parts(keys);
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    matches!(refs.as_slice(), ["enter"] | ["ctrl", "enter"] | ["alt", "s"] | ["ctrl", "enter", "s"])
+}
+
+/// OS command-launcher shortcuts (Run dialog, Start menu, Quick Link, Spotlight, Linux terminal).
+pub fn is_launcher_chord(keys: &str) -> bool {
+    let parts = normalize_chord_parts(keys);
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    matches!(refs.as_slice(), ["win"] | ["r", "win"] | ["win", "x"] | ["space", "win"] | ["alt", "ctrl", "t"])
+}
+
+/// Whether `text` contains a newline (`\n` or `\r`) that `type_text` turns into Enter.
+pub fn has_newline(text: &str) -> bool {
+    text.contains('\n') || text.contains('\r')
 }
 
 pub fn sensitive_text(text: &str) -> bool {
     let t = text.to_lowercase();
     SENSITIVE.iter().any(|w| t.contains(w))
+}
+
+/// Resolve the target window an input tool will act on (`hwnd`, `window_query`,
+/// or the current foreground window) before risk classification.
+pub fn resolve_target_window(a: &Value) -> Option<winmgr::WindowInfo> {
+    if let Some(h) = a.get("hwnd").and_then(Value::as_i64) {
+        return winmgr::describe(winmgr::to_hwnd(h));
+    }
+    if let Some(q) = a.get("window_query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty()) {
+        return winmgr::find_windows(q).into_iter().next();
+    }
+    winmgr::foreground_window()
+}
+
+/// Classify a UIA element inspection at a screen coordinate, matching `input_click`:
+/// sensitive names -> `Risk::High`, verified non-empty benign names -> `base`,
+/// unreadable/unresolvable target -> at least `Risk::Moderate`.
+pub fn classify_uia_point(names: Option<&[String]>, base: Risk) -> Risk {
+    match names {
+        Some(n) if n.iter().any(|name| sensitive_text(name)) => Risk::High,
+        Some(n) if !n.is_empty() => base,
+        _ => base.max(Risk::Moderate),
+    }
+}
+
+/// UIA names and window observed at a resolved screen coordinate.
+#[derive(Debug, Clone, Default)]
+pub struct PointObservation {
+    pub names: Option<Vec<String>>,
+    pub window: Option<winmgr::WindowInfo>,
 }
 
 fn screen_allowed(ctx: &ToolCtx) -> AppResult<()> {
@@ -262,6 +352,33 @@ pub fn click_point(a: &Value) -> Option<(i32, i32)> {
     let y = a.get("y").and_then(Value::as_f64)?;
     let space = a.get("space").and_then(Value::as_str).unwrap_or("image");
     to_screen(x, y, space, a.get("capture_id").and_then(Value::as_u64)).ok()
+}
+
+/// Screen points targeted by pointer steps (`click`, `double_click`, `right_click`, `drag`)
+/// inside an `input_sequence` call, in step order (`drag` yields origin then destination).
+pub fn sequence_pointer_points(a: &Value) -> Vec<Option<(i32, i32)>> {
+    let Some(steps) = a.get("steps").and_then(Value::as_array) else { return Vec::new() };
+    let space = a.get("space").and_then(Value::as_str).unwrap_or("image");
+    let capture_id = a.get("capture_id").and_then(Value::as_u64);
+    let resolve = |step: &Value, kx: &str, ky: &str| -> Option<(i32, i32)> {
+        let x = step.get(kx).and_then(Value::as_f64)?;
+        let y = step.get(ky).and_then(Value::as_f64)?;
+        to_screen(x, y, space, capture_id).ok()
+    };
+    let mut points = Vec::new();
+    for s in steps {
+        match s.get("kind").and_then(Value::as_str) {
+            Some("click" | "double_click" | "right_click") => {
+                points.push(resolve(s, "x", "y"));
+            }
+            Some("drag") => {
+                points.push(resolve(s, "x", "y"));
+                points.push(resolve(s, "to_x", "to_y"));
+            }
+            _ => {}
+        }
+    }
+    points
 }
 
 /// Look up a stored capture transform by id (or the most recent capture when `None`).
@@ -790,7 +907,40 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     ))
 }
 
-fn sequence_risk(a: &Value) -> Risk {
+/// Target-aware risk classification for a keystroke or key chord.
+pub fn key_risk_for_window(keys: &str, target: Option<&winmgr::WindowInfo>) -> Risk {
+    if is_launcher_chord(keys) {
+        return Risk::High;
+    }
+    if target.is_some_and(is_terminal_window) {
+        return Risk::High;
+    }
+    if is_submit_key(keys) && target.is_some_and(is_messaging_window) {
+        return Risk::High;
+    }
+    let parts = normalize_chord_parts(keys);
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    if matches!(
+        refs.as_slice(),
+        ["alt", "f4"] | ["ctrl", "w"] | ["ctrl", "shift", "w"] | ["delete", "shift"] | ["ctrl", "delete", "shift"]
+    ) {
+        Risk::Moderate
+    } else {
+        Risk::Low
+    }
+}
+
+/// Target-aware risk classification for text typing (`input_type` or `input_sequence` `type`).
+pub fn type_risk_for_window(text: &str, target: Option<&winmgr::WindowInfo>) -> Risk {
+    if has_newline(text) && target.is_some_and(|w| is_messaging_window(w) || is_terminal_window(w)) {
+        Risk::High
+    } else {
+        Risk::Low
+    }
+}
+
+/// Target-aware risk classification for `input_sequence` steps without UIA point observations.
+pub fn sequence_risk_for_window(a: &Value, target: Option<&winmgr::WindowInfo>) -> Risk {
     let Some(steps) = a.get("steps").and_then(Value::as_array) else { return Risk::Low };
     let mut max_risk = Risk::Low;
     for s in steps {
@@ -799,17 +949,79 @@ fn sequence_risk(a: &Value) -> Risk {
                 return Risk::High;
             }
         }
-        if s.get("kind").and_then(Value::as_str) == Some("key") {
-            let k = s.get("keys").and_then(Value::as_str).unwrap_or("");
-            if is_submit_key(k) && winmgr::foreground_window().is_some_and(|w| is_messaging_window(&w)) {
-                return Risk::High;
+        match s.get("kind").and_then(Value::as_str) {
+            Some("key") => {
+                let k = s.get("keys").and_then(Value::as_str).unwrap_or("");
+                max_risk = max_risk.max(key_risk_for_window(k, target));
             }
-            if key_risk(&json!({ "keys": k })) == Risk::Moderate {
-                max_risk = Risk::Moderate;
+            Some("type") => {
+                let t = s.get("text").and_then(Value::as_str).unwrap_or("");
+                max_risk = max_risk.max(type_risk_for_window(t, target));
             }
+            _ => {}
+        }
+        if max_risk == Risk::High {
+            return Risk::High;
         }
     }
     max_risk
+}
+
+/// Full target-aware risk classification for `input_sequence`, combining resolved target
+/// window checks, UIA element inspection for every pointer step, and mid-sequence focus
+/// changes when a pointer step hits a terminal or messaging window.
+pub fn sequence_effective_risk(
+    a: &Value,
+    initial_target: Option<&winmgr::WindowInfo>,
+    observations: &[Option<PointObservation>],
+    base: Risk,
+) -> Risk {
+    let mut risk = base.max(sequence_risk_for_window(a, initial_target));
+    if risk == Risk::High {
+        return Risk::High;
+    }
+    let Some(steps) = a.get("steps").and_then(Value::as_array) else { return risk };
+    let mut obs_iter = observations.iter();
+    let mut current_target = initial_target;
+    for s in steps {
+        match s.get("kind").and_then(Value::as_str) {
+            Some("click" | "double_click" | "right_click") => {
+                let obs = obs_iter.next().and_then(Option::as_ref);
+                risk = classify_uia_point(obs.and_then(|o| o.names.as_deref()), risk);
+                if let Some(w) = obs.and_then(|o| o.window.as_ref()) {
+                    current_target = Some(w);
+                }
+            }
+            Some("drag") => {
+                let start_obs = obs_iter.next().and_then(Option::as_ref);
+                let end_obs = obs_iter.next().and_then(Option::as_ref);
+                risk = classify_uia_point(start_obs.and_then(|o| o.names.as_deref()), risk);
+                risk = classify_uia_point(end_obs.and_then(|o| o.names.as_deref()), risk);
+                if let Some(w) = end_obs.or(start_obs).and_then(|o| o.window.as_ref()) {
+                    current_target = Some(w);
+                }
+            }
+            Some("key") => {
+                let k = s.get("keys").and_then(Value::as_str).unwrap_or("");
+                risk = risk.max(key_risk_for_window(k, current_target));
+                risk = risk.max(key_risk_for_window(k, initial_target));
+            }
+            Some("type") => {
+                let t = s.get("text").and_then(Value::as_str).unwrap_or("");
+                risk = risk.max(type_risk_for_window(t, current_target));
+                risk = risk.max(type_risk_for_window(t, initial_target));
+            }
+            _ => {}
+        }
+        if risk == Risk::High {
+            return Risk::High;
+        }
+    }
+    risk
+}
+
+fn sequence_risk(a: &Value) -> Risk {
+    sequence_risk_for_window(a, None)
 }
 
 fn click_risk(a: &Value) -> Risk {
@@ -820,13 +1032,12 @@ fn click_risk(a: &Value) -> Risk {
     }
 }
 
+fn type_risk(a: &Value) -> Risk {
+    type_risk_for_window(str_arg(a, "text"), None)
+}
+
 fn key_risk(a: &Value) -> Risk {
-    let k = str_arg(a, "keys").to_lowercase().replace(' ', "");
-    if matches!(k.as_str(), "alt+f4" | "ctrl+w" | "ctrl+shift+w" | "shift+delete" | "ctrl+shift+delete") {
-        Risk::Moderate
-    } else {
-        Risk::Low
-    }
+    key_risk_for_window(str_arg(a, "keys"), None)
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -944,7 +1155,7 @@ pub fn tools() -> Vec<Tool> {
                 }),
                 &["text"],
             ),
-            risk: low,
+            risk: type_risk,
             title: |a| {
                 let t = str_arg(a, "text");
                 let short: String = t.chars().take(40).collect();
@@ -1146,6 +1357,174 @@ mod tests {
         assert!(is_messaging_window(&w("browser.exe", "Входящие — Почта — Яндекс Браузер")));
         assert!(!is_messaging_window(&w("browser.exe", "Погода в Алматы — Яндекс Браузер")));
         assert!(!is_messaging_window(&w("Code.exe", "main.rs — Jarvis")));
+    }
+
+    #[test]
+    fn launcher_chords_are_high_risk() {
+        for chord in [
+            "win+r",
+            "Win + R",
+            "r+win",
+            "meta+r",
+            "super+r",
+            "win+x",
+            "meta+x",
+            "win",
+            "cmd+space",
+            "ctrl+alt+t",
+            "Control + Alt + T",
+        ] {
+            assert!(is_launcher_chord(chord), "expected launcher chord: {chord}");
+            assert_eq!(key_risk(&json!({"keys": chord})), Risk::High, "expected Risk::High for {chord}");
+            assert_eq!(
+                sequence_risk(&json!({"steps": [{"kind": "key", "keys": chord}]})),
+                Risk::High,
+                "expected Risk::High in sequence for {chord}"
+            );
+        }
+        for safe in ["ctrl+c", "alt+tab", "f5", "enter", "win+left"] {
+            assert!(!is_launcher_chord(safe), "unexpected launcher chord: {safe}");
+            assert_eq!(key_risk(&json!({"keys": safe})), Risk::Low, "expected Risk::Low for {safe}");
+        }
+        assert_eq!(key_risk(&json!({"keys": "shift+del"})), Risk::Moderate);
+        assert_eq!(key_risk(&json!({"keys": "ctrl+shift+w"})), Risk::Moderate);
+    }
+
+    #[test]
+    fn terminal_and_run_dialog_windows_are_classified() {
+        let win = |process: &str, title: &str, class_name: &str| winmgr::WindowInfo {
+            hwnd: 1,
+            title: title.into(),
+            process: process.into(),
+            pid: 1,
+            class_name: class_name.into(),
+            state: "normal",
+            foreground: true,
+            rect: Rect { x: 0, y: 0, width: 10, height: 10 },
+            monitor: String::new(),
+        };
+        for proc in ["powershell.exe", "PWSH.EXE", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe"] {
+            assert!(is_terminal_window(&win(proc, "Terminal", "")), "expected terminal: {proc}");
+        }
+        assert!(is_terminal_window(&win("explorer.exe", "Run", "#32770")));
+        assert!(is_terminal_window(&win("explorer.exe", "Выполнить", "#32770")));
+        assert!(is_terminal_window(&win("explorer.exe", "Run", "")));
+        assert!(!is_terminal_window(&win("explorer.exe", "Documents", "CabinetWClass")));
+        assert!(!is_terminal_window(&win("explorer.exe", "Run", "CabinetWClass")));
+        assert!(!is_terminal_window(&win("notepad.exe", "notes.txt", "Notepad")));
+    }
+
+    #[test]
+    fn target_window_newline_and_terminal_checks() {
+        let win = |process: &str, title: &str| winmgr::WindowInfo {
+            hwnd: 42,
+            title: title.into(),
+            process: process.into(),
+            pid: 1,
+            class_name: String::new(),
+            state: "normal",
+            foreground: false,
+            rect: Rect { x: 0, y: 0, width: 10, height: 10 },
+            monitor: String::new(),
+        };
+        let telegram = win("Telegram.exe", "Alice");
+        let powershell = win("powershell.exe", "Windows PowerShell");
+        let run_dlg = win("explorer.exe", "Run");
+        let notepad = win("notepad.exe", "draft.txt");
+
+        assert!(has_newline("hello\n"));
+        assert!(has_newline("hello\r"));
+        assert!(has_newline("line1\r\nline2"));
+        assert!(!has_newline("hello world"));
+
+        assert_eq!(type_risk_for_window("hello\n", Some(&telegram)), Risk::High);
+        assert_eq!(type_risk_for_window("hello\r", Some(&telegram)), Risk::High);
+        assert_eq!(type_risk_for_window("hello", Some(&telegram)), Risk::Low);
+        assert_eq!(type_risk_for_window("whoami\n", Some(&powershell)), Risk::High);
+        assert_eq!(type_risk_for_window("cmd /c dir\r", Some(&run_dlg)), Risk::High);
+        assert_eq!(type_risk_for_window("echo hi", Some(&powershell)), Risk::Low);
+        assert_eq!(type_risk_for_window("line1\nline2", Some(&notepad)), Risk::Low);
+
+        assert_eq!(key_risk_for_window("a", Some(&powershell)), Risk::High);
+        assert_eq!(key_risk_for_window("enter", Some(&run_dlg)), Risk::High);
+        assert_eq!(key_risk_for_window("enter", Some(&telegram)), Risk::High);
+        assert_eq!(key_risk_for_window("ctrl+a", Some(&telegram)), Risk::Low);
+        assert_eq!(key_risk_for_window("enter", Some(&notepad)), Risk::Low);
+
+        let seq_type = json!({
+            "hwnd": 42,
+            "steps": [{"kind": "type", "text": "hello\n"}]
+        });
+        assert_eq!(sequence_risk_for_window(&seq_type, Some(&telegram)), Risk::High);
+        assert_eq!(sequence_risk_for_window(&seq_type, Some(&powershell)), Risk::High);
+        assert_eq!(sequence_risk_for_window(&seq_type, Some(&notepad)), Risk::Low);
+    }
+
+    #[test]
+    fn sequence_effective_risk_inspects_uia_points_and_focus_changes() {
+        let win = |process: &str, title: &str| winmgr::WindowInfo {
+            hwnd: 7,
+            title: title.into(),
+            process: process.into(),
+            pid: 1,
+            class_name: String::new(),
+            state: "normal",
+            foreground: true,
+            rect: Rect { x: 0, y: 0, width: 100, height: 100 },
+            monitor: String::new(),
+        };
+        let notepad = win("notepad.exe", "notes.txt");
+        let powershell = win("powershell.exe", "PowerShell");
+
+        let click_seq = json!({
+            "space": "screen",
+            "steps": [{"kind": "click", "x": 100, "y": 200, "label": "harmless button"}]
+        });
+        // Sensitive UIA name overrides benign label.
+        let sensitive_obs = vec![Some(PointObservation {
+            names: Some(vec!["Delete Account".into()]),
+            window: Some(notepad.clone()),
+        })];
+        assert_eq!(sequence_effective_risk(&click_seq, Some(&notepad), &sensitive_obs, Risk::Low), Risk::High);
+
+        // Unreadable UIA target elevates to Moderate even with benign label.
+        let unreadable_obs = vec![Some(PointObservation { names: None, window: Some(notepad.clone()) })];
+        assert_eq!(sequence_effective_risk(&click_seq, Some(&notepad), &unreadable_obs, Risk::Low), Risk::Moderate);
+        let empty_obs = vec![Some(PointObservation { names: Some(vec![]), window: Some(notepad.clone()) })];
+        assert_eq!(sequence_effective_risk(&click_seq, Some(&notepad), &empty_obs, Risk::Low), Risk::Moderate);
+
+        // Verified non-sensitive UIA target stays Low.
+        let benign_obs = vec![Some(PointObservation {
+            names: Some(vec!["Settings tab".into()]),
+            window: Some(notepad.clone()),
+        })];
+        assert_eq!(sequence_effective_risk(&click_seq, Some(&notepad), &benign_obs, Risk::Low), Risk::Low);
+
+        // Drag checks both origin and destination points.
+        let drag_seq = json!({
+            "space": "screen",
+            "steps": [{"kind": "drag", "x": 10, "y": 20, "to_x": 300, "to_y": 400}]
+        });
+        assert_eq!(sequence_pointer_points(&drag_seq), vec![Some((10, 20)), Some((300, 400))]);
+        let drag_obs = vec![
+            Some(PointObservation { names: Some(vec!["file.txt".into()]), window: Some(notepad.clone()) }),
+            Some(PointObservation { names: Some(vec!["Delete".into()]), window: Some(notepad.clone()) }),
+        ];
+        assert_eq!(sequence_effective_risk(&drag_seq, Some(&notepad), &drag_obs, Risk::Low), Risk::High);
+
+        // Clicking into a terminal mid-sequence then typing a newline elevates to High.
+        let click_then_type = json!({
+            "space": "screen",
+            "steps": [
+                {"kind": "click", "x": 50, "y": 50},
+                {"kind": "type", "text": "whoami\n"}
+            ]
+        });
+        let terminal_click_obs = vec![Some(PointObservation {
+            names: Some(vec!["Text Area".into()]),
+            window: Some(powershell),
+        })];
+        assert_eq!(sequence_effective_risk(&click_then_type, Some(&notepad), &terminal_click_obs, Risk::Low), Risk::High);
     }
 
     #[test]
