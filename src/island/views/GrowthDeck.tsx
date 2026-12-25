@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { isTauri } from "../../lib/ipc";
 import { useIsland } from "../../store/island";
 import { emote } from "../../store/emote";
@@ -67,6 +68,23 @@ function QuickCard({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [earned, setEarned] = useState(0);
   const shownAt = useRef(performance.now());
+  const { announce } = useLiveAnnouncer();
+
+  const card = cards?.[i];
+  const word = card?.kind === "word";
+  const answer = typeof card?.data.answer === "number" ? card.data.answer : -1;
+  const right = picked !== null && picked === answer;
+  const explain = card
+    ? word
+      ? [card.data.ex, card.data.exRu].filter(Boolean).join(" — ")
+      : String(card.data.explain ?? "")
+    : "";
+
+  useEffect(() => {
+    if (picked === null || !card) return;
+    const prefix = right ? "Верно." : "Не то.";
+    announce(explain ? `${prefix} ${explain}` : prefix, "polite");
+  }, [picked, card?.id, right, explain, announce]);
 
   const load = async () => {
     setCards(null);
@@ -81,7 +99,6 @@ function QuickCard({ onClose }: { onClose: () => void }) {
   }, []);
 
   if (cards === null) return <div className="growth-card is-loading">Подбираю карточку…</div>;
-  const card = cards[i];
   if (!card) {
     return (
       <div className="growth-card is-empty">
@@ -99,12 +116,8 @@ function QuickCard({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const word = card.kind === "word";
   const options = (card.data.options as string[] | undefined) ?? [];
-  const answer = typeof card.data.answer === "number" ? card.data.answer : -1;
   const track = TRACK[card.track] ?? TRACK.code!;
-  const right = picked !== null && picked === answer;
-  const explain = word ? [card.data.ex, card.data.exRu].filter(Boolean).join(" — ") : String(card.data.explain ?? "");
 
   const choose = (k: number) => {
     if (picked !== null) return;

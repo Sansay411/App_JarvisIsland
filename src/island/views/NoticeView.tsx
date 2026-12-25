@@ -1,15 +1,24 @@
 // A timer ran out or a reminder is due: the island stays open with it until
 // the user marks it done or puts it off.
 
+import { useEffect } from "react";
 import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { localTime, reminderCancel, reminderDone, reminderSnooze, useAlerts } from "../../store/reminders";
 
 export function NoticeView() {
   const alerts = useAlerts();
+  const { announce } = useLiveAnnouncer();
   const r = alerts[0];
+  const title = r ? (r.kind === "timer" ? (r.text ? `Таймер «${r.text}»` : "Таймер") : "Напоминание") : "";
+  const body = r ? (r.kind === "timer" ? `Время вышло · ${localTime(r.dueAt)}` : r.text) : "";
+
+  useEffect(() => {
+    if (!r) return;
+    announce(`${title}. ${body}`, "assertive");
+  }, [r?.id, title, body, announce]);
+
   if (!r) return null;
-  const title = r.kind === "timer" ? (r.text ? `Таймер «${r.text}»` : "Таймер") : "Напоминание";
-  const body = r.kind === "timer" ? `Время вышло · ${localTime(r.dueAt)}` : r.text;
   const repeating = Boolean(r.repeat || r.repeatLabel);
   return (
     <div className="view view-notice">

@@ -10,6 +10,7 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 import { Island } from "./island/Island";
 import { useIsland } from "./store/island";
@@ -1303,6 +1304,7 @@ const styles: Record<string, React.CSSProperties> = {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <QaHarness />
   </StrictMode>,
 );

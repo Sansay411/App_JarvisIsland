@@ -13,6 +13,14 @@ import { Eyes, type EyeMood } from "../island/Eyes";
 import type { Emote } from "../store/emote";
 import { TitleBar } from "../settings/TitleBar";
 import type { Settings } from "../settings/SettingsApp";
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (error) {
+      announce(error.message, "assertive");
+    }
+  }, [error, announce]);
+
 import {
   clampGain,
   meterFraction,

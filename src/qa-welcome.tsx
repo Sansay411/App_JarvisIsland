@@ -8,6 +8,7 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import WelcomeApp from "./welcome/WelcomeApp";
 import type { OnboardingStep } from "./welcome/onboarding";
 import type { Settings } from "./settings/SettingsApp";
@@ -180,6 +181,7 @@ function QaWelcome() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <QaWelcome />
   </StrictMode>,
 );

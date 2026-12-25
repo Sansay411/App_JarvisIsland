@@ -43,6 +43,7 @@ import { CalendarSection, MentorSection, TelegramSection } from "./GrowthSection
 import { SkinGallery } from "./SkinGallery";
 import { ACTIVITIES, EMOTES, emote, useEmote, type Activity } from "../store/emote";
 import { usePrefs } from "../store/prefs";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { LiveAudioBars, routineIconName, WsIcon } from "../workspace/WorkspaceIcons";
 import { Icon } from "../ui/Icon";
 import { filterNavGroups, SECTIONS, type Section } from "./settingsNav";
@@ -1196,6 +1197,7 @@ export default function SettingsApp({
   const [automationTab, setAutomationTab] = useState<AutomationSubTab>("routines");
   const [status, setStatus] = useState<{ tone: Tone; text: string } | null>(null);
   const [autoSave, setAutoSave] = useState<AutoSaveSnapshot>({ state: "idle", error: null });
+  const { announce } = useLiveAnnouncer();
   const [busy, setBusy] = useState(false);
   const [happy, setHappy] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -1739,6 +1741,34 @@ export default function SettingsApp({
       set((d) => ({ ...d, voice: { ...d.voice, ttsVoice: nextVoice } }), "immediate");
     }
   }, [offlineVoiceCompletion, set, ttsVoices]);
+
+  const missingGeminiKey = Boolean(
+    section === "voice" &&
+      view &&
+      draft &&
+      !(draft.provider.mode === "local" || draft.provider.model.trim().toLowerCase().startsWith("jarvis-qwen")) &&
+      draft.voice.engine === "gemini-live" &&
+      !view.hasGeminiKey,
+  );
+
+  useEffect(() => {
+    if (status?.text) {
+      announce(status.text, status.tone === "error" ? "assertive" : "polite");
+    }
+  }, [status, announce]);
+
+  useEffect(() => {
+    if (missingGeminiKey) {
+      announce("Добавьте ключ Gemini в разделе «Режим работы» или ниже, в «Облачной озвучке».", "assertive");
+    }
+  }, [missingGeminiKey, announce]);
+
+  const shortcutErrorText = shortcutProblems.map((p) => (typeof p === "string" ? p : `${p.action}: ${p.reason}`)).join(". ");
+  useEffect(() => {
+    if (shortcutErrorText) {
+      announce(shortcutErrorText, "assertive");
+    }
+  }, [shortcutErrorText, announce]);
 
   if (!view || !draft) {
     return (

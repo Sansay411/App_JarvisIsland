@@ -8,9 +8,11 @@ import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import ResetApp from "./mentor/ResetApp";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <ResetApp />
   </StrictMode>,
 );

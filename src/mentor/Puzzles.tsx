@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleBoardGrid } from "../ui/AccessibleBoardGrid";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { ART } from "./art";
 import { clampResetMinutes } from "./Games";
 
@@ -171,6 +172,20 @@ function SudokuBoard({ mode, onDone, onBack }: { mode: SudokuMode; onDone: (scor
   const [won, setWon] = useState(false);
   const [sec] = useClock(!won);
   const done = useRef(false);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (mistakes > 0) {
+      announce(`Ошибка. Всего ошибок: ${mistakes}`, "assertive");
+    }
+  }, [mistakes, announce]);
+
+  useEffect(() => {
+    if (won) {
+      announce(`Решено! ${clock(sec)}`, "polite");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [won, announce]);
 
   const finish = useCallback(() => {
     if (done.current) return;
@@ -354,6 +369,13 @@ export function Schulte({ onDone }: { onDone: (score: number, note: string, minu
   const [started, setStarted] = useState(false);
   const [sec, resetClock] = useClock(started && next <= 25);
   const t0 = useRef(0);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (bad !== null) {
+      announce(`Неверно, ищите число ${next}`, "assertive");
+    }
+  }, [bad, next, announce]);
   const restart = () => {
     setCells(shuffle(cells));
     setNext(1);
@@ -426,6 +448,13 @@ export function Memory({ onDone }: { onDone: (score: number, note: string) => vo
   const [matched, setMatched] = useState<Set<number>>(new Set());
   const [moves, setMoves] = useState(0);
   const [sec] = useClock(matched.size < 8 && moves > 0);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (matched.size > 0) {
+      announce(matched.size === 8 ? "Все пары найдены!" : `Пара найдена. ${matched.size} из 8`, "polite");
+    }
+  }, [matched.size, announce]);
   const flip = (i: number) => {
     if (open.length === 2 || open.includes(i) || matched.has(deck[i]!.k)) return;
     const now = [...open, i];

@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import PlannerApp from "./planner/PlannerApp";
 import { usePlanner, type CalEvent } from "./store/planner";
 import { addDays, isoDate, startOfWeek } from "./planner/dates";
@@ -86,6 +87,7 @@ usePlanner.setState({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <PlannerApp />
   </StrictMode>,
 );

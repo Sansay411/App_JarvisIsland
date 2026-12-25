@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { Group, Row, Segmented } from "./controls";
 import type { SaveMode } from "./autoSave";
 import {
@@ -82,6 +83,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
     !tauri && new URLSearchParams(window.location.search).get("mic") === "result" ? DEMO_RESULT : null,
   );
   const [error, setError] = useState<string | null>(null);
+  const { announce } = useLiveAnnouncer();
   const params = useMemo(() => micParams(value), [value]);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -146,6 +148,33 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
   useDemoMeter(!tauri, handleMeter);
 
   const running = phase === "silence" || phase === "speech" || phase === "analyzing";
+
+  useEffect(() => {
+    if (running) {
+      announce(phasePrompt(phase), "polite");
+    }
+  }, [running, phase, announce]);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
+
+  const meterError = meter?.error ?? null;
+  useEffect(() => {
+    if (meterError) {
+      announce(meterError, "assertive");
+    }
+  }, [meterError, announce]);
+
+  useEffect(() => {
+    if (!result || running) return;
+    const heard = result.sttAvailable
+      ? `Распознано: ${result.transcript || "ничего не разобрал"}`
+      : "Модель распознавания не скачана";
+    announce(`${result.advice} ${heard}`, "polite");
+  }, [result, running, announce]);
 
   const runTest = async () => {
     setResult(null);

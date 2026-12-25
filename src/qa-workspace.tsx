@@ -7,6 +7,7 @@ import { useMotionValue } from "motion/react";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./island/island.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import { WorkspaceView } from "./workspace/WorkspaceView";
 import SettingsApp, { type SpeechModel, type TaskRecord } from "./settings/SettingsApp";
 import type { DiagnosticsSnapshot } from "./settings/support";
@@ -676,4 +677,9 @@ function QaWorkspaceApp() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<QaWorkspaceApp />);
+createRoot(document.getElementById("root")!).render(
+  <>
+    <LiveAnnouncer />
+    <QaWorkspaceApp />
+  </>,
+);

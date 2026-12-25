@@ -6,6 +6,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import { WindowErrorBoundary } from "./ui/WindowErrorBoundary";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 const label = getCurrentWebviewWindow().label;
 const root = createRoot(document.getElementById("root")!);
@@ -15,6 +16,7 @@ if (label === "areapick") {
   document.body.classList.add("areapick-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <WindowErrorBoundary windowLabel="areapick" variant="compact">
         <Suspense fallback={null}>
           <AreaPick />
@@ -27,6 +29,7 @@ if (label === "areapick") {
   document.body.classList.add("overlay-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <WindowErrorBoundary windowLabel="overlay" variant="compact">
         <Suspense fallback={null}>
           <Overlay />
@@ -39,6 +42,7 @@ if (label === "areapick") {
   document.body.classList.add("reset-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <WindowErrorBoundary windowLabel="reset" variant="standard">
         <Suspense fallback={null}>
           <Reset />
@@ -51,6 +55,7 @@ if (label === "areapick") {
   document.body.classList.add("planner-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <WindowErrorBoundary windowLabel="planner" variant="standard">
         <Suspense fallback={null}>
           <Planner />
@@ -63,6 +68,7 @@ if (label === "areapick") {
   document.body.classList.add("welcome-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <WindowErrorBoundary windowLabel="welcome" variant="standard">
         <Suspense fallback={null}>
           <Welcome />
@@ -75,6 +81,7 @@ if (label === "areapick") {
   document.body.classList.add("settings-window");
   root.render(
     <StrictMode>
+      <LiveAnnouncer />
       <WindowErrorBoundary windowLabel="settings" variant="standard">
         <Suspense fallback={null}>
           <Settings />
@@ -88,7 +95,8 @@ if (label === "areapick") {
     async ([{ Island }, system, agent, prefs, jobs, voice, files, reminders, stopwatch, emotes, clips, mentor, agenda, mcpPrompt, area, shortcuts]) => {
       root.render(
         <StrictMode>
-          <WindowErrorBoundary windowLabel="island" variant="compact">
+          <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="island" variant="compact">
             <Island />
           </WindowErrorBoundary>
         </StrictMode>,

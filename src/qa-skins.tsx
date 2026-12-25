@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import { JarvisFace } from "./island/skins/JarvisFace";
 import { SKINS, normalizeSkin, type EyeMood, type SkinId } from "./island/skins/types";
 import { ACTIVITIES, type Activity, type Emote } from "./store/emote";
@@ -135,4 +136,9 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <>
+    <LiveAnnouncer />
+    <App />
+  </>,
+);
