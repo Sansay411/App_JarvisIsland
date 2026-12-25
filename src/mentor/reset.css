@@ -1231,8 +1231,8 @@ body.reset-window {
 .pz-mode-grid {
   margin-top: 14px;
   display: grid;
-  grid-template-columns: repeat(5, 132px);
-  gap: 12px;
+  grid-template-columns: repeat(2, 168px);
+  gap: 14px;
 }
 .pz-mode {
   display: flex;

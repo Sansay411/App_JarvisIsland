@@ -3,24 +3,13 @@
 // feed, spent on a skill.
 
 import { useEffect, useRef, useState } from "react";
-import type { BoardGameId } from "../games/types";
 import { useAsyncData } from "../lib/useAsyncData";
 import { mentorIpc } from "../store/mentor";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { ART, type ArtName } from "./art";
 
-const BOARD_GAMES: Array<{ id: BoardGameId; art: ArtName; title: string; meta: string; text: string }> = [
-  { id: "chess", art: "chess", title: "Шахматы", meta: "Лёгкий · Соперник · Мастер", text: "Классика FIDE 8×8. Спокойная партия против Джарвиса без лишнего шума." },
-  { id: "checkers", art: "checkers", title: "Русские шашки", meta: "Лёгкий · Соперник · Мастер", text: "Обязательный бой вперёд и назад, серии прыжков и дальнобойные дамки." },
-  { id: "battleship", art: "battleship", title: "Морской бой", meta: "Лёгкий · Соперник · Мастер", text: "Честная морская дуэль 10×10 без подглядывания: расставь флот и найди корабли." },
-];
-
-export type GameId = BoardGameId | "sprint" | "words" | "sudoku" | "schulte" | "memory";
-export const BOARD_GAME_IDS: BoardGameId[] = ["chess", "checkers", "battleship"];
+export type GameId = "sprint" | "words" | "sudoku" | "schulte" | "memory";
 export const GAME_TITLE: Record<GameId, string> = {
-  chess: "Шахматы",
-  checkers: "Русские шашки",
-  battleship: "Морской бой",
   sprint: "Спринт счёта",
   words: "Слова на скорость",
   sudoku: "Судоку",
@@ -29,17 +18,14 @@ export const GAME_TITLE: Record<GameId, string> = {
 };
 /** The track a game trains. */
 export const GAME_TRACK: Record<GameId, string> = {
-  chess: "mind",
-  checkers: "mind",
-  battleship: "mind",
   sprint: "code",
   words: "english",
   sudoku: "mind",
   schulte: "mind",
   memory: "mind",
 };
-const GAMES: Array<{ id: Exclude<GameId, BoardGameId>; art: ArtName; meta: string; text: string }> = [
-  { id: "sudoku", art: "level", meta: "4×4 с картинками до 9×9", text: "Мини-судоку с моими иконками или классика трёх уровней. Подсказка, если застрял." },
+const GAMES: Array<{ id: GameId; art: ArtName; meta: string; text: string }> = [
+  { id: "sudoku", art: "level", meta: "4×4 и 6×6 · 1–3 мин", text: "Быстрое судоку с моими 3D-иконками. Подсказка, если застрял." },
   { id: "sprint", art: "sprint", meta: "60 секунд", text: "Примеры в уме на время. Каждый верный: очко, сложность растёт." },
   { id: "words", art: "words", meta: "60 секунд", text: "Слово и перевод. Чем быстрее, тем больше слов." },
   { id: "schulte", art: "streak", meta: "25 чисел", text: "Найди числа по порядку как можно быстрее. Внимание как у пилота." },
@@ -49,6 +35,11 @@ const GAMES: Array<{ id: Exclude<GameId, BoardGameId>; art: ArtName; meta: strin
 export const PUZZLES: GameId[] = ["sudoku", "schulte", "memory"];
 const LENGTH = 60;
 
+/** Convert elapsed seconds to logged minutes, clamped to at least 0.5 minutes. */
+export function clampResetMinutes(seconds: number): number {
+  return Math.max(0.5, seconds / 60);
+}
+
 export function GamePicker({ onPick }: { onPick: (g: GameId) => void }) {
   const [best, setBest] = useState<Partial<Record<GameId, number>>>({});
   useEffect(() => {
@@ -56,7 +47,7 @@ export function GamePicker({ onPick }: { onPick: (g: GameId) => void }) {
     void Promise.allSettled(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then((results) => {
       if (cancelled) return;
       const entries = results
-        .filter((r): r is PromiseFulfilledResult<readonly [Exclude<GameId, BoardGameId>, number]> => r.status === "fulfilled")
+        .filter((r): r is PromiseFulfilledResult<readonly [GameId, number]> => r.status === "fulfilled")
         .map((r) => r.value);
       setBest(Object.fromEntries(entries));
     });
@@ -66,16 +57,6 @@ export function GamePicker({ onPick }: { onPick: (g: GameId) => void }) {
   }, []);
   return (
     <div className="rs-games-wrap">
-      <div className="rs-games rs-games-board">
-        {BOARD_GAMES.map((bg) => (
-          <button key={bg.id} type="button" className="rs-tile is-board-card" onClick={() => onPick(bg.id)}>
-            <img className="rs-tile-art" src={ART[bg.art]} alt="" draggable={false} />
-            <b>{bg.title}</b>
-            <span className="rs-tile-meta">{bg.meta}</span>
-            <span className="rs-tile-text">{bg.text}</span>
-          </button>
-        ))}
-      </div>
       <div className="rs-games is-many">
         {GAMES.map((g) => (
           <button key={g.id} type="button" className="rs-tile" onClick={() => onPick(g.id)}>
@@ -111,15 +92,17 @@ function problem(level: number): { text: string; answer: number } {
   return { text: `${a} × ${b}`, answer: a * b };
 }
 
-export function Game({ game, onDone }: { game: GameId; onDone: (score: number) => void }) {
+export function Game({ game, onDone }: { game: GameId; onDone: (score: number, minutes: number) => void }) {
   const [left, setLeft] = useState(LENGTH);
   const [score, setScore] = useState(0);
   const [flash, setFlash] = useState<"ok" | "bad" | null>(null);
   const [best, setBest] = useState(0);
   const finished = useRef(false);
+  const startedAt = useRef(performance.now());
 
   useEffect(() => {
     let cancelled = false;
+    startedAt.current = performance.now();
     void mentorIpc
       .best(GAME_TITLE[game])
       .then((v) => {
@@ -136,7 +119,7 @@ export function Game({ game, onDone }: { game: GameId; onDone: (score: number) =
     if (left <= 0) {
       if (!finished.current) {
         finished.current = true;
-        onDone(score);
+        onDone(score, clampResetMinutes((performance.now() - startedAt.current) / 1000));
       }
       return;
     }

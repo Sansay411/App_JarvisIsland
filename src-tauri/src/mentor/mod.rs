@@ -214,7 +214,7 @@ pub struct Intervention {
     /// Open straight on this screen (feed, games, workout, breath, step).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<String>,
-    /// Optional specific game inside `screen: "games"` (chess, checkers, battleship, ...).
+    /// Optional specific game inside `screen: "games"` (sudoku, schulte, memory, sprint, words).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
 }
@@ -727,13 +727,14 @@ impl Mentor {
 
     pub fn voluntary_game(&self, screen: Option<String>, game: Option<String>) -> AppResult<()> {
         let s = self.store.settings().mentor;
+        let requested_game = game.is_some();
         let game = game.filter(|g| {
             matches!(
                 g.as_str(),
-                "chess" | "checkers" | "battleship" | "sudoku" | "schulte" | "memory" | "sprint" | "words"
+                "sudoku" | "schulte" | "memory" | "sprint" | "words"
             )
         });
-        let screen = if game.is_some() {
+        let screen = if game.is_some() || requested_game {
             Some("games".to_string())
         } else {
             screen.filter(|x| matches!(x.as_str(), "feed" | "games" | "workout" | "breath" | "step"))
@@ -1271,6 +1272,23 @@ mod tests {
         assert_eq!(m.pending().unwrap().screen, None);
         m.voluntary(None).unwrap();
         assert_eq!(m.pending().unwrap().screen, None);
+    }
+
+    #[test]
+    fn voluntary_game_allows_only_short_drills_and_falls_back_for_removed_board_games() {
+        let m = Mentor::new(None, Arc::new(Store::in_memory().unwrap())).unwrap();
+        for allowed in ["sudoku", "schulte", "memory", "sprint", "words"] {
+            m.voluntary_game(None, Some(allowed.into())).unwrap();
+            let iv = m.pending().unwrap();
+            assert_eq!(iv.screen.as_deref(), Some("games"));
+            assert_eq!(iv.game.as_deref(), Some(allowed));
+        }
+        for removed in ["chess", "checkers", "battleship"] {
+            m.voluntary_game(None, Some(removed.into())).unwrap();
+            let iv = m.pending().unwrap();
+            assert_eq!(iv.screen.as_deref(), Some("games"));
+            assert_eq!(iv.game, None);
+        }
     }
 
     #[test]

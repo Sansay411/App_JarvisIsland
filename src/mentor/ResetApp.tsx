@@ -14,9 +14,7 @@ import heroUrl from "../../installer/ui/hero.png";
 import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type Intervention, type Reward } from "../store/mentor";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Feed, type FeedResult } from "./Feed";
-import { BOARD_GAME_IDS, Game, GamePicker, GAME_TITLE, GAME_TRACK, PUZZLES, type GameId } from "./Games";
-import { BoardGameView } from "./BoardGames";
-import type { BoardGameId } from "../games/types";
+import { Game, GamePicker, GAME_TITLE, GAME_TRACK, PUZZLES, type GameId } from "./Games";
 import { Memory, Schulte, Sudoku } from "./Puzzles";
 import { Breath, Workout } from "./Body";
 import { ART } from "./art";
@@ -100,6 +98,8 @@ export default function ResetApp() {
       setIv(p);
       if (p.game && (Object.keys(GAME_TITLE) as GameId[]).includes(p.game as GameId)) {
         setScreen({ id: "game", game: p.game as GameId });
+      } else if (p.game) {
+        setScreen({ id: "games" });
       } else if (p.screen) setScreen({ id: p.screen } as Screen);
     });
     if (!isTauri()) {
@@ -123,7 +123,13 @@ export default function ResetApp() {
       if (s && s !== "done" && s !== "started" && s !== "game") setScreen({ id: s } as Screen);
       if (s === "game") {
         const g = q.get("game") as GameId | null;
-        setScreen({ id: "game", game: g && (Object.keys(GAME_TITLE) as GameId[]).includes(g) ? g : "sprint" });
+        if (g && (Object.keys(GAME_TITLE) as GameId[]).includes(g)) {
+          setScreen({ id: "game", game: g });
+        } else if (g) {
+          setScreen({ id: "games" });
+        } else {
+          setScreen({ id: "game", game: "sprint" });
+        }
       }
       const won = q.get("reward");
       if (s === "done") setScreen({ id: "done", reward: { xp: 55, earnedSec: 180, level: won === "level" ? 4 : 3, levelName: won === "level" ? "Собранный" : "Практик", levelUp: won === "level", streak: 6, best: won === "record", record: 0 }, extraXp: 48, kind: "feed", note: "5 из 6 верно" });
@@ -134,6 +140,8 @@ export default function ResetApp() {
       setIv(e.payload);
       if (e.payload.game && (Object.keys(GAME_TITLE) as GameId[]).includes(e.payload.game as GameId)) {
         setScreen({ id: "game", game: e.payload.game as GameId });
+      } else if (e.payload.game) {
+        setScreen({ id: "games" });
       } else {
         setScreen(e.payload.screen ? ({ id: e.payload.screen } as Screen) : { id: "intro" });
       }
@@ -167,7 +175,7 @@ export default function ResetApp() {
 
   const tiles = [
     { id: "feed", title: "Лента знаний", meta: "7 карточек · 3 мин", text: "Код, английский, тело. Как лента — только после неё ты умнее.", earn: "+3 мин видео" },
-    { id: "games", title: "Игры для головы", meta: "Шахматы, шашки, морской бой, судоку", text: "Спокойная партия или быстрый рекорд. Без лишнего шума, с пользой для ума.", earn: "+2 мин видео" },
+    { id: "games", title: "Игры для головы", meta: "Спринты 60 сек · головоломки 1–3 мин", text: "Счёт, слова, судоку, Шульте и мемори. Быстрая разминка мозга без затягивания.", earn: "+2 мин видео" },
     { id: "workout", title: "Разминка", meta: "3 упражнения · 3 мин", text: "Движение снимает тягу лучше силы воли.", earn: "+3 мин видео" },
     { id: "step", title: "Шаг по проекту", meta: "10 минут фокуса", text: "Самое маленькое действие. Дальше пойдёт само.", earn: "+2 XP за минуту" },
   ];
@@ -269,21 +277,20 @@ export default function ResetApp() {
         )}
         {screen.id === "game" && (
           <section className="rs-screen rs-center">
-            {BOARD_GAME_IDS.includes(screen.game as BoardGameId) ? (
-              <BoardGameView
-                game={screen.game as BoardGameId}
-                onDone={(score, note) =>
-                  void finish("game", GAME_TRACK[screen.game], GAME_TITLE[screen.game], 5, score, Math.min(70, Math.max(20, Math.round(score / 2))), 0, note)
-                }
-              />
-            ) : PUZZLES.includes(screen.game) ? (
+            {PUZZLES.includes(screen.game) ? (
               (() => {
                 const g = screen.game;
-                const done = (score: number, note: string) => void finish("game", GAME_TRACK[g], GAME_TITLE[g], 3, score, Math.min(90, Math.round(score / 3)), 0, note, g === "schulte" ? 900 : 0);
+                const done = (score: number, note: string, minutes: number) =>
+                  void finish("game", GAME_TRACK[g], GAME_TITLE[g], Math.max(0.5, minutes), score, Math.min(90, Math.round(score / 3)), 0, note, g === "schulte" ? 900 : 0);
                 return g === "sudoku" ? <Sudoku onDone={done} /> : g === "schulte" ? <Schulte onDone={done} /> : <Memory onDone={done} />;
               })()
             ) : (
-              <Game game={screen.game} onDone={(score) => void finish("game", GAME_TRACK[screen.game], GAME_TITLE[screen.game], 1, score, Math.min(60, score * 2), 0, `${score} очков`)} />
+              <Game
+                game={screen.game}
+                onDone={(score, minutes) =>
+                  void finish("game", GAME_TRACK[screen.game], GAME_TITLE[screen.game], Math.max(0.5, minutes), score, Math.min(60, score * 2), 0, `${score} очков`)
+                }
+              />
             )}
           </section>
         )}

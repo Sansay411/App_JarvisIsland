@@ -1,5 +1,5 @@
 // Visual QA for «Перезагрузка» (`qa/reset.html`): `?reason=budget|strict|voluntary`,
-// `?screen=feed|games|game|workout|breath|step|done`, `?game=chess|checkers|battleship|sudoku|sprint|words|schulte|memory`, `?plan=1`.
+// `?screen=feed|games|game|workout|breath|step|done`, `?game=sudoku|sprint|words|schulte|memory`, `?plan=1`.
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
