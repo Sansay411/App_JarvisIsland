@@ -18,6 +18,10 @@ use windows::Storage::Streams::{DataReader, DataWriter, IRandomAccessStream, InM
 use windows::Storage::{FileAccessMode, StorageFile};
 
 use crate::error::{AppError, AppResult};
+pub use super::image_ops::{
+    OcrLineBoxes, Rgba, decode_png_bytes, encode_jpeg, encode_png, encode_webp_lossless, flatten_rgb, shrink,
+    thumbnail_data_url,
+};
 
 fn platform(what: &str, e: windows::core::Error) -> AppError {
     AppError::platform(format!("{what}: {}", e.message()))
@@ -34,13 +38,6 @@ fn open_stream(path: &Path) -> AppResult<IRandomAccessStream> {
         .and_then(|op| op.join())
         .map_err(|e| platform("Не удалось открыть файл", e))?;
     file.OpenAsync(FileAccessMode::Read).and_then(|op| op.join()).map_err(|e| platform("Не удалось прочитать файл", e))
-}
-
-/// Decoded straight-alpha RGBA, orientation and colour normalised to sRGB.
-pub struct Rgba {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
 }
 
 fn decoder(stream: &IRandomAccessStream) -> AppResult<BitmapDecoder> {
@@ -91,17 +88,6 @@ fn decode_with(dec: &BitmapDecoder, max_side: Option<u32>) -> AppResult<Rgba> {
 /// About 1 GB of RGBA.
 const MAX_PIXELS: u64 = 250_000_000;
 
-/// Downscale so the longer side is `max` (orientation already applied).
-pub fn shrink(img: &Rgba, max: u32) -> Rgba {
-    let k = max as f64 / img.width.max(img.height) as f64;
-    let (w, h) = (((img.width as f64 * k).round() as u32).max(1), ((img.height as f64 * k).round() as u32).max(1));
-    let Some(buf) = image::RgbaImage::from_raw(img.width, img.height, img.pixels.clone()) else {
-        return Rgba { width: img.width, height: img.height, pixels: img.pixels.clone() };
-    };
-    let out = image::imageops::resize(&buf, w, h, image::imageops::FilterType::Triangle);
-    Rgba { width: w, height: h, pixels: out.into_raw() }
-}
-
 pub fn decode(path: &Path, max_side: Option<u32>) -> AppResult<Rgba> {
     let stream = open_stream(path)?;
     decode_with(&decoder(&stream)?, max_side)
@@ -112,50 +98,6 @@ pub fn dimensions(path: &Path) -> AppResult<(u32, u32)> {
     let stream = open_stream(path)?;
     let dec = decoder(&stream)?;
     Ok((dec.OrientedPixelWidth().unwrap_or(0), dec.OrientedPixelHeight().unwrap_or(0)))
-}
-
-pub fn encode_png(img: &Rgba) -> AppResult<Vec<u8>> {
-    let mut out = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out)
-        .write_image(&img.pixels, img.width, img.height, image::ExtendedColorType::Rgba8)
-        .map_err(|e| AppError::internal(format!("PNG: {e}")))?;
-    Ok(out)
-}
-
-use image::ImageEncoder;
-
-pub fn encode_webp_lossless(img: &Rgba) -> AppResult<Vec<u8>> {
-    let mut out = Vec::new();
-    image::codecs::webp::WebPEncoder::new_lossless(&mut out)
-        .write_image(&img.pixels, img.width, img.height, image::ExtendedColorType::Rgba8)
-        .map_err(|e| AppError::internal(format!("WebP: {e}")))?;
-    Ok(out)
-}
-
-/// RGB over white (JPEG and PDF have no alpha).
-pub fn flatten_rgb(img: &Rgba) -> Vec<u8> {
-    let mut rgb = Vec::with_capacity(img.pixels.len() / 4 * 3);
-    for p in img.pixels.chunks_exact(4) {
-        let a = p[3] as u32;
-        for c in &p[..3] {
-            rgb.push(((*c as u32 * a + 255 * (255 - a)) / 255) as u8);
-        }
-    }
-    rgb
-}
-
-pub fn encode_jpeg(img: &Rgba, quality: u8) -> AppResult<Vec<u8>> {
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
-        .write_image(&flatten_rgb(img), img.width, img.height, image::ExtendedColorType::Rgb8)
-        .map_err(|e| AppError::internal(format!("JPEG: {e}")))?;
-    Ok(out)
-}
-
-pub fn thumbnail_data_url(img: &Rgba) -> Option<String> {
-    use base64::Engine;
-    let png = encode_png(img).ok()?;
-    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
 fn read_stream(stream: &InMemoryRandomAccessStream) -> AppResult<Vec<u8>> {
@@ -241,10 +183,6 @@ fn ocr_bitmap(engine: &OcrEngine, img: &Rgba) -> AppResult<String> {
     Ok(out.join("\n"))
 }
 
-/// One recognised line: each word with its box `[x, y, w, h]` in the pixels
-/// of the image that was read.
-pub type OcrLineBoxes = Vec<(String, [f64; 4])>;
-
 /// Words with their boxes, line by line, from raw RGBA pixels (a screen
 /// capture). `upscale` 2 reads small UI text better; boxes come back in the
 /// original image's pixels either way.
@@ -316,10 +254,4 @@ pub fn ocr_pdf(path: &Path, mut progress: impl FnMut(u32, u32) -> bool) -> AppRe
         pages.push(if n > 1 { format!("— Страница {} —\n{text}", i + 1) } else { text });
     }
     Ok(pages.join("\n\n"))
-}
-
-pub fn decode_png_bytes(png: &[u8]) -> AppResult<Rgba> {
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| AppError::internal(format!("PNG: {e}")))?;
-    let rgba = img.to_rgba8();
-    Ok(Rgba { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() })
 }
