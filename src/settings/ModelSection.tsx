@@ -16,6 +16,19 @@ import {
   type ModelProbe,
   type ModelsListResult,
 } from "./modelProbe";
+import {
+  counterSeverity,
+  formatCountUsage,
+  formatLocalResetTime,
+  formatResetCountdown,
+  formatSttUsage,
+  needsUpgradeHint,
+  overallSeverity,
+  remainingResetSeconds,
+  sanitizeCloudStatusError,
+  usagePercent,
+  type CloudStatus,
+} from "./cloudQuota";
 
 /** Gemini chat models that call tools well (checked 2026-11-30). */
 const GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro-preview"];
@@ -116,6 +129,9 @@ export interface ModelSectionQaMock {
   models?: ModelsListResult | null;
   probe?: ModelProbe | null;
   probeError?: string | null;
+  cloudStatus?: CloudStatus | null;
+  cloudStatusError?: string | null;
+  cloudStatusLoading?: boolean;
 }
 
 interface OfflineProfile {
@@ -376,6 +392,7 @@ export function ModelSection({
   onPatchProvider,
   onTest,
   onUseOfflineModel,
+  onChooseMode,
   renderKeyField,
   qaMock,
 }: {
@@ -388,6 +405,7 @@ export function ModelSection({
   onPatchProvider: (patch: Partial<ProviderDraft>, mode?: SaveMode) => void;
   onTest: () => void;
   onUseOfflineModel?: (model: string) => void;
+  onChooseMode?: (mode: AssistantMode) => void;
   renderKeyField: (baseUrl: string) => ReactNode;
   qaMock?: ModelSectionQaMock | null;
 }) {
@@ -408,12 +426,72 @@ export function ModelSection({
   const [probeError, setProbeError] = useState<string | null>(qaMock?.probeError ?? null);
   const probeSeq = useRef(0);
 
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus | null>(qaMock?.cloudStatus ?? null);
+  const [cloudFetchedAt, setCloudFetchedAt] = useState<number>(() => Date.now());
+  const [cloudNowMs, setCloudNowMs] = useState<number>(() => Date.now());
+  const [cloudLoading, setCloudLoading] = useState<boolean>(qaMock?.cloudStatusLoading ?? false);
+  const [cloudError, setCloudError] = useState<string | null>(qaMock?.cloudStatusError ?? null);
+  const cloudSeq = useRef(0);
+
   useEffect(() => {
     if (!qaMock) return;
     if (qaMock.models !== undefined) setModelsList(qaMock.models);
     if (qaMock.probe !== undefined) setProbe(qaMock.probe);
     if (qaMock.probeError !== undefined) setProbeError(qaMock.probeError);
+    if (qaMock.cloudStatus !== undefined) {
+      setCloudStatus(qaMock.cloudStatus);
+      const now = Date.now();
+      setCloudFetchedAt(now);
+      setCloudNowMs(now);
+    }
+    if (qaMock.cloudStatusError !== undefined) setCloudError(qaMock.cloudStatusError);
+    if (qaMock.cloudStatusLoading !== undefined) setCloudLoading(qaMock.cloudStatusLoading);
   }, [qaMock]);
+
+  const fetchCloudStatus = useCallback(async () => {
+    if (!cloud) return;
+    if (!hasTauri()) {
+      if (qaMock?.cloudStatus !== undefined || qaMock?.cloudStatusError !== undefined || qaMock?.cloudStatusLoading !== undefined) {
+        return;
+      }
+      setCloudLoading(false);
+      return;
+    }
+    const seq = ++cloudSeq.current;
+    setCloudLoading(true);
+    setCloudError(null);
+    try {
+      const res = await invoke<CloudStatus>("cloud_status");
+      if (cloudSeq.current !== seq) return;
+      const now = Date.now();
+      setCloudStatus(res);
+      setCloudFetchedAt(now);
+      setCloudNowMs(now);
+    } catch (e) {
+      if (cloudSeq.current !== seq) return;
+      setCloudError(sanitizeCloudStatusError(errorMessage(e)));
+    } finally {
+      if (cloudSeq.current === seq) setCloudLoading(false);
+    }
+  }, [cloud, qaMock]);
+
+  useEffect(() => {
+    if (!cloud) {
+      cloudSeq.current += 1;
+      setCloudLoading(false);
+      return;
+    }
+    if (qaMock?.cloudStatus !== undefined || qaMock?.cloudStatusError !== undefined || qaMock?.cloudStatusLoading !== undefined) {
+      return;
+    }
+    void fetchCloudStatus();
+  }, [cloud, fetchCloudStatus, qaMock]);
+
+  useEffect(() => {
+    if (!cloud || !cloudStatus) return;
+    const timer = window.setInterval(() => setCloudNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [cloud, cloudStatus]);
 
   const fetchModels = useCallback(async () => {
     if (!isLocal || !effectiveUrl || invalidLocalEndpoint) {
@@ -762,11 +840,144 @@ export function ModelSection({
     </Row>
   );
 
+  const cloudSeverity = cloudStatus ? overallSeverity(cloudStatus) : null;
+  const cloudRemainingSec = cloudStatus ? remainingResetSeconds(cloudStatus.resetsIn, cloudFetchedAt, cloudNowMs) : null;
+  const cloudResetLocalTime = cloudStatus ? formatLocalResetTime(cloudStatus.resetsIn, cloudFetchedAt) : null;
+  const cloudQuotaMeters = cloudStatus
+    ? [
+        {
+          id: "chat",
+          label: "Чат",
+          value: formatCountUsage(cloudStatus.chat),
+          percent: usagePercent(cloudStatus.chat),
+          severity: counterSeverity(cloudStatus.chat),
+        },
+        {
+          id: "tts",
+          label: "Озвучка (TTS)",
+          value: formatCountUsage(cloudStatus.tts),
+          percent: usagePercent(cloudStatus.tts),
+          severity: counterSeverity(cloudStatus.tts),
+        },
+        {
+          id: "stt",
+          label: "Речь (STT)",
+          value: formatSttUsage(cloudStatus.sttSeconds),
+          percent: usagePercent(cloudStatus.sttSeconds),
+          severity: counterSeverity(cloudStatus.sttSeconds),
+        },
+      ]
+    : [];
+
+  const cloudQuotaCard = (
+    <div
+      className={`probe-card cloud-quota-card${cloudSeverity ? ` is-${cloudSeverity}` : cloudError ? " is-bad" : ""}`}
+      role="region"
+      aria-label="Дневной лимит Jarvis Cloud"
+    >
+      <div className="probe-head">
+        <div className="cloud-quota-head-main">
+          <span className="probe-status">
+            <span
+              className={`probe-dot ${
+                cloudLoading && !cloudStatus
+                  ? "is-loading"
+                  : cloudError && !cloudStatus
+                    ? "is-bad"
+                    : cloudSeverity
+                      ? `is-${cloudSeverity}`
+                      : "is-ok"
+              }`}
+              aria-hidden="true"
+            />
+            <span>Jarvis Cloud · DeepSeek Flash</span>
+          </span>
+          <span className="cloud-quota-sub">
+            {cloudStatus && cloudRemainingSec !== null && cloudResetLocalTime
+              ? `Сброс через ${formatResetCountdown(cloudRemainingSec)} · в ${cloudResetLocalTime}`
+              : cloudLoading
+                ? "Проверяю дневной лимит Jarvis Cloud…"
+                : "Работает через Jarvis Cloud. Ключ не нужен."}
+          </span>
+        </div>
+        <div className="probe-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={cloudLoading}
+            onClick={() => void fetchCloudStatus()}
+          >
+            {cloudLoading ? "Обновляю…" : cloudError && !cloudStatus ? "Повторить" : "Обновить"}
+          </button>
+        </div>
+      </div>
+
+      {cloudError && (
+        <div className="cloud-quota-error" role="status">
+          <span>{cloudError}</span>
+          {cloudStatus && (
+            <button
+              type="button"
+              className="btn"
+              disabled={cloudLoading}
+              onClick={() => void fetchCloudStatus()}
+            >
+              Повторить
+            </button>
+          )}
+        </div>
+      )}
+
+      {cloudStatus && (
+        <div className="cloud-quota-meters">
+          {cloudQuotaMeters.map((m) => (
+            <div key={m.id} className={`cloud-quota-meter is-${m.severity}`}>
+              <div className="cloud-quota-meter-head">
+                <span className="cloud-quota-label">{m.label}</span>
+                <span className={`cloud-quota-value mono is-${m.severity}`}>{m.value}</span>
+              </div>
+              <div
+                className="cloud-quota-track"
+                role="progressbar"
+                aria-label={m.label}
+                aria-valuenow={m.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className={`cloud-quota-fill is-${m.severity}`} style={{ width: `${m.percent}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {cloudStatus && needsUpgradeHint(cloudStatus) && (
+        <div className={`cloud-quota-callout is-${cloudSeverity ?? "warn"}`}>
+          <p className="cloud-quota-callout-text">
+            {cloudSeverity === "bad"
+              ? "Дневной лимит Jarvis Cloud исчерпан. Переключитесь на свои ключи или локальную модель, чтобы продолжить сейчас."
+              : "Дневной лимит Jarvis Cloud почти исчерпан. Можно перейти на свои ключи или локальную модель."}
+          </p>
+          {onChooseMode && (
+            <div className="cloud-quota-callout-actions">
+              <button type="button" className="btn btn-primary" onClick={() => onChooseMode("own")}>
+                Свои ключи
+              </button>
+              <button type="button" className="btn" onClick={() => onChooseMode("local")}>
+                На компьютере
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="group">
       <h2>Модель для ответов</h2>
       <div className="group-rows">
-        {cloud ? <Row label="DeepSeek Flash" hint="Работает через Jarvis Cloud. Ключ не нужен."><span>Jarvis Cloud</span></Row> : <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
+        {cloud ? cloudQuotaCard : <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
           <select
             value={provider.preset}
             onChange={(e) => {
