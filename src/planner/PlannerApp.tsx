@@ -7,8 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
-import { isTauri } from "../lib/ipc";
+import { ipc, isTauri } from "../lib/ipc";
 import { CATEGORIES, hexOf, startPlannerFeed, usePlanner, type CalEvent } from "../store/planner";
 import { addDays, addMinutes, isoDate, minutesOfDay, periodTitle, sameDay, startOfDay, viewRange, type ViewKind } from "./dates";
 import { PIcon } from "./icons";
@@ -408,7 +407,7 @@ export default function PlannerApp() {
                   </div>
                 </>
               ) : (
-                <button type="button" className="pl-google-connect" onClick={() => isTauri() && void invoke("settings_open")}>
+                <button type="button" className="pl-google-connect" onClick={() => void ipc.settings.open("calendar")}>
                   <PIcon name="google" size={18} />
                   <span>Подключить Google Календарь</span>
                 </button>

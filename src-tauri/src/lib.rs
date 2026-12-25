@@ -108,7 +108,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "settings" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = ipc_agent::settings_open(app).await;
+                    let _ = ipc_agent::settings_open(app, None).await;
                 });
             }
             "update" => {
@@ -208,7 +208,7 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
     if argv.iter().any(|a| a == "--settings") {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = ipc_agent::settings_open(app).await;
+            let _ = ipc_agent::settings_open(app, None).await;
         });
         return true;
     }

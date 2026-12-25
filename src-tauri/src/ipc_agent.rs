@@ -800,15 +800,52 @@ pub async fn open_url(url: String) -> AppResult<()> {
 
 // ---------- windows ----------
 
+const SETTINGS_SECTIONS: &[&str] = &[
+    "general",
+    "model",
+    "voice",
+    "persona",
+    "behaviour",
+    "mentor",
+    "calendar",
+    "telegram",
+    "privacy",
+    "memory",
+    "skills",
+    "mcp",
+];
+
+fn normalize_settings_section(section: Option<&str>) -> Option<&'static str> {
+    let candidate = section?.trim();
+    if candidate.is_empty() {
+        return None;
+    }
+    SETTINGS_SECTIONS
+        .iter()
+        .copied()
+        .find(|id| id.eq_ignore_ascii_case(candidate))
+}
+
+fn settings_window_url(section: Option<&str>) -> String {
+    match normalize_settings_section(section) {
+        Some(id) => format!("index.html?section={id}"),
+        None => "index.html".to_string(),
+    }
+}
+
 #[tauri::command]
-pub async fn settings_open(app: AppHandle) -> AppResult<()> {
+pub async fn settings_open(app: AppHandle, section: Option<String>) -> AppResult<()> {
+    let target = normalize_settings_section(section.as_deref());
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         w.show()?;
         w.set_focus()?;
+        if let Some(id) = target {
+            let _ = app.emit_to("settings", "settings:navigate", id);
+        }
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(settings_window_url(target).into()))
         .title("JARVIS — настройки")
         .inner_size(960.0, 700.0)
         .min_inner_size(780.0, 560.0)
@@ -1218,5 +1255,18 @@ mod tests {
         let saved = store.settings();
         assert!(saved.onboarding.done);
         assert_eq!(saved.onboarding.version, ONBOARDING_VERSION);
+    }
+
+    #[test]
+    fn settings_section_validation_accepts_known_ids_and_rejects_unknown_ones() {
+        for &id in SETTINGS_SECTIONS {
+            assert_eq!(normalize_settings_section(Some(id)), Some(id));
+            assert_eq!(normalize_settings_section(Some(&format!("  {}  ", id.to_uppercase()))), Some(id));
+            assert_eq!(settings_window_url(Some(id)), format!("index.html?section={id}"));
+        }
+        for invalid in [None, Some(""), Some("   "), Some("unknown"), Some("../voice"), Some("voice&x=1")] {
+            assert_eq!(normalize_settings_section(invalid), None);
+            assert_eq!(settings_window_url(invalid), "index.html");
+        }
     }
 }

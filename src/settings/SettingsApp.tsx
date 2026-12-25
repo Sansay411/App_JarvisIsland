@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorMessage } from "../lib/ipc";
 import { LOCAL_TTS_ID, offlineVoiceAfterPackDownload, offlineVoiceDownloadCompleted } from "./offlineVoice";
 import { apiOrigin, chooseMode, LOCAL_AUTO_VOICE, MODE_HINTS, MODES, presetsForMode, selectOfflineOllamaProvider, type AssistantMode } from "./settingsMode";
+import { filterSections, parseSectionParam, resolveInitialSection, type Section } from "./settingsNavigation";
 import { settingsPlatformCopy } from "../lib/platform";
 import {
   CURATED_EDGE_VOICES,
@@ -197,7 +198,7 @@ interface TaskRecord {
   startedAt: string;
 }
 
-export type Section = "general" | "model" | "voice" | "persona" | "behaviour" | "mentor" | "calendar" | "telegram" | "privacy" | "memory" | "skills" | "mcp";
+export type { Section };
 type Tone = "ok" | "error" | "info";
 
 const OFFLINE_MODEL_NEEDS_PACK = "Модель выбрана. Сохраните настройки и скачайте пакет в разделе «Голос».";
@@ -1109,7 +1110,11 @@ export default function SettingsApp({
 } = {}) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
-  const [section, setSection] = useState<Section>(initialSection);
+  const [section, setSection] = useState<Section>(() =>
+    resolveInitialSection(typeof window !== "undefined" ? window.location.search : "", initialSection),
+  );
+  const [navQuery, setNavQuery] = useState("");
+  const filteredSections = useMemo(() => filterSections(SECTIONS, navQuery), [navQuery]);
   const [status, setStatus] = useState<{ tone: Tone; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [happy, setHappy] = useState(false);
@@ -1132,8 +1137,12 @@ export default function SettingsApp({
   const [confirmClipsClear, setConfirmClipsClear] = useState(false);
   const [confirmHistoryClear, setConfirmHistoryClear] = useState(false);
 
+  const prevInitialSection = useRef(initialSection);
   useEffect(() => {
-    setSection(initialSection);
+    if (prevInitialSection.current !== initialSection) {
+      prevInitialSection.current = initialSection;
+      setSection(initialSection);
+    }
   }, [initialSection]);
 
   useEffect(() => {
@@ -1261,10 +1270,17 @@ export default function SettingsApp({
     const offGeminiUsage = listen<GeminiUsage>("voice:gemini-usage", ({ payload }) => {
       setView((current) => current && { ...current, geminiUsage: payload });
     });
+    const offNavigate = listen<string>("settings:navigate", ({ payload }) => {
+      const target = parseSectionParam(payload);
+      if (!target) return;
+      setNavQuery("");
+      setSection(target);
+    });
     return () => {
       void offSettings.then((f) => f());
       void offLearn.then((f) => f());
       void offGeminiUsage.then((f) => f());
+      void offNavigate.then((f) => f());
     };
   }, []);
 
@@ -1466,25 +1482,56 @@ export default function SettingsApp({
             </>
           }
         />
-        <nav className="nav" aria-label="Разделы">
-          {SECTIONS.map((s) => (
+        <div className="nav-search">
+          <Icon name="search" size={14} className="nav-search-icon" />
+          <input
+            type="search"
+            className="nav-search-input"
+            value={navQuery}
+            onChange={(e) => setNavQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && navQuery) {
+                e.preventDefault();
+                setNavQuery("");
+              }
+            }}
+            placeholder="Поиск разделов…"
+            aria-label="Поиск разделов"
+          />
+          {navQuery && (
             <button
-              key={s.id}
-              className={`nav-item${section === s.id ? " is-active" : ""}`}
-              aria-current={section === s.id ? "page" : undefined}
-              onClick={() => setSection(s.id)}
+              type="button"
+              className="nav-search-clear"
+              aria-label="Очистить поиск"
+              onClick={() => setNavQuery("")}
             >
-              {section === s.id && (
-                <motion.span
-                  layoutId="nav-mark"
-                  className="nav-mark"
-                  transition={{ type: "spring", stiffness: 520, damping: 40 }}
-                />
-              )}
-              <Icon name={s.icon} size={16} className="nav-icon" />
-              <span>{s.label}</span>
+              <Icon name="close" size={12} />
             </button>
-          ))}
+          )}
+        </div>
+        <nav className="nav" aria-label="Разделы">
+          {filteredSections.length === 0 ? (
+            <p className="nav-empty">Ничего не найдено</p>
+          ) : (
+            filteredSections.map((s) => (
+              <button
+                key={s.id}
+                className={`nav-item${section === s.id ? " is-active" : ""}`}
+                aria-current={section === s.id ? "page" : undefined}
+                onClick={() => setSection(s.id)}
+              >
+                {section === s.id && (
+                  <motion.span
+                    layoutId="nav-mark"
+                    className="nav-mark"
+                    transition={{ type: "spring", stiffness: 520, damping: 40 }}
+                  />
+                )}
+                <Icon name={s.icon} size={16} className="nav-icon" />
+                <span>{s.label}</span>
+              </button>
+            ))
+          )}
         </nav>
       </aside>
 
