@@ -8,7 +8,8 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./island/island.css";
 import { WorkspaceView } from "./workspace/WorkspaceView";
-import SettingsApp, { type SpeechModel } from "./settings/SettingsApp";
+import SettingsApp, { type SpeechModel, type TaskRecord } from "./settings/SettingsApp";
+import type { DiagnosticsSnapshot } from "./settings/support";
 import type { ModelSectionQaMock } from "./settings/ModelSection";
 import { Eyes } from "./island/Eyes";
 import { BROW_H, bottomRadius, notchPath } from "./island/geometry";
@@ -17,7 +18,66 @@ import { useIsland } from "./store/island";
 import { usePrefs } from "./store/prefs";
 import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
 
-type QaScene = "workspace-active" | "workspace-resilience" | "workspace-empty" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene = "workspace-active" | "workspace-resilience" | "workspace-empty" | "settings-general" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+
+const QA_DIAGNOSTICS: DiagnosticsSnapshot = {
+  uptimeSecs: 5412,
+  trackerHz: 59.9,
+  workingSetMb: 124.6,
+  monitors: [
+    {
+      id: 1,
+      name: "\\\\.\\DISPLAY1",
+      primary: true,
+      bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+      workArea: { x: 0, y: 0, width: 2560, height: 1400 },
+      scale: 1.25,
+    },
+    {
+      id: 2,
+      name: "\\\\.\\DISPLAY2",
+      primary: false,
+      bounds: { x: 2560, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 2560, y: 0, width: 1920, height: 1040 },
+      scale: 1.0,
+    },
+  ],
+};
+
+const QA_TASKS: TaskRecord[] = [
+  {
+    id: "qa-t1",
+    request: "Разложи VS Code и браузер рядом",
+    status: "completed",
+    steps: 2,
+    error: null,
+    startedAt: "2026-12-24T09:15:00Z",
+  },
+  {
+    id: "qa-t2",
+    request: "Синхронизируй расписание с Google Calendar",
+    status: "failed",
+    steps: 3,
+    error: "Google Calendar API вернул 401 Unauthorized: срок действия OAuth-токена истёк. Переподключите календарь в разделе «Календарь».",
+    startedAt: "2026-12-24T09:02:00Z",
+  },
+  {
+    id: "qa-t3",
+    request: "Проверь статус умного дома и выключи свет в кабинете",
+    status: "failed",
+    steps: 4,
+    error: "MCP server home-assistant timed out after 15000ms while calling intent__HassTurnOff (target: light.office_ceiling). Check that the local Home Assistant instance at http://192.168.1.42:8123 is reachable and the long-lived access token is still valid.",
+    startedAt: "2026-12-24T08:41:00Z",
+  },
+  {
+    id: "qa-t4",
+    request: "Поставь таймер на 25 минут",
+    status: "running",
+    steps: 1,
+    error: null,
+    startedAt: "2026-12-24T08:30:00Z",
+  },
+];
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
@@ -370,6 +430,7 @@ function getInitialScene(): QaScene {
   if (
     p === "workspace-empty" ||
     p === "workspace-resilience" ||
+    p === "settings-general" ||
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
@@ -418,6 +479,16 @@ function QaWorkspaceApp() {
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
       {scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty" ? (
         <IslandWorkspaceFrame />
+      ) : scene === "settings-general" ? (
+        <SettingsApp
+          key={scene}
+          initialSection="general"
+          qaDiagnostics={QA_DIAGNOSTICS}
+          qaPaths={{
+            logPath: "C:\\Users\\User\\AppData\\Local\\dev.jarvis.desktop\\logs\\jarvis.log",
+            dataPath: "C:\\Users\\User\\AppData\\Local\\dev.jarvis.desktop",
+          }}
+        />
       ) : scene === "settings-voice" ? (
         <SettingsApp key={scene} initialSection="voice" qaInitialProvider={{ mode: "cloud" }} qaSpeechModels={QA_SPEECH_MODELS} />
       ) : scene === "settings-mode" ? (
@@ -434,7 +505,7 @@ function QaWorkspaceApp() {
       ) : scene === "settings-persona" ? (
         <SettingsApp initialSection="persona" />
       ) : scene === "settings-memory" ? (
-        <SettingsApp initialSection="memory" />
+        <SettingsApp initialSection="memory" qaTasks={QA_TASKS} />
       ) : (
         <SettingsApp key={scene} initialSection="behaviour" />
       )}
@@ -472,6 +543,7 @@ function QaWorkspaceApp() {
             ["settings-persona", "7 · Настройки: Облик и Характер"],
             ["settings-memory", "8 · Настройки: Память и уроки"],
             ["settings-mode", "9 · Режим работы"],
+            ["settings-general", "10 · Основное и О программе"],
           ] as [QaScene, string][]
         ).map(([id, label]) => {
           const on = scene === id;

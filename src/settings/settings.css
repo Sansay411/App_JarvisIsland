@@ -800,12 +800,14 @@
   color: var(--text-3);
 }
 .tasks li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.task-main {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
 }
 .task-text {
   overflow: hidden;
@@ -817,6 +819,34 @@
   font-size: var(--fs-12);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+.task-error {
+  margin: 8px 0 2px 22px;
+  padding: 9px 12px;
+  border-left: 2px solid var(--danger);
+  border-radius: 0 10px 10px 0;
+  background: rgba(255, 107, 90, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-error-text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #ffb2a8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.task-error-text.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.task-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .dot {
   width: 7px;
@@ -838,6 +868,88 @@
   display: flex;
   justify-content: flex-end;
   margin-top: 14px;
+}
+
+.settings .btn-sm {
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.path-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.path-row .value.path {
+  width: 100%;
+  text-align: right;
+}
+.path-actions,
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.diag-panel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.diag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.diag-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.diag-label {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.diag-value {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.diag-monitors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.diag-monitors ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.diag-monitors li {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.diag-empty {
+  font-size: var(--fs-13);
+  color: var(--text-3);
 }
 
 .value {

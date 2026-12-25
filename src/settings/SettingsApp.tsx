@@ -45,6 +45,16 @@ import { usePrefs } from "../store/prefs";
 import { LiveAudioBars, routineIconName, WsIcon } from "../workspace/WorkspaceIcons";
 import { Icon, type IconName } from "../ui/Icon";
 import { startUpdatesFeed, useUpdates } from "../store/updates";
+import {
+  buildIssueUrl,
+  formatDiagnosticsSummary,
+  formatMonitor,
+  formatUptime,
+  GITHUB_DOCS_URL,
+  isLongTaskError,
+  type DiagnosticsSnapshot,
+  type ExportLogsResult,
+} from "./support";
 
 const platformCopy = settingsPlatformCopy();
 
@@ -138,6 +148,8 @@ interface SettingsView {
   geminiUsage?: GeminiUsage | null;
   logPath: string | null;
   dataPath: string | null;
+  appVersion?: string;
+  osInfo?: string;
 }
 
 interface GeminiUsage {
@@ -192,7 +204,7 @@ interface TtsVoice {
   language: string;
 }
 
-interface TaskRecord {
+export interface TaskRecord {
   id: string;
   request: string;
   status: string;
@@ -360,6 +372,8 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
   hasGeminiKey: false,
   logPath: null,
   dataPath: null,
+  appVersion: "0.13.0",
+  osInfo: "windows (x86_64)",
 };
 
 function normalizeSettingsView(v: SettingsView): SettingsView {
@@ -1105,11 +1119,17 @@ export default function SettingsApp({
   qaInitialProvider,
   qaModelMock,
   qaSpeechModels,
+  qaTasks,
+  qaDiagnostics,
+  qaPaths,
 }: {
   initialSection?: Section;
   qaInitialProvider?: Partial<Settings["provider"]>;
   qaModelMock?: ModelSectionQaMock | null;
   qaSpeechModels?: SpeechModel[];
+  qaTasks?: TaskRecord[];
+  qaDiagnostics?: DiagnosticsSnapshot | null;
+  qaPaths?: { logPath: string; dataPath: string };
 } = {}) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
@@ -1124,8 +1144,14 @@ export default function SettingsApp({
   const [happy, setHappy] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [memoriesError, setMemoriesError] = useState<string | null>(null);
-  const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [tasks, setTasks] = useState<TaskRecord[]>(() => qaTasks ?? []);
   const [tasksError, setTasksError] = useState<string | null>(null);
+  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
+  const [exportingLogs, setExportingLogs] = useState(false);
+  const [diagOpen, setDiagOpen] = useState(() => Boolean(qaDiagnostics));
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsSnapshot | null>(() => qaDiagnostics ?? null);
+  const [diagError, setDiagError] = useState<string | null>(null);
   const [shortcutProblems, setShortcutProblems] = useState<string[]>([]);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const memoriesReq = useRef(0);
@@ -1174,9 +1200,107 @@ export default function SettingsApp({
     if (tone !== "info") statusTimer.current = window.setTimeout(() => setStatus(null), 5000);
   }, []);
 
+  const copyText = useCallback(
+    async (text: string, okMessage: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        notify("ok", okMessage);
+      } catch (e) {
+        notify("error", `Не удалось скопировать: ${errorMessage(e)}`);
+      }
+    },
+    [notify],
+  );
+
+  const openSupportUrl = useCallback(
+    async (url: string) => {
+      if (!hasTauri()) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        notify("info", "Ссылка открыта в браузере");
+        return;
+      }
+      try {
+        await invoke("open_url", { url });
+      } catch (e) {
+        notify("error", errorMessage(e));
+      }
+    },
+    [notify],
+  );
+
+  const revealSupportPath = useCallback(
+    async (target: "logs" | "data") => {
+      if (!hasTauri()) {
+        notify("info", target === "logs" ? "Открытие папки журнала доступно в приложении" : "Открытие папки данных доступно в приложении");
+        return;
+      }
+      try {
+        await invoke("support_reveal_path", { target });
+      } catch (e) {
+        notify("error", errorMessage(e));
+      }
+    },
+    [notify],
+  );
+
+  const exportRedactedLogs = useCallback(async () => {
+    if (exportingLogs) return;
+    if (!hasTauri()) {
+      notify("ok", "Архив диагностики сохранён (демо-режим)");
+      return;
+    }
+    setExportingLogs(true);
+    try {
+      const res = await invoke<ExportLogsResult>("support_export_logs");
+      notify("ok", `Логи сохранены: ${res.path}`);
+    } catch (e) {
+      notify("error", `Не удалось экспортировать логи: ${errorMessage(e)}`);
+    } finally {
+      setExportingLogs(false);
+    }
+  }, [exportingLogs, notify]);
+
+  const loadDiagnostics = useCallback(async () => {
+    setDiagOpen(true);
+    setDiagError(null);
+    if (!hasTauri()) {
+      setDiagnostics((prev) => prev ?? qaDiagnostics ?? {
+        uptimeSecs: 4215,
+        trackerHz: 60.0,
+        workingSetMb: 118.4,
+        monitors: [
+          {
+            id: 1,
+            name: "\\\\.\\DISPLAY1",
+            primary: true,
+            bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+            workArea: { x: 0, y: 0, width: 2560, height: 1400 },
+            scale: 1.25,
+          },
+        ],
+      });
+      return;
+    }
+    setDiagLoading(true);
+    try {
+      const snap = await invoke<DiagnosticsSnapshot>("diagnostics_get");
+      setDiagnostics(snap);
+    } catch (e) {
+      const msg = errorMessage(e);
+      setDiagError(msg);
+      notify("error", `Не удалось загрузить диагностику: ${msg}`);
+    } finally {
+      setDiagLoading(false);
+    }
+  }, [notify, qaDiagnostics]);
+
   const load = async () => {
     if (!hasTauri()) {
       const norm = normalizeSettingsView(FALLBACK_SETTINGS_VIEW);
+      if (qaPaths) {
+        norm.logPath = qaPaths.logPath;
+        norm.dataPath = qaPaths.dataPath;
+      }
       if (qaInitialProvider) {
         if (qaInitialProvider.mode) {
           norm.settings = chooseMode(norm.settings, qaInitialProvider.mode, norm.presets);
@@ -2599,11 +2723,170 @@ export default function SettingsApp({
               )}
               <Group title="О программе">
                 <Row label="Журнал" wide>
-                  <span className="value mono path">{view.logPath}</span>
+                  <div className="path-row">
+                    <span className="value mono path">{view.logPath ?? "—"}</span>
+                    <div className="path-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={!view.logPath}
+                        onClick={() => void revealSupportPath("logs")}
+                      >
+                        Открыть папку
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={!view.logPath}
+                        onClick={() => view.logPath && void copyText(view.logPath, "Путь к журналу скопирован")}
+                      >
+                        Копировать
+                      </button>
+                    </div>
+                  </div>
                 </Row>
                 <Row label="Данные" wide>
-                  <span className="value mono path">{view.dataPath}</span>
+                  <div className="path-row">
+                    <span className="value mono path">{view.dataPath ?? "—"}</span>
+                    <div className="path-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={!view.dataPath}
+                        onClick={() => void revealSupportPath("data")}
+                      >
+                        Открыть папку
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={!view.dataPath}
+                        onClick={() => view.dataPath && void copyText(view.dataPath, "Путь к данным скопирован")}
+                      >
+                        Копировать
+                      </button>
+                    </div>
+                  </div>
                 </Row>
+                <Row
+                  label="Поддержка"
+                  hint="Экспорт собирает очищенный ZIP без ключей, токенов, базы и истории переписки."
+                  wide
+                >
+                  <div className="about-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={exportingLogs}
+                      onClick={() => void exportRedactedLogs()}
+                    >
+                      {exportingLogs ? "Собираю архив…" : "Экспорт логов"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        void openSupportUrl(
+                          buildIssueUrl({
+                            appVersion: updates.status?.current ?? view.appVersion,
+                            osInfo: view.osInfo,
+                            diagnostics,
+                          }),
+                        )
+                      }
+                    >
+                      Сообщить об ошибке
+                    </button>
+                    <button type="button" className="btn" onClick={() => void openSupportUrl(GITHUB_DOCS_URL)}>
+                      Документация
+                    </button>
+                  </div>
+                </Row>
+                <Row
+                  label="Диагностика"
+                  hint="Снимает замер трекера (~0,5 с), память процесса и параметры мониторов по запросу."
+                  wide
+                >
+                  <div className="about-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={diagLoading}
+                      onClick={() => {
+                        if (diagOpen) {
+                          setDiagOpen(false);
+                        } else {
+                          void loadDiagnostics();
+                        }
+                      }}
+                    >
+                      {diagLoading ? "Замеряю…" : diagOpen ? "Скрыть диагностику" : "Загрузить диагностику"}
+                    </button>
+                    {diagOpen && (
+                      <>
+                        <button type="button" className="btn" disabled={diagLoading} onClick={() => void loadDiagnostics()}>
+                          Обновить
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={!diagnostics}
+                          onClick={() =>
+                            diagnostics &&
+                            void copyText(
+                              formatDiagnosticsSummary(diagnostics, {
+                                appVersion: updates.status?.current ?? view.appVersion,
+                                osInfo: view.osInfo,
+                              }),
+                              "Диагностика скопирована",
+                            )
+                          }
+                        >
+                          Копировать диагностику
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </Row>
+                {diagOpen && (
+                  <div className="diag-panel">
+                    {diagError && <div className="error-text">{diagError}</div>}
+                    {diagLoading && !diagnostics ? (
+                      <div className="diag-empty">Собираю телеметрию…</div>
+                    ) : diagnostics ? (
+                      <>
+                        <div className="diag-grid">
+                          <div className="diag-card">
+                            <span className="diag-label">Время работы</span>
+                            <span className="diag-value mono">{formatUptime(diagnostics.uptimeSecs)}</span>
+                          </div>
+                          <div className="diag-card">
+                            <span className="diag-label">Трекер острова</span>
+                            <span className="diag-value mono">{diagnostics.trackerHz.toFixed(1)} Гц</span>
+                          </div>
+                          <div className="diag-card">
+                            <span className="diag-label">Память процесса</span>
+                            <span className="diag-value mono">{diagnostics.workingSetMb.toFixed(1)} МБ</span>
+                          </div>
+                        </div>
+                        <div className="diag-monitors">
+                          <div className="diag-label">Мониторы ({diagnostics.monitors.length})</div>
+                          {diagnostics.monitors.length === 0 ? (
+                            <div className="diag-empty">Мониторы не определены.</div>
+                          ) : (
+                            <ul>
+                              {diagnostics.monitors.map((m) => (
+                                <li key={`${m.id}-${m.name}`} className="mono">
+                                  {formatMonitor(m)}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                )}
               </Group>
             </>
           )}
@@ -2773,20 +3056,55 @@ export default function SettingsApp({
                   <p className="empty">Задач ещё не было.</p>
                 ) : (
                   <ul className="tasks">
-                    {tasks.map((t) => (
-                      <li key={t.id}>
-                        <span className={`dot dot-${t.status}`} title={t.status} />
-                        <span className="task-text">{t.request}</span>
-                        <span className="task-time">
-                          {new Date(t.startedAt).toLocaleString("ru-RU", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </li>
-                    ))}
+                    {tasks.map((t) => {
+                      const errText = t.error?.trim() ?? "";
+                      const showError = errText.length > 0;
+                      const longError = showError && isLongTaskError(errText);
+                      const isExpanded = Boolean(expandedTasks[t.id]);
+                      return (
+                        <li key={t.id} className={showError ? "has-error" : undefined}>
+                          <div className="task-main">
+                            <span className={`dot dot-${t.status}`} title={t.status} />
+                            <span className="task-text">{t.request}</span>
+                            <span className="task-time">
+                              {new Date(t.startedAt).toLocaleString("ru-RU", {
+                                day: "2-digit",
+                                month: "2-digit",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                          {showError && (
+                            <div className="task-error">
+                              <div className={`task-error-text mono${longError && !isExpanded ? " is-clamped" : ""}`}>
+                                {errText}
+                              </div>
+                              <div className="task-error-actions">
+                                {longError && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    onClick={() =>
+                                      setExpandedTasks((prev) => ({ ...prev, [t.id]: !prev[t.id] }))
+                                    }
+                                  >
+                                    {isExpanded ? "Свернуть" : "Показать полностью"}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => void copyText(errText, "Текст ошибки скопирован")}
+                                >
+                                  Копировать ошибку
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
                 <div className="actions">

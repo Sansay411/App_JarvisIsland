@@ -48,6 +48,7 @@ pub mod skills;
 pub mod repeat;
 pub mod screen_text;
 pub mod stopwatch;
+pub mod support;
 pub mod telegram;
 mod shortcuts;
 mod state;
@@ -422,6 +423,8 @@ pub fn run() {
             ipc::media_seek,
             ipc::app_launch,
             ipc::diagnostics_get,
+            ipc::support_reveal_path,
+            ipc::support_export_logs,
             ipc::shortcut_problems,
             ipc::jobs_list,
             ipc::voice_toggle,

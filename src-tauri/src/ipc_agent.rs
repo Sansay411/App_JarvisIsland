@@ -96,6 +96,8 @@ pub struct SettingsView {
     pub gemini_usage: Option<crate::voice::gemini_live::Usage>,
     pub log_path: Option<String>,
     pub data_path: Option<String>,
+    pub app_version: String,
+    pub os_info: String,
 }
 
 #[tauri::command]
@@ -117,7 +119,7 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
     let active_origin = ai::origin_of(&settings.provider.effective_base_url());
     let llm_key_matches_origin = has_llm_key && (key_origin.is_empty() || key_origin == active_origin);
     let azure_region = secrets::get(secrets::AZURE_SPEECH_REGION).ok().flatten().unwrap_or_default();
-    let log_file = dirs::data_local_dir().map(|d| d.join("dev.jarvis.desktop").join("logs").join("jarvis.log").display().to_string());
+    let log_file = crate::logging::log_file_path().map(|p| p.display().to_string());
     SettingsView {
         settings,
         presets: PRESETS,
@@ -132,6 +134,8 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
         gemini_usage: app.state::<Arc<crate::voice::VoiceManager>>().gemini_usage.lock().clone(),
         log_path: log_file,
         data_path: app.path().app_local_data_dir().ok().map(|p| p.display().to_string()),
+        app_version: app.package_info().version.to_string(),
+        os_info: crate::support::os_info_string(),
     }
 }
 

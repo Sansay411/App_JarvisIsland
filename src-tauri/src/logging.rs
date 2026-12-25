@@ -5,12 +5,19 @@ use std::path::PathBuf;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::{fmt, EnvFilter};
 
-const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+pub const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+
+pub fn log_dir() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|dir| dir.join("dev.jarvis.desktop").join("logs"))
+}
+
+pub fn log_file_path() -> Option<PathBuf> {
+    log_dir().map(|dir| dir.join("jarvis.log"))
+}
 
 pub fn init(mic_probe: bool) -> WorkerGuard {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,jarvis_lib=debug"));
-    let file = dirs::data_local_dir().and_then(|dir| {
-        let dir = dir.join("dev.jarvis.desktop").join("logs");
+    let file = log_dir().and_then(|dir| {
         std::fs::create_dir_all(&dir).ok()?;
         let name = if mic_probe { "mic-probe.log" } else { "jarvis.log" };
         RotatingFile::open(dir.join(name), MAX_LOG_BYTES).ok()
