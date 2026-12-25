@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::ai::types::ChatMessage;
+use crate::ai::types::{ChatMessage, Role};
 use crate::error::{AppError, AppResult};
 use settings::Settings;
 
@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS messages (
     payload         TEXT NOT NULL,
     tool_title      TEXT,
     tool_ok         INTEGER,
-    created_at      TEXT NOT NULL
+    created_at      TEXT NOT NULL,
+    is_user_text    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id);
 CREATE TABLE IF NOT EXISTS tasks (
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     decision  TEXT NOT NULL,
     outcome   TEXT
 );
+CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log(at);
 CREATE TABLE IF NOT EXISTS memories (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     text       TEXT NOT NULL,
@@ -172,6 +174,40 @@ fn migrate_reminders(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+fn is_user_text_message(tool_title: Option<&str>, msg: &ChatMessage, payload: &str) -> bool {
+    tool_title.is_none()
+        && msg.role == Role::User
+        && payload.contains("\"role\":\"user\"")
+        && !payload.contains("[tool-image]")
+}
+
+fn migrate_messages(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(messages)")?;
+    let cols: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .collect();
+    drop(stmt);
+    if !cols.iter().any(|c| c == "is_user_text") {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute("ALTER TABLE messages ADD COLUMN is_user_text INTEGER NOT NULL DEFAULT 0", [])?;
+        tx.execute(
+            "UPDATE messages \
+             SET is_user_text = 1 \
+             WHERE tool_title IS NULL \
+               AND instr(payload, '\"role\":\"user\"') > 0 \
+               AND instr(payload, '[tool-image]') = 0",
+            [],
+        )?;
+        tx.commit()?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS messages_user_text_created_at ON messages(created_at) WHERE is_user_text = 1",
+        [],
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &Path) -> AppResult<Self> {
         if let Some(dir) = path.parent() {
@@ -180,6 +216,7 @@ impl Store {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
         migrate_reminders(&conn)?;
+        migrate_messages(&conn)?;
         conn.execute_batch(clips::SCHEMA)?;
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
@@ -192,6 +229,7 @@ impl Store {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
         migrate_reminders(&conn)?;
+        migrate_messages(&conn)?;
         conn.execute_batch(clips::SCHEMA)?;
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
@@ -281,11 +319,12 @@ impl Store {
         tool_ok: Option<bool>,
     ) -> AppResult<()> {
         let payload = serde_json::to_string(msg)?;
+        let is_user_text = i32::from(is_user_text_message(tool_title, msg, &payload));
         let t = now();
         let conn = self.conn.lock();
         conn.execute(
-            "INSERT INTO messages(conversation_id, payload, tool_title, tool_ok, created_at) VALUES(?1, ?2, ?3, ?4, ?5)",
-            params![conversation_id, payload, tool_title, tool_ok, t],
+            "INSERT INTO messages(conversation_id, payload, tool_title, tool_ok, created_at, is_user_text) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![conversation_id, payload, tool_title, tool_ok, t, is_user_text],
         )?;
         conn.execute("UPDATE conversations SET updated_at = ?2 WHERE id = ?1", params![conversation_id, t])?;
         Ok(())
@@ -517,7 +556,6 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::types::Role;
 
     #[test]
     fn legacy_provider_is_replaced_without_rebinding_its_key_or_losing_preferences() {
@@ -747,5 +785,127 @@ mod tests {
         let settings = store.settings();
         assert_eq!(settings.voice.engine, "local");
         assert!(settings.voice.wake_word);
+    }
+
+    #[test]
+    fn messages_migration_backfills_is_user_text_and_is_idempotent() {
+        use crate::ai::types::Part;
+
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                payload TEXT NOT NULL,
+                tool_title TEXT,
+                tool_ok INTEGER,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO conversations(id, created_at, updated_at)
+            VALUES('c1', '2026-11-20T09:00:00Z', '2026-11-20T09:00:00Z');",
+        )
+        .unwrap();
+
+        let user_msg = serde_json::to_string(&ChatMessage::text(Role::User, "привет")).unwrap();
+        let assistant_msg = serde_json::to_string(&ChatMessage::text(Role::Assistant, "ответ")).unwrap();
+        let tool_msg = serde_json::to_string(&ChatMessage::tool_result("t1", "{}")).unwrap();
+        let tool_image_msg = serde_json::to_string(&ChatMessage {
+            role: Role::User,
+            parts: vec![
+                Part::Text { text: "[tool-image] Изображения, полученные инструментами на этом шаге:".into() },
+                Part::Image { data_url: "data:image/png;base64,AAAA".into() },
+            ],
+            tool_calls: vec![],
+            tool_call_id: None,
+        })
+        .unwrap();
+        let user_with_tool_title = serde_json::to_string(&ChatMessage::text(Role::User, "с заголовком")).unwrap();
+
+        let samples: Vec<(&str, Option<&str>, Option<bool>, i32)> = vec![
+            (&user_msg, None, None, 1),
+            (&assistant_msg, None, None, 0),
+            (&tool_msg, Some("Громкость"), Some(true), 0),
+            (&tool_image_msg, None, None, 0),
+            (&user_with_tool_title, Some("Ручной инструмент"), Some(true), 0),
+        ];
+
+        for (i, (payload, tool_title, tool_ok, _)) in samples.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO messages(conversation_id, payload, tool_title, tool_ok, created_at) VALUES('c1', ?1, ?2, ?3, ?4)",
+                params![payload, tool_title, tool_ok, format!("2026-11-20T09:00:0{i}Z")],
+            )
+            .unwrap();
+        }
+
+        migrate_messages(&conn).unwrap();
+        // Idempotent second call.
+        migrate_messages(&conn).unwrap();
+
+        let mut stmt = conn
+            .prepare("SELECT payload, tool_title, is_user_text FROM messages ORDER BY id")
+            .unwrap();
+        let rows: Vec<(String, Option<String>, i32)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        drop(stmt);
+
+        assert_eq!(rows.len(), samples.len());
+        for ((payload, tool_title, actual_flag), (_, _, _, expected_flag)) in rows.iter().zip(samples.iter()) {
+            let legacy_pred = i32::from(
+                tool_title.is_none()
+                    && payload.contains("\"role\":\"user\"")
+                    && !payload.contains("[tool-image]"),
+            );
+            assert_eq!(*actual_flag, *expected_flag);
+            assert_eq!(*actual_flag, legacy_pred);
+        }
+
+        // Verify partial index was created.
+        let index_exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'messages_user_text_created_at'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(index_exists, 1);
+
+        // Verify Store::append_message populates is_user_text accurately on new inserts.
+        let store = Store { conn: Mutex::new(conn) };
+        store.append_message("c1", &ChatMessage::text(Role::User, "новое сообщение"), None, None).unwrap();
+        store.append_message("c1", &ChatMessage::text(Role::Assistant, "ок"), None, None).unwrap();
+        store
+            .append_message(
+                "c1",
+                &ChatMessage {
+                    role: Role::User,
+                    parts: vec![
+                        Part::Text { text: "[tool-image] скриншот".into() },
+                        Part::Image { data_url: "data:image/jpeg;base64,BBBB".into() },
+                    ],
+                    tool_calls: vec![],
+                    tool_call_id: None,
+                },
+                None,
+                None,
+            )
+            .unwrap();
+
+        let flags: Vec<i32> = store
+            .with_conn(|c| {
+                let mut st = c.prepare("SELECT is_user_text FROM messages ORDER BY id")?;
+                let list = st.query_map([], |r| r.get::<_, i32>(0))?.filter_map(Result::ok).collect();
+                Ok(list)
+            })
+            .unwrap();
+        assert_eq!(flags, vec![1, 0, 0, 0, 0, 1, 0, 0]);
     }
 }
