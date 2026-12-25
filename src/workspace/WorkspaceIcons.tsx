@@ -96,6 +96,25 @@ const glyphs = {
       <path d="M15.4 3.4v3.4H12" />
     </>
   ),
+  history: (
+    <>
+      <path d="M3.6 10a6.4 6.4 0 1 0 1.9-4.5L3.6 7.4" />
+      <path d="M3.6 3.8v3.6h3.6" />
+      <path d="M10 6.8V10l2.4 1.6" />
+    </>
+  ),
+  export: (
+    <>
+      <path d="M10 12.6V3.8M6.6 7.2 10 3.8l3.4 3.4" />
+      <path d="M4.2 12.2v2.4a1.8 1.8 0 0 0 1.8 1.8h8a1.8 1.8 0 0 0 1.8-1.8v-2.4" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="9" cy="9" r="5" />
+      <path d="m13 13 3.5 3.5" />
+    </>
+  ),
 } as const;
 
 export type WsIconName = keyof typeof glyphs;

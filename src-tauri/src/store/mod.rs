@@ -121,6 +121,27 @@ pub struct StoredMessage {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ConversationSummary {
+    pub id: String,
+    pub title: String,
+    pub preview: String,
+    pub message_count: u32,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSearchHit {
+    pub conversation_id: String,
+    pub title: String,
+    pub snippet: String,
+    pub updated_at: String,
+    pub match_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Memory {
     pub id: i64,
     pub text: String,
@@ -158,6 +179,179 @@ pub struct TaskRecord {
 
 fn now() -> String {
     Utc::now().to_rfc3339()
+}
+
+const FTS_BACKFILL_KV_KEY: &str = "messages_fts_backfilled";
+const TITLE_MAX_CHARS: usize = 64;
+const RENAME_MAX_CHARS: usize = 120;
+const PREVIEW_MAX_CHARS: usize = 96;
+
+fn strip_user_markers(text: &str) -> String {
+    let mut s = text;
+    if let Some(idx) = s.find("\n\n[Прикреплена выделенная область экрана ") {
+        s = &s[..idx];
+    } else if s.starts_with("[Прикреплена выделенная область экрана ") {
+        return "Выделенная область экрана".to_string();
+    }
+    if let Some(idx) = s.find("\n\n[Прикреплённые файлы — ") {
+        s = &s[..idx];
+    }
+    s.trim().to_string()
+}
+
+fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate_ellipsis(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let head: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{}…", head.trim_end())
+    } else {
+        head
+    }
+}
+
+fn derive_conversation_title(msg: &ChatMessage) -> Option<String> {
+    if msg.role != Role::User {
+        return None;
+    }
+    let raw = msg.joined_text();
+    if raw.starts_with("[tool-image]") {
+        return None;
+    }
+    let clean = collapse_whitespace(&strip_user_markers(&raw));
+    if clean.is_empty() {
+        return None;
+    }
+    Some(truncate_ellipsis(&clean, TITLE_MAX_CHARS))
+}
+
+fn extract_searchable_text(msg: &ChatMessage, tool_title: Option<&str>) -> Option<String> {
+    let raw = msg.joined_text();
+    match msg.role {
+        Role::User => {
+            if raw.starts_with("[tool-image]") {
+                return None;
+            }
+            let clean = strip_user_markers(&raw);
+            (!clean.is_empty()).then_some(clean)
+        }
+        Role::Assistant => {
+            let trimmed = raw.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
+        Role::Tool => {
+            let summary = serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|v| {
+                    v.get("summary")
+                        .or_else(|| v.get("error"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                })
+                .unwrap_or_default();
+            let mut combined = String::new();
+            if let Some(title) = tool_title.map(str::trim).filter(|t| !t.is_empty()) {
+                combined.push_str(title);
+            }
+            if !summary.trim().is_empty() {
+                if !combined.is_empty() {
+                    combined.push_str(": ");
+                }
+                combined.push_str(summary.trim());
+            }
+            (!combined.is_empty()).then_some(combined)
+        }
+        Role::System => None,
+    }
+}
+
+fn role_label(role: Role) -> &'static str {
+    match role {
+        Role::System => "system",
+        Role::User => "user",
+        Role::Assistant => "assistant",
+        Role::Tool => "tool",
+    }
+}
+
+/// Converts arbitrary user input into a safe FTS5 prefix query (`"tok1"* "tok2"*`).
+fn build_fts_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split_whitespace()
+        .map(|w| w.replace('"', "").trim().to_string())
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(|w| format!("\"{w}\"*"))
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(" "))
+    }
+}
+
+fn migrate_messages_fts(conn: &Connection) -> AppResult<()> {
+    conn.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+            conversation_id UNINDEXED,
+            message_id UNINDEXED,
+            role UNINDEXED,
+            content,
+            tokenize='unicode61 remove_diacritics 2'
+        );",
+    )?;
+    Ok(())
+}
+
+fn backfill_messages_fts_conn(conn: &Connection) -> AppResult<usize> {
+    let done: Option<String> = conn
+        .query_row("SELECT value FROM kv WHERE key = ?1", params![FTS_BACKFILL_KV_KEY], |r| r.get(0))
+        .optional()?;
+    if done.as_deref() == Some("1") {
+        return Ok(0);
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT m.id, m.conversation_id, m.payload, m.tool_title
+         FROM messages m
+         WHERE m.id NOT IN (SELECT CAST(message_id AS INTEGER) FROM messages_fts)
+         ORDER BY m.id",
+    )?;
+    let rows: Vec<(i64, String, String, Option<String>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .filter_map(Result::ok)
+        .collect();
+    drop(stmt);
+
+    let mut indexed = 0usize;
+    let tx = conn.unchecked_transaction()?;
+    {
+        let mut ins = tx.prepare(
+            "INSERT INTO messages_fts(conversation_id, message_id, role, content) VALUES(?1, ?2, ?3, ?4)",
+        )?;
+        let mut set_title = tx.prepare("UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''")?;
+        for (msg_id, conv_id, payload, tool_title) in rows {
+            let Ok(msg) = serde_json::from_str::<ChatMessage>(&payload) else {
+                continue;
+            };
+            if let Some(title) = derive_conversation_title(&msg) {
+                let _ = set_title.execute(params![conv_id, title]);
+            }
+            if let Some(content) = extract_searchable_text(&msg, tool_title.as_deref()) {
+                ins.execute(params![conv_id, msg_id.to_string(), role_label(msg.role), content])?;
+                indexed += 1;
+            }
+        }
+    }
+    tx.execute(
+        "INSERT INTO kv(key, value) VALUES(?1, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+        params![FTS_BACKFILL_KV_KEY],
+    )?;
+    tx.commit()?;
+    Ok(indexed)
 }
 
 fn migrate_reminders(conn: &Connection) -> AppResult<()> {
@@ -218,6 +412,7 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         migrate_reminders(&conn)?;
         migrate_messages(&conn)?;
+        migrate_messages_fts(&conn)?;
         conn.execute_batch(clips::SCHEMA)?;
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
@@ -231,6 +426,7 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         migrate_reminders(&conn)?;
         migrate_messages(&conn)?;
+        migrate_messages_fts(&conn)?;
         conn.execute_batch(clips::SCHEMA)?;
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
@@ -340,6 +536,13 @@ impl Store {
         Ok(())
     }
 
+    /// One-time idempotent backfill of pre-existing `messages` into `messages_fts`.
+    /// Intended to be called in a background task on startup so app launch never blocks.
+    pub fn backfill_messages_fts(&self) -> AppResult<usize> {
+        let conn = self.conn.lock();
+        backfill_messages_fts_conn(&conn)
+    }
+
     pub fn append_message(
         &self,
         conversation_id: &str,
@@ -355,6 +558,19 @@ impl Store {
             "INSERT INTO messages(conversation_id, payload, tool_title, tool_ok, created_at, is_user_text) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
             params![conversation_id, payload, tool_title, tool_ok, t, is_user_text],
         )?;
+        let msg_id = conn.last_insert_rowid();
+        if let Some(content) = extract_searchable_text(msg, tool_title) {
+            let _ = conn.execute(
+                "INSERT INTO messages_fts(conversation_id, message_id, role, content) VALUES(?1, ?2, ?3, ?4)",
+                params![conversation_id, msg_id.to_string(), role_label(msg.role), content],
+            );
+        }
+        if let Some(title) = derive_conversation_title(msg) {
+            conn.execute(
+                "UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''",
+                params![conversation_id, title],
+            )?;
+        }
         conn.execute("UPDATE conversations SET updated_at = ?2 WHERE id = ?1", params![conversation_id, t])?;
         Ok(())
     }
@@ -386,8 +602,224 @@ impl Store {
             .flatten()
     }
 
+    pub fn conversation_exists(&self, id: &str) -> AppResult<bool> {
+        let exists: Option<i64> = self
+            .conn
+            .lock()
+            .query_row("SELECT 1 FROM conversations WHERE id = ?1 LIMIT 1", params![id], |r| r.get(0))
+            .optional()?;
+        Ok(exists.is_some())
+    }
+
+    pub fn list_conversations(&self, limit: u32) -> AppResult<Vec<ConversationSummary>> {
+        let limit = limit.clamp(1, 200);
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT c.id, c.title, c.created_at, c.updated_at,
+                    COUNT(m.id) AS msg_count,
+                    (SELECT m2.payload FROM messages m2 WHERE m2.conversation_id = c.id ORDER BY m2.id DESC LIMIT 1) AS last_payload,
+                    (SELECT m2.tool_title FROM messages m2 WHERE m2.conversation_id = c.id ORDER BY m2.id DESC LIMIT 1) AS last_tool_title
+             FROM conversations c
+             LEFT JOIN messages m ON m.conversation_id = c.id
+             GROUP BY c.id
+             HAVING COUNT(m.id) > 0 OR c.title != ''
+             ORDER BY c.updated_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, title, created_at, updated_at, count, last_payload, last_tool_title) = row?;
+            let preview = last_payload
+                .and_then(|raw| serde_json::from_str::<ChatMessage>(&raw).ok())
+                .and_then(|m| extract_searchable_text(&m, last_tool_title.as_deref()))
+                .map(|t| truncate_ellipsis(&collapse_whitespace(&t), PREVIEW_MAX_CHARS))
+                .unwrap_or_default();
+            out.push(ConversationSummary {
+                id,
+                title,
+                preview,
+                message_count: count.max(0) as u32,
+                created_at,
+                updated_at,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn search_conversations(&self, query: &str, limit: u32) -> AppResult<Vec<ConversationSearchHit>> {
+        let trimmed = query.trim();
+        let Some(fts_query) = build_fts_query(trimmed) else {
+            return Ok(Vec::new());
+        };
+        let limit = limit.clamp(1, 100) as usize;
+        let conn = self.conn.lock();
+        // Ensure legacy rows are indexed before searching.
+        let _ = backfill_messages_fts_conn(&conn);
+
+        let mut stmt = conn.prepare(
+            "SELECT f.conversation_id,
+                    c.title,
+                    snippet(messages_fts, 3, char(30), char(31), '…', 14) AS snip,
+                    c.updated_at,
+                    bm25(messages_fts) AS rank
+             FROM messages_fts f
+             JOIN conversations c ON c.id = f.conversation_id
+             WHERE messages_fts MATCH ?1
+             ORDER BY rank ASC, c.updated_at DESC
+             LIMIT ?2",
+        )?;
+        let raw_limit = (limit * 6).min(600) as i64;
+        let rows = stmt.query_map(params![fts_query, raw_limit], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+
+        let mut hits: Vec<ConversationSearchHit> = Vec::new();
+        let mut by_conv: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for row in rows {
+            let (conversation_id, title, snippet, updated_at) = row?;
+            if let Some(&idx) = by_conv.get(&conversation_id) {
+                hits[idx].match_count = hits[idx].match_count.saturating_add(1);
+            } else if hits.len() < limit {
+                let idx = hits.len();
+                by_conv.insert(conversation_id.clone(), idx);
+                hits.push(ConversationSearchHit {
+                    conversation_id,
+                    title,
+                    snippet: collapse_whitespace(&snippet),
+                    updated_at,
+                    match_count: 1,
+                });
+            }
+        }
+        drop(stmt);
+
+        // Also match conversations whose manually renamed title contains the query.
+        if hits.len() < limit {
+            let needle = trimmed.to_lowercase();
+            let mut tstmt = conn.prepare(
+                "SELECT id, title, updated_at FROM conversations WHERE title != '' ORDER BY updated_at DESC LIMIT 200",
+            )?;
+            let trows = tstmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })?;
+            for row in trows {
+                let (id, title, updated_at) = row?;
+                if by_conv.contains_key(&id) {
+                    continue;
+                }
+                if title.to_lowercase().contains(&needle) {
+                    by_conv.insert(id.clone(), hits.len());
+                    hits.push(ConversationSearchHit {
+                        conversation_id: id,
+                        title: title.clone(),
+                        snippet: title,
+                        updated_at,
+                        match_count: 1,
+                    });
+                    if hits.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+
+        Ok(hits)
+    }
+
+    pub fn rename_conversation(&self, id: &str, title: &str) -> AppResult<bool> {
+        let clean = collapse_whitespace(title);
+        if clean.is_empty() {
+            return Err(AppError::invalid("Название разговора не может быть пустым"));
+        }
+        let capped = truncate_ellipsis(&clean, RENAME_MAX_CHARS);
+        let updated = self
+            .conn
+            .lock()
+            .execute("UPDATE conversations SET title = ?2 WHERE id = ?1", params![id, capped])?;
+        Ok(updated > 0)
+    }
+
+    pub fn delete_conversation(&self, id: &str) -> AppResult<bool> {
+        let conn = self.conn.lock();
+        let tx = conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM messages_fts WHERE conversation_id = ?1", params![id])?;
+        tx.execute("DELETE FROM tasks WHERE conversation_id = ?1", params![id])?;
+        let deleted = tx.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
+        tx.commit()?;
+        Ok(deleted > 0)
+    }
+
+    pub fn export_conversation_markdown(&self, id: &str) -> AppResult<String> {
+        let (title, msgs) = {
+            let conn = self.conn.lock();
+            let title: Option<String> = conn
+                .query_row("SELECT title FROM conversations WHERE id = ?1", params![id], |r| r.get(0))
+                .optional()?;
+            let mut stmt = conn.prepare(
+                "SELECT payload, tool_title, tool_ok, created_at FROM messages WHERE conversation_id = ?1 ORDER BY id",
+            )?;
+            let rows = stmt.query_map(params![id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<bool>>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (payload, tool_title, tool_ok, created_at) = row?;
+                if let Ok(message) = serde_json::from_str::<ChatMessage>(&payload) {
+                    out.push(StoredMessage { message, tool_title, tool_ok, created_at });
+                }
+            }
+            (title.unwrap_or_default(), out)
+        };
+
+        let heading = if title.trim().is_empty() { "Разговор с JARVIS" } else { title.trim() };
+        let mut md = format!("# {heading}\n");
+        for m in msgs {
+            let text = m.message.joined_text();
+            match m.message.role {
+                Role::User if !text.starts_with("[tool-image]") => {
+                    let clean = strip_user_markers(&text);
+                    if !clean.is_empty() {
+                        md.push_str("\n**Вы**\n\n");
+                        md.push_str(&clean);
+                        md.push('\n');
+                    }
+                }
+                Role::Assistant if !text.trim().is_empty() => {
+                    md.push_str("\n**JARVIS**\n\n");
+                    md.push_str(text.trim());
+                    md.push('\n');
+                }
+                _ => {}
+            }
+        }
+        Ok(md)
+    }
+
     pub fn clear_history(&self) -> AppResult<()> {
-        self.conn.lock().execute_batch("DELETE FROM messages; DELETE FROM conversations; DELETE FROM tasks;")?;
+        self.conn
+            .lock()
+            .execute_batch("DELETE FROM messages_fts; DELETE FROM messages; DELETE FROM conversations; DELETE FROM tasks;")?;
         Ok(())
     }
 
@@ -967,5 +1399,85 @@ mod tests {
         let refreshed = s.settings();
         assert_eq!(refreshed.mentor.short_minutes, 25);
         assert_eq!(refreshed.appearance.skin, "amber");
+    }
+
+    #[test]
+    fn conversations_auto_title_rename_list_and_delete_cascade() {
+        let s = Store::in_memory().unwrap();
+        s.create_conversation("c1").unwrap();
+        s.append_message("c1", &ChatMessage::text(Role::User, "Настрой Docker Compose для Postgres"), None, None).unwrap();
+        s.append_message("c1", &ChatMessage::text(Role::Assistant, "Вот docker-compose.yml для PostgreSQL."), None, None).unwrap();
+        s.append_message("c1", &ChatMessage::text(Role::User, "Добавь ещё Redis"), None, None).unwrap();
+
+        let list = s.list_conversations(20).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "c1");
+        assert_eq!(list[0].title, "Настрой Docker Compose для Postgres");
+        assert_eq!(list[0].message_count, 3);
+
+        assert!(s.rename_conversation("c1", "Docker + Redis стек").unwrap());
+        assert_eq!(s.list_conversations(20).unwrap()[0].title, "Docker + Redis стек");
+        assert!(s.rename_conversation("c1", "   ").is_err());
+
+        // Delete cascades to messages and clears FTS index.
+        assert!(s.delete_conversation("c1").unwrap());
+        assert!(s.messages("c1").unwrap().is_empty());
+        assert!(s.list_conversations(20).unwrap().is_empty());
+        assert!(s.search_conversations("Docker", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn fts5_search_migration_backfill_and_export_markdown() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute(
+            "INSERT INTO conversations(id, title, created_at, updated_at) VALUES('legacy', '', '2026-11-01T10:00:00Z', '2026-11-01T10:05:00Z')",
+            [],
+        )
+        .unwrap();
+        let u = serde_json::to_string(&ChatMessage::text(Role::User, "Как ускорить сборку Cargo в Rust?")).unwrap();
+        let a = serde_json::to_string(&ChatMessage::text(Role::Assistant, "Используйте sccache и lld linker.")).unwrap();
+        let t = serde_json::to_string(&ChatMessage::tool_result("call1", r#"{"ok":true,"summary":"Проверил Cargo.toml"}"#)).unwrap();
+        conn.execute(
+            "INSERT INTO messages(conversation_id, payload, created_at) VALUES('legacy', ?1, '2026-11-01T10:00:00Z')",
+            params![u],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages(conversation_id, payload, created_at) VALUES('legacy', ?1, '2026-11-01T10:01:00Z')",
+            params![a],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages(conversation_id, payload, tool_title, tool_ok, created_at) VALUES('legacy', ?1, 'Чтение файла', 1, '2026-11-01T10:02:00Z')",
+            params![t],
+        )
+        .unwrap();
+
+        migrate_messages_fts(&conn).unwrap();
+        // Idempotent second call.
+        migrate_messages_fts(&conn).unwrap();
+        let store = Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) };
+        let indexed = store.backfill_messages_fts().unwrap();
+        assert_eq!(indexed, 3);
+        // Second backfill is a no-op.
+        assert_eq!(store.backfill_messages_fts().unwrap(), 0);
+
+        let hits = store.search_conversations("sccache", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].conversation_id, "legacy");
+        assert_eq!(hits[0].title, "Как ускорить сборку Cargo в Rust?");
+        assert!(hits[0].snippet.contains('\x1e'));
+
+        // Special characters never break FTS5 syntax.
+        let _ = store.search_conversations("C++ (test) \"quoted\" -minus", 10).unwrap();
+
+        // Export includes user and assistant messages only.
+        let md = store.export_conversation_markdown("legacy").unwrap();
+        assert!(md.contains("# Как ускорить сборку Cargo в Rust?"));
+        assert!(md.contains("**Вы**"));
+        assert!(md.contains("**JARVIS**"));
+        assert!(md.contains("Используйте sccache и lld linker."));
+        assert!(!md.contains("Проверил Cargo.toml"));
     }
 }

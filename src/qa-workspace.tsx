@@ -232,12 +232,48 @@ const HIGH_RISK_CONFIRM_ITEM: ChatItem = {
   details: "Remove-Item -Recurse -Force .\\target\\debug",
 };
 
+const SAMPLE_CONVERSATIONS = [
+  {
+    id: "conv-qa-1",
+    title: "Включи режим глубокой работы",
+    preview: "Рабочее место подготовлено: VS Code и браузер выровнены 65/35, фокус на 45 минут запущен.",
+    messageCount: 4,
+    createdAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+  },
+  {
+    id: "conv-qa-2",
+    title: "Docker Compose для Postgres и Redis",
+    preview: "Используйте docker compose up -d --build с healthcheck для PostgreSQL 16.",
+    messageCount: 6,
+    createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  },
+  {
+    id: "conv-qa-3",
+    title: "Ускорение сборки Cargo и Rust FTS5",
+    preview: "Включите sccache и lld linker в .cargo/config.toml для быстрого инкрементального билда.",
+    messageCount: 5,
+    createdAt: new Date(Date.now() - 28 * 3_600_000).toISOString(),
+    updatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+  },
+  {
+    id: "conv-qa-4",
+    title: "План на неделю и фокус-блоки",
+    preview: "Добавил утренний слот 09:30–11:30 и перенёс созвон на четверг.",
+    messageCount: 3,
+    createdAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
+    updatedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  },
+];
+
 function seedActiveWorkspace(withConfirm = false) {
   usePrefs.setState({
     fullControl: true,
     autoSpeakReplies: true,
   });
   useIsland.setState({ pendingAttachments: [] });
+  const drawerParam = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drawer") === "1";
   useAgent.setState({
     status: { configured: true, provider: "DashScope", model: "qwen3.8-max", problem: null },
     activeTurn: null,
@@ -248,6 +284,9 @@ function seedActiveWorkspace(withConfirm = false) {
     awaitingCount: withConfirm ? 1 : 0,
     awaitingToolTitle: withConfirm && CONFIRM_ITEM.kind === "tool" ? CONFIRM_ITEM.title : null,
     items: withConfirm ? [...SAMPLE_ITEMS, CONFIRM_ITEM] : SAMPLE_ITEMS,
+    activeConversationId: "conv-qa-1",
+    conversations: SAMPLE_CONVERSATIONS,
+    historyOpen: drawerParam,
   });
 }
 
