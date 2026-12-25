@@ -258,6 +258,15 @@ type CardRow = (String, String, String, String, i64);
 const CARD_SEED_VERSION: &str = "1";
 const CARD_SEED_KEY: &str = "mentor.card_seed_version";
 
+#[cfg(test)]
+#[derive(Default)]
+struct CallCounts {
+    daily: std::sync::atomic::AtomicUsize,
+    usage: std::sync::atomic::AtomicUsize,
+    strict: std::sync::atomic::AtomicUsize,
+    state: std::sync::atomic::AtomicUsize,
+}
+
 pub struct Mentor {
     app: Option<AppHandle>,
     store: Arc<Store>,
@@ -266,6 +275,8 @@ pub struct Mentor {
     allowed: Mutex<(String, HashSet<String>)>,
     pending: Mutex<Option<Intervention>>,
     pub(crate) watching: Mutex<Option<Watching>>,
+    #[cfg(test)]
+    counts: CallCounts,
 }
 
 fn today() -> NaiveDate {
@@ -300,7 +311,16 @@ pub fn valid_card(kind: &str, v: &Value) -> bool {
 
 impl Mentor {
     pub fn new(app: Option<AppHandle>, store: Arc<Store>) -> AppResult<Arc<Self>> {
-        let m = Arc::new(Mentor { app, store, seeded: Mutex::new(false), allowed: Mutex::new((String::new(), HashSet::new())), pending: Mutex::new(None), watching: Mutex::new(None) });
+        let m = Arc::new(Mentor {
+            app,
+            store,
+            seeded: Mutex::new(false),
+            allowed: Mutex::new((String::new(), HashSet::new())),
+            pending: Mutex::new(None),
+            watching: Mutex::new(None),
+            #[cfg(test)]
+            counts: CallCounts::default(),
+        });
         // «Логика и счёт» arrived after the first installs: switch it on once.
         if m.store.kv_get("mentor.mind_added").is_none() {
             let mut s = m.store.settings();
@@ -394,6 +414,8 @@ impl Mentor {
 
     /// Seconds per budget group spent on `date`.
     fn usage(&self, date: NaiveDate) -> AppResult<(u32, u32, u32)> {
+        #[cfg(test)]
+        self.counts.usage.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.store.with_conn(|conn| {
             let mut stmt = conn.prepare("SELECT site, seconds, closes FROM mentor_usage WHERE local_date = ?1")?;
             let rows = stmt.query_map(params![day_str(date)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
@@ -410,10 +432,53 @@ impl Mentor {
         })
     }
 
+    /// Seconds per budget group and closes per local day in `[from, to]`.
+    fn usage_range(&self, from: NaiveDate, to: NaiveDate) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
+        #[cfg(test)]
+        self.counts.usage.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut map: HashMap<NaiveDate, (u32, u32, u32)> = HashMap::new();
+        self.store.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT local_date, \
+                        COALESCE(SUM(CASE WHEN site != 'youtube' THEN MAX(seconds, 0) ELSE 0 END), 0), \
+                        COALESCE(SUM(CASE WHEN site = 'youtube' THEN MAX(seconds, 0) ELSE 0 END), 0), \
+                        COALESCE(SUM(MAX(closes, 0)), 0) \
+                 FROM mentor_usage \
+                 WHERE local_date >= ?1 AND local_date <= ?2 \
+                 GROUP BY local_date",
+            )?;
+            let rows = stmt.query_map(params![day_str(from), day_str(to)], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?;
+            for (d, short, yt, closes) in rows.filter_map(Result::ok) {
+                if let Ok(d) = NaiveDate::parse_from_str(&d, "%Y-%m-%d") {
+                    map.insert(d, (short.max(0) as u32, yt.max(0) as u32, closes.max(0) as u32));
+                }
+            }
+            Ok(())
+        })?;
+        Ok(map)
+    }
+
     /// XP and focus minutes per local day since `from`.
     fn daily(&self, from: NaiveDate) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
+        #[cfg(test)]
+        self.counts.daily.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut map: HashMap<NaiveDate, (u32, u32, u32)> = HashMap::new();
         let from_s = day_str(from);
+        // 2-day UTC padding covers every timezone offset (UTC-12..UTC+14) around local midnight.
+        let cutoff_iso = from
+            .checked_sub_signed(Duration::days(2))
+            .unwrap_or(from)
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
+            .to_rfc3339();
         self.store.with_conn(|conn| {
             let mut stmt = conn.prepare("SELECT local_date, COALESCE(SUM(xp), 0), COALESCE(SUM(earned_sec), 0) FROM mentor_log WHERE local_date >= ?1 GROUP BY local_date")?;
             for (d, xp, earned) in stmt.query_map(params![from_s], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.filter_map(Result::ok) {
@@ -432,8 +497,8 @@ impl Mentor {
                     e.1 += mins.max(0) as u32;
                 }
             }
-            let mut stmt = conn.prepare("SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL")?;
-            for at in stmt.query_map([], |r| r.get::<_, String>(0))?.filter_map(Result::ok) {
+            let mut stmt = conn.prepare("SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL AND completed_at >= ?1")?;
+            for at in stmt.query_map(params![cutoff_iso], |r| r.get::<_, String>(0))?.filter_map(Result::ok) {
                 if let Ok(t) = DateTime::parse_from_rfc3339(&at) {
                     let d = t.with_timezone(&Local).date_naive();
                     if d >= from {
@@ -458,6 +523,12 @@ impl Mentor {
     /// Why short videos are closed at once right now, if they are.
     pub fn strict_reason(&self) -> Option<String> {
         let s = self.store.settings().mentor;
+        self.strict_reason_with(&s)
+    }
+
+    fn strict_reason_with(&self, s: &crate::store::settings::MentorSettings) -> Option<String> {
+        #[cfg(test)]
+        self.counts.strict.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let now = Local::now();
         if s.strict_focus {
             if let Some(app) = &self.app {
@@ -488,19 +559,43 @@ impl Mentor {
         None
     }
 
+    fn compute_budgets(
+        s: &crate::store::settings::MentorSettings,
+        short_used: u32,
+        yt_used: u32,
+        today_daily: (u32, u32, u32),
+        strict: bool,
+    ) -> (Budget, Budget, u32) {
+        // 25 minutes of focus earn 5 video minutes; logged growth adds its own.
+        let earned = if s.earn { (today_daily.2 + today_daily.1 * 12).min(EARN_CAP_SEC) } else { 0 };
+        let limit = |base: u32| if strict { 0 } else { base * 60 + earned };
+        (
+            Budget { used_sec: short_used, limit_sec: limit(s.short_minutes) },
+            Budget { used_sec: yt_used, limit_sec: limit(s.youtube_minutes) },
+            earned,
+        )
+    }
+
+    /// Budgets for today along with any active strict-mode reason.
+    pub(crate) fn budgets_with_strict(&self) -> AppResult<(Budget, Budget, u32, Option<String>)> {
+        let s = self.store.settings().mentor;
+        let t = today();
+        let (short_used, yt_used, _) = self.usage(t)?;
+        let d = self.daily(t)?.get(&t).copied().unwrap_or_default();
+        let strict = self.strict_reason_with(&s);
+        let (short, yt, earned) = Self::compute_budgets(&s, short_used, yt_used, d, strict.is_some());
+        Ok((short, yt, earned, strict))
+    }
+
     /// Budgets for today: (short, youtube, earned seconds).
     pub fn budgets(&self) -> AppResult<(Budget, Budget, u32)> {
-        let s = self.store.settings().mentor;
-        let (short_used, yt_used, _) = self.usage(today())?;
-        let d = self.daily(today())?.get(&today()).copied().unwrap_or_default();
-        // 25 minutes of focus earn 5 video minutes; logged growth adds its own.
-        let earned = if s.earn { (d.2 + d.1 * 12).min(EARN_CAP_SEC) } else { 0 };
-        let strict = self.strict_reason().is_some();
-        let limit = |base: u32| if strict { 0 } else { base * 60 + earned };
-        Ok((Budget { used_sec: short_used, limit_sec: limit(s.short_minutes) }, Budget { used_sec: yt_used, limit_sec: limit(s.youtube_minutes) }, earned))
+        let (short, yt, earned, _) = self.budgets_with_strict()?;
+        Ok((short, yt, earned))
     }
 
     pub fn state(&self) -> AppResult<MentorState> {
+        #[cfg(test)]
+        self.counts.state.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let s = self.store.settings().mentor;
         let t = today();
         let days = self.daily(t - Duration::days(400))?;
@@ -521,16 +616,18 @@ impl Mentor {
         };
         let xp_total = self.xp_total()?;
         let level = level_of(xp_total);
-        let (short, youtube, earned_sec) = self.budgets()?;
-        let (_, _, closes) = self.usage(t)?;
-        let mut week = Vec::new();
+        let week_usage = self.usage_range(t - Duration::days(6), t)?;
+        let (short_used, yt_used, closes) = week_usage.get(&t).copied().unwrap_or_default();
+        let today_v = days.get(&t).copied().unwrap_or_default();
+        let strict = self.strict_reason_with(&s);
+        let (short, youtube, earned_sec) = Self::compute_budgets(&s, short_used, yt_used, today_v, strict.is_some());
+        let mut week = Vec::with_capacity(7);
         for i in (0..7).rev() {
             let d = t - Duration::days(i);
             let v = days.get(&d).copied().unwrap_or_default();
-            let (short_sec, _, _) = self.usage(d)?;
+            let (short_sec, _, _) = week_usage.get(&d).copied().unwrap_or_default();
             week.push(DayStat { date: day_str(d), xp: v.0, short_min: short_sec / 60, focus_min: v.1, growth: v.0 >= GROWTH_XP });
         }
-        let today_v = days.get(&t).copied().unwrap_or_default();
         Ok(MentorState {
             guard: s.guard,
             xp_total,
@@ -545,7 +642,7 @@ impl Mentor {
             short,
             youtube,
             earned_sec,
-            strict: self.strict_reason(),
+            strict,
             watching: self.watching.lock().clone(),
             closes_today: closes,
             focus_min_today: today_v.1,
@@ -556,7 +653,16 @@ impl Mentor {
     }
 
     pub fn emit_state(&self) {
-        if let (Some(app), Ok(st)) = (&self.app, self.state()) {
+        if self.app.is_none() {
+            return;
+        }
+        if let Ok(st) = self.state() {
+            self.emit_state_value(&st);
+        }
+    }
+
+    fn emit_state_value(&self, st: &MentorState) {
+        if let Some(app) = &self.app {
             let _ = app.emit(EVT_STATE, st);
         }
     }
@@ -816,7 +922,7 @@ impl Mentor {
         }
         self.log(kind, track, title, minutes, xp, earned, json!({ "score": score, "afterClose": after_close }))?;
         let st = self.state()?;
-        self.emit_state();
+        self.emit_state_value(&st);
         Ok(Reward { xp, earned_sec: earned, level: st.level, level_name: st.level_name, level_up: st.level > before, streak: st.streak, best, record })
     }
 
@@ -1189,5 +1295,131 @@ mod tests {
         assert!(!g2.best);
         assert_eq!(g2.record, 17);
         assert_eq!(m.best("Спринт счёта"), 17);
+    }
+
+    #[test]
+    fn daily_uses_completed_at_index() {
+        let store = Arc::new(Store::in_memory().unwrap());
+        let plan: Vec<String> = store
+            .with_conn(|conn| {
+                let mut stmt = conn.prepare(
+                    "EXPLAIN QUERY PLAN SELECT completed_at FROM hub_tasks WHERE completed = 1 AND completed_at IS NOT NULL AND completed_at >= ?1",
+                )?;
+                let rows = stmt.query_map(params!["2026-01-01T00:00:00+00:00"], |r| r.get::<_, String>(3))?;
+                Ok(rows.filter_map(Result::ok).collect())
+            })
+            .unwrap();
+        assert!(
+            plan.iter().any(|detail| detail.contains("hub_tasks_completed_at")),
+            "expected hub_tasks_completed_at in query plan, got: {plan:?}"
+        );
+    }
+
+    #[test]
+    fn daily_matches_full_scan_around_midnight_boundaries() {
+        use chrono::TimeZone;
+
+        let store = Arc::new(Store::in_memory().unwrap());
+        let m = Mentor::new(None, store.clone()).unwrap();
+        let target = d("2026-06-15");
+
+        // Build timestamps right before and right after local midnight, plus UTC midnight and extreme offsets.
+        let local_midnight = Local.from_local_datetime(&target.and_hms_opt(0, 0, 0).unwrap()).earliest().unwrap();
+        let samples = vec![
+            ("before-local-1s", (local_midnight - Duration::seconds(1)).with_timezone(&Utc).to_rfc3339()),
+            ("at-local-midnight", local_midnight.with_timezone(&Utc).to_rfc3339()),
+            ("after-local-1s", (local_midnight + Duration::seconds(1)).with_timezone(&Utc).to_rfc3339()),
+            ("prev-day-utc-end", "2026-06-14T23:59:59+00:00".to_string()),
+            ("target-utc-start", "2026-06-15T00:00:00Z".to_string()),
+            ("target-plus-14", "2026-06-15T00:01:00+14:00".to_string()),
+            ("target-minus-12", "2026-06-15T00:01:00-12:00".to_string()),
+            ("way-older", "2025-01-01T12:00:00+00:00".to_string()),
+        ];
+
+        store
+            .with_conn(|conn| {
+                for (id, ts) in &samples {
+                    conn.execute(
+                        "INSERT INTO hub_tasks(id, title, completed, completed_at, created_at) VALUES(?1, ?1, 1, ?2, ?2)",
+                        params![id, ts],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        // Reference full-scan calculation in Rust.
+        let mut expected: HashMap<NaiveDate, u32> = HashMap::new();
+        for (_, ts) in &samples {
+            if let Ok(t) = DateTime::parse_from_rfc3339(ts) {
+                let day = t.with_timezone(&Local).date_naive();
+                if day >= target {
+                    *expected.entry(day).or_default() += 10;
+                }
+            }
+        }
+
+        let got = m.daily(target).unwrap();
+        assert_eq!(got.len(), expected.len());
+        for (day, xp) in expected {
+            assert_eq!(got.get(&day).map(|v| v.0), Some(xp), "mismatch for {day}");
+        }
+    }
+
+    #[test]
+    fn state_batches_usage_and_deduplicates_scans_and_complete_computes_once() {
+        use std::sync::atomic::Ordering;
+
+        let store = Arc::new(Store::in_memory().unwrap());
+        let m = Mentor::new(None, store.clone()).unwrap();
+        let t = today();
+
+        store
+            .with_conn(|conn| {
+                for i in 0..7 {
+                    let ds = day_str(t - Duration::days(i));
+                    conn.execute(
+                        "INSERT INTO mentor_usage(local_date, site, seconds, closes) VALUES(?1, 'tiktok', ?2, ?3)",
+                        params![ds, 60 * (i + 1), i],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO mentor_usage(local_date, site, seconds, closes) VALUES(?1, 'shorts', ?2, 1)",
+                        params![ds, 30],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO mentor_usage(local_date, site, seconds, closes) VALUES(?1, 'youtube', ?2, 2)",
+                        params![ds, 120 * (i + 1)],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        m.counts.daily.store(0, Ordering::Relaxed);
+        m.counts.usage.store(0, Ordering::Relaxed);
+        m.counts.strict.store(0, Ordering::Relaxed);
+        m.counts.state.store(0, Ordering::Relaxed);
+
+        let st = m.state().unwrap();
+        assert_eq!(m.counts.daily.load(Ordering::Relaxed), 1);
+        assert_eq!(m.counts.usage.load(Ordering::Relaxed), 1);
+        assert_eq!(m.counts.strict.load(Ordering::Relaxed), 1);
+
+        // Verify parity with per-day usage() and budgets().
+        let (short_u, yt_u, closes_u) = m.usage(t).unwrap();
+        assert_eq!(st.short.used_sec, short_u);
+        assert_eq!(st.youtube.used_sec, yt_u);
+        assert_eq!(st.closes_today, closes_u);
+        for (idx, i) in (0..7).rev().enumerate() {
+            let d = t - Duration::days(i);
+            let (s_sec, _, _) = m.usage(d).unwrap();
+            assert_eq!(st.week[idx].date, day_str(d));
+            assert_eq!(st.week[idx].short_min, s_sec / 60);
+        }
+
+        // Verify complete() computes MentorState only once.
+        m.counts.state.store(0, Ordering::Relaxed);
+        m.complete("workout", "body", "Разминка", 3.0, 0, 20, false).unwrap();
+        assert_eq!(m.counts.state.load(Ordering::Relaxed), 1);
     }
 }

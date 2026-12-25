@@ -13,7 +13,7 @@ pub mod settings;
 use std::path::Path;
 
 use chrono::Utc;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -107,6 +107,7 @@ CREATE INDEX IF NOT EXISTS usage_log_at ON usage_log(at);
 
 pub struct Store {
     conn: Mutex<Connection>,
+    settings_cache: RwLock<(u64, Option<Settings>)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,7 +222,7 @@ impl Store {
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
         conn.execute_batch(crate::mentor::SCHEMA)?;
-        Ok(Store { conn: Mutex::new(conn) })
+        Ok(Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) })
     }
 
     #[cfg(test)]
@@ -234,7 +235,7 @@ impl Store {
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
         conn.execute_batch(crate::mentor::SCHEMA)?;
-        Ok(Store { conn: Mutex::new(conn) })
+        Ok(Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) })
     }
 
     pub(crate) fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
@@ -244,15 +245,7 @@ impl Store {
 
     // ---------- settings ----------
 
-    pub fn settings(&self) -> Settings {
-        let raw: Option<String> = self
-            .conn
-            .lock()
-            .query_row("SELECT value FROM kv WHERE key = 'settings'", [], |r| r.get(0))
-            .optional()
-            .ok()
-            .flatten();
-        let mut settings: Settings = raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    fn normalize_settings(&self, mut settings: Settings) -> Settings {
         // Do not rebind the old credential: client_from_settings must reject
         // it until a DeepSeek key is saved explicitly.
         // Only the retired «alem» preset is migrated. A custom provider the
@@ -274,12 +267,41 @@ impl Store {
         settings
     }
 
+    pub fn settings(&self) -> Settings {
+        let gen = {
+            let guard = self.settings_cache.read();
+            if let Some(cached) = guard.1.as_ref() {
+                return cached.clone();
+            }
+            guard.0
+        };
+        let raw: Option<String> = self
+            .conn
+            .lock()
+            .query_row("SELECT value FROM kv WHERE key = 'settings'", [], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        let settings = self.normalize_settings(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+        let mut guard = self.settings_cache.write();
+        if guard.0 == gen {
+            guard.1 = Some(settings.clone());
+        }
+        settings
+    }
+
     pub fn save_settings(&self, s: &Settings) -> AppResult<()> {
         let json = serde_json::to_string(s)?;
-        self.conn.lock().execute(
-            "INSERT INTO kv(key, value) VALUES('settings', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![json],
-        )?;
+        {
+            self.conn.lock().execute(
+                "INSERT INTO kv(key, value) VALUES('settings', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![json],
+            )?;
+        }
+        let normalized = self.normalize_settings(s.clone());
+        let mut guard = self.settings_cache.write();
+        guard.0 = guard.0.wrapping_add(1);
+        guard.1 = Some(normalized);
         Ok(())
     }
 
@@ -293,10 +315,17 @@ impl Store {
     }
 
     pub fn kv_set(&self, key: &str, value: &str) -> AppResult<()> {
-        self.conn.lock().execute(
-            "INSERT INTO kv(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )?;
+        {
+            self.conn.lock().execute(
+                "INSERT INTO kv(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )?;
+        }
+        if key == "settings" {
+            let mut guard = self.settings_cache.write();
+            guard.0 = guard.0.wrapping_add(1);
+            guard.1 = None;
+        }
         Ok(())
     }
 
@@ -737,7 +766,7 @@ mod tests {
         migrate_reminders(&conn).unwrap();
         // Idempotent second call.
         migrate_reminders(&conn).unwrap();
-        let s = Store { conn: Mutex::new(conn) };
+        let s = Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) };
         let old = s.open_reminders().unwrap();
         assert_eq!(old.len(), 1);
         assert_eq!(old[0].text, "старое");
@@ -879,7 +908,7 @@ mod tests {
         assert_eq!(index_exists, 1);
 
         // Verify Store::append_message populates is_user_text accurately on new inserts.
-        let store = Store { conn: Mutex::new(conn) };
+        let store = Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) };
         store.append_message("c1", &ChatMessage::text(Role::User, "новое сообщение"), None, None).unwrap();
         store.append_message("c1", &ChatMessage::text(Role::Assistant, "ок"), None, None).unwrap();
         store
@@ -907,5 +936,36 @@ mod tests {
             })
             .unwrap();
         assert_eq!(flags, vec![1, 0, 0, 0, 0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn settings_cache_avoids_sqlite_reads_and_refreshes_on_save() {
+        let s = Store::in_memory().unwrap();
+        let initial = s.settings();
+        assert_eq!(initial.mentor.short_minutes, 10);
+
+        // Mutate the underlying SQLite row directly without going through save_settings/kv_set
+        // and verify settings() serves the cached value without locking/reading SQLite.
+        s.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO kv(key, value) VALUES('settings', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![r#"{"mentor":{"shortMinutes":99}}"#],
+            )?;
+            // Calling settings() while conn is locked also proves cache hits do not acquire conn.
+            let cached = s.settings();
+            assert_eq!(cached.mentor.short_minutes, 10);
+            Ok(())
+        })
+        .unwrap();
+
+        // save_settings persists to SQLite and immediately refreshes the cache with normalized values.
+        let mut next = initial;
+        next.mentor.short_minutes = 25;
+        next.appearance.skin = "unknown-skin".into();
+        s.save_settings(&next).unwrap();
+
+        let refreshed = s.settings();
+        assert_eq!(refreshed.mentor.short_minutes, 25);
+        assert_eq!(refreshed.appearance.skin, "amber");
     }
 }
