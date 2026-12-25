@@ -836,12 +836,6 @@
   color: var(--text-1);
 }
 
-.quick-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 /* ---------- WeekCalendar (Refs 2, 3, 4) ---------- */
 
 .week-cal {

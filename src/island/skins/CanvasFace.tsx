@@ -298,13 +298,3 @@ export function arcPoint(u: number, cx: number, cy: number, w: number): [number,
   const y = cy + 1.6 - Math.sin(u * Math.PI) * w * 0.55;
   return [x, y];
 }
-
-export function tracePath(ctx: CanvasRenderingContext2D, n: number, at: (u: number) => [number, number], close = true) {
-  ctx.beginPath();
-  for (let i = 0; i <= n; i++) {
-    const [x, y] = at(i / n);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  if (close) ctx.closePath();
-}
