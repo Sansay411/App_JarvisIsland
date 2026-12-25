@@ -22,7 +22,6 @@ interface SystemStore {
   toggleMute: () => Promise<void>;
   setBrightness: (percent: number) => Promise<void>;
   seekMedia: (positionMs: number) => Promise<void>;
-  clearError: () => void;
 }
 
 /** Extract a vibrant RGB color from real album art so the bottom rim can
@@ -162,8 +161,6 @@ export const useSystem = create<SystemStore>((set, get) => ({
       set({ lastError: errorMessage(e) });
     }
   },
-
-  clearError: () => set({ lastError: null }),
 }));
 
 // Keep `artworkRgb` synced whenever `artwork` changes (both Tauri events & QA harness).

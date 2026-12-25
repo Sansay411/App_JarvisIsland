@@ -320,7 +320,6 @@ export const workspaceIpc = {
     speak: (text: string, opts?: { voice?: string; rate?: number; interrupt?: boolean }) =>
       useWorkspaceTts.getState().speak(text, opts),
     stop: () => useWorkspaceTts.getState().stop(),
-    status: () => useWorkspaceTts.getState().refresh(),
     benchmark: async (voice?: string | null): Promise<TtsBenchResult> => {
       const targetVoice = voice || "edge:ru-RU-DmitryNeural";
       if (hasTauri()) {
@@ -344,9 +343,6 @@ export const workspaceIpc = {
     },
   },
   routines: {
-    list: () => useWorkspaceRoutines.getState().load(),
-    save: (input: SaveRoutineInput) => useWorkspaceRoutines.getState().save(input),
-    remove: (id: string) => useWorkspaceRoutines.getState().remove(id),
     run: (id: string) => useWorkspaceRoutines.getState().run(id),
   },
   agent: {
