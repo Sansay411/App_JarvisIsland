@@ -96,13 +96,20 @@ body.welcome-window {
 .w-dots {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 10px;
+  gap: 2px;
+  min-height: var(--target-min);
 }
 
 .w-dot {
-  width: 7px;
-  height: 7px;
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: var(--r-pill);
+  background: transparent;
+}
+.w-dot::before {
+  content: "";
+  width: 6px;
+  height: 6px;
   border-radius: var(--r-pill);
   background: var(--graphite-4);
   transition:
@@ -110,14 +117,14 @@ body.welcome-window {
     background var(--dur-med) var(--ease-out),
     box-shadow var(--dur-med) var(--ease-out);
 }
-.w-dot:hover {
+.w-dot:hover::before {
   background: var(--text-3);
 }
-.w-dot.is-done {
-  background: rgba(236, 235, 230, 0.5);
+.w-dot.is-done::before {
+  background: rgba(236, 235, 230, 0.45);
 }
-.w-dot.is-active {
-  width: 26px;
+.w-dot.is-active::before {
+  width: 20px;
   background: linear-gradient(90deg, var(--amber-hi), var(--amber));
   box-shadow: 0 0 12px rgba(255, 178, 63, 0.42);
 }

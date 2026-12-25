@@ -278,6 +278,7 @@ function ShelfTile({
         )}
         <button
           type="button"
+          className="icon-btn"
           title="Передать в чат Джарвису"
           aria-label="В чат"
           disabled={missing}
@@ -291,6 +292,7 @@ function ShelfTile({
         {item.kind === "file" && (
           <button
             type="button"
+            className="icon-btn"
             title="Показать в папке"
             aria-label="Показать в папке"
             disabled={missing}
@@ -304,6 +306,7 @@ function ShelfTile({
         )}
         <button
           type="button"
+          className="icon-btn"
           title="Убрать с полки"
           aria-label="Убрать"
           onClick={(e) => {

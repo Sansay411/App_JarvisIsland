@@ -933,7 +933,8 @@ body.planner-window {
 }
 .pl-task-month {
   width: 100%;
-  height: 20px;
+  min-height: var(--target-min);
+  height: var(--target-min);
 }
 
 /* «Спланировать день»: dashed blocks until accepted. */
@@ -1039,9 +1040,9 @@ body.planner-window {
 }
 .pl-mdate {
   align-self: center;
-  min-width: 24px;
-  height: 24px;
-  margin: 4px 0 0;
+  min-width: var(--target-min);
+  height: var(--target-min);
+  margin: 4px 0 2px;
   padding: 0 6px;
   border-radius: 12px;
   font-size: 12px;
@@ -1066,7 +1067,8 @@ body.planner-window {
   min-height: 0;
 }
 .pl-mchip {
-  height: 20px;
+  min-height: var(--target-min);
+  height: var(--target-min);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1106,7 +1108,8 @@ body.planner-window {
 }
 .pl-mbar {
   position: absolute;
-  height: 20px;
+  min-height: var(--target-min);
+  height: var(--target-min);
   display: flex;
   align-items: center;
   padding: 0 8px;
@@ -1130,7 +1133,8 @@ body.planner-window {
   box-shadow: var(--pl-shadow-2);
 }
 .pl-mmore {
-  height: 20px;
+  min-height: var(--target-min);
+  height: var(--target-min);
   padding: 0 6px;
   border-radius: 4px;
   text-align: left;

@@ -807,7 +807,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                 <button
                   key={item.step}
                   type="button"
-                  className={`w-dot${active ? " is-active" : passed ? " is-done" : ""}`}
+                  className={`hit-target w-dot${active ? " is-active" : passed ? " is-done" : ""}`}
                   aria-label={`Шаг ${idx + 1} из ${TOTAL_STEPS}: ${item.label}`}
                   aria-current={active ? "step" : undefined}
                   onClick={() => goTo(item.step)}

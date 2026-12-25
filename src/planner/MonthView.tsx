@@ -10,7 +10,7 @@ import { addDays, hm, isoDate, MONTHS_SHORT, parseLocal, sameDay, startOfDay, WE
 import type { Draft } from "./TimeGrid";
 import { isBanner, layoutBanners } from "./layout";
 
-const ROW_H = 22;
+const ROW_H = 26;
 
 interface Props {
   start: Date;
@@ -36,7 +36,7 @@ export function MonthView(p: Props) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const capacity = Math.max(1, Math.floor((cellH - 30) / ROW_H));
+  const capacity = Math.max(1, Math.floor((cellH - 32) / ROW_H));
 
   const weeks = useMemo(() => Array.from({ length: 6 }, (_, w) => addDays(p.start, w * 7)), [p.start]);
   const [drag, setDrag] = useState<{ ev: CalEvent; from: number; over: number; moved: boolean; x: number; y: number; el: HTMLElement } | null>(null);
@@ -171,7 +171,7 @@ export function MonthView(p: Props) {
                       style={{
                         left: `calc(${(b.from / 7) * 100}% + 4px)`,
                         width: `calc(${((b.to - b.from + 1) / 7) * 100}% - 8px)`,
-                        top: 28 + b.row * ROW_H,
+                        top: 30 + b.row * ROW_H,
                         background: hexOf(color),
                         color: inkOn(color),
                       }}

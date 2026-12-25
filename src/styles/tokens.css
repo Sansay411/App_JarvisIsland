@@ -74,6 +74,9 @@
   --r-lg: 16px;
   --r-pill: 999px;
 
+  /* Interactive targets (WCAG 2.2 SC 2.5.8) */
+  --target-min: 24px;
+
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;

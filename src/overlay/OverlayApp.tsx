@@ -680,7 +680,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                   {item.closable ? (
                     <button
                       type="button"
-                      className="ov-caption-close"
+                      className="icon-btn ov-caption-close"
                       data-overlay-interactive=""
                       onClick={handleCancelGuide}
                       aria-label="Остановить подсказку"
