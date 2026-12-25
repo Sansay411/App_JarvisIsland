@@ -2,15 +2,15 @@
 // with the user (their words for things, how the recogniser mishears them,
 // preferences, humour), the «Учиться» switch and the review on demand.
 
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { useAsyncData } from "../lib/useAsyncData";
 import { hasTauri } from "../lib/workspace-ipc";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { ConfirmButton, Group, Row, Switch } from "./controls";
+import { groupLessons, kindTitle, type Lesson, lessonText, SAMPLE_LESSONS, SOURCE_LABEL } from "./lessonsModel";
 import type { Settings } from "./SettingsApp";
 
 type Tone = "ok" | "error" | "info";
@@ -42,7 +42,9 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
       lessonsState.setData((l) => l.filter((x) => x.id !== id));
       return;
     }
-    void invoke("lesson_delete", { id }).then(lessonsState.retry).catch((e) => notify("error", errorMessage(e)));
+    void invoke("lesson_delete", { id })
+      .then(lessonsState.retry)
+      .catch((e) => notify("error", errorMessage(e)));
   };
 
   const review = async () => {
@@ -53,7 +55,12 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
     setReviewing(true);
     try {
       const n = await invoke<number>("learn_reflect_now");
-      notify("ok", n > 0 ? `Готово: ${n} ${n === 1 ? "новый вывод" : n < 5 ? "новых вывода" : "новых выводов"}` : "Новых выводов нет — всё уже учтено");
+      notify(
+        "ok",
+        n > 0
+          ? `Готово: ${n} ${n === 1 ? "новый вывод" : n < 5 ? "новых вывода" : "новых выводов"}`
+          : "Новых выводов нет — всё уже учтено",
+      );
       lessonsState.retry();
     } catch (e) {
       notify("error", errorMessage(e));
@@ -106,11 +113,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
                       {l.hits > 0 ? ` · пригодилось ${l.hits}×` : ""}
                     </small>
                   </span>
-                  <ConfirmButton
-                    label="Забыть"
-                    confirmLabel="Забыть?"
-                    onConfirm={() => forget(l.id)}
-                  />
+                  <ConfirmButton label="Забыть" confirmLabel="Забыть?" onConfirm={() => forget(l.id)} />
                 </li>
               ))}
             </ul>
@@ -118,7 +121,7 @@ export function LessonsSection({ draft, set, notify, vy }: Props) {
         ))
       )}
       <div className="actions">
-        <button type="button" className="btn" disabled={!on || reviewing} onClick={() => void review()}>
+        <button className="btn" disabled={!on || reviewing} onClick={() => void review()}>
           {reviewing ? "Разбираю…" : "Разобрать разговоры сейчас"}
         </button>
       </div>

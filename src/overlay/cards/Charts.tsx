@@ -2,6 +2,7 @@
 // line chart, and auto-laid-out directed flow diagram. Respects reduced motion.
 
 import { motion, useReducedMotion } from "motion/react";
+import { useId, useMemo } from "react";
 import { AccessibleChartFigure } from "../../ui/AccessibleChartFigure";
 import { edgeLabelWidth, layoutFlow } from "./flowLayout";
 import { niceScale } from "./scale";
@@ -133,7 +134,6 @@ export function BarsChart({ block }: { block: BarsBlock }) {
           const labelChars = Math.max(6, Math.floor((width - Array.from(valText).length * 6.8 - 14) / 6.3));
 
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <g key={`${item.label}-${idx}`}>
               <text
                 x={0}
@@ -202,7 +202,17 @@ function LineMarker({
   if (kind === "square") {
     const s = r * 1.85;
     return (
-      <motion.rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} rx={0.6} fill="#0b0b0e" stroke={color} strokeWidth={1.7} {...anim}>
+      <motion.rect
+        x={cx - s / 2}
+        y={cy - s / 2}
+        width={s}
+        height={s}
+        rx={0.6}
+        fill="#0b0b0e"
+        stroke={color}
+        strokeWidth={1.7}
+        {...anim}
+      >
         <title>{title}</title>
       </motion.rect>
     );
@@ -235,7 +245,16 @@ function LineMarker({
 function LegendSwatch({ color, dash, marker }: { color: string; dash?: string; marker: MarkerKind }) {
   return (
     <svg className="jcard-legend-swatch" width={18} height={10} viewBox="0 0 18 10" aria-hidden="true">
-      <line x1={1} y1={5} x2={17} y2={5} stroke={color} strokeWidth={1.8} strokeDasharray={dash} strokeLinecap="round" />
+      <line
+        x1={1}
+        y1={5}
+        x2={17}
+        y2={5}
+        stroke={color}
+        strokeWidth={1.8}
+        strokeDasharray={dash}
+        strokeLinecap="round"
+      />
       {marker === "square" ? (
         <rect x={6.5} y={2.5} width={5} height={5} rx={0.5} fill="#0b0b0e" stroke={color} strokeWidth={1.4} />
       ) : marker === "diamond" ? (
@@ -335,7 +354,6 @@ export function LineChart({ block }: { block: LineBlock }) {
         </defs>
 
         {ticks.map((tk, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <g key={i}>
             <line
               x1={padL}
@@ -356,7 +374,6 @@ export function LineChart({ block }: { block: LineBlock }) {
           if (i !== 0 && i !== nX - 1 && i % labelStep !== 0) return null;
           const anchor = i === 0 ? "start" : i === nX - 1 ? "end" : "middle";
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <text key={i} x={xAt(i)} y={H - 6} textAnchor={anchor} className="jcard-axis-text">
               {fitText(lbl, xLabelChars)}
             </text>
@@ -375,7 +392,6 @@ export function LineChart({ block }: { block: LineBlock }) {
               : null;
 
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <g key={si}>
               {areaPath && (
                 <motion.path
@@ -394,7 +410,9 @@ export function LineChart({ block }: { block: LineBlock }) {
                 strokeDasharray={dash}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                initial={reduced ? (dash ? { opacity: 1 } : { pathLength: 1 }) : dash ? { opacity: 0 } : { pathLength: 0 }}
+                initial={
+                  reduced ? (dash ? { opacity: 1 } : { pathLength: 1 }) : dash ? { opacity: 0 } : { pathLength: 0 }
+                }
                 animate={dash ? { opacity: 1 } : { pathLength: 1 }}
                 transition={reduced ? { duration: 0 } : { duration: 0.55, delay: si * 0.08, ease: EASE_OUT }}
               />
@@ -468,7 +486,6 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
         </defs>
 
         {layout.edges.map((edge, idx) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <g key={`${edge.from}-${edge.to}-${idx}`}>
             <motion.path
               d={edge.path}
@@ -548,7 +565,6 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
                 className={`jcard-flow-label is-${node.tone}`}
               >
                 {labelLines.map((line, li) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                   <tspan key={li} x={node.x + node.w / 2} dy={li === 0 ? 0 : 14}>
                     {line}
                   </tspan>
@@ -562,7 +578,6 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
                   className="jcard-flow-note"
                 >
                   {noteLines.map((line, li) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                     <tspan key={li} x={node.x + node.w / 2} dy={li === 0 ? 0 : 12}>
                       {line}
                     </tspan>

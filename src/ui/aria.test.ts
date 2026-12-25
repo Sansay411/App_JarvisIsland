@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { nextRovingIndex } from "./useRovingTabIndex";
 import { nextComboboxIndex } from "./Combobox";
+import { nextRovingIndex } from "./useRovingTabIndex";
 
 describe("nextRovingIndex", () => {
   it("moves horizontally with wrapping by default", () => {

@@ -7,19 +7,31 @@ import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./island/island.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
-import { WorkspaceView } from "./workspace/WorkspaceView";
-import SettingsApp, { type SpeechModel, type TaskRecord } from "./settings/SettingsApp";
-import type { DiagnosticsSnapshot } from "./settings/support";
-import type { ModelSectionQaMock } from "./settings/ModelSection";
 import { Eyes } from "./island/Eyes";
 import { BROW_H, bottomRadius, notchPath } from "./island/geometry";
-import { useAgent, type ChatItem, type PlanStep } from "./store/agent";
+import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
+import type { ModelSectionQaMock } from "./settings/ModelSection";
+import SettingsApp, { type SpeechModel, type TaskRecord } from "./settings/SettingsApp";
+import type { DiagnosticsSnapshot } from "./settings/support";
+import { type ChatItem, type PlanStep, useAgent } from "./store/agent";
 import { useIsland } from "./store/island";
 import { usePrefs } from "./store/prefs";
-import { ensureWorkspaceFeeds, useWorkspaceTts, workspaceTtsLevel } from "./lib/workspace-ipc";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
+import { WorkspaceView } from "./workspace/WorkspaceView";
 
-type QaScene = "workspace-active" | "workspace-resilience" | "workspace-empty" | "workspace-quota" | "settings-general" | "settings-voice" | "settings-behaviour" | "settings-skills" | "settings-model" | "settings-mode" | "settings-persona" | "settings-memory";
+type QaScene =
+  | "workspace-active"
+  | "workspace-resilience"
+  | "workspace-empty"
+  | "workspace-quota"
+  | "settings-general"
+  | "settings-voice"
+  | "settings-behaviour"
+  | "settings-skills"
+  | "settings-model"
+  | "settings-mode"
+  | "settings-persona"
+  | "settings-memory";
 
 const QA_DIAGNOSTICS: DiagnosticsSnapshot = {
   uptimeSecs: 5412,
@@ -59,7 +71,8 @@ const QA_TASKS: TaskRecord[] = [
     request: "Синхронизируй расписание с Google Calendar",
     status: "failed",
     steps: 3,
-    error: "Google Calendar API вернул 401 Unauthorized: срок действия OAuth-токена истёк. Переподключите календарь в разделе «Календарь».",
+    error:
+      "Google Calendar API вернул 401 Unauthorized: срок действия OAuth-токена истёк. Переподключите календарь в разделе «Календарь».",
     startedAt: "2026-12-24T09:02:00Z",
   },
   {
@@ -67,7 +80,8 @@ const QA_TASKS: TaskRecord[] = [
     request: "Проверь статус умного дома и выключи свет в кабинете",
     status: "failed",
     steps: 4,
-    error: "MCP server home-assistant timed out after 15000ms while calling intent__HassTurnOff (target: light.office_ceiling). Check that the local Home Assistant instance at http://192.168.1.42:8123 is reachable and the long-lived access token is still valid.",
+    error:
+      "MCP server home-assistant timed out after 15000ms while calling intent__HassTurnOff (target: light.office_ceiling). Check that the local Home Assistant instance at http://192.168.1.42:8123 is reachable and the long-lived access token is still valid.",
     startedAt: "2026-12-24T08:41:00Z",
   },
   {
@@ -283,7 +297,8 @@ function seedActiveWorkspace(withConfirm = false) {
     autoSpeakReplies: true,
   });
   useIsland.setState({ pendingAttachments: [] });
-  const drawerParam = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drawer") === "1";
+  const drawerParam =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drawer") === "1";
   useAgent.setState({
     status: { configured: true, provider: "DashScope", model: "qwen3.8-max", problem: null },
     activeTurn: null,
@@ -548,7 +563,10 @@ function QaWorkspaceApp() {
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
-      {scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty" || scene === "workspace-quota" ? (
+      {scene === "workspace-active" ||
+      scene === "workspace-resilience" ||
+      scene === "workspace-empty" ||
+      scene === "workspace-quota" ? (
         <IslandWorkspaceFrame />
       ) : scene === "settings-general" ? (
         <SettingsApp
@@ -569,7 +587,12 @@ function QaWorkspaceApp() {
           qaSpeechModels={QA_SPEECH_MODELS}
         />
       ) : scene === "settings-mode" ? (
-        <SettingsApp key={scene} initialSection="model" qaInitialProvider={{ mode: "cloud" }} qaModelMock={getQaCloudMock()} />
+        <SettingsApp
+          key={scene}
+          initialSection="model"
+          qaInitialProvider={{ mode: "cloud" }}
+          qaModelMock={getQaCloudMock()}
+        />
       ) : scene === "settings-skills" ? (
         <SettingsApp initialSection="skills" />
       ) : scene === "settings-model" ? (
@@ -589,82 +612,84 @@ function QaWorkspaceApp() {
       )}
 
       {/* Compact QA Scene Switcher Dock */}
-      {showDock && <nav
-        aria-label="Переключатель сцен QA"
-        style={{
-          position: "fixed",
-          bottom: 14,
-          left: "50%",
-          transform: "translateX(-50%)",
-          zIndex: 9999,
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 6,
-          padding: "6px 8px",
-          borderRadius: 999,
-          background: "rgba(12, 12, 15, 0.92)",
-          border: "1px solid rgba(255, 255, 255, 0.14)",
-          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.55)",
-          backdropFilter: "blur(12px)",
-        }}
-      >
-        {(
-          [
-            ["workspace-active", "1 · Чат + План + TTS"],
-            ["workspace-resilience", "1b · Ошибки и полировка"],
-            ["workspace-empty", "2 · Пустой чат + Сценарии"],
-            ["settings-general", "3 · Основное (Клавиши)"],
-            ["settings-voice", "4 · Голос"],
-            ["settings-behaviour", "4 · Настройки: Автопилот"],
-            ["settings-skills", "5 · Сценарии и навыки"],
-            ["settings-model", "6 · Локальная модель"],
-            ["settings-persona", "7 · Настройки: Облик и Характер"],
-            ["settings-memory", "8 · Настройки: Память и уроки"],
-            ["settings-mode", "9 · Режим работы"],
-            ["settings-general", "10 · Основное и О программе"],
-          ] as [QaScene, string][]
-        ).map(([id, label]) => {
-          const on = scene === id;
-          return (
+      {showDock && (
+        <nav
+          aria-label="Переключатель сцен QA"
+          style={{
+            position: "fixed",
+            bottom: 14,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 9999,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            padding: "6px 8px",
+            borderRadius: 999,
+            background: "rgba(12, 12, 15, 0.92)",
+            border: "1px solid rgba(255, 255, 255, 0.14)",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.55)",
+            backdropFilter: "blur(12px)",
+          }}
+        >
+          {(
+            [
+              ["workspace-active", "1 · Чат + План + TTS"],
+              ["workspace-resilience", "1b · Ошибки и полировка"],
+              ["workspace-empty", "2 · Пустой чат + Сценарии"],
+              ["settings-general", "3 · Основное (Клавиши)"],
+              ["settings-voice", "4 · Голос"],
+              ["settings-behaviour", "4 · Настройки: Автопилот"],
+              ["settings-skills", "5 · Сценарии и навыки"],
+              ["settings-model", "6 · Локальная модель"],
+              ["settings-persona", "7 · Настройки: Облик и Характер"],
+              ["settings-memory", "8 · Настройки: Память и уроки"],
+              ["settings-mode", "9 · Режим работы"],
+              ["settings-general", "10 · Основное и О программе"],
+            ] as [QaScene, string][]
+          ).map(([id, label]) => {
+            const on = scene === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => selectScene(id)}
+                style={{
+                  height: 26,
+                  padding: "0 11px",
+                  borderRadius: 999,
+                  fontSize: 11.5,
+                  fontWeight: 560,
+                  background: on ? "#f2f2f0" : "transparent",
+                  color: on ? "#08080a" : "#a4a4aa",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+
+          {(scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty") && (
             <button
-              key={id}
               type="button"
-              onClick={() => selectScene(id)}
+              onClick={toggleConfirm}
               style={{
                 height: 26,
-                padding: "0 11px",
+                padding: "0 10px",
                 borderRadius: 999,
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: 560,
-                background: on ? "#f2f2f0" : "transparent",
-                color: on ? "#08080a" : "#a4a4aa",
+                background: withConfirm ? "rgba(255, 178, 63, 0.18)" : "rgba(255, 255, 255, 0.06)",
+                color: withConfirm ? "#ffd88f" : "#a4a4aa",
+                border: withConfirm ? "1px solid rgba(255, 178, 63, 0.45)" : "1px solid transparent",
               }}
             >
-              {label}
+              {withConfirm ? "✓ Карточка разрешения" : "+ Карточка разрешения"}
             </button>
-          );
-        })}
-
-        {(scene === "workspace-active" || scene === "workspace-resilience" || scene === "workspace-empty") && (
-          <button
-            type="button"
-            onClick={toggleConfirm}
-            style={{
-              height: 26,
-              padding: "0 10px",
-              borderRadius: 999,
-              fontSize: 11,
-              fontWeight: 560,
-              background: withConfirm ? "rgba(255, 178, 63, 0.18)" : "rgba(255, 255, 255, 0.06)",
-              color: withConfirm ? "#ffd88f" : "#a4a4aa",
-              border: withConfirm ? "1px solid rgba(255, 178, 63, 0.45)" : "1px solid transparent",
-            }}
-          >
-            {withConfirm ? "✓ Карточка разрешения" : "+ Карточка разрешения"}
-          </button>
-        )}
-      </nav>}
+          )}
+        </nav>
+      )}
     </div>
   );
 }

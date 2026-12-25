@@ -5,11 +5,7 @@ import { AsyncErrorBanner, sanitizeErrorDetail } from "./AsyncErrorBanner";
 describe("AsyncErrorBanner", () => {
   it("renders localized Russian copy, alert role, and retry button", () => {
     const html = renderToStaticMarkup(
-      <AsyncErrorBanner
-        title="Не удалось загрузить ленту"
-        detail="Соединение прервано"
-        onRetry={vi.fn()}
-      />,
+      <AsyncErrorBanner title="Не удалось загрузить ленту" detail="Соединение прервано" onRetry={vi.fn()} />,
     );
     expect(html).toContain('role="alert"');
     expect(html).toContain("Не удалось загрузить ленту");

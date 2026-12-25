@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { daysRu, minutesRu, momentOf, useMentor, type MentorState } from "./mentor";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { daysRu, type MentorState, minutesRu, momentOf, useMentor } from "./mentor";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
@@ -92,4 +92,3 @@ describe("useMentor async state and MentorPanel recovery", () => {
     expect(useMentor.getState().state).toEqual(base);
   });
 });
-

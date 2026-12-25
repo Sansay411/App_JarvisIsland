@@ -35,11 +35,7 @@ export function counterSeverity(counter: QuotaCounter): QuotaSeverity {
 }
 
 export function overallSeverity(status: CloudStatus): QuotaSeverity {
-  const severities = [
-    counterSeverity(status.chat),
-    counterSeverity(status.tts),
-    counterSeverity(status.sttSeconds),
-  ];
+  const severities = [counterSeverity(status.chat), counterSeverity(status.tts), counterSeverity(status.sttSeconds)];
   if (severities.includes("bad")) return "bad";
   if (severities.includes("warn")) return "warn";
   return "ok";

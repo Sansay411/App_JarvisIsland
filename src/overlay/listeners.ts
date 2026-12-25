@@ -13,7 +13,7 @@ export function manageOverlayListeners(registrations: Promise<() => void>[]) {
     ready,
     dispose() {
       disposed = true;
-      for (const cleanup of cleanups.splice(0)) cleanup();
+      cleanups.splice(0).forEach((cleanup) => cleanup());
     },
   };
 }

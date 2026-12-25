@@ -4,8 +4,7 @@
 // one on now or next starts focus right here.
 
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
-import { Tab, TabList, TabPanel, Tabs } from "../../ui/Tabs";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "../../lib/ipc";
 import { durationLabel, parseLocal } from "../../planner/dates";
 import { type AgendaRow, dayRows, eventsOn, focusable, inLabel, useAgenda } from "../../store/agenda";
@@ -14,6 +13,7 @@ import { localDateIso, useHub } from "../../store/hub";
 import { reminderCancel, reminderDone, useReminders } from "../../store/reminders";
 import { useTick } from "../../store/stopwatch";
 import { Icon } from "../../ui/Icon";
+import { Tab, TabList, TabPanel, Tabs } from "../../ui/Tabs";
 
 const MONTHS_SHORT = [
   "Январь",
@@ -136,7 +136,6 @@ export function WeekCalendar() {
     selectedIso === todayIso
       ? (rows.find((r) => r.kind === "event" && (r.state === "now" || r.state === "next"))?.key ?? null)
       : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -218,59 +217,61 @@ export function WeekCalendar() {
         </div>
 
         <TabPanel ref={listRef} className="week-agenda scroll">
-        {rows.length === 0 ? (
-          <div className="week-empty">
-            <Icon name="calendar" size={14} />
-            <span>{selectedIso === todayIso ? "Сегодня свободно" : "На этот день ничего нет"}</span>
-          </div>
-        ) : (
-          rows.map((row) =>
-            row.kind === "event" ? (
-              <EventRow key={row.key} row={row} now={now} />
-            ) : row.kind === "task" ? (
-              <div key={row.key} className={`agenda-row${row.task.completed ? " is-done" : ""}`}>
-                <button
-                  type="button"
-                  className={`hit-target task-ring ring-${row.task.color || "blue"}${row.task.completed ? " is-checked" : ""}`}
-                  aria-label={row.task.completed ? "Вернуть задачу" : "Отметить выполненной"}
-                  onClick={() => void taskToggle(row.task.id)}
-                >
-                  {row.task.completed && <Icon name="check" size={10} />}
-                </button>
-                <span className="agenda-title" title={row.task.title}>
-                  {row.task.title}
-                </span>
-                {row.time && <span className="agenda-time">{row.time}</span>}
-              </div>
-            ) : (
-              <div key={row.key} className="agenda-row">
-                <button
-                  type="button"
-                  className="hit-target task-ring ring-amber"
-                  aria-label={row.reminder.repeatLabel ? "Отменить серию напоминаний" : "Завершить напоминание"}
-                  title={
-                    row.reminder.repeatLabel ? `Отменить серию (${row.reminder.repeatLabel})` : "Завершить напоминание"
-                  }
-                  onClick={() =>
-                    void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))
-                  }
-                >
-                  <Icon name={row.reminder.repeatLabel ? "close" : "check"} size={10} />
-                </button>
-                <span className="agenda-title" title={row.reminder.text}>
-                  {row.reminder.text || "Напоминание"}
-                </span>
-                {row.reminder.repeatLabel && (
-                  <span className="agenda-repeat" title={`${row.reminder.repeatLabel} · след. ${row.time}`}>
-                    <Icon name="restart" size={10} />
-                    <span>{row.reminder.repeatLabel}</span>
+          {rows.length === 0 ? (
+            <div className="week-empty">
+              <Icon name="calendar" size={14} />
+              <span>{selectedIso === todayIso ? "Сегодня свободно" : "На этот день ничего нет"}</span>
+            </div>
+          ) : (
+            rows.map((row) =>
+              row.kind === "event" ? (
+                <EventRow key={row.key} row={row} now={now} />
+              ) : row.kind === "task" ? (
+                <div key={row.key} className={`agenda-row${row.task.completed ? " is-done" : ""}`}>
+                  <button
+                    type="button"
+                    className={`hit-target task-ring ring-${row.task.color || "blue"}${row.task.completed ? " is-checked" : ""}`}
+                    aria-label={row.task.completed ? "Вернуть задачу" : "Отметить выполненной"}
+                    onClick={() => void taskToggle(row.task.id)}
+                  >
+                    {row.task.completed && <Icon name="check" size={10} />}
+                  </button>
+                  <span className="agenda-title" title={row.task.title}>
+                    {row.task.title}
                   </span>
-                )}
-                <span className="agenda-time">{row.time}</span>
-              </div>
-            ),
-          )
-        )}
+                  {row.time && <span className="agenda-time">{row.time}</span>}
+                </div>
+              ) : (
+                <div key={row.key} className="agenda-row">
+                  <button
+                    type="button"
+                    className="hit-target task-ring ring-amber"
+                    aria-label={row.reminder.repeatLabel ? "Отменить серию напоминаний" : "Завершить напоминание"}
+                    title={
+                      row.reminder.repeatLabel
+                        ? `Отменить серию (${row.reminder.repeatLabel})`
+                        : "Завершить напоминание"
+                    }
+                    onClick={() =>
+                      void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))
+                    }
+                  >
+                    <Icon name={row.reminder.repeatLabel ? "close" : "check"} size={10} />
+                  </button>
+                  <span className="agenda-title" title={row.reminder.text}>
+                    {row.reminder.text || "Напоминание"}
+                  </span>
+                  {row.reminder.repeatLabel && (
+                    <span className="agenda-repeat" title={`${row.reminder.repeatLabel} · след. ${row.time}`}>
+                      <Icon name="restart" size={10} />
+                      <span>{row.reminder.repeatLabel}</span>
+                    </span>
+                  )}
+                  <span className="agenda-time">{row.time}</span>
+                </div>
+              ),
+            )
+          )}
         </TabPanel>
       </div>
     </Tabs>

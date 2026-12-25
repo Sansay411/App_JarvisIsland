@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { filterSections, parseSectionParam, resolveInitialSection, SECTION_IDS, type Section } from "./settingsNavigation";
+import {
+  filterSections,
+  parseSectionParam,
+  resolveInitialSection,
+  SECTION_IDS,
+  type Section,
+} from "./settingsNavigation";
 
 const TEST_SECTIONS: Array<{ id: Section; label: string; hint: string }> = [
   { id: "model", label: "Режим работы", hint: "Где работает модель и куда отправляется речь." },

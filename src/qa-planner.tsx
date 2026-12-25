@@ -7,14 +7,11 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
-import PlannerApp from "./planner/PlannerApp";
-import { usePlanner, type CalEvent } from "./store/planner";
-import { addDays, isoDate, startOfWeek } from "./planner/dates";
 import type { TaskItem } from "./lib/types";
 import { addDays, isoDate, startOfWeek } from "./planner/dates";
 import PlannerApp from "./planner/PlannerApp";
 import { type CalEvent, usePlanner } from "./store/planner";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 const q = new URLSearchParams(location.search);
 const now = new Date();

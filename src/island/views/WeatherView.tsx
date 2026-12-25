@@ -15,8 +15,6 @@ export function WeatherView() {
   const city = w.place.city || w.place.country;
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls
-    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
     <div
       className={`view view-weather is-${tomorrow ? tomorrow.kind : w.kind}${!tomorrow && !w.isDay ? " is-night" : ""}`}
       onClick={dismiss}
@@ -88,7 +86,7 @@ function RangeBar({ min, max, now }: { min: number; max: number; now: number | n
   const span = Math.max(1, max - min);
   const at = now === null ? null : Math.min(1, Math.max(0, (now - min) / span));
   return (
-    <span className="wx-range" role="img" aria-label={`от ${deg(min)} до ${deg(max)}`}>
+    <span className="wx-range" aria-label={`от ${deg(min)} до ${deg(max)}`}>
       <span className="wx-range-num">{deg(min)}</span>
       <span className="wx-range-bar">
         {at !== null && <span className="wx-range-dot" style={{ left: `${at * 100}%` }} />}

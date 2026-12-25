@@ -226,7 +226,11 @@ impl VadState {
         flags: VadFlags,
         last_segment_start: &mut usize,
     ) -> Vec<VadEvent> {
-        let stt_src = if stt_chunk.len() == vad_chunk.len() { stt_chunk } else { vad_chunk };
+        let stt_src = if stt_chunk.len() == vad_chunk.len() {
+            stt_chunk
+        } else {
+            vad_chunk
+        };
         let db = chunk_db(vad_chunk);
         self.history.extend(vad_chunk.iter().copied());
         self.stt_history.extend(stt_src.iter().copied());
@@ -256,7 +260,9 @@ impl VadState {
                 self.silence_samples = self.silence_samples.saturating_add(vad_chunk.len());
             }
 
-            let speech_len = self.seg_end.saturating_sub(self.seg_start.unwrap_or(self.utterance_start));
+            let speech_len = self
+                .seg_end
+                .saturating_sub(self.seg_start.unwrap_or(self.utterance_start));
             let hit_max_speech = seg_closed
                 && (speech_len >= MAX_SPEECH_SAMPLES
                     || seen.saturating_sub(self.utterance_start) >= MAX_SPEECH_SAMPLES);
@@ -297,9 +303,15 @@ impl VadState {
                 && (8_000..=40_000).contains(&length)
                 && seen.saturating_sub(self.last_preview) >= 5_120
             {
-                let from = self.utterance_start.saturating_sub(PAD_BEFORE).max(self.history_base);
+                let from = self
+                    .utterance_start
+                    .saturating_sub(PAD_BEFORE)
+                    .max(self.history_base);
                 events.push(VadEvent::Preview(
-                    self.history.range(from - self.history_base..).copied().collect(),
+                    self.history
+                        .range(from - self.history_base..)
+                        .copied()
+                        .collect(),
                 ));
                 self.last_preview = seen;
             }
@@ -331,11 +343,16 @@ impl VadState {
         if from >= to {
             return Vec::new();
         }
-        buf.range(from - self.history_base..to - self.history_base).copied().collect()
+        buf.range(from - self.history_base..to - self.history_base)
+            .copied()
+            .collect()
     }
 
     fn utterance_so_far(&self, buf: &VecDeque<f32>) -> Vec<f32> {
-        let from = self.utterance_start.saturating_sub(PAD_BEFORE).max(self.history_base);
+        let from = self
+            .utterance_start
+            .saturating_sub(PAD_BEFORE)
+            .max(self.history_base);
         buf.range(from - self.history_base..).copied().collect()
     }
 }
@@ -423,7 +440,14 @@ impl Vad {
             wake_preview: self.wake_preview,
             endpoint_preview: self.endpoint_preview,
         };
-        self.state.step(detected, &closed_segments, vad_chunk, stt_chunk, flags, &mut self.last_segment_start)
+        self.state.step(
+            detected,
+            &closed_segments,
+            vad_chunk,
+            stt_chunk,
+            flags,
+            &mut self.last_segment_start,
+        )
     }
 
     /// Forget a half-heard utterance.
@@ -558,14 +582,23 @@ mod tests {
 
         // 10 chunks silence, 20 chunks speech (start=5120, len=10240).
         for _ in 0..10 {
-            assert!(st.step(false, &[], &quiet, &quiet, flags, &mut last_start).is_empty());
+            assert!(st
+                .step(false, &[], &quiet, &quiet, flags, &mut last_start)
+                .is_empty());
         }
         for _ in 0..20 {
             st.step(true, &[], &speech, &speech, flags, &mut last_start);
         }
 
         // Silero (configured with QUICK_SILENCE_S) closes the segment after 0.28 s.
-        let evs = st.step(false, &[(5120, 10240)], &quiet, &quiet, flags, &mut last_start);
+        let evs = st.step(
+            false,
+            &[(5120, 10240)],
+            &quiet,
+            &quiet,
+            flags,
+            &mut last_start,
+        );
         assert_eq!(evs.len(), 1);
         assert!(matches!(evs[0], VadEvent::Quick(_)));
         assert_eq!(st.silence_samples, QUICK_SILENCE_SAMPLES);
@@ -573,7 +606,9 @@ mod tests {
 
         // 14 more silent chunks: 4480 + 14*512 = 11648 < 12000.
         for _ in 0..14 {
-            assert!(st.step(false, &[], &quiet, &quiet, flags, &mut last_start).is_empty());
+            assert!(st
+                .step(false, &[], &quiet, &quiet, flags, &mut last_start)
+                .is_empty());
             assert!(st.is_active());
         }
 
@@ -602,21 +637,36 @@ mod tests {
         assert!(matches!(evs.as_slice(), [VadEvent::Quick(_)]));
         // 5 more silent chunks (~0.44 s total pause < 0.75 s).
         for _ in 0..5 {
-            assert!(st.step(false, &[], &quiet, &quiet, flags, &mut last_start).is_empty());
+            assert!(st
+                .step(false, &[], &quiet, &quiet, flags, &mut last_start)
+                .is_empty());
         }
         assert!(st.silence_samples > QUICK_SILENCE_SAMPLES);
 
         // Speech resumes: counter resets, no second Started emitted.
         let evs = st.step(true, &[], &speech, &speech, flags, &mut last_start);
-        assert!(evs.is_empty(), "resumed speech must not emit Started again: {evs:?}");
+        assert!(
+            evs.is_empty(),
+            "resumed speech must not emit Started again: {evs:?}"
+        );
         assert_eq!(st.silence_samples, 0);
 
         for _ in 0..10 {
             st.step(true, &[], &speech, &speech, flags, &mut last_start);
         }
         // Second word closes: Quick already sent for this utterance, must not fire again.
-        let evs = st.step(false, &[(10752, 5632)], &quiet, &quiet, flags, &mut last_start);
-        assert!(evs.is_empty(), "Quick must only emit once per utterance: {evs:?}");
+        let evs = st.step(
+            false,
+            &[(10752, 5632)],
+            &quiet,
+            &quiet,
+            flags,
+            &mut last_start,
+        );
+        assert!(
+            evs.is_empty(),
+            "Quick must only emit once per utterance: {evs:?}"
+        );
 
         // 15 more silent chunks -> single Ended covering start=0..end=16384.
         let mut ended = None;
@@ -629,7 +679,11 @@ mod tests {
         }
         let pcm = ended.expect("single merged Ended event");
         assert_eq!(last_start, 0);
-        assert!(pcm.len() >= 16384, "merged utterance should span both segments, got {}", pcm.len());
+        assert!(
+            pcm.len() >= 16384,
+            "merged utterance should span both segments, got {}",
+            pcm.len()
+        );
     }
 
     #[test]
@@ -655,7 +709,10 @@ mod tests {
         }
         assert!(st.accepted);
         let evs = st.step(false, &[(0, 7680)], &quiet, &quiet, flags, &mut last_start);
-        assert!(evs.is_empty(), "Quick must not fire under echo_guard: {evs:?}");
+        assert!(
+            evs.is_empty(),
+            "Quick must not fire under echo_guard: {evs:?}"
+        );
 
         // 3. Utterance longer than QUICK_MAX + QUICK_SILENCE_S -> no Quick.
         let mut st = VadState::new();
@@ -664,7 +721,10 @@ mod tests {
             st.step(true, &[], &speech, &speech, flags, &mut last_start);
         }
         let evs = st.step(false, &[(0, 40960)], &quiet, &quiet, flags, &mut last_start);
-        assert!(evs.is_empty(), "long utterance must not fire Quick: {evs:?}");
+        assert!(
+            evs.is_empty(),
+            "long utterance must not fire Quick: {evs:?}"
+        );
     }
 
     #[test]

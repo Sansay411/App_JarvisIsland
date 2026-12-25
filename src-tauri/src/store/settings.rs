@@ -651,7 +651,9 @@ impl Settings {
                 self.provider.base_url.clear();
                 self.provider.model = preset("jarvis-cloud").default_model.into();
                 self.provider.vision_model.clear();
-                self.provider.fallbacks.retain(|fb| fb.preset != "jarvis-cloud" && fb.preset != "auto");
+                self.provider
+                    .fallbacks
+                    .retain(|fb| fb.preset != "jarvis-cloud" && fb.preset != "auto");
                 self.voice.engine = "local".into();
                 self.voice.cloud_stt = true;
                 if self.voice.tts_voice.is_empty()
@@ -790,12 +792,27 @@ mod tests {
         let mut s = Settings::default();
         s.provider.mode = "cloud".into();
         s.provider.fallbacks = vec![
-            FallbackModel { preset: "jarvis-cloud".into(), model: "deepseek-flash".into() },
-            FallbackModel { preset: "auto".into(), model: String::new() },
-            FallbackModel { preset: "ollama".into(), model: "qwen3.5:2b".into() },
+            FallbackModel {
+                preset: "jarvis-cloud".into(),
+                model: "deepseek-flash".into(),
+            },
+            FallbackModel {
+                preset: "auto".into(),
+                model: String::new(),
+            },
+            FallbackModel {
+                preset: "ollama".into(),
+                model: "qwen3.5:2b".into(),
+            },
         ];
         s.apply_mode();
-        assert_eq!(s.provider.fallbacks, vec![FallbackModel { preset: "ollama".into(), model: "qwen3.5:2b".into() }]);
+        assert_eq!(
+            s.provider.fallbacks,
+            vec![FallbackModel {
+                preset: "ollama".into(),
+                model: "qwen3.5:2b".into()
+            }]
+        );
     }
 
     #[test]

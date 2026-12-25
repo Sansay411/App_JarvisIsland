@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildIssueUrl,
+  type DiagnosticsSnapshot,
   formatDiagnosticsSummary,
   formatUptime,
   GITHUB_NEW_ISSUE_URL,
   isLongTaskError,
-  type DiagnosticsSnapshot,
 } from "./support";
 
 const SAMPLE_DIAG: DiagnosticsSnapshot = {

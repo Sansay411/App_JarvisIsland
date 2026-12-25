@@ -48,7 +48,10 @@ impl Bound {
     }
 
     fn contains(&self, sc: &Shortcut) -> bool {
-        self.all().into_iter().flatten().any(|existing| existing == *sc)
+        self.all()
+            .into_iter()
+            .flatten()
+            .any(|existing| existing == *sc)
     }
 }
 
@@ -59,7 +62,12 @@ struct RuntimeState {
 }
 
 static STATE: Mutex<RuntimeState> = Mutex::new(RuntimeState {
-    bound: Bound { workspace: None, voice: None, clipboard: None, area: None },
+    bound: Bound {
+        workspace: None,
+        voice: None,
+        clipboard: None,
+        area: None,
+    },
     paused: false,
     last_cfg: None,
 });
@@ -123,7 +131,9 @@ pub fn launch(app: &AppHandle, argv: Vec<String>) {
 pub fn island_frontend_ready(app: AppHandle) {
     let pending = STARTUP.lock().ready();
     let has_cli = pending.iter().any(|a| matches!(a, LaunchAction::Cli(_)));
-    for action in pending { dispatch(&app, action); }
+    for action in pending {
+        dispatch(&app, action);
+    }
     let _ = app.emit_to(island::LABEL, EVT_PROBLEMS, problems());
     if !has_cli {
         crate::ipc_agent::maybe_open_welcome(&app);
@@ -183,16 +193,14 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 fn has_windows_reserved_modifier(text: &str) -> bool {
     text.split('+').any(|raw| {
         let token = raw.trim().to_ascii_uppercase();
-        if token == "WIN" {
-            return true;
+        #[cfg(target_os = "macos")]
+        {
+            token == "WIN"
         }
         #[cfg(not(target_os = "macos"))]
         {
-            if matches!(token.as_str(), "SUPER" | "META" | "CMD" | "COMMAND") {
-                return true;
-            }
+            matches!(token.as_str(), "WIN" | "SUPER" | "META" | "CMD" | "COMMAND")
         }
-        false
     })
 }
 
@@ -207,14 +215,15 @@ fn validate_shortcut(text: &str) -> Result<Option<Shortcut>, (&'static str, Stri
             "Сочетания с Win заняты системой Windows — выберите Ctrl, Alt или Shift".into(),
         ));
     }
-    let sc = trimmed
-        .parse::<Shortcut>()
-        .map_err(|e| {
-            tracing::warn!("bad shortcut {trimmed:?}: {e}");
-            ("invalid", format!("Не удалось разобрать «{trimmed}»"))
-        })?;
+    let sc = trimmed.parse::<Shortcut>().map_err(|e| {
+        tracing::warn!("bad shortcut {trimmed:?}: {e}");
+        ("invalid", format!("Не удалось разобрать «{trimmed}»"))
+    })?;
     #[cfg(not(target_os = "macos"))]
-    if sc.mods.contains(tauri_plugin_global_shortcut::Modifiers::SUPER) {
+    if sc
+        .mods
+        .contains(tauri_plugin_global_shortcut::Modifiers::SUPER)
+    {
         return Err((
             "reserved",
             "Сочетания с Win заняты системой Windows — выберите Ctrl, Alt или Shift".into(),
@@ -229,7 +238,11 @@ fn validate_shortcut(text: &str) -> Result<Option<Shortcut>, (&'static str, Stri
     Ok(Some(sc))
 }
 
-fn find_duplicate_label(action: &str, sc: Shortcut, all: &ShortcutSettings) -> Option<&'static str> {
+fn find_duplicate_label(
+    action: &str,
+    sc: Shortcut,
+    all: &ShortcutSettings,
+) -> Option<&'static str> {
     let entries: [(&str, &str, &str); 4] = [
         ("workspace", "Чат", &all.workspace),
         ("voice", "Голос", &all.voice),
@@ -352,7 +365,12 @@ pub fn resume(app: &AppHandle) {
 }
 
 /// Validate syntax, detect duplicates across Jarvis actions, and probe OS registration live.
-pub fn probe(app: &AppHandle, action: &str, shortcut: &str, all: &ShortcutSettings) -> ShortcutProbeResult {
+pub fn probe(
+    app: &AppHandle,
+    action: &str,
+    shortcut: &str,
+    all: &ShortcutSettings,
+) -> ShortcutProbeResult {
     let trimmed = shortcut.trim();
     let sc = match validate_shortcut(trimmed) {
         Ok(None) => {

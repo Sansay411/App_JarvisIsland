@@ -2,8 +2,8 @@
 // fenced code, inline code, bold, italic, and safe http/https links. Produces
 // React elements only — never raw HTML — because model output is untrusted.
 
-import { Fragment, memo, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Fragment, memo, type ReactNode } from "react";
 import { hasTauri } from "../lib/workspace-ipc";
 
 export function safeHttpUrl(raw: string): string | null {
@@ -24,8 +24,9 @@ function inline(text: string, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`]+`|\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*]+\*\*|\*[^*\s][^*]*[^*\s]\*|\*[^*\s]\*)/g;
   let last = 0;
+  let m: RegExpExecArray | null;
   let i = 0;
-  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+  while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const tok = m[0];
     if (tok.startsWith("`")) {
@@ -74,7 +75,6 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       const nl = part.indexOf("\n");
       const body = nl >= 0 ? part.slice(nl + 1) : part;
       blocks.push(
-        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <pre key={`p${pi}`} className="md-code">
           <code>{body.replace(/\n$/, "")}</code>
         </pre>,
@@ -90,7 +90,6 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         blocks.push(
           <p key={k}>
             {para.map((l, li) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               <Fragment key={li}>
                 {li > 0 && <br />}
                 {inline(l, `${k}-${li}`)}
@@ -104,7 +103,6 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
     const flushList = () => {
       if (list) {
         const k = `l${pi}-${blocks.length}`;
-        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         const items = list.items.map((it, ii) => <li key={ii}>{inline(it, `${k}-${ii}`)}</li>);
         blocks.push(list.ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>);
         list = null;
@@ -121,9 +119,24 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         const level = heading[1]!.length;
         const k = `h${pi}-${blocks.length}`;
         const content = inline(heading[2]!.trim(), k);
-        if (level === 1) blocks.push(<h1 key={k} className="md-h1">{content}</h1>);
-        else if (level === 2) blocks.push(<h2 key={k} className="md-h2">{content}</h2>);
-        else blocks.push(<h3 key={k} className="md-h3">{content}</h3>);
+        if (level === 1)
+          blocks.push(
+            <h1 key={k} className="md-h1">
+              {content}
+            </h1>,
+          );
+        else if (level === 2)
+          blocks.push(
+            <h2 key={k} className="md-h2">
+              {content}
+            </h2>,
+          );
+        else
+          blocks.push(
+            <h3 key={k} className="md-h3">
+              {content}
+            </h3>,
+          );
       } else if (ul || ol) {
         flushPara();
         const ordered = !!ol;

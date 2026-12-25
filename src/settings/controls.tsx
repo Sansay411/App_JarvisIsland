@@ -1,9 +1,41 @@
 // Building blocks shared by the settings sections.
 
 import { motion } from "motion/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { RadioGroup, RadioItem } from "../ui/RadioGroup";
 import type { SaveMode } from "./autoSave";
+
+export interface RowIds {
+  /** ID for a single native form control paired with `<label htmlFor={id}>`. */
+  id: string;
+  /** ID of the `.row-label` element (for `aria-labelledby` on multi-control groups). */
+  labelId: string;
+  /** ID of the `.row-hint` element when `hint` is rendered (for `aria-describedby`). */
+  hintId?: string;
+}
+
+export function Row({
+  label,
+  hint,
+  children,
+  wide,
+  htmlFor,
+  group,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  children: ReactNode | ((ids: RowIds) => ReactNode);
+  wide?: boolean;
+  htmlFor?: string;
+  group?: boolean;
+}) {
+  const baseId = useId();
+  const controlId = htmlFor ?? `${baseId}-control`;
+  const labelId = `${baseId}-label`;
+  const hintId = hint ? `${baseId}-hint` : undefined;
+  const isSingleControl = !group && (Boolean(htmlFor) || typeof children === "function");
+  const content = typeof children === "function" ? children({ id: controlId, labelId, hintId }) : children;
+  const hasControl = content !== null && content !== undefined && content !== false;
 
   return (
     <div className={`row${wide ? " is-wide" : ""}`}>
@@ -73,7 +105,6 @@ export function ListTextarea({
   const joiner = separator === "," ? ", " : "\n";
   const [raw, setRaw] = useState(() => values.join(joiner));
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const parsed = parseListText(raw, separator);
     if (!sameList(parsed, values)) {
@@ -132,7 +163,6 @@ export function ClampedNumberInput({
 }) {
   const [raw, setRaw] = useState(() => String(value));
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const parsed = Math.round(Number(raw));
     if (raw.trim() === "" || !Number.isFinite(parsed) || Math.max(min, Math.min(max, parsed)) !== value) {
@@ -181,11 +211,19 @@ export function ClearableTimeInput({
   id?: string;
   value: string;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
   onChange: (next: string, mode?: SaveMode) => void;
 }) {
   return (
     <span className="inline" style={{ width: "auto" }}>
-      <input type="time" value={value} aria-label={ariaLabel} onChange={(e) => onChange(e.target.value, "debounced")} />
+      <input
+        id={id}
+        type="time"
+        value={value}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        onChange={(e) => onChange(e.target.value, "debounced")}
+      />
       {value && (
         <button
           type="button"
@@ -339,7 +377,6 @@ export function Switch({
 }) {
   return (
     <button
-      type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
@@ -363,10 +400,22 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <RadioGroup value={value} options={options.map((o) => o.id)} onChange={onChange} label={label} className="segmented">
+    <RadioGroup
+      value={value}
+      options={options.map((o) => o.id)}
+      onChange={onChange}
+      label={label}
+      className="segmented"
+    >
       {options.map((o) => (
         <RadioItem key={o.id} value={o.id} className={value === o.id ? "is-on" : ""}>
-          {value === o.id && <motion.span layoutId={`seg-${label}`} className="segmented-thumb" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+          {value === o.id && (
+            <motion.span
+              layoutId={`seg-${label}`}
+              className="segmented-thumb"
+              transition={{ type: "spring", stiffness: 500, damping: 38 }}
+            />
+          )}
           <span className="segmented-text">{o.label}</span>
         </RadioItem>
       ))}

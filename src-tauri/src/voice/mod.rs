@@ -1075,7 +1075,11 @@ impl VoiceManager {
         } else {
             auto_key
         };
-        let mut live_seed = if live { self.live_seed.lock().take() } else { None };
+        let mut live_seed = if live {
+            self.live_seed.lock().take()
+        } else {
+            None
+        };
         let (ctl_tx, ctl_rx) = mpsc::unbounded_channel::<Ctl>();
         let session_id = self
             .session_seq
@@ -1106,7 +1110,15 @@ impl VoiceManager {
         tauri::async_runtime::spawn(async move {
             let res = match live_key {
                 Some(key) => {
-                    match me.run_gemini_live(settings.voice.clone(), key, &mut live_seed, cancel.clone()).await {
+                    match me
+                        .run_gemini_live(
+                            settings.voice.clone(),
+                            key,
+                            &mut live_seed,
+                            cancel.clone(),
+                        )
+                        .await
+                    {
                         Err(e) if crate::ai::unavailable(&e) && !cancel.is_cancelled() => {
                             let speech_ready = has_local_speech_models();
                             {
@@ -1150,7 +1162,16 @@ impl VoiceManager {
                         result => result,
                     }
                 }
-                None => me.run_local(settings.voice.clone(), cancel.clone(), ctl_rx, dormant, None).await,
+                None => {
+                    me.run_local(
+                        settings.voice.clone(),
+                        cancel.clone(),
+                        ctl_rx,
+                        dormant,
+                        None,
+                    )
+                    .await
+                }
             };
             if !finish_session(&me.session, session_id) {
                 return;

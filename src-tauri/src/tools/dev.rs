@@ -773,7 +773,9 @@ fn build_terminal_command(has_wt: bool, command: &str) -> AppResult<(&'static st
     } else {
         let encoded = encode_powershell_command(command);
         if encoded.len() > MAX_TERMINAL_ENCODED_COMMAND_LEN {
-            return Err(AppError::invalid("Команда для терминала слишком длинная для запуска в Windows"));
+            return Err(AppError::invalid(
+                "Команда для терминала слишком длинная для запуска в Windows",
+            ));
         }
         Some(encoded)
     };
@@ -824,8 +826,9 @@ async fn terminal_open(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         for arg in &cmd_args {
             cmd.arg(arg);
         }
-        cmd.spawn()
-            .map_err(|e| AppError::platform(format!("Не удалось запустить терминал «{program}»: {e}")))?;
+        cmd.spawn().map_err(|e| {
+            AppError::platform(format!("Не удалось запустить терминал «{program}»: {e}"))
+        })?;
         for _ in 0..30 {
             std::thread::sleep(Duration::from_millis(250));
             if let Some(w) = winmgr::list_windows()
@@ -991,9 +994,14 @@ mod tests {
     }
 
     fn decode_powershell_command(encoded: &str) -> String {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).expect("valid base64");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("valid base64");
         assert_eq!(bytes.len() % 2, 0);
-        let utf16: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let utf16: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         String::from_utf16(&utf16).expect("valid utf-16le")
     }
 
@@ -1003,7 +1011,17 @@ mod tests {
 
         let (wt_prog, wt_args) = build_terminal_command(true, payload).unwrap();
         assert_eq!(wt_prog, "wt.exe");
-        assert_eq!(&wt_args[..6], &["-d", ".", "--", "powershell.exe", "-NoExit", "-EncodedCommand"]);
+        assert_eq!(
+            &wt_args[..6],
+            &[
+                "-d",
+                ".",
+                "--",
+                "powershell.exe",
+                "-NoExit",
+                "-EncodedCommand"
+            ]
+        );
         assert_eq!(wt_args.len(), 7);
         assert!(wt_args.iter().all(|a| !a.contains('"') && !a.contains(';')));
         assert_eq!(decode_powershell_command(&wt_args[6]), payload);

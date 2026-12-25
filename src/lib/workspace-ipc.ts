@@ -2,10 +2,9 @@
 // Executive Autopilot, and Autonomous Routines. Kept in a dedicated module so
 // `src/lib/ipc.ts` (owned by ui-island) merges with zero conflicts.
 
-import { create } from "zustand";
-import { motionValue } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { motionValue } from "motion/react";
 import { create } from "zustand";
 import type { SendResult } from "./agent-types";
 
@@ -342,8 +341,7 @@ export const useWorkspaceRoutines = create<WorkspaceRoutinesStore>((set) => ({
 
 export const workspaceIpc = {
   tts: {
-    speak: (text: string, opts?: TtsSpeakOptions) =>
-      useWorkspaceTts.getState().speak(text, opts),
+    speak: (text: string, opts?: TtsSpeakOptions) => useWorkspaceTts.getState().speak(text, opts),
     stop: () => useWorkspaceTts.getState().stop(),
     status: () => useWorkspaceTts.getState().refresh(),
   },

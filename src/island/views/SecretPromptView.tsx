@@ -2,13 +2,11 @@
 // token or secret header. Values go straight to `mcp_secret_submit` and Windows
 // Credential Manager — never through the chat history or the model.
 
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Icon } from "../../ui/Icon";
-import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
-import { WsIcon } from "../../workspace/WorkspaceIcons";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { useMcpPrompt } from "../../store/mcpPrompt";
 import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { WsIcon } from "../../workspace/WorkspaceIcons";
 
 export function SecretPromptView({ interactive }: { interactive: boolean }) {
@@ -31,13 +29,11 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
     }
   }, [error, announce]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     setValues({});
     setRevealed({});
   }, [prompt?.promptId]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!interactive) return;
     const focus = () => firstInputRef.current?.focus();
@@ -49,7 +45,6 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
     };
   }, [interactive, prompt?.promptId]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;

@@ -2,22 +2,18 @@
 // (there is no save bar here). Env values and headers are written to the OS
 // key store; this page only ever sees their names.
 
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { errorMessage } from "../lib/ipc";
-import { useAsyncData } from "../lib/useAsyncData";
-import { hasTauri } from "../lib/workspace-ipc";
 import { settingsPlatformCopy } from "../lib/platform";
 import { tone } from "../lib/tone";
+import { useAsyncData } from "../lib/useAsyncData";
+import { hasTauri } from "../lib/workspace-ipc";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { ConfirmButton, Group, Row, Segmented, Switch } from "./controls";
-
-const platformCopy = settingsPlatformCopy();
-import { build, CATALOG, CATEGORIES, NEEDS_LABEL, ready, type CatalogCategory, type CatalogEntry } from "./mcpCatalog";
+import { build, CATALOG, CATEGORIES, type CatalogCategory, type CatalogEntry, NEEDS_LABEL, ready } from "./mcpCatalog";
 
 type Transport = { type: "stdio"; command: string; args: string[]; cwd: string } | { type: "http"; url: string };
 
@@ -142,7 +138,17 @@ function where(t: Transport): string {
   return t.type === "stdio" ? [t.command, ...t.args].join(" ") : t.url;
 }
 
-function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: () => void; notify: (tone: Tone, text: string) => void; vy: boolean }) {
+function ServerForm({
+  initial,
+  onDone,
+  notify,
+  vy,
+}: {
+  initial: Draft;
+  onDone: () => void;
+  notify: (tone: Tone, text: string) => void;
+  vy: boolean;
+}) {
   const [d, setD] = useState(initial);
   const [saving, setSaving] = useState(false);
   const platformCopy = settingsPlatformCopy();
@@ -205,9 +211,19 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
     <div className="mcp-form">
       {d.note && <p className="note">{d.note}</p>}
       <Row label="Название">
-        {({ id }) => <input id={id} value={d.name} placeholder="Например, GitHub" onChange={(e) => patch({ name: e.target.value })} />}
+        {({ id }) => (
+          <input
+            id={id}
+            value={d.name}
+            placeholder="Например, GitHub"
+            onChange={(e) => patch({ name: e.target.value })}
+          />
+        )}
       </Row>
-      <Row label="Где работает" hint="Локальный сервер — программа на этом компьютере. Удалённый — веб-адрес сервера в сети.">
+      <Row
+        label="Где работает"
+        hint="Локальный сервер — программа на этом компьютере. Удалённый — веб-адрес сервера в сети."
+      >
         <Segmented
           label="mcp-kind"
           value={d.kind}
@@ -222,15 +238,38 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
         <>
           <Row label="Команда" hint="npx, uvx, docker или полный путь к программе.">
             {({ id, hintId }) => (
-              <input id={id} aria-describedby={hintId} className="mono" value={d.command} spellCheck={false} onChange={(e) => patch({ command: e.target.value })} />
+              <input
+                id={id}
+                aria-describedby={hintId}
+                className="mono"
+                value={d.command}
+                spellCheck={false}
+                onChange={(e) => patch({ command: e.target.value })}
+              />
             )}
           </Row>
-          <Row label="Аргументы" hint={`По одному на строку — пути с пробелами так не ломаются. Переменные вида ${platformCopy.envVarExample} раскрываются.`}>
-            <textarea className="mono" rows={3} value={d.args} spellCheck={false} onChange={(e) => patch({ args: e.target.value })} />
+          <Row
+            label="Аргументы"
+            hint={`По одному на строку — пути с пробелами так не ломаются. Переменные вида ${platformCopy.envVarExample} раскрываются.`}
+          >
+            <textarea
+              className="mono"
+              rows={3}
+              value={d.args}
+              spellCheck={false}
+              onChange={(e) => patch({ args: e.target.value })}
+            />
           </Row>
           <Row label="Рабочая папка" hint="Необязательно. По умолчанию — папка пользователя.">
             {({ id, hintId }) => (
-              <input id={id} aria-describedby={hintId} className="mono" value={d.cwd} spellCheck={false} onChange={(e) => patch({ cwd: e.target.value })} />
+              <input
+                id={id}
+                aria-describedby={hintId}
+                className="mono"
+                value={d.cwd}
+                spellCheck={false}
+                onChange={(e) => patch({ cwd: e.target.value })}
+              />
             )}
           </Row>
         </>
@@ -244,7 +283,12 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
               spellCheck={false}
               placeholder="https://…/mcp"
               // Saved headers stay with the address they were entered for.
-              onChange={(e) => patch({ url: e.target.value, ...(d.secrets === null && !sameOrigin(initial.url, e.target.value) ? { secrets: "" } : {}) })}
+              onChange={(e) =>
+                patch({
+                  url: e.target.value,
+                  ...(d.secrets === null && !sameOrigin(initial.url, e.target.value) ? { secrets: "" } : {}),
+                })
+              }
             />
           )}
         </Row>
@@ -257,7 +301,7 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
         {d.secrets === null ? (
           <div className="inline">
             <span className="ok-text">Сохранены: {d.storedKeys.join(", ")}</span>
-            <button type="button" className="btn" onClick={() => patch({ secrets: "" })}>
+            <button className="btn" onClick={() => patch({ secrets: "" })}>
               Заменить
             </button>
           </div>
@@ -273,21 +317,18 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
               onChange={(e) => patch({ secrets: e.target.value })}
             />
             {d.kind === "http" && d.storedKeys.length > 0 && !sameOrigin(initial.url, d.url) && (
-              <span className="note">Адрес изменился, поэтому сохранённые заголовки не переносятся. {tone(vy, "Введите", "Введи")} их заново.</span>
+              <span className="note">
+                Адрес изменился, поэтому сохранённые заголовки не переносятся. {tone(vy, "Введите", "Введи")} их заново.
+              </span>
             )}
           </div>
         )}
       </Row>
       <div className="actions mcp-form-actions">
-        <button type="button" className="btn" disabled={saving} onClick={onDone}>
+        <button className="btn" disabled={saving} onClick={onDone}>
           Отмена
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={saving || !d.name.trim()}
-          onClick={() => void save()}
-        >
+        <button className="btn btn-primary" disabled={saving || !d.name.trim()} onClick={() => void save()}>
           {saving ? "Подключаюсь…" : "Сохранить"}
         </button>
       </div>
@@ -295,9 +336,18 @@ function ServerForm({ initial, onDone, notify, vy }: { initial: Draft; onDone: (
   );
 }
 
-function ImportForm({ onDone, notify, vy }: { onDone: () => void; notify: (tone: Tone, text: string) => void; vy: boolean }) {
+function ImportForm({
+  onDone,
+  notify,
+  vy,
+}: {
+  onDone: () => void;
+  notify: (tone: Tone, text: string) => void;
+  vy: boolean;
+}) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const noteId = useId();
   const platformCopy = settingsPlatformCopy();
   const run = async () => {
     setBusy(true);
@@ -314,8 +364,9 @@ function ImportForm({ onDone, notify, vy }: { onDone: () => void; notify: (tone:
   };
   return (
     <div className="mcp-form">
-      <p className="note">
-        {tone(vy, "Вставьте", "Вставь")} конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers» целиком. Переменные окружения и заголовки уйдут в {platformCopy.keyStoreLocation}.
+      <p className="note" id={noteId}>
+        {tone(vy, "Вставьте", "Вставь")} конфигурацию из Claude Desktop, Cursor или VS Code — объект «mcpServers»
+        целиком. Переменные окружения и заголовки уйдут в {platformCopy.keyStoreLocation}.
       </p>
       <textarea
         className="mono mcp-import"
@@ -328,10 +379,10 @@ function ImportForm({ onDone, notify, vy }: { onDone: () => void; notify: (tone:
         onChange={(e) => setText(e.target.value)}
       />
       <div className="actions mcp-form-actions">
-        <button type="button" className="btn" disabled={busy} onClick={onDone}>
+        <button className="btn" disabled={busy} onClick={onDone}>
           Отмена
         </button>
-        <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
+        <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
           {busy ? "Подключаюсь…" : "Добавить"}
         </button>
       </div>
@@ -353,7 +404,9 @@ function CatalogCard({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const platformCopy = settingsPlatformCopy();
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(entry.fields.map((f) => [f.key, f.initial ?? ""])));
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(entry.fields.map((f) => [f.key, f.initial ?? ""])),
+  );
 
   const connect = async () => {
     setBusy(true);
@@ -405,7 +458,6 @@ function CatalogCard({
           <span className="mcp-cat-done">Подключён</span>
         ) : (
           <button
-            type="button"
             className="btn btn-primary"
             disabled={busy}
             onClick={() => (entry.fields.length === 0 ? void connect() : setOpen((v) => !v))}
@@ -453,15 +505,10 @@ function CatalogCard({
             </Row>
           ))}
           <div className="actions mcp-form-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => setOpen(false)}>
+            <button className="btn" disabled={busy} onClick={() => setOpen(false)}>
               Отмена
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || !ready(entry, values)}
-              onClick={() => void connect()}
-            >
+            <button className="btn btn-primary" disabled={busy || !ready(entry, values)} onClick={() => void connect()}>
               {busy ? "Подключаю…" : "Подключить"}
             </button>
           </div>
@@ -530,7 +577,17 @@ function Catalog({
   );
 }
 
-function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => void; notify: (tone: Tone, text: string) => void; vy: boolean }) {
+function ServerCard({
+  s,
+  onEdit,
+  notify,
+  vy,
+}: {
+  s: ServerView;
+  onEdit: () => void;
+  notify: (tone: Tone, text: string) => void;
+  vy: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const id = s.config.id;
@@ -551,7 +608,7 @@ function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => vo
   return (
     <li className={`mcp-server is-${s.state}`}>
       <div className="mcp-head">
-        <button type="button" className="mcp-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button className="mcp-title" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={`dot mcp-dot-${s.state}`} />
           <span className="mcp-name">{s.config.name}</span>
           <span className="mcp-meta">
@@ -609,7 +666,6 @@ function ServerCard({ s, onEdit, notify, vy }: { s: ServerView; onEdit: () => vo
                 Изменить
               </button>
               <button
-                type="button"
                 className="btn"
                 disabled={busy || !s.config.enabled}
                 onClick={() =>
@@ -648,17 +704,21 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
   if (serversState.status === "loading") return <p className="empty">Загружаю…</p>;
   const servers = serversState.status === "ready" ? serversState.data : [];
   const close = () => (setForm(null), serversState.retry());
-  const total = servers.filter((s) => s.config.enabled).reduce((n, s) => n + s.tools.filter((t) => t.enabled).length, 0);
+  const total = servers
+    .filter((s) => s.config.enabled)
+    .reduce((n, s) => n + s.tools.filter((t) => t.enabled).length, 0);
 
   return (
     <>
       <p className="note">
-        MCP — открытый стандарт подключения инструментов: GitHub, Notion, файлы, базы данных и сотни других серверов. Их инструменты я использую так же, как свои, с теми же
-        подтверждениями. Локальный сервер запускается, когда {tone(vy, "вы просите", "ты просишь")} о его деле, и выключается после десяти минут без работы.
+        MCP — открытый стандарт подключения инструментов: GitHub, Notion, файлы, базы данных и сотни других серверов. Их
+        инструменты я использую так же, как свои, с теми же подтверждениями. Локальный сервер запускается, когда{" "}
+        {tone(vy, "вы просите", "ты просишь")} о его деле, и выключается после десяти минут без работы.
       </p>
       {total > 60 && (
         <div className="callout">
-          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе — {tone(vy, "отключите", "отключи")} лишние, чтобы я отвечал быстрее и точнее.
+          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе —{" "}
+          {tone(vy, "отключите", "отключи")} лишние, чтобы я отвечал быстрее и точнее.
         </div>
       )}
 
@@ -671,7 +731,9 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
             compact
           />
         ) : servers.length === 0 ? (
-          <p className="empty">Пока ни одного. {tone(vy, "Подключите", "Подключи")} готовый из каталога ниже в один клик.</p>
+          <p className="empty">
+            Пока ни одного. {tone(vy, "Подключите", "Подключи")} готовый из каталога ниже в один клик.
+          </p>
         ) : (
           <ul className="mcp-servers">
             {servers.map((s) => (
@@ -688,10 +750,10 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
       {form === null ? (
         <Group title="Свой сервер">
           <div className="mcp-add">
-            <button type="button" className="btn" onClick={() => setForm(emptyDraft())}>
+            <button className="btn" onClick={() => setForm(emptyDraft())}>
               Новый сервер
             </button>
-            <button type="button" className="btn" onClick={() => setForm("import")}>
+            <button className="btn" onClick={() => setForm("import")}>
               Вставить JSON
             </button>
           </div>

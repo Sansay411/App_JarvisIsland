@@ -42,7 +42,11 @@ fn skills_store(ctx: &ToolCtx) -> Arc<SkillStore> {
 }
 
 fn install_risk(args: &Value) -> Risk {
-    if args.get("preview_only").and_then(Value::as_bool).unwrap_or(false) {
+    if args
+        .get("preview_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         let url = args.get("url").and_then(Value::as_str).unwrap_or("");
         if crate::skills::fetch::is_trusted_github_url(url) {
             Risk::Low

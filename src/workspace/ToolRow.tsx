@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Icon, type IconName } from "../ui/Icon";
-import { useAgent, type ChatItem } from "../store/agent";
 import { CardView } from "../overlay/cards/CardView";
 import { normalizeCard } from "../overlay/cards/normalize";
 import { type ChatItem, useAgent } from "../store/agent";
@@ -33,7 +31,7 @@ function iconFor(tool: string): IconName {
 }
 
 function StatusGlyph({ status, hasDetails, open }: { status: ToolItem["status"]; hasDetails: boolean; open: boolean }) {
-  if (status === "running") return <span className="spinner" role="status" aria-label="Выполняется" />;
+  if (status === "running") return <span className="spinner" aria-label="Выполняется" />;
   return (
     <span className="tool-status-group">
       {status === "ok" && <Icon name="check" size={14} style={{ color: "var(--ok)" }} />}

@@ -118,7 +118,8 @@ main:focus:not(:focus-visible) { outline: none; }
 .nav span { display: flex; gap: 2px; }
 .nav a { padding: 8px 12px; border-radius: 10px; color: var(--ink-2); font-size: 15px; font-weight: 500; }
 .nav a:hover { color: var(--ink); background: rgba(22, 22, 26, 0.05); }
-.top.island-big .nav { opacity: 0; pointer-events: none; }
+.top.island-big .nav { opacity: 0; visibility: hidden; pointer-events: none; }
+.island.big ~ .top .nav { opacity: 0; visibility: hidden; pointer-events: none; }
 @media (min-width: 1100px) { .nav { visibility: visible; gap: 230px; } }
 .top-actions { display: flex; align-items: center; gap: 8px; }
 .motion-toggle {

@@ -2,26 +2,19 @@
 // meter of what JARVIS hears after processing (with the room's noise floor)
 // and the guided «Проверить микрофон» test.
 
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
-import { Group, Row, Segmented } from "./controls";
 import type { SaveMode } from "./autoSave";
+import { Group, Row, Segmented } from "./controls";
 import {
   clampGain,
   formatDb,
   formatGain,
-  meterFraction,
-  nextMeterDisplay,
-  phasePrompt,
-  snrWord,
-  testProgress,
   type MicGainMode,
   type MicMeter,
   type MicMeterDisplay,
@@ -29,6 +22,7 @@ import {
   type MicTestResult,
   meterFraction,
   type NoiseMode,
+  nextMeterDisplay,
   phasePrompt,
   snrWord,
   testProgress,
@@ -86,7 +80,13 @@ function useDemoMeter(on: boolean, set: (m: MicMeter) => void) {
   }, [on, set]);
 }
 
-export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (patch: Partial<MicSettings>, mode?: SaveMode) => void }) {
+export function MicCheck({
+  value,
+  onChange,
+}: {
+  value: MicSettings;
+  onChange: (patch: Partial<MicSettings>, mode?: SaveMode) => void;
+}) {
   const tauri = hasTauri();
   const reduced = useReducedMotion();
   const [meter, setMeter] = useState<MicMeterDisplay | null>(null);
@@ -308,8 +308,19 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             )}
           </span>
         </div>
-        <div className={`mic-meter${meter?.speech ? " is-speech" : ""}`} role="meter" aria-label="Уровень микрофона после обработки" aria-valuemin={-75} aria-valuemax={-5} aria-valuenow={meter?.ariaNow ?? -75}>
-          <span className="mic-meter-target" style={{ left: `${meterFraction(-20) * 100}%` }} title="Где должна быть речь" />
+        <div
+          className={`mic-meter${meter?.speech ? " is-speech" : ""}`}
+          role="meter"
+          aria-label="Уровень микрофона после обработки"
+          aria-valuemin={-75}
+          aria-valuemax={-5}
+          aria-valuenow={meter?.ariaNow ?? -75}
+        >
+          <span
+            className="mic-meter-target"
+            style={{ left: `${meterFraction(-20) * 100}%` }}
+            title="Где должна быть речь"
+          />
           <motion.span className="mic-meter-fill" style={{ scaleX: shownLevel }} />
           <motion.span className="mic-meter-floor" style={{ left: floorLeft }} title="Шум комнаты">
             <i>шум</i>
@@ -317,7 +328,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
         </div>
 
         <div className="mic-test">
-          <button type="button" className="btn btn-primary" disabled={running} onClick={() => void runTest()}>
+          <button className="btn btn-primary" disabled={running} onClick={() => void runTest()}>
             {running ? "Слушаю…" : result || error ? "Проверить ещё раз" : "Проверить микрофон"}
           </button>
           <AnimatePresence mode="wait" initial={false}>

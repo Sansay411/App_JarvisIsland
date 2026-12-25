@@ -4,44 +4,42 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, type MotionValue, motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type EyeMood, Eyes } from "../island/Eyes";
 import { errorMessage, ipc } from "../lib/ipc";
 import type { ShortcutProblem } from "../lib/types";
 import { hasTauri } from "../lib/workspace-ipc";
-import type { Settings } from "../settings/SettingsApp";
-  const { announce } = useLiveAnnouncer();
-
-  useEffect(() => {
-    if (error) {
-      announce(error.message, "assertive");
-    }
-  }, [error, announce]);
-
 import {
   clampGain,
-  meterFraction,
-  phasePrompt,
-  testProgress,
-  type MicMeter as NativeMicMeter,
   type MicTestPhase,
   type MicTestResult,
+  meterFraction,
+  type MicMeter as NativeMicMeter,
+  phasePrompt,
+  testProgress,
 } from "../settings/micLevels";
+import type { Settings } from "../settings/SettingsApp";
+import { TitleBar } from "../settings/TitleBar";
+import type { Emote } from "../store/emote";
 import { Icon } from "../ui/Icon";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { RadioGroup, RadioItem } from "../ui/RadioGroup";
 import {
-  DEFAULT_SPEECH_DOWNLOAD_BYTES,
-  STEP_LABELS,
-  STYLE_OPTIONS,
   answersFromSettings,
   applyOnboardingToSettings,
   areSpeechModelsReady,
   buildMemoryFacts,
+  DEFAULT_SPEECH_DOWNLOAD_BYTES,
   formatMegabytes,
   isWakeWordTipActive,
-  remainingSpeechDownloadBytes,
-  welcomeDownloadErrorText,
   type OnboardingAnswers,
   type OnboardingStep,
+  remainingSpeechDownloadBytes,
   type SpeechModelInfo,
+  STEP_LABELS,
+  STYLE_OPTIONS,
+  welcomeDownloadErrorText,
 } from "./onboarding";
 import "./welcome.css";
 
@@ -162,7 +160,6 @@ function Keycaps({ value }: { value: string }) {
   return (
     <span className="w-keycaps" aria-hidden="true">
       {keys.map((k, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <kbd key={`${k}-${i}`}>{k}</kbd>
       ))}
     </span>
@@ -197,7 +194,6 @@ function MicMeter({ level, active }: { level: MotionValue<number>; active: boole
   return (
     <div className={`w-meter${active ? " is-active" : ""}`} ref={barsRef} aria-hidden="true">
       {Array.from({ length: 16 }, (_, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <span key={i} className="w-meter-bar" data-lit="0" />
       ))}
     </div>
@@ -212,7 +208,13 @@ export interface WelcomeAppProps {
   onQaSaved?: (payload: { settings: Settings; facts: string[] }) => void;
 }
 
-export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode = false, qaShortcutProblems, onQaSaved }: WelcomeAppProps = {}) {
+export default function WelcomeApp({
+  initialStep = 0,
+  initialModelsReady,
+  qaMode = false,
+  qaShortcutProblems,
+  onQaSaved,
+}: WelcomeAppProps = {}) {
   const isLiveTauri = hasTauri() && !qaMode;
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -230,6 +232,13 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
   const [shortcutProblems, setShortcutProblems] = useState<ShortcutProblem[]>(qaShortcutProblems ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<BannerError | null>(null);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (error) {
+      announce(error.message, "assertive");
+    }
+  }, [error, announce]);
 
   // Voice monitor & isolated MicLab test state on Step 2 (index 1).
   const [micMeterError, setMicMeterError] = useState<string | null>(null);
@@ -244,8 +253,11 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
 
   const micTestRunning = micTestPhase === "silence" || micTestPhase === "speech" || micTestPhase === "analyzing";
   const modelDownloading = modelProgress?.state === "downloading";
-  const modelDownloadError = modelProgress?.state === "error" ? welcomeDownloadErrorText(modelProgress.error ?? "") : null;
-  const modelDownloadPct = modelDownloading ? Math.min(100, (modelProgress.done / Math.max(1, modelProgress.total)) * 100) : 0;
+  const modelDownloadError =
+    modelProgress?.state === "error" ? welcomeDownloadErrorText(modelProgress.error ?? "") : null;
+  const modelDownloadPct = modelDownloading
+    ? Math.min(100, (modelProgress.done / Math.max(1, modelProgress.total)) * 100)
+    : 0;
 
   // Eye presence: gaze + reactive mood & one-shot emotes.
   const notchRef = useRef<HTMLDivElement>(null);
@@ -264,7 +276,12 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       gainDb: clampGain(baseSettings.voice.micGainDb),
       noise: baseSettings.voice.noiseSuppression,
     }),
-    [answers.inputDevice, baseSettings.voice.micGainDb, baseSettings.voice.micGainMode, baseSettings.voice.noiseSuppression],
+    [
+      answers.inputDevice,
+      baseSettings.voice.micGainDb,
+      baseSettings.voice.micGainMode,
+      baseSettings.voice.noiseSuppression,
+    ],
   );
   const micParamsRef = useRef(micParams);
   micParamsRef.current = micParams;
@@ -668,7 +685,16 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       setMicTestError(errorMessage(e));
       setMicTestPhase("error");
     }
-  }, [answers.inputDevice, devices.defaultInput, markVisited, micParams, micTestRunning, modelsReady, pulseHappy, qaMode]);
+  }, [
+    answers.inputDevice,
+    devices.defaultInput,
+    markVisited,
+    micParams,
+    micTestRunning,
+    modelsReady,
+    pulseHappy,
+    qaMode,
+  ]);
 
   const goTo = useCallback(
     (next: OnboardingStep, direction?: 1 | -1) => {
@@ -690,7 +716,9 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
       setSaving(true);
       setError(null);
       try {
-        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal, visitedFinal, { modelsReady });
+        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal, visitedFinal, {
+          modelsReady,
+        });
         const facts = buildMemoryFacts(answers, skippedFinal, visitedFinal);
         if (hasTauri() && !qaMode) {
           await invoke("settings_save", { settings: updatedSettings });
@@ -896,9 +924,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     className="w-input"
                     value={answers.userName}
                     placeholder="Например, Алексей"
-                    ref={(el) => {
-                      if (!qaMode) el?.focus();
-                    }}
+                    autoFocus={!qaMode}
                     spellCheck={false}
                     onChange={(e) => {
                       markVisited(0);
@@ -955,11 +981,7 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                     {STYLE_OPTIONS.map((opt) => {
                       const on = answers.style === opt.id;
                       return (
-                        <RadioItem
-                          key={opt.id}
-                          value={opt.id}
-                          className={`w-style-card${on ? " is-on" : ""}`}
-                        >
+                        <RadioItem key={opt.id} value={opt.id} className={`w-style-card${on ? " is-on" : ""}`}>
                           <span className="w-style-title">{opt.label}</span>
                           <span className="w-style-hint">{opt.hint}</span>
                         </RadioItem>
@@ -1041,9 +1063,11 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                         ) : micTestResult ? (
                           micTestResult.advice
                         ) : modelsReady ? (
-                          vy
-                            ? "Нажмите «Проверить», чтобы убедиться, что Джарвис чисто слышит"
-                            : "Нажми «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                          vy ? (
+                            "Нажмите «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                          ) : (
+                            "Нажми «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                          )
                         ) : (
                           "Говорите в микрофон — уровень видно сразу, проверка речи откроется после загрузки модели"
                         )}
@@ -1056,7 +1080,9 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                       onClick={() => void startMicTest()}
                     >
                       <Icon name="mic" size={14} />
-                      <span>{micTestRunning ? "Слушаю…" : micTestResult || micTestError ? "Ещё раз" : "Проверить"}</span>
+                      <span>
+                        {micTestRunning ? "Слушаю…" : micTestResult || micTestError ? "Ещё раз" : "Проверить"}
+                      </span>
                     </button>
                   </div>
 
@@ -1089,9 +1115,11 @@ export default function WelcomeApp({ initialStep = 0, initialModelsReady, qaMode
                         {modelDownloadError ? (
                           <span className="w-voice-err">{modelDownloadError}</span>
                         ) : modelDownloading ? (
-                          modelDownloadPct >= 100
-                            ? "Распаковка модели распознавания…"
-                            : `Скачиваю GigaAM v4 и Silero VAD — ${Math.floor(modelDownloadPct)}%`
+                          modelDownloadPct >= 100 ? (
+                            "Распаковка модели распознавания…"
+                          ) : (
+                            `Скачиваю GigaAM v4 и Silero VAD — ${Math.floor(modelDownloadPct)}%`
+                          )
                         ) : (
                           "Нужна для распознавания фраз и отклика на «Джарвис, …»"
                         )}

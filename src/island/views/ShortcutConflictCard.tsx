@@ -2,8 +2,8 @@
 // Follows the UpdateCard pattern: dismissible with «Позже», or jump straight
 // to Settings → Основное → Сочетания клавиш in one click.
 
-import { Icon } from "../../ui/Icon";
 import { useShortcuts } from "../../store/shortcuts";
+import { Icon } from "../../ui/Icon";
 
 export function ShortcutConflictCard() {
   const problems = useShortcuts((s) => s.problems);
@@ -19,10 +19,7 @@ export function ShortcutConflictCard() {
         ? `${first.shortcut} занято`
         : `Конфликт · ${first.label}`
       : `Конфликт клавиш (${problems.length})`;
-  const subtitle =
-    problems.length === 1
-      ? first.label
-      : problems.map((p) => p.shortcut || p.label).join(", ");
+  const subtitle = problems.length === 1 ? first.label : problems.map((p) => p.shortcut || p.label).join(", ");
   const fullDetail = problems.map((p) => `${p.label}: ${p.reason}`).join(" · ");
 
   return (

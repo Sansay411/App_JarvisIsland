@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { usePlanner } from "../store/planner";
 import {
+  initialMentorOpen,
   MENTOR_COLLAPSE_WIDTH,
   NARROW_LAYOUT_WIDTH,
-  initialMentorOpen,
   plannerShortcutAction,
   viewForNarrowTransition,
 } from "./shortcuts";
-import { usePlanner } from "../store/planner";
 
 describe("plannerShortcutAction", () => {
   it("maps physical e.code values identically regardless of keyboard layout", () => {

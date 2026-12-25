@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { endInlineInput, islandInputHandlers, resolveMode, resolveOverlayMode, useIsland } from "./island";
 import { ipc } from "../lib/ipc";
-import { endInlineInput, resolveMode, useIsland } from "./island";
+import { endInlineInput, islandInputHandlers, resolveMode, resolveOverlayMode, useIsland } from "./island";
 
 vi.mock("../lib/ipc", () => ({ ipc: { island: { beginInput: vi.fn(), endInput: vi.fn() } } }));
 
@@ -127,7 +126,12 @@ describe("updateCard overlay mode", () => {
     const focusedBase = resolveMode({ ...baseState, inputFocused: true });
     expect(focusedBase).toBe("peek");
     expect(resolveOverlayMode(focusedBase, { updateCard: true, inputFocused: true })).toBe("peek");
-    expect(resolveOverlayMode(resolveMode({ ...baseState, hovered: true, inputFocused: true }), { updateCard: true, inputFocused: true })).toBe("peek");
+    expect(
+      resolveOverlayMode(resolveMode({ ...baseState, hovered: true, inputFocused: true }), {
+        updateCard: true,
+        inputFocused: true,
+      }),
+    ).toBe("peek");
   });
 
   it("yields to higher-priority modes and overlays", () => {
@@ -138,7 +142,9 @@ describe("updateCard overlay mode", () => {
     expect(resolveOverlayMode(resolveMode({ ...baseState, voiceOpen: true }), { updateCard: true })).toBe("voice");
     expect(resolveOverlayMode("peek", { updateCard: true, alerting: true })).toBe("notice");
     expect(resolveOverlayMode("peek", { updateCard: true, eventCard: true })).toBe("event");
-    expect(resolveOverlayMode(resolveMode({ ...baseState, workspaceOpen: true }), { updateCard: true })).toBe("workspace");
+    expect(resolveOverlayMode(resolveMode({ ...baseState, workspaceOpen: true }), { updateCard: true })).toBe(
+      "workspace",
+    );
     expect(resolveOverlayMode(resolveMode({ ...baseState, clipsOpen: true }), { updateCard: true })).toBe("clips");
   });
 

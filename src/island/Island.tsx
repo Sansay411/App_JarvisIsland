@@ -8,9 +8,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AnimatePresence, LayoutGroup, motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ipc, isTauri, on } from "../lib/ipc";
-import { endInlineInput, resolveMode, resolveOverlayMode, useIsland } from "../store/island";
-import { hasActiveMedia, useSystem } from "../store/system";
-import { useRunningJobs } from "../store/jobs";
+import { useAgenda } from "../store/agenda";
 import { useAgent, useAgentMood } from "../store/agent";
 import { useArea } from "../store/area";
 import { useBluetooth } from "../store/bluetooth";
@@ -18,27 +16,49 @@ import { closeClips, toggleClips, useClips } from "../store/clips";
 import { activityOf, dismissGreet, emote, useEmote } from "../store/emote";
 import { closeFiles, runFileAction, showFiles, useFiles } from "../store/files";
 import { useHub } from "../store/hub";
-import { endInlineInput, resolveMode, useIsland } from "../store/island";
+import { endInlineInput, resolveMode, resolveOverlayMode, useIsland } from "../store/island";
 import { useRunningJobs } from "../store/jobs";
 import { useMcpPrompt } from "../store/mcpPrompt";
 import { useMentor } from "../store/mentor";
 import { usePrefs } from "../store/prefs";
 import { useAlerts, useNextTimer } from "../store/reminders";
+import { useShortcuts } from "../store/shortcuts";
 import { useStopwatch } from "../store/stopwatch";
 import { hasActiveMedia, useSystem } from "../store/system";
 import { useTts } from "../store/tts";
 import { useUpdates } from "../store/updates";
-import { ShortcutConflictCard } from "./views/ShortcutConflictCard";
-import { useShortcuts } from "../store/shortcuts";
-import { useMentor } from "../store/mentor";
-import { useAgenda } from "../store/agenda";
-import { useArea } from "../store/area";
+import { inputLevel, outputLevel, toggleVoice, useVoice, type VoiceState } from "../store/voice";
+import { useWeather } from "../store/weather";
+import { duration, easeOut, instant, springs, useInterfaceReducedMotion } from "../styles/motion";
+import { WorkspaceView } from "../workspace/WorkspaceView";
+import { dropGoesToSend, isOwnDrag } from "./dragGuard";
+import { type EyeMood, Eyes } from "./Eyes";
+import {
+  BROW_H,
+  bottomRadius,
+  CANVAS_W,
+  dimsFor,
+  type IslandMode,
+  type NotchGeometry,
+  notchLayout,
+  notchPath,
+  shapeRect,
+  shellReady,
+  shoulderFor,
+} from "./geometry";
+import { skinCssVars } from "./skins/types";
+import { useMissionActive } from "./views/AgentMissionBar";
+import { ClipsView } from "./views/ClipsView";
+import { useClockRows } from "./views/ClocksStrip";
+import { CompactView } from "./views/CompactView";
+import { DropView } from "./views/DropView";
 import { EventCard } from "./views/EventCard";
 import { FilesView } from "./views/FilesView";
 import { MomentCard } from "./views/MomentCard";
 import { NoticeView } from "./views/NoticeView";
 import { PeekView } from "./views/PeekView";
 import { SecretPromptView } from "./views/SecretPromptView";
+import { ShortcutConflictCard } from "./views/ShortcutConflictCard";
 import { HeadsetHello } from "./views/SoundDeck";
 import { UpdateCard } from "./views/UpdateCard";
 import { useVoiceClock, VoiceView } from "./views/VoiceView";
@@ -239,9 +259,7 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
     return () => {
       disposed = true;
       window.removeEventListener("keydown", onKey);
-      for (const u of unsubs) {
-        void u.then((f) => f());
-      }
+      unsubs.forEach((u) => u.then((f) => f()));
     };
   }, []);
 
@@ -498,7 +516,6 @@ export function Island() {
   const confirmPending = useAgent((s) => s.awaitingCount > 0);
   const showFocusBanner = forceFocusBanner || (focusActive && !focusBannerDismissed);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const dims = useMemo(
     () =>
       dimsFor(mode, {
@@ -649,42 +666,46 @@ export function Island() {
             <motion.path d={d} fill="#000" />
           </motion.svg>
 
-        <motion.div className="island-clip" style={{ top: mode === "compact" ? 0 : notch.top, borderBottomLeftRadius: r, borderBottomRightRadius: r }}>
-          <AnimatePresence initial={false} mode="popLayout">
-            {mode !== "workspace" && (
-              <motion.div
-                key={mode}
-                className="island-content"
-                style={{ width: dims.w, height: dims.h - (mode === "compact" ? 0 : notch.top) }}
-                inert={!reveal}
-                initial={reduced ? false : { opacity: 0, scale: mode === "compact" ? 1 : 0.975 }}
-                animate={{ opacity: reveal ? 1 : 0, scale: reveal ? 1 : 0.975 }}
-                transition={reduced ? instant : { duration: duration.enter, ease: easeOut }}
-                exit={{ opacity: 0, transition: { duration: reduced ? 0 : duration.exit } }}
-              >
-                {mode === "compact" && <CompactView />}
-                {mode === "peek" && <PeekView />}
-                {mode === "drop" && <DropView />}
-                {mode === "voice" && <VoiceView />}
-                {mode === "files" && <FilesView />}
-                {mode === "notice" && <NoticeView />}
-                {mode === "weather" && <WeatherView />}
-                {mode === "clips" && <ClipsView interactive={reveal} />}
-                {mode === "hello" &&
-                  (base === "peek" ? (
-                    <UpdateCard />
-                  ) : helloCard ? (
-                    <HeadsetHello />
-                  ) : updateCard ? (
-                    <UpdateCard />
-                  ) : shortcutConflictCard ? (
-                    <ShortcutConflictCard />
-                  ) : greet ? (
-                    <div className="view view-hello" role="status" onClick={dismissGreet}>
-                      <div className="hello-main">
-                        <div className="hello-text">
-                          <span className="hello-title">{greet.title}</span>
-                          <span className="hello-sub">{greet.sub}</span>
+          <motion.div
+            className="island-clip"
+            style={{ top: mode === "compact" ? 0 : notch.top, borderBottomLeftRadius: r, borderBottomRightRadius: r }}
+          >
+            <AnimatePresence initial={false} mode="popLayout">
+              {mode !== "workspace" && (
+                <motion.div
+                  key={mode}
+                  className="island-content"
+                  style={{ width: dims.w, height: dims.h - (mode === "compact" ? 0 : notch.top) }}
+                  inert={!reveal}
+                  initial={reduced ? false : { opacity: 0, scale: mode === "compact" ? 1 : 0.975 }}
+                  animate={{ opacity: reveal ? 1 : 0, scale: reveal ? 1 : 0.975 }}
+                  transition={reduced ? instant : { duration: duration.enter, ease: easeOut }}
+                  exit={{ opacity: 0, transition: { duration: reduced ? 0 : duration.exit } }}
+                >
+                  {mode === "compact" && <CompactView />}
+                  {mode === "peek" && <PeekView />}
+                  {mode === "drop" && <DropView />}
+                  {mode === "voice" && <VoiceView />}
+                  {mode === "files" && <FilesView />}
+                  {mode === "notice" && <NoticeView />}
+                  {mode === "weather" && <WeatherView />}
+                  {mode === "clips" && <ClipsView interactive={reveal} />}
+                  {mode === "hello" &&
+                    (base === "peek" ? (
+                      <UpdateCard />
+                    ) : helloCard ? (
+                      <HeadsetHello />
+                    ) : updateCard ? (
+                      <UpdateCard />
+                    ) : shortcutConflictCard ? (
+                      <ShortcutConflictCard />
+                    ) : greet ? (
+                      <div className="view view-hello" role="status" onClick={dismissGreet}>
+                        <div className="hello-main">
+                          <div className="hello-text">
+                            <span className="hello-title">{greet.title}</span>
+                            <span className="hello-sub">{greet.sub}</span>
+                          </div>
                         </div>
                       </div>
                     ) : null)}

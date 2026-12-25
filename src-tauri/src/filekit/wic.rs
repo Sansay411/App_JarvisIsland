@@ -19,11 +19,11 @@ use windows::Storage::Streams::{
 };
 use windows::Storage::{FileAccessMode, StorageFile};
 
-use crate::error::{AppError, AppResult};
 pub use super::image_ops::{
-    OcrLineBoxes, Rgba, decode_png_bytes, encode_jpeg, encode_png, encode_webp_lossless, flatten_rgb, shrink,
-    thumbnail_data_url,
+    decode_png_bytes, encode_jpeg, encode_png, encode_webp_lossless, flatten_rgb, shrink,
+    thumbnail_data_url, OcrLineBoxes, Rgba,
 };
+use crate::error::{AppError, AppResult};
 
 fn platform(what: &str, e: windows::core::Error) -> AppError {
     AppError::platform(format!("{what}: {}", e.message()))

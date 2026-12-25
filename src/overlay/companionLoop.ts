@@ -111,10 +111,13 @@ export function createCompanionDriver(
   const scheduleWake = (delayMs: number) => {
     if (disposed || rafId !== null) return;
     clearWake();
-    wakeTimerId = env.setTimeout(() => {
-      wakeTimerId = null;
-      requestFrame();
-    }, Math.max(0, Math.ceil(delayMs)));
+    wakeTimerId = env.setTimeout(
+      () => {
+        wakeTimerId = null;
+        requestFrame();
+      },
+      Math.max(0, Math.ceil(delayMs)),
+    );
   };
 
   const dispose = () => {

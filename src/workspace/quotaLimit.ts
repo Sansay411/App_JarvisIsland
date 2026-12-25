@@ -1,8 +1,8 @@
 // Pure helpers for the Workspace Jarvis Cloud quota-limit notice card:
 // local reset time formatting, live countdown text, and one-click provider switch.
 
-import { apiOrigin } from "../settings/settingsMode";
 import type { FallbackModel, ProviderPreset } from "../settings/ModelSection";
+import { apiOrigin } from "../settings/settingsMode";
 
 export interface QuotaSettingsSnapshot {
   settings: {

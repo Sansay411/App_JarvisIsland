@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAsyncRunner, type AsyncState } from "./useAsyncData";
+import { type AsyncState, createAsyncRunner } from "./useAsyncData";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -15,7 +15,10 @@ describe("createAsyncRunner / AsyncState", () => {
   it("transitions from loading to ready on success", async () => {
     const states: Array<AsyncState<string>> = [];
     const d = deferred<string>();
-    const runner = createAsyncRunner(() => d.promise, (s) => states.push(s));
+    const runner = createAsyncRunner(
+      () => d.promise,
+      (s) => states.push(s),
+    );
 
     const pending = runner.run();
     expect(states).toEqual([{ status: "loading" }]);
@@ -34,10 +37,7 @@ describe("createAsyncRunner / AsyncState", () => {
 
     const runner = createAsyncRunner(loader, (s) => states.push(s));
     await runner.run();
-    expect(states).toEqual([
-      { status: "loading" },
-      { status: "error", error: "Сервер недоступен" },
-    ]);
+    expect(states).toEqual([{ status: "loading" }, { status: "error", error: "Сервер недоступен" }]);
 
     await runner.run();
     expect(states).toEqual([
@@ -67,17 +67,16 @@ describe("createAsyncRunner / AsyncState", () => {
     first.resolve("stale");
     await p1;
 
-    expect(states).toEqual([
-      { status: "loading" },
-      { status: "loading" },
-      { status: "ready", data: "fresh" },
-    ]);
+    expect(states).toEqual([{ status: "loading" }, { status: "loading" }, { status: "ready", data: "fresh" }]);
   });
 
   it("ignores responses after disposal (unmount)", async () => {
     const states: Array<AsyncState<string>> = [];
     const req = deferred<string>();
-    const runner = createAsyncRunner(() => req.promise, (s) => states.push(s));
+    const runner = createAsyncRunner(
+      () => req.promise,
+      (s) => states.push(s),
+    );
 
     const pending = runner.run();
     runner.dispose();

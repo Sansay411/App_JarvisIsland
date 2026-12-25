@@ -3,17 +3,14 @@
 // week at a glance, the user's own «если потянет — то я…» plan and the
 // evening review: what went well, what I learned, tomorrow's main thing.
 
-import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { isTauri } from "../lib/ipc";
 import { ART } from "../mentor/art";
 import { daysRu, mentorIpc, minutesRu, type ResetScreen, startMentorFeed, useMentor } from "../store/mentor";
 import { usePlanner } from "../store/planner";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Icon } from "../ui/Icon";
-import { PIcon } from "./icons";
-import { ART } from "../mentor/art";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -38,10 +35,9 @@ export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void 
   useEffect(() => {
     void startMentorFeed();
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (st) setIfThen(st.ifThen);
-  }, [st?.ifThen]);
+  }, [st?.ifThen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!st) {
     return (
@@ -53,8 +49,14 @@ export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void 
           </span>
           <b>Наставник</b>
           {onClose && (
-            <button type="button" className="pl-icon-btn is-sm pl-mentor-close" aria-label="Закрыть наставника" title="Закрыть (Esc)" onClick={onClose}>
-              <PIcon name="close" size={18} />
+            <button
+              type="button"
+              className="pl-icon-btn is-sm pl-mentor-close"
+              aria-label="Закрыть наставника"
+              title="Закрыть (Esc)"
+              onClick={onClose}
+            >
+              <Icon name="close" size={18} />
             </button>
           )}
         </div>
@@ -100,8 +102,14 @@ export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void 
         </span>
         <b>Наставник</b>
         {onClose && (
-          <button type="button" className="pl-icon-btn is-sm pl-mentor-close" aria-label="Закрыть наставника" title="Закрыть (Esc)" onClick={onClose}>
-            <PIcon name="close" size={18} />
+          <button
+            type="button"
+            className="pl-icon-btn is-sm pl-mentor-close"
+            aria-label="Закрыть наставника"
+            title="Закрыть (Esc)"
+            onClick={onClose}
+          >
+            <Icon name="close" size={18} />
           </button>
         )}
       </div>
@@ -163,7 +171,6 @@ export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void 
               : "Карточки, разминка и фокус добавляют минуты."}
           {st.closesToday > 0 ? ` Закрыто сегодня: ${st.closesToday}.` : ""}
         </p>
-        {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
         <div className="pl-m-quick" role="group" aria-label="Три минуты пользы">
           {QUICK.map((q) => (
             <button key={q.screen} type="button" className="pl-m-q" onClick={() => void mentorIpc.openReset(q.screen)}>
@@ -224,7 +231,9 @@ export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void 
           onBlur={() => ifThen.trim() !== st.ifThen && void saveIfThen()}
           onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
         />
-        <p className="pl-m-note" id={ifThenNoteId}>Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.</p>
+        <p className="pl-m-note" id={ifThenNoteId}>
+          Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.
+        </p>
       </div>
 
       {(evening || review) && (
@@ -242,9 +251,29 @@ export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void 
           </div>
           {review ? (
             <>
-              <textarea className="pl-field pl-notes" rows={2} aria-label="Что получилось сегодня?" placeholder="Что получилось сегодня?" value={r.wentWell} onChange={(e) => setR({ ...r, wentWell: e.target.value })} />
-              <textarea className="pl-field pl-notes" rows={2} aria-label="Что я узнал сегодня?" placeholder="Что я узнал? (своими словами — так запоминается)" value={r.learned} onChange={(e) => setR({ ...r, learned: e.target.value })} />
-              <input className="pl-field" aria-label="Главное дело на завтра" placeholder="Главное на завтра — одно дело" value={r.tomorrow} onChange={(e) => setR({ ...r, tomorrow: e.target.value })} />
+              <textarea
+                className="pl-field pl-notes"
+                rows={2}
+                aria-label="Что получилось сегодня?"
+                placeholder="Что получилось сегодня?"
+                value={r.wentWell}
+                onChange={(e) => setR({ ...r, wentWell: e.target.value })}
+              />
+              <textarea
+                className="pl-field pl-notes"
+                rows={2}
+                aria-label="Что я узнал сегодня?"
+                placeholder="Что я узнал? (своими словами — так запоминается)"
+                value={r.learned}
+                onChange={(e) => setR({ ...r, learned: e.target.value })}
+              />
+              <input
+                className="pl-field"
+                aria-label="Главное дело на завтра"
+                placeholder="Главное на завтра — одно дело"
+                value={r.tomorrow}
+                onChange={(e) => setR({ ...r, tomorrow: e.target.value })}
+              />
               <button
                 type="button"
                 className="pl-m-btn"

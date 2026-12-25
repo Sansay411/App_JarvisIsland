@@ -46,7 +46,6 @@ function PixelBitmap({
   return (
     <>
       {cells.map((p, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
         <rect key={i} x={p.x} y={p.y} width={cell} height={cell} fill={p.top ? hi : fill} shapeRendering="crispEdges" />
       ))}
     </>

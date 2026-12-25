@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { countUpValue, deckDirection, FOCUS_PRESETS, middleTruncate, parentTopDeck, resolveSwipeDeck, waveDelay } from "./motion";
+import {
+  countUpValue,
+  deckDirection,
+  FOCUS_PRESETS,
+  middleTruncate,
+  parentTopDeck,
+  resolveSwipeDeck,
+  waveDelay,
+} from "./motion";
 
 describe("deckDirection", () => {
   it("follows tab order", () => {

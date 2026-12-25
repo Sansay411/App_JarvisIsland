@@ -134,30 +134,14 @@ export function useLiveAnnouncer(): typeof API {
 }
 
 export function LiveAnnouncer() {
-  const current = useSyncExternalStore(
-    subscribeLiveAnnouncer,
-    getLiveAnnouncerSnapshot,
-    getLiveAnnouncerSnapshot,
-  );
+  const current = useSyncExternalStore(subscribeLiveAnnouncer, getLiveAnnouncerSnapshot, getLiveAnnouncerSnapshot);
 
   return (
     <>
-      <div
-        className="sr-only"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        data-live-announcer="polite"
-      >
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-live-announcer="polite">
         {current.polite}
       </div>
-      <div
-        className="sr-only"
-        role="alert"
-        aria-live="assertive"
-        aria-atomic="true"
-        data-live-announcer="assertive"
-      >
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-live-announcer="assertive">
         {current.assertive}
       </div>
     </>

@@ -1,21 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "../settings/SettingsApp";
 import {
-  DEFAULT_SPEECH_DOWNLOAD_BYTES,
-  ONBOARDING_MAX_DISMISSALS,
-  ONBOARDING_VERSION,
-  STEP_LABELS,
   answersFromSettings,
   applyOnboardingToSettings,
   areSpeechModelsReady,
   buildMemoryFacts,
+  DEFAULT_SPEECH_DOWNLOAD_BYTES,
   formatMegabytes,
   isWakeWordTipActive,
+  ONBOARDING_MAX_DISMISSALS,
+  ONBOARDING_VERSION,
+  type OnboardingAnswers,
   remainingSpeechDownloadBytes,
+  STEP_LABELS,
   shouldAutoOpenOnboarding,
   welcomeDownloadErrorText,
-  type OnboardingAnswers,
-  shouldAutoOpenOnboarding,
 } from "./onboarding";
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
@@ -108,9 +107,15 @@ describe("shouldAutoOpenOnboarding", () => {
   });
 
   it("stops auto-opening after a single dismissal", () => {
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 0 } }), 0)).toBe(true);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 1 } }), 0)).toBe(false);
-    expect(shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 3 } }), 0)).toBe(false);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 0 } }), 0),
+    ).toBe(true);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 1 } }), 0),
+    ).toBe(false);
+    expect(
+      shouldAutoOpenOnboarding(makeSettings({ onboarding: { done: false, version: 0, dismissedCount: 3 } }), 0),
+    ).toBe(false);
   });
 
   it("treats existing persona name or memories as already onboarded", () => {
@@ -271,4 +276,3 @@ describe("welcome speech model helpers", () => {
     expect(isWakeWordTipActive(false, false)).toBe(false);
   });
 });
-

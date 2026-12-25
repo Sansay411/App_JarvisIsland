@@ -292,7 +292,10 @@ pub fn use_auto_provider(s: &mut Settings) {
 /// the step. Cancels and request problems a backup wouldn't fix are not.
 pub fn unavailable(e: &AppError) -> bool {
     match e {
-        AppError::RateLimited(_) | AppError::CloudLimit { .. } | AppError::Network(_) | AppError::Timeout(_) => true,
+        AppError::RateLimited(_)
+        | AppError::CloudLimit { .. }
+        | AppError::Network(_)
+        | AppError::Timeout(_) => true,
         AppError::Provider(m) => {
             let m = m.to_lowercase();
             [
@@ -385,7 +388,9 @@ pub fn fallback_clients(
             continue;
         }
         let mut alt = s.clone();
-        if matches!(s.provider.mode.as_str(), "own" | "cloud") && matches!(preset.id, "jarvis-cloud" | "auto") {
+        if matches!(s.provider.mode.as_str(), "own" | "cloud")
+            && matches!(preset.id, "jarvis-cloud" | "auto")
+        {
             continue;
         }
         if matches!(preset.id, "ollama" | "lmstudio") {
@@ -569,9 +574,15 @@ mod tests {
             message: "Дневной лимит Jarvis Cloud исчерпан.".into(),
             retry_after_secs: Some(3600),
         }));
-        assert!(unavailable(&AppError::Provider("Провайдер временно недоступен (HTTP 503)".into())));
-        assert!(unavailable(&AppError::Provider("Провайдер отклонил API-ключ. Проверьте ключ".into())));
-        assert!(unavailable(&AppError::Provider("Дневной лимит Jarvis Cloud исчерпан.".into())));
+        assert!(unavailable(&AppError::Provider(
+            "Провайдер временно недоступен (HTTP 503)".into()
+        )));
+        assert!(unavailable(&AppError::Provider(
+            "Провайдер отклонил API-ключ. Проверьте ключ".into()
+        )));
+        assert!(unavailable(&AppError::Provider(
+            "Дневной лимит Jarvis Cloud исчерпан.".into()
+        )));
         assert!(unavailable(&AppError::Network("reset".into())));
         assert!(!unavailable(&AppError::Cancelled));
         assert!(!unavailable(&AppError::Provider(
@@ -595,9 +606,18 @@ mod tests {
         settings.provider.preset = "jarvis-cloud".into();
         settings.provider.model = "deepseek-flash".into();
         settings.provider.fallbacks = vec![
-            crate::store::settings::FallbackModel { preset: "jarvis-cloud".into(), model: "deepseek-flash".into() },
-            crate::store::settings::FallbackModel { preset: "auto".into(), model: String::new() },
-            crate::store::settings::FallbackModel { preset: "ollama".into(), model: "qwen3.5:2b".into() },
+            crate::store::settings::FallbackModel {
+                preset: "jarvis-cloud".into(),
+                model: "deepseek-flash".into(),
+            },
+            crate::store::settings::FallbackModel {
+                preset: "auto".into(),
+                model: String::new(),
+            },
+            crate::store::settings::FallbackModel {
+                preset: "ollama".into(),
+                model: "qwen3.5:2b".into(),
+            },
         ];
         let primary = super::client_from_settings(&settings, &store).unwrap();
         let backups = super::fallback_clients(&settings, &store, &primary);

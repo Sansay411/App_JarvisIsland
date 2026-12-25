@@ -9,7 +9,9 @@ describe("MiniMonth", () => {
       <MiniMonth anchor={anchor} now={anchor} rangeStart={anchor} rangeDays={7} onPick={() => {}} />,
     );
 
-    const buttons = [...html.matchAll(/<button[^>]*class="pl-mini-day[^"]*"[^>]*aria-label="([^"]+)"[^>]*>(\d+)<\/button>/g)].map((m) => ({
+    const buttons = [
+      ...html.matchAll(/<button[^>]*class="pl-mini-day[^"]*"[^>]*aria-label="([^"]+)"[^>]*>(\d+)<\/button>/g),
+    ].map((m) => ({
       ariaLabel: m[1] ?? "",
       visibleText: m[2] ?? "",
     }));

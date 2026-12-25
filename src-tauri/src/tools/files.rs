@@ -344,15 +344,16 @@ fn normalize_path_for_match(p: &Path) -> String {
     }
 
     let bytes = s.as_bytes();
-    let (prefix, rest, min_depth) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        (&s[..2], &s[2..], 0usize)
-    } else if let Some(rest) = s.strip_prefix("//") {
-        ("//", rest, 2usize)
-    } else if let Some(rest) = s.strip_prefix('/') {
-        ("/", rest, 0usize)
-    } else {
-        ("", s.as_str(), 0usize)
-    };
+    let (prefix, rest, min_depth) =
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            (&s[..2], &s[2..], 0usize)
+        } else if let Some(rest) = s.strip_prefix("//") {
+            ("//", rest, 2usize)
+        } else if let Some(rest) = s.strip_prefix('/') {
+            ("/", rest, 0usize)
+        } else {
+            ("", s.as_str(), 0usize)
+        };
 
     let mut stack: Vec<&str> = Vec::new();
     for seg in rest.split('/') {
@@ -389,10 +390,8 @@ fn is_protected_path(p: &Path) -> bool {
     let s = normalize_path_for_match(p);
 
     let bytes = s.as_bytes();
-    let is_windows_protected = bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && {
+    let is_windows_protected =
+        bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && {
             let after_drive = &s[1..];
             matches_dir_prefix(after_drive, ":/windows")
                 || matches_dir_prefix(after_drive, ":/program files")
@@ -440,7 +439,9 @@ fn write_file_impl(a: WriteArgs) -> AppResult<ToolOutput> {
     }
     let path = resolve_write_path(&path);
     if is_protected_path(&path) {
-        return Err(AppError::PermissionDenied("Запись в системные папки запрещена".into()));
+        return Err(AppError::PermissionDenied(
+            "Запись в системные папки запрещена".into(),
+        ));
     }
     if a.content.len() > 2 * 1024 * 1024 {
         return Err(AppError::invalid("Содержимое превышает ограничение 2 МБ"));
@@ -793,7 +794,10 @@ mod tests {
             create_dirs: false,
         })
         .unwrap_err();
-        assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+        assert!(
+            matches!(err, AppError::PermissionDenied(_)),
+            "unexpected error: {err:?}"
+        );
 
         let dir = std::env::temp_dir().join(format!("jarvis-symlink-guard-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -810,7 +814,10 @@ mod tests {
             create_dirs: true,
         })
         .unwrap_err();
-        assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+        assert!(
+            matches!(err, AppError::PermissionDenied(_)),
+            "unexpected error: {err:?}"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -826,7 +833,10 @@ mod tests {
             create_dirs: false,
         })
         .unwrap_err();
-        assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+        assert!(
+            matches!(err, AppError::PermissionDenied(_)),
+            "unexpected error: {err:?}"
+        );
 
         let dir = std::env::temp_dir().join(format!("jarvis-symlink-guard-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -842,7 +852,10 @@ mod tests {
                 create_dirs: true,
             })
             .unwrap_err();
-            assert!(matches!(err, AppError::PermissionDenied(_)), "unexpected error: {err:?}");
+            assert!(
+                matches!(err, AppError::PermissionDenied(_)),
+                "unexpected error: {err:?}"
+            );
         }
 
         let _ = std::fs::remove_dir_all(&dir);

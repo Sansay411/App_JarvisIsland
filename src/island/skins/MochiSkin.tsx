@@ -146,7 +146,6 @@ export function MochiSkin(props: EyesProps) {
   // A poke, a laugh or joy: a jiggle; sleep: slow breathing.
   const squish = useMotionValue(0);
   const breath = useMotionValue(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (m.reduced) return;
     if (emote === "boop" || emote === "laugh" || emote === "surprised") {

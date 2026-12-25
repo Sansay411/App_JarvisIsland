@@ -1,7 +1,7 @@
 // Roving tabIndex helper shared by Tabs, RadioGroup, and other composite
 // widgets implementing the WAI-ARIA keyboard navigation pattern.
 
-import { useCallback, useRef, type KeyboardEvent } from "react";
+import { type KeyboardEvent, useCallback, useRef } from "react";
 
 export type RovingOrientation = "horizontal" | "vertical" | "both";
 

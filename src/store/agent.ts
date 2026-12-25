@@ -2,14 +2,15 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { errorMessage, isAppError } from "../lib/ipc";
+import { create } from "zustand";
+import type { EyeMood } from "../island/Eyes";
 import type {
   AgentEvent,
   AgentPhase,
   AgentStatus,
   ConversationSearchHit,
-  ConversationsList,
   ConversationSummary,
+  ConversationsList,
   HistoryMessage,
   PendingAreaPreview,
   PlanStep,
@@ -17,7 +18,7 @@ import type {
   RiskLevel,
   SendResult,
 } from "../lib/agent-types";
-import { errorMessage } from "../lib/ipc";
+import { errorMessage, isAppError } from "../lib/ipc";
 import { ensureWorkspaceFeeds, hasTauri, stripMarkdownForSpeech, workspaceIpc } from "../lib/workspace-ipc";
 import { useArea } from "./area";
 import { usePrefs } from "./prefs";
@@ -38,9 +39,7 @@ export interface FailedDraft {
   attachments: string[];
 }
 
-export type SendOutcome =
-  | { ok: true }
-  | { ok: false; reason: "busy" | "error"; error?: string };
+export type SendOutcome = { ok: true } | { ok: false; reason: "busy" | "error"; error?: string };
 export type ChatItem =
   | { kind: "user"; id: string; text: string; attachments: string[]; area?: PendingAreaPreview | null }
   | { kind: "assistant"; id: string; turnId: string; text: string; streaming: boolean }
@@ -283,9 +282,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
     if (!hasTauri()) {
       const q = trimmed.toLowerCase();
       const hits: ConversationSearchHit[] = get()
-        .conversations.filter(
-          (c) => c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q),
-        )
+        .conversations.filter((c) => c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q))
         .map((c) => {
           const source = c.preview.toLowerCase().includes(q) ? c.preview : c.title;
           const idx = source.toLowerCase().indexOf(q);
@@ -369,9 +366,7 @@ export const useAgent = create<AgentStore>((set, get) => ({
     set((s) => ({
       conversations: s.conversations.filter((c) => c.id !== id),
       searchResults: s.searchResults.filter((h) => h.conversationId !== id),
-      ...(nextActiveId
-        ? { activeConversationId: nextActiveId, items: [], planSteps: [], planTurnId: null }
-        : {}),
+      ...(nextActiveId ? { activeConversationId: nextActiveId, items: [], planSteps: [], planTurnId: null } : {}),
     }));
   },
 
@@ -415,7 +410,9 @@ export const useAgent = create<AgentStore>((set, get) => ({
           ],
         }));
         if (usePrefs.getState().autoSpeakReplies) {
-          void workspaceIpc.tts.speak(`Выполняю запрос: ${visibleText}. Все исполнительные модули активны.`, { interrupt: true });
+          void workspaceIpc.tts.speak(`Выполняю запрос: ${visibleText}. Все исполнительные модули активны.`, {
+            interrupt: true,
+          });
         }
       }, 450);
       return { ok: true };
@@ -432,7 +429,9 @@ export const useAgent = create<AgentStore>((set, get) => ({
       items: [...s.items, { kind: "user", id: optimisticId, text: visibleText, attachments, area }],
     }));
     try {
-      const payload = cleanDisplay ? { text, attachments, turnId, displayText: cleanDisplay } : { text, attachments, turnId };
+      const payload = cleanDisplay
+        ? { text, attachments, turnId, displayText: cleanDisplay }
+        : { text, attachments, turnId };
       const res = await invoke<SendResult>("agent_send", payload);
       if (res && res.turnId !== turnId && !finishedTurns.includes(res.turnId)) {
         turnPrompts.set(res.turnId, { text, attachments });
@@ -454,7 +453,11 @@ export const useAgent = create<AgentStore>((set, get) => ({
       const providerError = isProviderSetupError(errText) || get().status?.configured === false;
       const errCode = isAppError(e) ? e.code : undefined;
       const resetAt =
-        errCode === "jarvis_limit" && isAppError(e) && typeof e.retryAfterSecs === "number" && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs >= 0
+        errCode === "jarvis_limit" &&
+        isAppError(e) &&
+        typeof e.retryAfterSecs === "number" &&
+        Number.isFinite(e.retryAfterSecs) &&
+        e.retryAfterSecs >= 0
           ? Date.now() + e.retryAfterSecs * 1000
           : undefined;
       set((s) => ({
@@ -513,11 +516,15 @@ export const useAgent = create<AgentStore>((set, get) => ({
   },
 
   confirm: async (callId, approved) => {
-    const prev = get().items.find((it): it is Extract<ChatItem, { kind: "tool" }> => it.kind === "tool" && it.id === callId);
+    const prev = get().items.find(
+      (it): it is Extract<ChatItem, { kind: "tool" }> => it.kind === "tool" && it.id === callId,
+    );
     const prevStatus: ToolStatus = prev?.status ?? "awaiting";
     set((s) => {
       const items = s.items.map((it) =>
-        it.kind === "tool" && it.id === callId ? { ...it, status: approved ? ("running" as const) : ("declined" as const) } : it,
+        it.kind === "tool" && it.id === callId
+          ? { ...it, status: approved ? ("running" as const) : ("declined" as const) }
+          : it,
       );
       return { items, ...deriveToolScalars(items, s.runningTool) };
     });
@@ -730,12 +737,22 @@ export function applyAgentEvent(ev: AgentEvent) {
         );
         const existing = items.find((it) => it.kind === "tool" && it.id === ev.callId);
         if (existing) {
-          const nextItems = items.map((it) => (it.kind === "tool" && it.id === ev.callId ? { ...it, status: "running" as const } : it));
+          const nextItems = items.map((it) =>
+            it.kind === "tool" && it.id === ev.callId ? { ...it, status: "running" as const } : it,
+          );
           return { items: nextItems, ...deriveToolScalars(nextItems, s.runningTool) };
         }
         const nextItems: ChatItem[] = [
           ...items,
-          { kind: "tool", id: ev.callId, turnId: ev.turnId, tool: ev.tool, title: ev.title, status: "running", args: ev.args },
+          {
+            kind: "tool",
+            id: ev.callId,
+            turnId: ev.turnId,
+            tool: ev.tool,
+            title: ev.title,
+            status: "running",
+            args: ev.args,
+          },
         ];
         return {
           phase: "acting",
@@ -756,7 +773,9 @@ export function applyAgentEvent(ev: AgentEvent) {
     case "confirmationRequired":
       flushTextDelta();
       set((s) => {
-        const items = s.items.map((it) => (it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it));
+        const items = s.items.map((it) =>
+          it.kind === "assistant" && it.turnId === ev.turnId ? { ...it, streaming: false } : it,
+        );
         const nextItems: ChatItem[] = [
           ...items.filter((it) => !(it.kind === "tool" && it.id === ev.callId)),
           {
@@ -783,7 +802,8 @@ export function applyAgentEvent(ev: AgentEvent) {
           it.kind === "tool" && it.id === ev.callId
             ? {
                 ...it,
-                status: it.status === "declined" ? ("declined" as const) : ev.ok ? ("ok" as const) : ("failed" as const),
+                status:
+                  it.status === "declined" ? ("declined" as const) : ev.ok ? ("ok" as const) : ("failed" as const),
                 summary: ev.summary,
                 error: ev.error,
                 card: ev.card ?? it.card,
@@ -838,7 +858,10 @@ export function applyAgentEvent(ev: AgentEvent) {
 
       const errorCode = ev.errorCode;
       const resetAt =
-        errorCode === "jarvis_limit" && typeof ev.retryAfterSecs === "number" && Number.isFinite(ev.retryAfterSecs) && ev.retryAfterSecs >= 0
+        errorCode === "jarvis_limit" &&
+        typeof ev.retryAfterSecs === "number" &&
+        Number.isFinite(ev.retryAfterSecs) &&
+        ev.retryAfterSecs >= 0
           ? Date.now() + ev.retryAfterSecs * 1000
           : undefined;
 

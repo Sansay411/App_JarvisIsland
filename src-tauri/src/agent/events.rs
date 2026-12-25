@@ -66,7 +66,14 @@ pub enum AgentEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         card: Option<Value>,
     },
-    ConfirmationRequired { turn_id: String, call_id: String, tool: String, title: String, risk: &'static str, details: String },
+    ConfirmationRequired {
+        turn_id: String,
+        call_id: String,
+        tool: String,
+        title: String,
+        risk: &'static str,
+        details: String,
+    },
     TurnFinished {
         turn_id: String,
         status: &'static str,

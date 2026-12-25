@@ -195,7 +195,8 @@ mod tests {
         for t in &list {
             assert_eq!(t.schema["type"], "object");
             assert_eq!(t.schema["additionalProperties"], false);
-            let sample = json!({ "action": "tile_pair", "steps": [], "title": "Тест", "minutes": 25 });
+            let sample =
+                json!({ "action": "tile_pair", "steps": [], "title": "Тест", "minutes": 25 });
             assert!(!(t.title)(&sample).is_empty());
         }
         let wl = list.iter().find(|t| t.name == "window_layout").unwrap();
@@ -203,7 +204,10 @@ mod tests {
         let mp = list.iter().find(|t| t.name == "mission_plan").unwrap();
         assert_eq!((mp.risk)(&json!({})), Risk::Low);
         assert!(mp.parallel_safe);
-        let sd = list.iter().find(|t| t.name == "system_diagnostics").unwrap();
+        let sd = list
+            .iter()
+            .find(|t| t.name == "system_diagnostics")
+            .unwrap();
         assert_eq!((sd.risk)(&json!({})), Risk::Low);
         assert!(sd.parallel_safe);
     }

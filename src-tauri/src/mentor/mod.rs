@@ -465,7 +465,9 @@ impl Mentor {
     /// Seconds per budget group spent on `date`.
     fn usage(&self, date: NaiveDate) -> AppResult<(u32, u32, u32)> {
         #[cfg(test)]
-        self.counts.usage.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.counts
+            .usage
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.store.with_conn(|conn| {
             let mut stmt = conn
                 .prepare("SELECT site, seconds, closes FROM mentor_usage WHERE local_date = ?1")?;
@@ -490,9 +492,15 @@ impl Mentor {
     }
 
     /// Seconds per budget group and closes per local day in `[from, to]`.
-    fn usage_range(&self, from: NaiveDate, to: NaiveDate) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
+    fn usage_range(
+        &self,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
         #[cfg(test)]
-        self.counts.usage.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.counts
+            .usage
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut map: HashMap<NaiveDate, (u32, u32, u32)> = HashMap::new();
         self.store.with_conn(|conn| {
             let mut stmt = conn.prepare(
@@ -525,7 +533,9 @@ impl Mentor {
     /// XP and focus minutes per local day since `from`.
     fn daily(&self, from: NaiveDate) -> AppResult<HashMap<NaiveDate, (u32, u32, u32)>> {
         #[cfg(test)]
-        self.counts.daily.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.counts
+            .daily
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut map: HashMap<NaiveDate, (u32, u32, u32)> = HashMap::new();
         let from_s = day_str(from);
         // 2-day UTC padding covers every timezone offset (UTC-12..UTC+14) around local midnight.
@@ -596,7 +606,9 @@ impl Mentor {
 
     fn strict_reason_with(&self, s: &crate::store::settings::MentorSettings) -> Option<String> {
         #[cfg(test)]
-        self.counts.strict.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.counts
+            .strict
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let now = Local::now();
         if s.strict_focus {
             if let Some(app) = &self.app {
@@ -641,11 +653,21 @@ impl Mentor {
         strict: bool,
     ) -> (Budget, Budget, u32) {
         // 25 minutes of focus earn 5 video minutes; logged growth adds its own.
-        let earned = if s.earn { (today_daily.2 + today_daily.1 * 12).min(EARN_CAP_SEC) } else { 0 };
+        let earned = if s.earn {
+            (today_daily.2 + today_daily.1 * 12).min(EARN_CAP_SEC)
+        } else {
+            0
+        };
         let limit = |base: u32| if strict { 0 } else { base * 60 + earned };
         (
-            Budget { used_sec: short_used, limit_sec: limit(s.short_minutes) },
-            Budget { used_sec: yt_used, limit_sec: limit(s.youtube_minutes) },
+            Budget {
+                used_sec: short_used,
+                limit_sec: limit(s.short_minutes),
+            },
+            Budget {
+                used_sec: yt_used,
+                limit_sec: limit(s.youtube_minutes),
+            },
             earned,
         )
     }
@@ -657,7 +679,8 @@ impl Mentor {
         let (short_used, yt_used, _) = self.usage(t)?;
         let d = self.daily(t)?.get(&t).copied().unwrap_or_default();
         let strict = self.strict_reason_with(&s);
-        let (short, yt, earned) = Self::compute_budgets(&s, short_used, yt_used, d, strict.is_some());
+        let (short, yt, earned) =
+            Self::compute_budgets(&s, short_used, yt_used, d, strict.is_some());
         Ok((short, yt, earned, strict))
     }
 
@@ -669,7 +692,9 @@ impl Mentor {
 
     pub fn state(&self) -> AppResult<MentorState> {
         #[cfg(test)]
-        self.counts.state.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.counts
+            .state
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let s = self.store.settings().mentor;
         let t = today();
         let days = self.daily(t - Duration::days(400))?;
@@ -702,13 +727,20 @@ impl Mentor {
         let (short_used, yt_used, closes) = week_usage.get(&t).copied().unwrap_or_default();
         let today_v = days.get(&t).copied().unwrap_or_default();
         let strict = self.strict_reason_with(&s);
-        let (short, youtube, earned_sec) = Self::compute_budgets(&s, short_used, yt_used, today_v, strict.is_some());
+        let (short, youtube, earned_sec) =
+            Self::compute_budgets(&s, short_used, yt_used, today_v, strict.is_some());
         let mut week = Vec::with_capacity(7);
         for i in (0..7).rev() {
             let d = t - Duration::days(i);
             let v = days.get(&d).copied().unwrap_or_default();
             let (short_sec, _, _) = week_usage.get(&d).copied().unwrap_or_default();
-            week.push(DayStat { date: day_str(d), xp: v.0, short_min: short_sec / 60, focus_min: v.1, growth: v.0 >= GROWTH_XP });
+            week.push(DayStat {
+                date: day_str(d),
+                xp: v.0,
+                short_min: short_sec / 60,
+                focus_min: v.1,
+                growth: v.0 >= GROWTH_XP,
+            });
         }
         Ok(MentorState {
             guard: s.guard,
@@ -1106,7 +1138,16 @@ impl Mentor {
         )?;
         let st = self.state()?;
         self.emit_state_value(&st);
-        Ok(Reward { xp, earned_sec: earned, level: st.level, level_name: st.level_name, level_up: st.level > before, streak: st.streak, best, record })
+        Ok(Reward {
+            xp,
+            earned_sec: earned,
+            level: st.level,
+            level_name: st.level_name,
+            level_up: st.level > before,
+            streak: st.streak,
+            best,
+            record,
+        })
     }
 
     /// Word pairs for the speed game.
@@ -1721,7 +1762,8 @@ mod tests {
             })
             .unwrap();
         assert!(
-            plan.iter().any(|detail| detail.contains("hub_tasks_completed_at")),
+            plan.iter()
+                .any(|detail| detail.contains("hub_tasks_completed_at")),
             "expected hub_tasks_completed_at in query plan, got: {plan:?}"
         );
     }
@@ -1735,11 +1777,27 @@ mod tests {
         let target = d("2026-06-15");
 
         // Build timestamps right before and right after local midnight, plus UTC midnight and extreme offsets.
-        let local_midnight = Local.from_local_datetime(&target.and_hms_opt(0, 0, 0).unwrap()).earliest().unwrap();
+        let local_midnight = Local
+            .from_local_datetime(&target.and_hms_opt(0, 0, 0).unwrap())
+            .earliest()
+            .unwrap();
         let samples = vec![
-            ("before-local-1s", (local_midnight - Duration::seconds(1)).with_timezone(&Utc).to_rfc3339()),
-            ("at-local-midnight", local_midnight.with_timezone(&Utc).to_rfc3339()),
-            ("after-local-1s", (local_midnight + Duration::seconds(1)).with_timezone(&Utc).to_rfc3339()),
+            (
+                "before-local-1s",
+                (local_midnight - Duration::seconds(1))
+                    .with_timezone(&Utc)
+                    .to_rfc3339(),
+            ),
+            (
+                "at-local-midnight",
+                local_midnight.with_timezone(&Utc).to_rfc3339(),
+            ),
+            (
+                "after-local-1s",
+                (local_midnight + Duration::seconds(1))
+                    .with_timezone(&Utc)
+                    .to_rfc3339(),
+            ),
             ("prev-day-utc-end", "2026-06-14T23:59:59+00:00".to_string()),
             ("target-utc-start", "2026-06-15T00:00:00Z".to_string()),
             ("target-plus-14", "2026-06-15T00:01:00+14:00".to_string()),
@@ -1830,7 +1888,8 @@ mod tests {
 
         // Verify complete() computes MentorState only once.
         m.counts.state.store(0, Ordering::Relaxed);
-        m.complete("workout", "body", "Разминка", 3.0, 0, 20, false).unwrap();
+        m.complete("workout", "body", "Разминка", 3.0, 0, 20, false)
+            .unwrap();
         assert_eq!(m.counts.state.load(Ordering::Relaxed), 1);
     }
 }

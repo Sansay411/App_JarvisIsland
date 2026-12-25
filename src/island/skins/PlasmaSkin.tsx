@@ -174,11 +174,13 @@ export function PlasmaSkin(props: EyesProps) {
               ? heartPoint(u, e.x, BOX_H / 2 + f.hop, 5)
               : starPoint(u, e.x, BOX_H / 2 + f.hop, 5.8)
             : arcPoint(u, e.x, e.y, 9);
-        if (flick) {
-          const bolt = s.bolts[e.k]![0]!;
-          if (bolt.jag.length !== n + 1) bolt.jag = new Float32Array(n + 1);
-          newJag(n + 1, bolt.jag);
-        }
+        if (flick)
+          newJag(
+            n + 1,
+            s.bolts[e.k]![0]!.jag.length === n + 1
+              ? s.bolts[e.k]![0]!.jag
+              : (s.bolts[e.k]![0]!.jag = new Float32Array(n + 1)),
+          );
         const jag = s.bolts[e.k]![0]!.jag;
         stroke(() => {
           for (let i = 0; i <= n; i++) {

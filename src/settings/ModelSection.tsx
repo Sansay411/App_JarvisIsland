@@ -6,18 +6,10 @@ import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
-import { Row } from "./controls";
-import type { SaveMode } from "./autoSave";
 import { Combobox, ComboboxInput, ComboboxListbox, ComboboxOption } from "../ui/Combobox";
-import { isLoopbackEndpoint, type AssistantMode } from "./settingsMode";
+import type { SaveMode } from "./autoSave";
 import {
-  buildProbeBadges,
-  isLocalOrCustomPreset,
-  type ModelOption,
-  type ModelProbe,
-  type ModelsListResult,
-} from "./modelProbe";
-import {
+  type CloudStatus,
   counterSeverity,
   formatCountUsage,
   formatLocalResetTime,
@@ -28,8 +20,16 @@ import {
   remainingResetSeconds,
   sanitizeCloudStatusError,
   usagePercent,
-  type CloudStatus,
 } from "./cloudQuota";
+import { Row } from "./controls";
+import {
+  buildProbeBadges,
+  isLocalOrCustomPreset,
+  type ModelOption,
+  type ModelProbe,
+  type ModelsListResult,
+} from "./modelProbe";
+import { type AssistantMode, isLoopbackEndpoint } from "./settingsMode";
 
 /** Gemini chat models that call tools well (checked 2026-11-30). */
 const GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro-preview"];
@@ -82,7 +82,9 @@ function FallbackRows({
   onChange: (next: FallbackModel[], mode?: SaveMode) => void;
 }) {
   const isCloud = provider.mode === "cloud" || provider.preset === "jarvis-cloud";
-  const list = (provider.fallbacks ?? []).filter((fb) => !isCloud || (fb.preset !== "jarvis-cloud" && fb.preset !== "auto"));
+  const list = (provider.fallbacks ?? []).filter(
+    (fb) => !isCloud || (fb.preset !== "jarvis-cloud" && fb.preset !== "auto"),
+  );
   const options = fallbackOptions(provider, presets);
   const rows = [...list.slice(0, 2), ...(list.length < 2 ? [{ preset: "", model: "" }] : [])];
   const update = (i: number, patch: Partial<FallbackModel>, mode: SaveMode = "immediate") => {
@@ -95,7 +97,6 @@ function FallbackRows({
         const p = presets.find((x) => x.id === row.preset);
         return (
           <Row
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             key={i}
             label={i === 0 ? "Запасная модель" : "Вторая запасная"}
             hint={
@@ -322,6 +323,8 @@ function ModelCombobox({
       <div className="model-combo" ref={wrapRef}>
         <div className="inline">
           <ComboboxInput
+            id={id}
+            aria-describedby={ariaDescribedBy}
             className="mono"
             value={value}
             placeholder={placeholder}
@@ -462,7 +465,11 @@ export function ModelSection({
   const fetchCloudStatus = useCallback(async () => {
     if (!cloud) return;
     if (!hasTauri()) {
-      if (qaMock?.cloudStatus !== undefined || qaMock?.cloudStatusError !== undefined || qaMock?.cloudStatusLoading !== undefined) {
+      if (
+        qaMock?.cloudStatus !== undefined ||
+        qaMock?.cloudStatusError !== undefined ||
+        qaMock?.cloudStatusLoading !== undefined
+      ) {
         return;
       }
       setCloudLoading(false);
@@ -492,7 +499,11 @@ export function ModelSection({
       setCloudLoading(false);
       return;
     }
-    if (qaMock?.cloudStatus !== undefined || qaMock?.cloudStatusError !== undefined || qaMock?.cloudStatusLoading !== undefined) {
+    if (
+      qaMock?.cloudStatus !== undefined ||
+      qaMock?.cloudStatusError !== undefined ||
+      qaMock?.cloudStatusLoading !== undefined
+    ) {
       return;
     }
     void fetchCloudStatus();
@@ -867,7 +878,9 @@ export function ModelSection({
   );
 
   const cloudSeverity = cloudStatus ? overallSeverity(cloudStatus) : null;
-  const cloudRemainingSec = cloudStatus ? remainingResetSeconds(cloudStatus.resetsIn, cloudFetchedAt, cloudNowMs) : null;
+  const cloudRemainingSec = cloudStatus
+    ? remainingResetSeconds(cloudStatus.resetsIn, cloudFetchedAt, cloudNowMs)
+    : null;
   const cloudResetLocalTime = cloudStatus ? formatLocalResetTime(cloudStatus.resetsIn, cloudFetchedAt) : null;
   const cloudQuotaMeters = cloudStatus
     ? [
@@ -927,12 +940,7 @@ export function ModelSection({
           </span>
         </div>
         <div className="probe-actions">
-          <button
-            type="button"
-            className="btn"
-            disabled={cloudLoading}
-            onClick={() => void fetchCloudStatus()}
-          >
+          <button type="button" className="btn" disabled={cloudLoading} onClick={() => void fetchCloudStatus()}>
             {cloudLoading ? "Обновляю…" : cloudError && !cloudStatus ? "Повторить" : "Обновить"}
           </button>
         </div>
@@ -942,12 +950,7 @@ export function ModelSection({
         <div className="cloud-quota-error" role="status">
           <span>{cloudError}</span>
           {cloudStatus && (
-            <button
-              type="button"
-              className="btn"
-              disabled={cloudLoading}
-              onClick={() => void fetchCloudStatus()}
-            >
+            <button type="button" className="btn" disabled={cloudLoading} onClick={() => void fetchCloudStatus()}>
               Повторить
             </button>
           )}
@@ -1003,26 +1006,30 @@ export function ModelSection({
     <div className="group">
       <h2>Модель для ответов</h2>
       <div className="group-rows">
-        {cloud ? cloudQuotaCard : <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
-          <select
-            value={provider.preset}
-            onChange={(e) => {
-              const p = presets.find((x) => x.id === e.target.value)!;
-              const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
-              onPatchProvider({
-                preset: p.id,
-                baseUrl: "",
-                model: keepModel,
-              });
-            }}
-          >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </Row>}
+        {cloud ? (
+          cloudQuotaCard
+        ) : (
+          <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
+            <select
+              value={provider.preset}
+              onChange={(e) => {
+                const p = presets.find((x) => x.id === e.target.value)!;
+                const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
+                onPatchProvider({
+                  preset: p.id,
+                  baseUrl: "",
+                  model: keepModel,
+                });
+              }}
+            >
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Row>
+        )}
 
         {invalidLocalEndpoint && (
           <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
@@ -1051,7 +1058,6 @@ export function ModelSection({
         {(isLocal || preset.defaultModel === "" || preset.id === "gemini") && modelInputRow}
 
         {isLocal && provider.model.trim() && (
-          // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
           <div
             className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`}
             role="region"
@@ -1138,7 +1144,6 @@ export function ModelSection({
                     </summary>
                     <ul>
                       {probe.notes.map((n, i) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                         <li key={i}>{n}</li>
                       ))}
                     </ul>
@@ -1161,9 +1166,15 @@ export function ModelSection({
         )}
 
         {preset.id === "auto" ? (
-          <p className="probe-key-hint">Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.</p>
+          <p className="probe-key-hint">
+            Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.
+          </p>
         ) : provider.mode !== "local" ? (
-          <FallbackRows provider={provider} presets={presets} onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)} />
+          <FallbackRows
+            provider={provider}
+            presets={presets}
+            onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)}
+          />
         ) : null}
         <datalist id="gemini-models">
           {GEMINI_MODELS.map((m) => (
@@ -1172,7 +1183,7 @@ export function ModelSection({
         </datalist>
 
         <Row label="Проверить подключение" hint="Короткий запрос к модели с текущими настройками.">
-          <button type="button" className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
+          <button className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
             {busy ? "Проверяю…" : "Проверить"}
           </button>
         </Row>

@@ -1,5 +1,5 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { isTauri } from "../lib/ipc";
 import { Icon } from "./Icon";
 import "./window-error-boundary.css";
@@ -54,7 +54,9 @@ export class WindowErrorBoundary extends Component<WindowErrorBoundaryProps, Win
       return;
     }
     if (isTauri()) {
-      void getCurrentWebviewWindow().close().catch(() => {});
+      void getCurrentWebviewWindow()
+        .close()
+        .catch(() => {});
       return;
     }
     if (typeof window !== "undefined") {

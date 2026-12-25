@@ -1945,17 +1945,42 @@ mod tests {
 
         let store = Arc::new(Store::in_memory().unwrap());
         store.create_conversation("c1").unwrap();
-        store.append_message("c1", &ChatMessage::text(Role::User, "обычный текст"), None, None).unwrap();
-        store.append_message("c1", &ChatMessage::text(Role::Assistant, "ответ модели"), None, None).unwrap();
-        store.append_message("c1", &ChatMessage::tool_result("t1", "{}"), Some("Инструмент"), Some(true)).unwrap();
+        store
+            .append_message(
+                "c1",
+                &ChatMessage::text(Role::User, "обычный текст"),
+                None,
+                None,
+            )
+            .unwrap();
+        store
+            .append_message(
+                "c1",
+                &ChatMessage::text(Role::Assistant, "ответ модели"),
+                None,
+                None,
+            )
+            .unwrap();
+        store
+            .append_message(
+                "c1",
+                &ChatMessage::tool_result("t1", "{}"),
+                Some("Инструмент"),
+                Some(true),
+            )
+            .unwrap();
         store
             .append_message(
                 "c1",
                 &ChatMessage {
                     role: Role::User,
                     parts: vec![
-                        Part::Text { text: "[tool-image] Изображения".into() },
-                        Part::Image { data_url: "data:image/png;base64,AAAA".into() },
+                        Part::Text {
+                            text: "[tool-image] Изображения".into(),
+                        },
+                        Part::Image {
+                            data_url: "data:image/png;base64,AAAA".into(),
+                        },
                     ],
                     tool_calls: vec![],
                     tool_call_id: None,

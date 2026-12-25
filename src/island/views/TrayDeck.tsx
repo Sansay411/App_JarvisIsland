@@ -3,19 +3,18 @@
 // Explorer or any window; the big tile on the right sends the chosen file to
 // Telegram «Избранное». Everything animates once per event, never in idle.
 
+import { invoke } from "@tauri-apps/api/core";
+import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
 import {
+  type FormEvent,
+  type MouseEvent as RMouseEvent,
+  type PointerEvent as RPointerEvent,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type FormEvent,
-  type MouseEvent as RMouseEvent,
-  type PointerEvent as RPointerEvent,
   type WheelEvent,
 } from "react";
-import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
-import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
 import { ipc, isSafeHttpUrl, isTauri } from "../../lib/ipc";
 import {
   buildBatchChatPayload,
@@ -24,21 +23,19 @@ import {
   EMPTY_SHELF_SELECTION,
   formatFileCount,
   pruneShelfSelection,
+  type ShelfSelection,
   selectAllShelf,
   selectedShelfItems,
   selectShelfItem,
   telegramTargets,
-  type ShelfSelection,
 } from "../../lib/shelf";
-import { useAgent } from "../../store/agent";
-import { islandInputHandlers, useIsland } from "../../store/island";
-import { useHub } from "../../store/hub";
 import type { ShelfItem } from "../../lib/types";
 import { useAgent } from "../../store/agent";
 import { runFileAction, showFiles } from "../../store/files";
 import { useHub } from "../../store/hub";
 import { islandInputHandlers, useIsland } from "../../store/island";
 import { Icon } from "../../ui/Icon";
+import { InteractiveCard } from "../../ui/InteractiveCard";
 import { beginDragOut, endDragOut, rowCapturesWheel } from "../dragGuard";
 import { middleTruncate } from "../motion";
 import { useShelfThumb } from "../shelfThumbs";
@@ -146,7 +143,7 @@ function ShelfTile({
   /** 1-based badge shown when multiple tiles are selected. */
   selectionBadge: number | null;
   dragPaths: string[];
-  onSelect: (e: RMouseEvent) => void;
+  onSelect: (e?: RMouseEvent) => void;
   onRemove: () => void;
 }) {
   const missing = item.kind === "file" && !item.exists;
@@ -197,7 +194,12 @@ function ShelfTile({
       whileTap={reduced || missing ? undefined : { scale: 0.96 }}
       title={item.value}
       aria-label={item.label}
-      onActivate={onSelect}
+      activateOnClick={false}
+      onActivate={() => onSelect()}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest("button, a, input")) return;
+        onSelect(e);
+      }}
       onDoubleClick={() => {
         if (item.kind === "file") {
           if (!missing && isTauri()) void invoke("files_action", { paths: [item.value], action: "open" });
@@ -435,7 +437,12 @@ export function TrayDeck() {
   };
 
   const handleRemoveOne = (id: string) => {
-    setSelection((prev) => pruneShelfSelection(prev, shelf.filter((i) => i.id !== id)));
+    setSelection((prev) =>
+      pruneShelfSelection(
+        prev,
+        shelf.filter((i) => i.id !== id),
+      ),
+    );
     void shelfRemove(id);
   };
 
@@ -580,8 +587,8 @@ export function TrayDeck() {
                   onSelect={(e) =>
                     setSelection((prev) =>
                       selectShelfItem(pruneShelfSelection(prev, shelf), shelf, item.id, {
-                        shift: e.shiftKey,
-                        toggle: e.ctrlKey || e.metaKey,
+                        shift: !!e?.shiftKey,
+                        toggle: !!(e?.ctrlKey || e?.metaKey),
                       }),
                     )
                   }

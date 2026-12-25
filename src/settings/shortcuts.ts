@@ -124,10 +124,7 @@ export function activeModifiers(e: ShortcutKeyLike, isMac = false): string[] {
  * - Windows-reserved Win/Meta combinations are rejected with a Russian hint.
  * - Single keys without a modifier are rejected with a Russian hint.
  */
-export function captureShortcutEvent(
-  e: ShortcutKeyLike,
-  opts: { isMac?: boolean } = {},
-): CaptureOutcome {
+export function captureShortcutEvent(e: ShortcutKeyLike, opts: { isMac?: boolean } = {}): CaptureOutcome {
   const isMac = opts.isMac ?? false;
 
   if (e.code === "Escape" || e.key === "Escape") {
@@ -144,7 +141,10 @@ export function captureShortcutEvent(
     return { kind: "clear" };
   }
 
-  if (!isMac && (e.metaKey || e.code === "MetaLeft" || e.code === "MetaRight" || e.code === "OSLeft" || e.code === "OSRight")) {
+  if (
+    !isMac &&
+    (e.metaKey || e.code === "MetaLeft" || e.code === "MetaRight" || e.code === "OSLeft" || e.code === "OSRight")
+  ) {
     return {
       kind: "error",
       message: "Сочетания с Win заняты системой Windows — используйте Ctrl, Alt или Shift.",

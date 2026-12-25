@@ -4,8 +4,8 @@
 // never as an idle loop.
 
 import type { Transition, Variants } from "motion/react";
-import type { PeekDeck } from "./geometry";
 import type { TopLevelDeck } from "../store/island";
+import type { PeekDeck } from "./geometry";
 
 const DECK_ORDER: PeekDeck[] = ["nook", "focus", "growth", "tray", "activity", "sound"];
 export const TOP_LEVEL_DECKS: readonly TopLevelDeck[] = ["nook", "focus", "growth", "tray"];

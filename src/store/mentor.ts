@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { errorMessage, isTauri } from "../lib/ipc";
 
 export interface Budget {
@@ -213,7 +214,9 @@ export async function startMentorFeed() {
   if (fed || !isTauri()) return;
   fed = true;
   await useMentor.getState().refresh();
-  await listen<MentorState>("mentor:state", (e) => useMentor.setState({ state: e.payload, watching: e.payload.watching, status: "ready", error: null }));
+  await listen<MentorState>("mentor:state", (e) =>
+    useMentor.setState({ state: e.payload, watching: e.payload.watching, status: "ready", error: null }),
+  );
   await listen<Watching | null>("mentor:watching", (e) => useMentor.setState({ watching: e.payload }));
 }
 

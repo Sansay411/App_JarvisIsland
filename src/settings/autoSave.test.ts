@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTO_SAVE_DEBOUNCE_MS, reconcileExternalSettings, SettingsAutoSaver, type AutoSaveSnapshot } from "./autoSave";
+import { AUTO_SAVE_DEBOUNCE_MS, type AutoSaveSnapshot, reconcileExternalSettings, SettingsAutoSaver } from "./autoSave";
 
 interface MockSettings {
   persona: { userName: string; humor: number };
@@ -156,7 +156,10 @@ describe("SettingsAutoSaver", () => {
       },
     });
 
-    saver.schedule(makeSettings({ persona: { userName: "Typing", humor: 65 }, agent: { fullControl: true, learnSkills: true } }), "debounced");
+    saver.schedule(
+      makeSettings({ persona: { userName: "Typing", humor: 65 }, agent: { fullControl: true, learnSkills: true } }),
+      "debounced",
+    );
     // Autopilot is toggled live while typing is still debouncing.
     saver.patchPending((s) => ({ ...s, agent: { ...s.agent, fullControl: false } }));
 
@@ -184,12 +187,18 @@ describe("reconcileExternalSettings", () => {
   });
 
   it("merges genuine external section updates while preserving dirty local sections", () => {
-    const prev = makeSettings({ persona: { userName: "Алексей", humor: 65 }, telegram: { chatId: 0, botUsername: "", enabled: false } });
+    const prev = makeSettings({
+      persona: { userName: "Алексей", humor: 65 },
+      telegram: { chatId: 0, botUsername: "", enabled: false },
+    });
     const incoming = makeSettings({
       persona: { userName: "Алексей", humor: 65 },
       telegram: { chatId: 42, botUsername: "my_bot", enabled: true },
     });
-    const currentDraft = makeSettings({ persona: { userName: "Алексей Новое", humor: 65 }, telegram: { chatId: 0, botUsername: "", enabled: false } });
+    const currentDraft = makeSettings({
+      persona: { userName: "Алексей Новое", humor: 65 },
+      telegram: { chatId: 0, botUsername: "", enabled: false },
+    });
 
     const { nextDraft, changed } = reconcileExternalSettings(prev, incoming, currentDraft, {
       hasLocalPending: false,

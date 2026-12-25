@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_SHORTCUTS,
   canonicalShortcutKey,
   captureShortcutEvent,
+  DEFAULT_SHORTCUTS,
   splitKeycaps,
   validateShortcutLocal,
 } from "./shortcuts";

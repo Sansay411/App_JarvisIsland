@@ -104,7 +104,6 @@ function ThinkingCompact() {
   const awaiting = useAgent((s) => s.awaitingCount > 0);
   const turn = useAgent((s) => s.activeTurn);
   const [since, setSince] = useState(() => Date.now());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => setSince(Date.now()), [turn]);
   useTick(1000);
   const sec = Math.max(0, Math.floor((Date.now() - since) / 1000));
@@ -239,7 +238,7 @@ export function CompactView() {
         ) : gain ? (
           <GainRight xp={gain.xp} />
         ) : running.length > 0 || agentActive ? (
-          <span className="job-ring" role="img" aria-label="Джарвис работает" />
+          <span className="job-ring" aria-label="Джарвис работает" />
         ) : soon ? (
           <SoonRight u={soon} />
         ) : (

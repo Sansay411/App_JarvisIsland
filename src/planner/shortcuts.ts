@@ -10,10 +10,7 @@ export const MENTOR_COLLAPSE_WIDTH = 1200;
 export const NARROW_LAYOUT_WIDTH = 960;
 
 export type PlannerShortcutAction =
-  | { type: "today" }
-  | { type: "view"; view: ViewKind }
-  | { type: "step"; dir: 1 | -1 }
-  | { type: "create" };
+  { type: "today" } | { type: "view"; view: ViewKind } | { type: "step"; dir: 1 | -1 } | { type: "create" };
 
 const SHORTCUT_MAP: Record<string, PlannerShortcutAction> = {
   KeyT: { type: "today" },
@@ -53,7 +50,11 @@ export interface NarrowTransitionResult {
  * Computes view fallback when transitioning across the 960px breakpoint.
  * Never overrides a user's manual view selection.
  */
-export function viewForNarrowTransition(isNarrow: boolean, currentView: ViewKind, wasAutoFourDay: boolean): NarrowTransitionResult {
+export function viewForNarrowTransition(
+  isNarrow: boolean,
+  currentView: ViewKind,
+  wasAutoFourDay: boolean,
+): NarrowTransitionResult {
   if (isNarrow) {
     if (currentView === "week") {
       return { nextView: "4day", autoFourDay: true };

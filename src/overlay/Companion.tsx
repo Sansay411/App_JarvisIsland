@@ -10,15 +10,14 @@
 import { emit } from "@tauri-apps/api/event";
 import { useMotionValue } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { emit } from "@tauri-apps/api/event";
-import { Eyes, type EyeMood } from "../island/Eyes";
+import { type EyeMood, Eyes } from "../island/Eyes";
 import { isTauri } from "../lib/ipc";
 import {
+  type BubbleDimensions,
   createCompanionDriver,
   hasImmediateCompanionWork,
   nextDelayedWakeAt,
   readCachedBubbleSize,
-  type BubbleDimensions,
 } from "./companionLoop";
 import { physicalToCssPoint, physicalToCssRect, type ViewportSize } from "./coords";
 import {
@@ -130,7 +129,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   for (const m of marks) if (!firstSeen.current.has(m.key)) firstSeen.current.set(m.key, now0);
   for (const b of bubbles) if (!firstSeen.current.has(b.key)) firstSeen.current.set(b.key, now0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const prepared: Prepared[] = useMemo(() => {
     return marks
       .map(({ key, item }) => {
@@ -160,6 +158,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       })
       .sort((a, b) => a.startAt - b.startAt);
     // firstSeen is stable per key; now0 only seeds new keys.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, monitor, viewport.width, viewport.height, reducedMotion]);
 
   // Tags: each text once (the first mark that has it), placed off every
@@ -180,7 +179,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   }, [prepared, viewport]);
 
   // Bubbles: the newest one whose delay has passed is shown.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const bubbleList = useMemo(
     () =>
       bubbles
@@ -190,6 +188,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           showAt: (firstSeen.current.get(key) ?? now0) + Math.max(0, item.delay ?? 0),
         }))
         .sort((a, b) => a.showAt - b.showAt),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [bubbles],
   );
   const [bubbleText, setBubbleText] = useState<string | null>(null);
@@ -393,7 +392,13 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       const b = bubbleRef.current;
       if (b) {
         // Next to the companion, but never over what it marked.
-        const spot = placeBubble(next, readCachedBubbleSize(b, bubbleSize), prepared.map((pm) => pm.box), viewport, { w: BUDDY_W / 2, h: BUDDY_H / 2 });
+        const spot = placeBubble(
+          next,
+          readCachedBubbleSize(b, bubbleSize),
+          prepared.map((pm) => pm.box),
+          viewport,
+          { w: BUDDY_W / 2, h: BUDDY_H / 2 },
+        );
         const right = spot.x > next.x;
         const bx = spot.x;
         const by = spot.y;

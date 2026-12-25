@@ -2,7 +2,7 @@
 // Suspends active Jarvis hotkeys while armed, captures modifier + primary key
 // via keydown, renders keycaps, and probes OS registration immediately.
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ipc, isTauri } from "../lib/ipc";
 import type { ShortcutAction, ShortcutProbeResult, ShortcutProblem, ShortcutSettings } from "../lib/types";
 import { captureShortcutEvent, splitKeycaps, validateShortcutLocal } from "./shortcuts";
@@ -301,9 +301,7 @@ export function ShortcutRecorder({
           {inlineWarning}
         </div>
       )}
-      {inlineOk && (
-        <div className="shortcut-feedback is-ok">Свободно · нажмите «Сохранить» внизу</div>
-      )}
+      {inlineOk && <div className="shortcut-feedback is-ok">Свободно · нажмите «Сохранить» внизу</div>}
     </div>
   );
 }

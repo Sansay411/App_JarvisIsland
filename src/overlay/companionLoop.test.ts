@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type BubbleDimensions,
   createCompanionDriver,
   hasImmediateCompanionWork,
   nextDelayedWakeAt,
   readCachedBubbleSize,
-  type BubbleDimensions,
 } from "./companionLoop";
 import { attachInteractiveObservers } from "./OverlayApp";
 

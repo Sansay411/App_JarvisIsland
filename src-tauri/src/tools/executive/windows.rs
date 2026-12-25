@@ -29,7 +29,6 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow};
 
-use crate::tools::{parse, ToolCtx, ToolOutput};
 use crate::agent::events::{AgentEvent, PlanStep, EVT_AGENT};
 use crate::clips::image as clip_img;
 use crate::error::{AppError, AppResult};
@@ -40,6 +39,7 @@ use crate::platform::{
     display::{self, Rect},
     from_wide, input, winmgr,
 };
+use crate::tools::{parse, ToolCtx, ToolOutput};
 
 // ==================== 1. MISSION PLAN ====================
 

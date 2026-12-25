@@ -188,9 +188,11 @@ const PREVIEW_MAX_CHARS: usize = 96;
 
 fn strip_user_markers(text: &str) -> String {
     let mut s = text;
-    if let Some(idx) = s.find("\n\n[Прикреплена выделенная область экрана ") {
+    if let Some(idx) = s.find("\n\n[Прикреплена выделенная область экрана ")
+    {
         s = &s[..idx];
-    } else if s.starts_with("[Прикреплена выделенная область экрана ") {
+    } else if s.starts_with("[Прикреплена выделенная область экрана ")
+    {
         return "Выделенная область экрана".to_string();
     }
     if let Some(idx) = s.find("\n\n[Прикреплённые файлы — ") {
@@ -308,7 +310,11 @@ fn migrate_messages_fts(conn: &Connection) -> AppResult<()> {
 
 fn backfill_messages_fts_conn(conn: &Connection) -> AppResult<usize> {
     let done: Option<String> = conn
-        .query_row("SELECT value FROM kv WHERE key = ?1", params![FTS_BACKFILL_KV_KEY], |r| r.get(0))
+        .query_row(
+            "SELECT value FROM kv WHERE key = ?1",
+            params![FTS_BACKFILL_KV_KEY],
+            |r| r.get(0),
+        )
         .optional()?;
     if done.as_deref() == Some("1") {
         return Ok(0);
@@ -332,7 +338,8 @@ fn backfill_messages_fts_conn(conn: &Connection) -> AppResult<usize> {
         let mut ins = tx.prepare(
             "INSERT INTO messages_fts(conversation_id, message_id, role, content) VALUES(?1, ?2, ?3, ?4)",
         )?;
-        let mut set_title = tx.prepare("UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''")?;
+        let mut set_title =
+            tx.prepare("UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''")?;
         for (msg_id, conv_id, payload, tool_title) in rows {
             let Ok(msg) = serde_json::from_str::<ChatMessage>(&payload) else {
                 continue;
@@ -341,7 +348,12 @@ fn backfill_messages_fts_conn(conn: &Connection) -> AppResult<usize> {
                 let _ = set_title.execute(params![conv_id, title]);
             }
             if let Some(content) = extract_searchable_text(&msg, tool_title.as_deref()) {
-                ins.execute(params![conv_id, msg_id.to_string(), role_label(msg.role), content])?;
+                ins.execute(params![
+                    conv_id,
+                    msg_id.to_string(),
+                    role_label(msg.role),
+                    content
+                ])?;
                 indexed += 1;
             }
         }
@@ -388,7 +400,10 @@ fn migrate_messages(conn: &Connection) -> AppResult<()> {
     drop(stmt);
     if !cols.iter().any(|c| c == "is_user_text") {
         let tx = conn.unchecked_transaction()?;
-        tx.execute("ALTER TABLE messages ADD COLUMN is_user_text INTEGER NOT NULL DEFAULT 0", [])?;
+        tx.execute(
+            "ALTER TABLE messages ADD COLUMN is_user_text INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
         tx.execute(
             "UPDATE messages \
              SET is_user_text = 1 \
@@ -420,7 +435,10 @@ impl Store {
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
         conn.execute_batch(crate::mentor::SCHEMA)?;
-        Ok(Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) })
+        Ok(Store {
+            conn: Mutex::new(conn),
+            settings_cache: RwLock::new((0, None)),
+        })
     }
 
     #[cfg(test)]
@@ -434,7 +452,10 @@ impl Store {
         conn.execute_batch(crate::hub::SCHEMA)?;
         conn.execute_batch(crate::planner::SCHEMA)?;
         conn.execute_batch(crate::mentor::SCHEMA)?;
-        Ok(Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) })
+        Ok(Store {
+            conn: Mutex::new(conn),
+            settings_cache: RwLock::new((0, None)),
+        })
     }
 
     pub(crate) fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
@@ -477,11 +498,16 @@ impl Store {
         let raw: Option<String> = self
             .conn
             .lock()
-            .query_row("SELECT value FROM kv WHERE key = 'settings'", [], |r| r.get(0))
+            .query_row("SELECT value FROM kv WHERE key = 'settings'", [], |r| {
+                r.get(0)
+            })
             .optional()
             .ok()
             .flatten();
-        let settings = self.normalize_settings(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+        let settings = self.normalize_settings(
+            raw.and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
+        );
         let mut guard = self.settings_cache.write();
         if guard.0 == gen {
             guard.1 = Some(settings.clone());
@@ -576,7 +602,10 @@ impl Store {
                 params![conversation_id, title],
             )?;
         }
-        conn.execute("UPDATE conversations SET updated_at = ?2 WHERE id = ?1", params![conversation_id, t])?;
+        conn.execute(
+            "UPDATE conversations SET updated_at = ?2 WHERE id = ?1",
+            params![conversation_id, t],
+        )?;
         Ok(())
     }
 
@@ -625,7 +654,11 @@ impl Store {
         let exists: Option<i64> = self
             .conn
             .lock()
-            .query_row("SELECT 1 FROM conversations WHERE id = ?1 LIMIT 1", params![id], |r| r.get(0))
+            .query_row(
+                "SELECT 1 FROM conversations WHERE id = ?1 LIMIT 1",
+                params![id],
+                |r| r.get(0),
+            )
             .optional()?;
         Ok(exists.is_some())
     }
@@ -676,7 +709,11 @@ impl Store {
         Ok(out)
     }
 
-    pub fn search_conversations(&self, query: &str, limit: u32) -> AppResult<Vec<ConversationSearchHit>> {
+    pub fn search_conversations(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> AppResult<Vec<ConversationSearchHit>> {
         let trimmed = query.trim();
         let Some(fts_query) = build_fts_query(trimmed) else {
             return Ok(Vec::new());
@@ -709,7 +746,8 @@ impl Store {
         })?;
 
         let mut hits: Vec<ConversationSearchHit> = Vec::new();
-        let mut by_conv: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut by_conv: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
         for row in rows {
             let (conversation_id, title, snippet, updated_at) = row?;
             if let Some(&idx) = by_conv.get(&conversation_id) {
@@ -735,7 +773,11 @@ impl Store {
                 "SELECT id, title, updated_at FROM conversations WHERE title != '' ORDER BY updated_at DESC LIMIT 200",
             )?;
             let trows = tstmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })?;
             for row in trows {
                 let (id, title, updated_at) = row?;
@@ -767,17 +809,20 @@ impl Store {
             return Err(AppError::invalid("Название разговора не может быть пустым"));
         }
         let capped = truncate_ellipsis(&clean, RENAME_MAX_CHARS);
-        let updated = self
-            .conn
-            .lock()
-            .execute("UPDATE conversations SET title = ?2 WHERE id = ?1", params![id, capped])?;
+        let updated = self.conn.lock().execute(
+            "UPDATE conversations SET title = ?2 WHERE id = ?1",
+            params![id, capped],
+        )?;
         Ok(updated > 0)
     }
 
     pub fn delete_conversation(&self, id: &str) -> AppResult<bool> {
         let conn = self.conn.lock();
         let tx = conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM messages_fts WHERE conversation_id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM messages_fts WHERE conversation_id = ?1",
+            params![id],
+        )?;
         tx.execute("DELETE FROM tasks WHERE conversation_id = ?1", params![id])?;
         let deleted = tx.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
         tx.commit()?;
@@ -788,7 +833,11 @@ impl Store {
         let (title, msgs) = {
             let conn = self.conn.lock();
             let title: Option<String> = conn
-                .query_row("SELECT title FROM conversations WHERE id = ?1", params![id], |r| r.get(0))
+                .query_row(
+                    "SELECT title FROM conversations WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
                 .optional()?;
             let mut stmt = conn.prepare(
                 "SELECT payload, tool_title, tool_ok, created_at FROM messages WHERE conversation_id = ?1 ORDER BY id",
@@ -805,13 +854,22 @@ impl Store {
             for row in rows {
                 let (payload, tool_title, tool_ok, created_at) = row?;
                 if let Ok(message) = serde_json::from_str::<ChatMessage>(&payload) {
-                    out.push(StoredMessage { message, tool_title, tool_ok, created_at });
+                    out.push(StoredMessage {
+                        message,
+                        tool_title,
+                        tool_ok,
+                        created_at,
+                    });
                 }
             }
             (title.unwrap_or_default(), out)
         };
 
-        let heading = if title.trim().is_empty() { "Разговор с JARVIS" } else { title.trim() };
+        let heading = if title.trim().is_empty() {
+            "Разговор с JARVIS"
+        } else {
+            title.trim()
+        };
         let mut md = format!("# {heading}\n");
         for m in msgs {
             let text = m.message.joined_text();
@@ -1301,7 +1359,10 @@ mod tests {
         migrate_reminders(&conn).unwrap();
         // Idempotent second call.
         migrate_reminders(&conn).unwrap();
-        let s = Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) };
+        let s = Store {
+            conn: Mutex::new(conn),
+            settings_cache: RwLock::new((0, None)),
+        };
         let old = s.open_reminders().unwrap();
         assert_eq!(old.len(), 1);
         assert_eq!(old[0].text, "старое");
@@ -1389,26 +1450,37 @@ mod tests {
         .unwrap();
 
         let user_msg = serde_json::to_string(&ChatMessage::text(Role::User, "привет")).unwrap();
-        let assistant_msg = serde_json::to_string(&ChatMessage::text(Role::Assistant, "ответ")).unwrap();
+        let assistant_msg =
+            serde_json::to_string(&ChatMessage::text(Role::Assistant, "ответ")).unwrap();
         let tool_msg = serde_json::to_string(&ChatMessage::tool_result("t1", "{}")).unwrap();
         let tool_image_msg = serde_json::to_string(&ChatMessage {
             role: Role::User,
             parts: vec![
-                Part::Text { text: "[tool-image] Изображения, полученные инструментами на этом шаге:".into() },
-                Part::Image { data_url: "data:image/png;base64,AAAA".into() },
+                Part::Text {
+                    text: "[tool-image] Изображения, полученные инструментами на этом шаге:".into(),
+                },
+                Part::Image {
+                    data_url: "data:image/png;base64,AAAA".into(),
+                },
             ],
             tool_calls: vec![],
             tool_call_id: None,
         })
         .unwrap();
-        let user_with_tool_title = serde_json::to_string(&ChatMessage::text(Role::User, "с заголовком")).unwrap();
+        let user_with_tool_title =
+            serde_json::to_string(&ChatMessage::text(Role::User, "с заголовком")).unwrap();
 
         let samples: Vec<(&str, Option<&str>, Option<bool>, i32)> = vec![
             (&user_msg, None, None, 1),
             (&assistant_msg, None, None, 0),
             (&tool_msg, Some("Громкость"), Some(true), 0),
             (&tool_image_msg, None, None, 0),
-            (&user_with_tool_title, Some("Ручной инструмент"), Some(true), 0),
+            (
+                &user_with_tool_title,
+                Some("Ручной инструмент"),
+                Some(true),
+                0,
+            ),
         ];
 
         for (i, (payload, tool_title, tool_ok, _)) in samples.iter().enumerate() {
@@ -1434,7 +1506,9 @@ mod tests {
         drop(stmt);
 
         assert_eq!(rows.len(), samples.len());
-        for ((payload, tool_title, actual_flag), (_, _, _, expected_flag)) in rows.iter().zip(samples.iter()) {
+        for ((payload, tool_title, actual_flag), (_, _, _, expected_flag)) in
+            rows.iter().zip(samples.iter())
+        {
             let legacy_pred = i32::from(
                 tool_title.is_none()
                     && payload.contains("\"role\":\"user\"")
@@ -1455,17 +1529,33 @@ mod tests {
         assert_eq!(index_exists, 1);
 
         // Verify Store::append_message populates is_user_text accurately on new inserts.
-        let store = Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) };
-        store.append_message("c1", &ChatMessage::text(Role::User, "новое сообщение"), None, None).unwrap();
-        store.append_message("c1", &ChatMessage::text(Role::Assistant, "ок"), None, None).unwrap();
+        let store = Store {
+            conn: Mutex::new(conn),
+            settings_cache: RwLock::new((0, None)),
+        };
+        store
+            .append_message(
+                "c1",
+                &ChatMessage::text(Role::User, "новое сообщение"),
+                None,
+                None,
+            )
+            .unwrap();
+        store
+            .append_message("c1", &ChatMessage::text(Role::Assistant, "ок"), None, None)
+            .unwrap();
         store
             .append_message(
                 "c1",
                 &ChatMessage {
                     role: Role::User,
                     parts: vec![
-                        Part::Text { text: "[tool-image] скриншот".into() },
-                        Part::Image { data_url: "data:image/jpeg;base64,BBBB".into() },
+                        Part::Text {
+                            text: "[tool-image] скриншот".into(),
+                        },
+                        Part::Image {
+                            data_url: "data:image/jpeg;base64,BBBB".into(),
+                        },
                     ],
                     tool_calls: vec![],
                     tool_call_id: None,
@@ -1478,7 +1568,10 @@ mod tests {
         let flags: Vec<i32> = store
             .with_conn(|c| {
                 let mut st = c.prepare("SELECT is_user_text FROM messages ORDER BY id")?;
-                let list = st.query_map([], |r| r.get::<_, i32>(0))?.filter_map(Result::ok).collect();
+                let list = st
+                    .query_map([], |r| r.get::<_, i32>(0))?
+                    .filter_map(Result::ok)
+                    .collect();
                 Ok(list)
             })
             .unwrap();
@@ -1520,9 +1613,27 @@ mod tests {
     fn conversations_auto_title_rename_list_and_delete_cascade() {
         let s = Store::in_memory().unwrap();
         s.create_conversation("c1").unwrap();
-        s.append_message("c1", &ChatMessage::text(Role::User, "Настрой Docker Compose для Postgres"), None, None).unwrap();
-        s.append_message("c1", &ChatMessage::text(Role::Assistant, "Вот docker-compose.yml для PostgreSQL."), None, None).unwrap();
-        s.append_message("c1", &ChatMessage::text(Role::User, "Добавь ещё Redis"), None, None).unwrap();
+        s.append_message(
+            "c1",
+            &ChatMessage::text(Role::User, "Настрой Docker Compose для Postgres"),
+            None,
+            None,
+        )
+        .unwrap();
+        s.append_message(
+            "c1",
+            &ChatMessage::text(Role::Assistant, "Вот docker-compose.yml для PostgreSQL."),
+            None,
+            None,
+        )
+        .unwrap();
+        s.append_message(
+            "c1",
+            &ChatMessage::text(Role::User, "Добавь ещё Redis"),
+            None,
+            None,
+        )
+        .unwrap();
 
         let list = s.list_conversations(20).unwrap();
         assert_eq!(list.len(), 1);
@@ -1531,7 +1642,10 @@ mod tests {
         assert_eq!(list[0].message_count, 3);
 
         assert!(s.rename_conversation("c1", "Docker + Redis стек").unwrap());
-        assert_eq!(s.list_conversations(20).unwrap()[0].title, "Docker + Redis стек");
+        assert_eq!(
+            s.list_conversations(20).unwrap()[0].title,
+            "Docker + Redis стек"
+        );
         assert!(s.rename_conversation("c1", "   ").is_err());
 
         // Delete cascades to messages and clears FTS index.
@@ -1550,9 +1664,21 @@ mod tests {
             [],
         )
         .unwrap();
-        let u = serde_json::to_string(&ChatMessage::text(Role::User, "Как ускорить сборку Cargo в Rust?")).unwrap();
-        let a = serde_json::to_string(&ChatMessage::text(Role::Assistant, "Используйте sccache и lld linker.")).unwrap();
-        let t = serde_json::to_string(&ChatMessage::tool_result("call1", r#"{"ok":true,"summary":"Проверил Cargo.toml"}"#)).unwrap();
+        let u = serde_json::to_string(&ChatMessage::text(
+            Role::User,
+            "Как ускорить сборку Cargo в Rust?",
+        ))
+        .unwrap();
+        let a = serde_json::to_string(&ChatMessage::text(
+            Role::Assistant,
+            "Используйте sccache и lld linker.",
+        ))
+        .unwrap();
+        let t = serde_json::to_string(&ChatMessage::tool_result(
+            "call1",
+            r#"{"ok":true,"summary":"Проверил Cargo.toml"}"#,
+        ))
+        .unwrap();
         conn.execute(
             "INSERT INTO messages(conversation_id, payload, created_at) VALUES('legacy', ?1, '2026-11-01T10:00:00Z')",
             params![u],
@@ -1572,7 +1698,10 @@ mod tests {
         migrate_messages_fts(&conn).unwrap();
         // Idempotent second call.
         migrate_messages_fts(&conn).unwrap();
-        let store = Store { conn: Mutex::new(conn), settings_cache: RwLock::new((0, None)) };
+        let store = Store {
+            conn: Mutex::new(conn),
+            settings_cache: RwLock::new((0, None)),
+        };
         let indexed = store.backfill_messages_fts().unwrap();
         assert_eq!(indexed, 3);
         // Second backfill is a no-op.
@@ -1585,7 +1714,9 @@ mod tests {
         assert!(hits[0].snippet.contains('\x1e'));
 
         // Special characters never break FTS5 syntax.
-        let _ = store.search_conversations("C++ (test) \"quoted\" -minus", 10).unwrap();
+        let _ = store
+            .search_conversations("C++ (test) \"quoted\" -minus", 10)
+            .unwrap();
 
         // Export includes user and assistant messages only.
         let md = store.export_conversation_markdown("legacy").unwrap();

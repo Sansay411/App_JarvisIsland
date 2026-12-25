@@ -248,5 +248,6 @@ pub async fn hub_routine_run(
     crate::shortcuts::emit_command(&app, "open-workspace");
     let agent = agent.inner().clone();
     let display = routine.display_text.unwrap_or(routine.title);
-    platform::blocking(move || agent.send_routine(routine.prompt, routine.autonomy, Some(display))).await
+    platform::blocking(move || agent.send_routine(routine.prompt, routine.autonomy, Some(display)))
+        .await
 }

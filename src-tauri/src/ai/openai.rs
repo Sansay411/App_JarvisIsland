@@ -950,7 +950,9 @@ mod tests {
     async fn cloud_daily_limit_is_not_a_retryable_provider_failure() {
         let cancel = CancellationToken::new();
         let body = r#"{"error":{"code":"jarvis_limit","message":"Лимит временно исчерпан"}}"#;
-        let result = cloud_limit_body(std::future::ready(Ok(body.into())), Some(3600), &cancel).await.unwrap();
+        let result = cloud_limit_body(std::future::ready(Ok(body.into())), Some(3600), &cancel)
+            .await
+            .unwrap();
         assert!(matches!(
             &result,
             Some(AppError::CloudLimit { message, retry_after_secs: Some(3600) }) if message == "Лимит временно исчерпан"
@@ -959,7 +961,12 @@ mod tests {
         assert_eq!(err.code(), "jarvis_limit");
         assert_eq!(err.retry_after_secs(), Some(3600));
         assert!(!retryable(&err));
-        assert!(cloud_limit_body(std::future::ready(Ok(String::new())), Some(3600), &cancel).await.unwrap().is_none());
+        assert!(
+            cloud_limit_body(std::future::ready(Ok(String::new())), Some(3600), &cancel)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

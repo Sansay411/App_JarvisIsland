@@ -124,7 +124,6 @@ function DraggableCard({ card, monitor, viewport, onClose, onMoved }: DraggableC
     return () => observer.disconnect();
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     onMoved();
   }, [pos.x, pos.y, onMoved]);
@@ -279,7 +278,6 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
   }, [active, viewport]);
 
   // Sync QA harness props directly.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!qa) return;
     setActive(qa.items.map((it) => wrapItem(it, Date.now())));
@@ -396,7 +394,6 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
     });
   }, [monitor, qa]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     reportInteractiveRects();
     if (qa || !isTauri() || !rootRef.current) return;
@@ -520,7 +517,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
   return (
     <div ref={rootRef} className="ov-root" data-reduced-motion={reducedMotion ? "true" : "false"} aria-live="polite">
       {/* Vector layer: rings and curved arrows */}
-      <svg aria-hidden="true" className="ov-svg" shapeRendering="geometricPrecision">
+      <svg className="ov-svg" shapeRendering="geometricPrecision">
         <defs>
           <filter id="ov-amber-blur" x="-40%" y="-40%" width="180%" height="180%">
             <feGaussianBlur stdDeviation="5" />
@@ -652,9 +649,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
               {hasSteps || item.badge || item.closable ? (
                 <div className="ov-caption-top">
                   <div className="ov-caption-meta">
-                    {item.badge ? (
-                      <span className="ov-caption-badge">{item.badge}</span>
-                    ) : null}
+                    {item.badge ? <span className="ov-caption-badge">{item.badge}</span> : null}
                     {hasSteps ? (
                       <>
                         <span className="ov-step-dots" aria-hidden="true">
@@ -685,7 +680,12 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
                       title="Остановить (Esc)"
                     >
                       <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                        <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                        <path
+                          d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                        />
                       </svg>
                     </button>
                   ) : null}
@@ -745,7 +745,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
               aria-hidden="true"
             >
               {cursor.clickSeq > 0 && <span key={cursor.clickSeq} className="ov-vcursor-ripple" />}
-              <svg aria-hidden="true" className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <svg className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
                 <path
                   d="M4.2 2.8L18.4 12.1L11.7 13.7L8.4 20.1L4.2 2.8Z"
                   fill="var(--amber)"

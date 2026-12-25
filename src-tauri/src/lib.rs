@@ -46,14 +46,12 @@ pub mod platform;
 pub mod reminders;
 pub mod repeat;
 pub mod screen_text;
-pub mod stopwatch;
-pub mod support;
-pub mod telegram;
 mod shortcuts;
 pub mod skills;
 mod state;
 pub mod stopwatch;
 pub mod store;
+pub mod support;
 pub mod telegram;
 pub mod tools;
 pub mod updater;
@@ -333,7 +331,9 @@ pub fn run() {
             {
                 let fts_store = store.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = platform::blocking(move || fts_store.backfill_messages_fts()).await {
+                    if let Err(e) =
+                        platform::blocking(move || fts_store.backfill_messages_fts()).await
+                    {
                         tracing::warn!("messages FTS5 backfill failed: {e}");
                     }
                 });
@@ -450,7 +450,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "settings" {
-                if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                if matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                ) {
                     shortcuts::resume(window.app_handle());
                 }
                 return;

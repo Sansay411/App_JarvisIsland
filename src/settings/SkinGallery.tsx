@@ -104,7 +104,6 @@ export function SkinGallery({
         {SKINS.map((s) => {
           const selected = value === s.id;
           return (
-            // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
             <button
               key={s.id}
               type="button"

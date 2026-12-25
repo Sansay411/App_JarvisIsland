@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toneColors } from "./OverlayApp";
 import { inkOf } from "./Companion";
+import { toneColors } from "./OverlayApp";
 import type { OverlayTone } from "./types";
 
 const TONES: Array<OverlayTone | undefined> = ["ok", "warn", "danger", "amber", undefined];

@@ -8,10 +8,8 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
-import WelcomeApp from "./welcome/WelcomeApp";
-import type { OnboardingStep } from "./welcome/onboarding";
 import type { Settings } from "./settings/SettingsApp";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import type { OnboardingStep } from "./welcome/onboarding";
 import WelcomeApp from "./welcome/WelcomeApp";
 
@@ -120,9 +118,10 @@ function QaWelcome() {
             padding: "8px 12px",
           }}
         >
-          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», обращение «{saved.settings.persona.address}», стиль «
-          {saved.settings.persona.style}», микрофон «{saved.settings.voice.inputDevice || "по умолчанию"}», отклик{" "}
-          {saved.settings.voice.wakeWord ? "вкл" : "выкл"}, память: {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
+          Сохранено (мок): имя «{saved.settings.persona.userName || "—"}», обращение «{saved.settings.persona.address}»,
+          стиль «{saved.settings.persona.style}», микрофон «{saved.settings.voice.inputDevice || "по умолчанию"}»,
+          отклик {saved.settings.voice.wakeWord ? "вкл" : "выкл"}, память:{" "}
+          {saved.facts.length > 0 ? saved.facts.join(" · ") : "пусто"}
         </div>
       )}
 

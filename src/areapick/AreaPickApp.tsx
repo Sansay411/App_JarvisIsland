@@ -13,16 +13,13 @@ import {
   cycleWindowIndex,
   hitTestWindow,
   isClickGesture,
-  normalizeLogicalRect,
-  nudgeRect,
-  physicalSizeOf,
-  resizeRect,
-  sizeLabelPosition,
   type LogicalRect,
   normalizeLogicalRect,
+  nudgeRect,
   type PickerState,
   type PickerWindow,
   physicalSizeOf,
+  resizeRect,
   sizeLabelPosition,
 } from "./selection";
 import "./areapick.css";
@@ -501,7 +498,9 @@ export default function AreaPickApp({ qaState, onQaConfirmRect, onQaConfirmWindo
               : "Выберите первый угол (клик или Пробел)"
             : "Выделите область · клик или Tab — окно"}
         </span>
-        <span className="areapick-hint-sep" aria-hidden="true">·</span>
+        <span className="areapick-hint-sep" aria-hidden="true">
+          ·
+        </span>
         <button
           type="button"
           className={`areapick-hint-btn${mode === "corner" ? " is-active" : ""}`}
@@ -535,19 +534,11 @@ export default function AreaPickApp({ qaState, onQaConfirmRect, onQaConfirmWindo
       )}
 
       {mode === "corner" && corner1 && (
-        <div
-          className="areapick-anchor"
-          style={{ left: corner1.x, top: corner1.y }}
-          aria-hidden="true"
-        />
+        <div className="areapick-anchor" style={{ left: corner1.x, top: corner1.y }} aria-hidden="true" />
       )}
 
       {mode === "corner" && !corner1 && kbCursor && (
-        <div
-          className="areapick-crosshair"
-          style={{ left: kbCursor.x, top: kbCursor.y }}
-          aria-hidden="true"
-        />
+        <div className="areapick-crosshair" style={{ left: kbCursor.x, top: kbCursor.y }} aria-hidden="true" />
       )}
 
       {selection && (

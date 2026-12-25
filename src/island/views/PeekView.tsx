@@ -4,21 +4,19 @@
 // island open.
 
 import { AnimatePresence, motion } from "motion/react";
-import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { ipc, isTauri } from "../../lib/ipc";
-import { hasActiveMedia, useSystem } from "../../store/system";
-import { useIsland, type TopLevelDeck } from "../../store/island";
+import { useHub } from "../../store/hub";
+import { type TopLevelDeck, useIsland } from "../../store/island";
 import { usePrefs } from "../../store/prefs";
 import { hasActiveMedia, useSystem } from "../../store/system";
 import { useTts } from "../../store/tts";
 import { toggleVoice, useVoice } from "../../store/voice";
-import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
-import { JobsStrip } from "./JobsStrip";
-import { ClocksStrip } from "./ClocksStrip";
-import { WeekCalendar } from "./WeekCalendar";
-import { FocusDeck, FocusHoverBanner } from "./FocusDeck";
-import { TrayDeck } from "./TrayDeck";
+import { deg, useWeather } from "../../store/weather";
+import { instant, useInterfaceReducedMotion } from "../../styles/motion";
+import { Icon, type IconName } from "../../ui/Icon";
+import { WeatherGlyph } from "../../ui/WeatherGlyph";
+import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { ActivityDeck } from "./ActivityDeck";
 import { AgentMissionBar } from "./AgentMissionBar";
 import { ClocksStrip } from "./ClocksStrip";

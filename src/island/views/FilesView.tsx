@@ -4,12 +4,11 @@
 // result instead of clipping it.
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { Icon } from "../../ui/Icon";
-import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
-import { cancelFileJob, closeFiles, resultAction, runFileAction, useFiles, type FileInfo } from "../../store/files";
+import { cancelFileJob, closeFiles, type FileInfo, resultAction, runFileAction, useFiles } from "../../store/files";
 import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
 import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 
 const KIND: Record<string, string> = {
   image: "Изображение",
@@ -121,7 +120,7 @@ function Job() {
         <span className="file-progress" aria-hidden="true">
           <span style={{ width: `${Math.round((job.progress ?? 0) * 100)}%` }} />
         </span>
-        <button type="button" className="icon-btn" aria-label="Отменить" onClick={cancelFileJob}>
+        <button className="icon-btn" aria-label="Отменить" onClick={cancelFileJob}>
           <Icon name="stop" size={12} />
         </button>
       </div>
@@ -137,16 +136,16 @@ function Job() {
       {job.text && <pre className="file-text-preview">{job.text}</pre>}
       {ok && job.outputs.length > 0 && (
         <div className="file-result-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => resultAction("open", job.outputs)}>
+          <button className="btn btn-quiet" onClick={() => resultAction("open", job.outputs)}>
             Открыть
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => resultAction("reveal", job.outputs)}>
+          <button className="btn btn-quiet" onClick={() => resultAction("reveal", job.outputs)}>
             В папке
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => resultAction("telegram", job.outputs)}>
+          <button className="btn btn-quiet" onClick={() => resultAction("telegram", job.outputs)}>
             В Избранное
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => resultAction("chat", job.outputs)}>
+          <button className="btn btn-quiet" onClick={() => resultAction("chat", job.outputs)}>
             В чат
           </button>
         </div>
@@ -197,7 +196,7 @@ export function FilesView() {
         <div className="brow">
           <span className="brow-name">Что сделать с файлом?</span>
           <div className="brow-actions">
-            <button type="button" className="icon-btn" aria-label="Закрыть" onClick={closeFiles}>
+            <button className="icon-btn" aria-label="Закрыть" onClick={closeFiles}>
               <Icon name="close" size={14} />
             </button>
           </div>
@@ -225,7 +224,6 @@ export function FilesView() {
             </button>
             {primary.map((a) => (
               <button
-                type="button"
                 key={a.id}
                 className="file-action"
                 disabled={running}
@@ -241,7 +239,6 @@ export function FilesView() {
             <div className="file-more-list">
               {rest.map((a) => (
                 <button
-                  type="button"
                   key={a.id}
                   className="file-chip"
                   disabled={running}

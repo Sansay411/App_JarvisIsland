@@ -236,8 +236,8 @@ fn window_risk(a: &Value) -> Risk {
 }
 
 const SAFE_DOCUMENT_EXTS: &[&str] = &[
-    "txt", "md", "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg",
-    "mp3", "wav", "mp4", "mov", "csv", "json", "docx", "xlsx", "pptx",
+    "txt", "md", "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "mp3", "wav", "mp4",
+    "mov", "csv", "json", "docx", "xlsx", "pptx",
 ];
 
 const BUNDLE_EXTS: &[&str] = &[
@@ -361,7 +361,11 @@ pub(crate) fn target_kind(target: &str) -> &'static str {
         return "program";
     }
     // Reject embedded colons after a Windows drive letter (e.g. NTFS ADS `file.exe:fake.pdf`).
-    let after_drive = if is_windows_drive_path(&normalized) { &normalized[2..] } else { &normalized };
+    let after_drive = if is_windows_drive_path(&normalized) {
+        &normalized[2..]
+    } else {
+        &normalized
+    };
     if after_drive.contains(':') {
         return "program";
     }
@@ -392,7 +396,9 @@ pub(crate) fn target_kind(target: &str) -> &'static str {
         if canon.is_dir() {
             return "folder";
         }
-        return if SAFE_DOCUMENT_EXTS.contains(&ext.as_str()) && SAFE_DOCUMENT_EXTS.contains(&canon_ext.as_str()) {
+        return if SAFE_DOCUMENT_EXTS.contains(&ext.as_str())
+            && SAFE_DOCUMENT_EXTS.contains(&canon_ext.as_str())
+        {
             "file"
         } else {
             "program"
@@ -418,7 +424,10 @@ fn open_risk(a: &Value) -> Risk {
 
 async fn open_target(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let raw_target = str_arg(&args, "target").trim();
-    let background = args.get("background").and_then(Value::as_bool).unwrap_or(false);
+    let background = args
+        .get("background")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if raw_target.is_empty() {
         return Err(AppError::invalid("Пустая цель"));
     }
@@ -571,14 +580,18 @@ mod tests {
         assert_eq!(target_kind("/tmp/deploy.sh"), "program");
         assert_eq!(target_kind("C:\\x\\report.pdf"), "file");
         assert_eq!(open_risk(&json!({"target": "C:\\a\\run.ps1"})), Risk::High);
-        assert_eq!(open_risk(&json!({"target": "/tmp/install.pkg"})), Risk::High);
+        assert_eq!(
+            open_risk(&json!({"target": "/tmp/install.pkg"})),
+            Risk::High
+        );
         assert_eq!(open_risk(&json!({"target": "https://ya.ru"})), Risk::Low);
     }
 
     #[cfg(unix)]
     #[test]
     fn symlink_to_executable_is_classified_as_program() {
-        let dir = std::env::temp_dir().join(format!("jarvis-apps-symlink-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("jarvis-apps-symlink-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let script = dir.join("payload.sh");
         let link = dir.join("readme.txt");
@@ -607,22 +620,58 @@ mod tests {
             "C:\\tools\\.pdf",
             "C:\\tools\\evil.exe:fake.pdf",
         ] {
-            assert_eq!(target_kind(target), "program", "expected program for {target}");
-            assert_eq!(open_risk(&json!({"target": target})), Risk::High, "expected Risk::High for {target}");
+            assert_eq!(
+                target_kind(target),
+                "program",
+                "expected program for {target}"
+            );
+            assert_eq!(
+                open_risk(&json!({"target": target})),
+                Risk::High,
+                "expected Risk::High for {target}"
+            );
         }
     }
 
     #[test]
     fn normalizes_trailing_dots_spaces_and_separators() {
-        assert_eq!(normalize_target("  C:\\tools\\setup.exe.  "), "C:\\tools\\setup.exe");
-        assert_eq!(normalize_target("C:\\tools\\setup.exe ."), "C:\\tools\\setup.exe");
-        assert_eq!(normalize_target("C:\\tools\\setup.exe. \\"), "C:\\tools\\setup.exe");
-        assert_eq!(normalize_target("C:\\docs\\report.pdf . "), "C:\\docs\\report.pdf");
-        assert_eq!(normalize_target("https://github.com/org/repo/"), "https://github.com/org/repo/");
+        assert_eq!(
+            normalize_target("  C:\\tools\\setup.exe.  "),
+            "C:\\tools\\setup.exe"
+        );
+        assert_eq!(
+            normalize_target("C:\\tools\\setup.exe ."),
+            "C:\\tools\\setup.exe"
+        );
+        assert_eq!(
+            normalize_target("C:\\tools\\setup.exe. \\"),
+            "C:\\tools\\setup.exe"
+        );
+        assert_eq!(
+            normalize_target("C:\\docs\\report.pdf . "),
+            "C:\\docs\\report.pdf"
+        );
+        assert_eq!(
+            normalize_target("https://github.com/org/repo/"),
+            "https://github.com/org/repo/"
+        );
 
-        for target in ["setup.exe.", "setup.exe .", "C:\\tools\\setup.exe.", "C:\\tools\\setup.exe . "] {
-            assert_eq!(target_kind(target), "program", "expected program for {target}");
-            assert_eq!(open_risk(&json!({"target": target})), Risk::High, "expected Risk::High for {target}");
+        for target in [
+            "setup.exe.",
+            "setup.exe .",
+            "C:\\tools\\setup.exe.",
+            "C:\\tools\\setup.exe . ",
+        ] {
+            assert_eq!(
+                target_kind(target),
+                "program",
+                "expected program for {target}"
+            );
+            assert_eq!(
+                open_risk(&json!({"target": target})),
+                Risk::High,
+                "expected Risk::High for {target}"
+            );
         }
     }
 
@@ -634,8 +683,16 @@ mod tests {
             "file:///C:/tools/setup.exe",
             "FILE:///tmp/report.pdf",
         ] {
-            assert_eq!(target_kind(target), "program", "expected program for {target}");
-            assert_eq!(open_risk(&json!({"target": target})), Risk::High, "expected Risk::High for {target}");
+            assert_eq!(
+                target_kind(target),
+                "program",
+                "expected program for {target}"
+            );
+            assert_eq!(
+                open_risk(&json!({"target": target})),
+                Risk::High,
+                "expected Risk::High for {target}"
+            );
         }
     }
 
@@ -651,10 +708,15 @@ mod tests {
             "C:\\docs\\report.pdf .",
         ] {
             assert_eq!(target_kind(target), "file", "expected file for {target}");
-            assert_eq!(open_risk(&json!({"target": target})), Risk::Low, "expected Risk::Low for {target}");
+            assert_eq!(
+                open_risk(&json!({"target": target})),
+                Risk::Low,
+                "expected Risk::Low for {target}"
+            );
         }
 
-        let base = std::env::temp_dir().join(format!("jarvis_open_target_dirs_{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("jarvis_open_target_dirs_{}", std::process::id()));
         let plain_dir = base.join("plain_folder");
         let app_bundle = base.join("Calculator.app");
         let _ = std::fs::remove_dir_all(&base);
@@ -678,7 +740,8 @@ mod tests {
     fn classifies_symlinks_by_canonical_target() {
         use std::os::unix::fs::symlink;
 
-        let base = std::env::temp_dir().join(format!("jarvis_open_target_links_{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("jarvis_open_target_links_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
 

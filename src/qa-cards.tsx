@@ -7,10 +7,10 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import { CardView } from "./overlay/cards/CardView";
 import { normalizeCard } from "./overlay/cards/normalize";
 import type { CardSpec } from "./overlay/cards/types";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 interface DemoCard {
   id: string;

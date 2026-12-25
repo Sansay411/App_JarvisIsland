@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  LIVE_ANNOUNCER_CLEAR_MS,
-  LiveAnnouncer,
   announce,
   clearAnnouncements,
   getLiveAnnouncerSnapshot,
+  LIVE_ANNOUNCER_CLEAR_MS,
+  LiveAnnouncer,
   subscribeLiveAnnouncer,
   useLiveAnnouncer,
 } from "./LiveAnnouncer";

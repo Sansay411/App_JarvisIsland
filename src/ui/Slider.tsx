@@ -3,7 +3,7 @@
 // while dragging and committed on release, then the verified value read back
 // from Windows replaces the optimistic one.
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import { useRangeSlider } from "./useRangeSlider";
 import "./slider.css";
@@ -100,7 +100,6 @@ export function Slider({
   return (
     <div className={`slider${disabled ? " is-disabled" : ""}`} title={disabled ? disabledReason : undefined}>
       <button
-        type="button"
         className={`slider-icon${iconActive ? " is-active" : ""}`}
         onClick={onIconClick}
         disabled={!onIconClick || disabled}

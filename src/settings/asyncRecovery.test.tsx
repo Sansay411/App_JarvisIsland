@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UseAsyncDataResult } from "../lib/useAsyncData";
-import settingsSrc from "./SettingsApp.tsx?raw";
 import brainSrc from "./BrainSection.tsx?raw";
 import growthSrc from "./GrowthSections.tsx?raw";
-import mcpSrc from "./McpSection.tsx?raw";
 import lessonsSrc from "./LessonsSection.tsx?raw";
+import mcpSrc from "./McpSection.tsx?raw";
+import settingsSrc from "./SettingsApp.tsx?raw";
 
 const useAsyncDataMock = vi.fn<() => UseAsyncDataResult<unknown>>();
 
@@ -13,8 +13,8 @@ vi.mock("../lib/useAsyncData", () => ({
   useAsyncData: () => useAsyncDataMock(),
 }));
 
-import { McpSection } from "./McpSection";
 import { LessonsSection } from "./LessonsSection";
+import { McpSection } from "./McpSection";
 import type { Settings } from "./SettingsApp";
 
 const minimalDraft = {
@@ -48,9 +48,7 @@ describe("Settings sections async error recovery", () => {
       retry: vi.fn(),
       setData: vi.fn(),
     });
-    const html = renderToStaticMarkup(
-      <LessonsSection draft={minimalDraft} set={vi.fn()} notify={vi.fn()} vy={true} />,
-    );
+    const html = renderToStaticMarkup(<LessonsSection draft={minimalDraft} set={vi.fn()} notify={vi.fn()} vy={true} />);
     expect(html).toContain('role="alert"');
     expect(html).toContain("Не удалось загрузить выводы");
     expect(html).toContain("Ошибка SQLite");

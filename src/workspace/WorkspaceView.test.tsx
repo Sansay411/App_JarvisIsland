@@ -1,9 +1,9 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { applyAgentEvent, flushTextDelta, useAgent, type AgentStore } from "../store/agent";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, test, vi } from "vitest";
 import { stripMarkdownForSpeech } from "../lib/workspace-ipc";
-import { WorkspaceView, groupRows } from "./WorkspaceView";
+import { type AgentStore, applyAgentEvent, flushTextDelta, useAgent } from "../store/agent";
+import { groupRows, WorkspaceView } from "./WorkspaceView";
 
 let mockTtsState = { speaking: false, text: "", level: 0 };
 

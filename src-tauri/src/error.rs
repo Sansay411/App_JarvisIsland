@@ -60,7 +60,9 @@ impl AppError {
 
     pub fn retry_after_secs(&self) -> Option<u64> {
         match self {
-            AppError::CloudLimit { retry_after_secs, .. } => *retry_after_secs,
+            AppError::CloudLimit {
+                retry_after_secs, ..
+            } => *retry_after_secs,
             AppError::RateLimited(secs) => Some(*secs),
             _ => None,
         }
@@ -87,7 +89,9 @@ impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let retry_after = match self {
-            AppError::CloudLimit { retry_after_secs, .. } => *retry_after_secs,
+            AppError::CloudLimit {
+                retry_after_secs, ..
+            } => *retry_after_secs,
             _ => None,
         };
         let mut st = s.serialize_struct("AppError", if retry_after.is_some() { 3 } else { 2 })?;

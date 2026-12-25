@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { ReactNode } from "react";
 import jarvisMarkUrl from "../../assets/jarvis-mark.svg";
 import { isTauri } from "../lib/ipc";
 import { Icon } from "./Icon";
@@ -74,12 +74,7 @@ export function WindowTitleBar({
         >
           <Icon name="maximize" size={14} />
         </button>
-        <button
-          type="button"
-          className="wtb-win-btn is-close"
-          aria-label="Закрыть"
-          onClick={handleClose}
-        >
+        <button type="button" className="wtb-win-btn is-close" aria-label="Закрыть" onClick={handleClose}>
           <Icon name="close" size={16} />
         </button>
       </div>

@@ -1,12 +1,7 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../ui/Icon";
-import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
+import { type KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { JobsStrip } from "../island/views/JobsStrip";
 import { ipc } from "../lib/ipc";
-import { useAgent, type ChatItem, type RetryPayload } from "../store/agent";
-import { useArea } from "../store/area";
-import { useIsland, type DroppedFile } from "../store/island";
-import { usePrefs } from "../store/prefs";
 import {
   ensureWorkspaceFeeds,
   hasTauri,
@@ -14,19 +9,16 @@ import {
   useWorkspaceTts,
   workspaceIpc,
 } from "../lib/workspace-ipc";
-import { type ChatItem, useAgent } from "../store/agent";
+import { type ChatItem, type RetryPayload, useAgent } from "../store/agent";
 import { useArea } from "../store/area";
-import { useIsland } from "../store/island";
+import { type DroppedFile, useIsland } from "../store/island";
 import { usePrefs } from "../store/prefs";
 import { toggleVoice, useVoice } from "../store/voice";
 import { Icon } from "../ui/Icon";
-import { Markdown } from "./Markdown";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { HistoryDrawer } from "./HistoryDrawer";
-import { ToolRow } from "./ToolRow";
+import { Markdown } from "./Markdown";
 import { MissionPlanCard } from "./MissionPlanCard";
-import { RoutinesBar } from "./RoutinesBar";
-import { ToolRow } from "./ToolRow";
-import { LiveAudioBars, WsIcon } from "./WorkspaceIcons";
 import {
   formatCountdown,
   formatLocalResetTime,
@@ -34,8 +26,9 @@ import {
   type QuickSwitchOption,
   type QuotaSettingsSnapshot,
 } from "./quotaLimit";
-import { JobsStrip } from "../island/views/JobsStrip";
-import { toggleVoice, useVoice } from "../store/voice";
+import { RoutinesBar } from "./RoutinesBar";
+import { ToolRow } from "./ToolRow";
+import { LiveAudioBars, WsIcon } from "./WorkspaceIcons";
 import "./workspace.css";
 
 const PHASE_LABEL = { thinking: "Думает", acting: "Выполняет", verifying: "Проверяет" } as const;
@@ -78,7 +71,6 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
   const voiceState = useVoice((s) => s.state);
   const listeningInChat = voiceState === "listening" || voiceState === "hearing" || voiceState === "connecting";
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!visible) return;
     const focus = () => ref.current?.focus();
@@ -158,7 +150,10 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
     setIsland({ pendingAttachments: [] });
     handlingSubmitRef.current = true;
     try {
-      const outcome = await send(t || "Посмотри на выделенную область экрана.", submittedAttachments.map((a) => a.path));
+      const outcome = await send(
+        t || "Посмотри на выделенную область экрана.",
+        submittedAttachments.map((a) => a.path),
+      );
       if (!outcome.ok && outcome.reason === "error") {
         clearFailedDraft();
         setText((curr) => (curr.length === 0 ? rawText : curr));
@@ -274,7 +269,14 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
             <Icon name="stop" size={14} />
           </button>
         ) : (
-          <button type="button" className="send-btn" onClick={() => void submit()} disabled={!text.trim() && !pendingArea} aria-label="Отправить" title="Отправить (Enter)">
+          <button
+            type="button"
+            className="send-btn"
+            onClick={() => void submit()}
+            disabled={!text.trim() && !pendingArea}
+            aria-label="Отправить"
+            title="Отправить (Enter)"
+          >
             <Icon name="send" size={16} />
           </button>
         )}
@@ -436,9 +438,7 @@ const AssistantMessage = memo(function AssistantMessage({
             ) : (
               <WsIcon name={copyState === "copied" ? "check" : "copy"} size={12} />
             )}
-            <span>
-              {copyState === "copied" ? "Скопировано" : copyState === "failed" ? "Не удалось" : "Копировать"}
-            </span>
+            <span>{copyState === "copied" ? "Скопировано" : copyState === "failed" ? "Не удалось" : "Копировать"}</span>
           </button>
 
           {onRegenerate && (
@@ -531,9 +531,7 @@ const ToolGroup = memo(
  *  (keeping it visible below passive assistant greetings and notices). */
 export function shouldShowStarterDeck(items: readonly ChatItem[], activeTurn: string | null): boolean {
   if (activeTurn !== null) return false;
-  return !items.some(
-    (it) => it.kind === "user" || it.kind === "tool" || (it.kind === "assistant" && it.streaming),
-  );
+  return !items.some((it) => it.kind === "user" || it.kind === "tool" || (it.kind === "assistant" && it.streaming));
 }
 
 function QuotaLimitNotice({ item }: { item: Extract<ChatItem, { kind: "notice" }> }) {
@@ -594,11 +592,14 @@ function QuotaLimitNotice({ item }: { item: Extract<ChatItem, { kind: "notice" }
           )}
         </p>
       ) : (
-        <p className="quota-notice-reset">Бесплатный дневной лимит исчерпан. Можно продолжить со своим ключом или локальной моделью.</p>
+        <p className="quota-notice-reset">
+          Бесплатный дневной лимит исчерпан. Можно продолжить со своим ключом или локальной моделью.
+        </p>
       )}
 
       <p className="quota-notice-sub">
-        Подключите свой API-ключ (Gemini, DeepSeek, OpenAI) или локальную модель Ollama — и настройте запасную модель для автоматического переключения.
+        Подключите свой API-ключ (Gemini, DeepSeek, OpenAI) или локальную модель Ollama — и настройте запасную модель
+        для автоматического переключения.
       </p>
 
       {switchError && <p className="quota-notice-err">{switchError}</p>}
@@ -637,11 +638,7 @@ function EmptyState() {
       <div className="empty">
         <p className="empty-title">Подключите модель, чтобы начать</p>
         <p className="empty-text">{status.problem ?? "Укажите провайдера ИИ и API-ключ в настройках."}</p>
-        <button
-          type="button"
-          className="btn btn-solid"
-          onClick={() => void ipc.settings.open("model")}
-        >
+        <button type="button" className="btn btn-solid" onClick={() => void ipc.settings.open("model")}>
           Открыть настройки
         </button>
       </div>
@@ -725,6 +722,8 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     const id = window.setTimeout(() => setConfirmNewChat(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmNewChat, active, hasThread, visible]);
+
+  useEffect(() => {
     if (!active) {
       lastBusyRef.current = null;
       wasRateLimitedRef.current = false;
@@ -871,7 +870,10 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
               {statusText}
             </span>
           ) : !confirmNewChat && fullControl ? (
-            <span className="ws-autopilot-mark" title="Автопилот включён: Джарвис действует сам. Выключить — в Настройках">
+            <span
+              className="ws-autopilot-mark"
+              title="Автопилот включён: Джарвис действует сам. Выключить — в Настройках"
+            >
               <WsIcon name="bolt" size={12} />
             </span>
           ) : null}
@@ -962,14 +964,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                 const it = row.item;
                 switch (it.kind) {
                   case "user":
-                    return (
-                      <UserMessage
-                        key={it.id}
-                        item={it}
-                        editDisabled={!!active}
-                        onEdit={handleEditUserMessage}
-                      />
-                    );
+                    return <UserMessage key={it.id} item={it} editDisabled={!!active} onEdit={handleEditUserMessage} />;
                   case "assistant": {
                     const retryPrompt = precedingPromptByAssistantId.get(it.id);
                     return (
@@ -1001,8 +996,12 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
                     return (
                       <div key={it.id} className={`notice notice-${it.tone}${hasActions ? " has-actions" : ""}`}>
                         <div className="ws-notice-content">
-                          {(it.tone === "error" || it.tone === "warn") && <Icon name="alert" size={14} className="ws-notice-icon" />}
-                          <span className="ws-notice-text" title={it.text}>{it.text}</span>
+                          {(it.tone === "error" || it.tone === "warn") && (
+                            <Icon name="alert" size={14} className="ws-notice-icon" />
+                          )}
+                          <span className="ws-notice-text" title={it.text}>
+                            {it.text}
+                          </span>
                         </div>
                         {hasActions && (
                           <div className="ws-notice-actions">

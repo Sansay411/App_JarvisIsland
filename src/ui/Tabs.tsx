@@ -2,19 +2,19 @@
 // and arrow/Home/End keyboard navigation.
 
 import {
+  type ButtonHTMLAttributes,
   createContext,
   forwardRef,
+  type HTMLAttributes,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useId,
   useMemo,
   useState,
-  type ButtonHTMLAttributes,
-  type HTMLAttributes,
-  type ReactNode,
 } from "react";
-import { useRovingTabIndex, type RovingItemProps } from "./useRovingTabIndex";
+import { type RovingItemProps, useRovingTabIndex } from "./useRovingTabIndex";
 
 interface TabsContextValue {
   value: string;
@@ -67,13 +67,7 @@ export interface TabListProps extends Omit<HTMLAttributes<HTMLDivElement>, "role
   children: ReactNode;
 }
 
-export function TabList({
-  values,
-  orientation = "horizontal",
-  loop = true,
-  children,
-  ...rest
-}: TabListProps) {
+export function TabList({ values, orientation = "horizontal", loop = true, children, ...rest }: TabListProps) {
   const tabs = useContext(TabsContext);
   if (!tabs) throw new Error("TabList must be rendered inside Tabs");
 
@@ -113,11 +107,7 @@ export function TabList({
 
   return (
     <TabListContext.Provider value={listCtx}>
-      <div
-        role="tablist"
-        aria-orientation={orientation === "vertical" ? "vertical" : undefined}
-        {...rest}
-      >
+      <div role="tablist" aria-orientation={orientation === "vertical" ? "vertical" : undefined} {...rest}>
         {children}
       </div>
     </TabListContext.Provider>
@@ -167,10 +157,7 @@ export interface TabPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, "rol
   children: ReactNode;
 }
 
-export const TabPanel = forwardRef<HTMLDivElement, TabPanelProps>(function TabPanel(
-  { value, children, ...rest },
-  ref,
-) {
+export const TabPanel = forwardRef<HTMLDivElement, TabPanelProps>(function TabPanel({ value, children, ...rest }, ref) {
   const tabs = useContext(TabsContext);
   if (!tabs) throw new Error("TabPanel must be rendered inside Tabs");
 

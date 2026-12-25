@@ -68,7 +68,7 @@ export function makeEdges(nodes: Node[], k = 3, fibres = 7): [number, number][] 
       .filter((e) => e.j !== i)
       .sort((a, b) => a.d - b.d)
       .slice(0, k);
-    for (const e of near) add(i, e.j);
+    near.forEach((e) => add(i, e.j));
   });
   for (let f = 0; f < fibres; f++) {
     const a = Math.floor(rand(f * 17 + 5) * nodes.length);

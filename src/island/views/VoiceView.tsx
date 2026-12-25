@@ -56,9 +56,7 @@ function Wings({ state }: { state: VoiceState }) {
   const bar = (i: number) => (
     <span
       key={i}
-      ref={(el) => {
-        bars.current[i] = el;
-      }}
+      ref={(el) => void (bars.current[i] = el)}
       className="wing-bar"
       style={{ opacity: 1 - (i < WING ? WING - 1 - i : i - WING) * 0.18 }}
     />
@@ -146,13 +144,12 @@ function VoiceConfirm() {
   const confirm = useAgent((s) => s.confirm);
   if (!pending || pending.kind !== "tool") return null;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
     <div className={`voice-confirm risk-${pending.risk ?? "moderate"}`} role="group" aria-label="Нужно подтверждение">
       <span className="voice-confirm-title">{pending.title}</span>
-      <button type="button" className="btn btn-quiet" onClick={() => void confirm(pending.id, false)}>
+      <button className="btn btn-quiet" onClick={() => void confirm(pending.id, false)}>
         Отклонить
       </button>
-      <button type="button" className="btn btn-solid" onClick={() => void confirm(pending.id, true)}>
+      <button className="btn btn-solid" onClick={() => void confirm(pending.id, true)}>
         Разрешить
       </button>
     </div>
@@ -182,7 +179,6 @@ export function VoiceView() {
             </button>
           )}
           <button
-            type="button"
             className="stop-ring"
             aria-label="Завершить голосовой режим"
             onClick={() => {
@@ -206,7 +202,6 @@ export function VoiceView() {
         ) : (
           words.map((w, i) => (
             <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               key={`${words.length}-${i}`}
               className={i === words.length - 1 && state !== "error" ? "word is-new" : "word"}
             >

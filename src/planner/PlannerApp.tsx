@@ -7,16 +7,32 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ipc, isTauri } from "../lib/ipc";
-import { CATEGORIES, hexOf, startPlannerFeed, usePlanner, type CalEvent } from "../store/planner";
-import { addDays, addMinutes, isoDate, minutesOfDay, periodTitle, sameDay, startOfDay, viewRange, type ViewKind } from "./dates";
+import { CATEGORIES, type CalEvent, hexOf, startPlannerFeed, usePlanner } from "../store/planner";
 import { Icon } from "../ui/Icon";
 import { WindowTitleBar } from "../ui/WindowTitleBar";
+import {
+  addDays,
+  addMinutes,
+  isoDate,
+  minutesOfDay,
+  periodTitle,
+  sameDay,
+  startOfDay,
+  type ViewKind,
+  viewRange,
+} from "./dates";
+import { MentorPanel } from "./MentorPanel";
 import { MiniMonth } from "./MiniMonth";
 import { MonthView } from "./MonthView";
-import { EventCard, EventEditor, QuickCreate, lastCategory, type EditorInit } from "./Popovers";
-import { TimeGrid, useNow, type Draft } from "./TimeGrid";
-import { MentorPanel } from "./MentorPanel";
-import { MENTOR_COLLAPSE_WIDTH, NARROW_LAYOUT_WIDTH, initialMentorOpen, plannerShortcutAction, viewForNarrowTransition } from "./shortcuts";
+import { type EditorInit, EventCard, EventEditor, lastCategory, QuickCreate } from "./Popovers";
+import {
+  initialMentorOpen,
+  MENTOR_COLLAPSE_WIDTH,
+  NARROW_LAYOUT_WIDTH,
+  plannerShortcutAction,
+  viewForNarrowTransition,
+} from "./shortcuts";
+import { type Draft, TimeGrid, useNow } from "./TimeGrid";
 import "./planner.css";
 
 const VIEWS: Array<{ id: ViewKind; label: string; key: string }> = [
@@ -53,9 +69,15 @@ export default function PlannerApp() {
   const st = usePlanner.getState;
   const now = useNow(frozen);
 
-  const [isBelow1200, setIsBelow1200] = useState(() => (typeof window !== "undefined" ? window.innerWidth < MENTOR_COLLAPSE_WIDTH : false));
-  const [isNarrow, setIsNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth < NARROW_LAYOUT_WIDTH : false));
-  const [sidebar, setSidebar] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= NARROW_LAYOUT_WIDTH : true));
+  const [isBelow1200, setIsBelow1200] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < MENTOR_COLLAPSE_WIDTH : false,
+  );
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < NARROW_LAYOUT_WIDTH : false,
+  );
+  const [sidebar, setSidebar] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= NARROW_LAYOUT_WIDTH : true,
+  );
   const desktopSidebarRef = useRef(true);
   const autoFourDayRef = useRef(false);
   const [mentor, setMentorState] = useState(() => {
@@ -112,11 +134,10 @@ export default function PlannerApp() {
 
   const visible = useMemo(() => events.filter((e) => !hidden.includes(e.category)), [events, hidden]);
   const { start, days } = viewRange(view, anchor);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const dayList = useMemo(
     () => (view === "month" ? [] : Array.from({ length: days }, (_, i) => addDays(start, i))),
     [view, start.getTime(), days],
-  );
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedId = pop?.kind === "event" ? pop.id : null;
   const selected = selectedId ? (events.find((e) => e.id === selectedId) ?? null) : null;
 
@@ -212,7 +233,23 @@ export default function PlannerApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pop, editor, viewMenu, planAsk, mentor, isNarrow, sidebar, view, anchor, now, dayList, quickCreateAt, selectManualView, closeMentor, st]);
+  }, [
+    pop,
+    editor,
+    viewMenu,
+    planAsk,
+    mentor,
+    isNarrow,
+    sidebar,
+    view,
+    anchor,
+    now,
+    dayList,
+    quickCreateAt,
+    selectManualView,
+    closeMentor,
+    st,
+  ]);
 
   const onMove = (ev: CalEvent, s: Date, e: Date, allDay: boolean) => {
     const fmt = (d: Date) =>
@@ -222,17 +259,32 @@ export default function PlannerApp() {
     void st().update(ev.id, { start: fmt(s), end: fmt(e), allDay }, { undoLabel: "Мероприятие перенесено" });
   };
 
-  const planDate = view === "month" ? (sameDay(startOfDay(anchor), startOfDay(now)) ? now : anchor) : dayList.find((d) => sameDay(d, now)) ?? dayList[0] ?? anchor;
+  const planDate =
+    view === "month"
+      ? sameDay(startOfDay(anchor), startOfDay(now))
+        ? now
+        : anchor
+      : (dayList.find((d) => sameDay(d, now)) ?? dayList[0] ?? anchor);
   const theme = !isTauri() && new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
 
   return (
-    <div className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}${isBelow1200 ? " is-compact" : ""}${isNarrow ? " is-narrow" : ""}`} data-theme={theme}>
+    <div
+      className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}${isBelow1200 ? " is-compact" : ""}${isNarrow ? " is-narrow" : ""}`}
+      data-theme={theme}
+    >
       <WindowTitleBar
         className="pl-header"
         leftClassName="pl-header-left"
         title="Календарь"
         leading={
-          <button type="button" className="pl-icon-btn" aria-label="Главное меню" aria-expanded={sidebar} title="Главное меню" onClick={toggleSidebar}>
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Главное меню"
+            aria-expanded={sidebar}
+            title="Главное меню"
+            onClick={toggleSidebar}
+          >
             <Icon name="menu" size={20} />
           </button>
         }
@@ -288,12 +340,24 @@ export default function PlannerApp() {
               )}
             </div>
             {sync?.connected && (
-              <button type="button" className={`pl-icon-btn${sync.syncing ? " is-spinning" : ""}`} aria-label="Синхронизировать" title={`Google: ${ago(sync.lastSync, now)}`} onClick={() => void st().syncNow()}>
+              <button
+                type="button"
+                className={`pl-icon-btn${sync.syncing ? " is-spinning" : ""}`}
+                aria-label="Синхронизировать"
+                title={`Google: ${ago(sync.lastSync, now)}`}
+                onClick={() => void st().syncNow()}
+              >
                 <Icon name="sync" size={20} />
               </button>
             )}
             <div className="pl-view-switch">
-              <button type="button" className="pl-view-btn" aria-haspopup="menu" aria-expanded={viewMenu} onClick={() => setViewMenu((v) => !v)}>
+              <button
+                type="button"
+                className="pl-view-btn"
+                aria-haspopup="menu"
+                aria-expanded={viewMenu}
+                onClick={() => setViewMenu((v) => !v)}
+              >
                 {VIEWS.find((v) => v.id === view)?.label}
                 <Icon name="chevronDown" size={18} />
               </button>
@@ -321,7 +385,14 @@ export default function PlannerApp() {
                 </>
               )}
             </div>
-            <button type="button" className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`} aria-label="Наставник" aria-expanded={mentor} title="Наставник Джарвиса" onClick={toggleMentor}>
+            <button
+              type="button"
+              className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`}
+              aria-label="Наставник"
+              aria-expanded={mentor}
+              title="Наставник Джарвиса"
+              onClick={toggleMentor}
+            >
               <span className="pl-eyes" aria-hidden="true">
                 <i />
                 <i />
@@ -330,14 +401,31 @@ export default function PlannerApp() {
           </>
         }
       >
-        <button type="button" className="pl-today" onClick={() => st().goToday()} title={now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}>
+        <button
+          type="button"
+          className="pl-today"
+          onClick={() => st().goToday()}
+          title={now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}
+        >
           Сегодня
         </button>
         <div className="pl-arrows">
-          <button type="button" className="pl-icon-btn" aria-label="Назад" title="Назад (K)" onClick={() => st().stepBy(-1)}>
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Назад"
+            title="Назад (K)"
+            onClick={() => st().stepBy(-1)}
+          >
             <Icon name="chevronLeft" size={20} />
           </button>
-          <button type="button" className="pl-icon-btn" aria-label="Вперёд" title="Вперёд (J)" onClick={() => st().stepBy(1)}>
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Вперёд"
+            title="Вперёд (J)"
+            onClick={() => st().stepBy(1)}
+          >
             <Icon name="chevron" size={20} />
           </button>
         </div>
@@ -347,7 +435,9 @@ export default function PlannerApp() {
       </WindowTitleBar>
 
       <div className="pl-main">
-        {isNarrow && sidebar && <div className="pl-drawer-backdrop" aria-hidden="true" onPointerDown={() => setSidebar(false)} />}
+        {isNarrow && sidebar && (
+          <div className="pl-drawer-backdrop" aria-hidden="true" onPointerDown={() => setSidebar(false)} />
+        )}
         {sidebar && (
           <aside className="pl-side">
             <button
@@ -390,7 +480,7 @@ export default function PlannerApp() {
                       <input type="checkbox" checked={on} onChange={() => st().toggleHidden(c.id)} />
                       <span className="pl-cal-box" style={{ ["--c" as string]: hexOf(c.color) }} aria-hidden="true">
                         {on && (
-                          <svg aria-hidden="true" viewBox="0 0 12 12">
+                          <svg viewBox="0 0 12 12">
                             <path d="m2.4 6.2 2.4 2.3 4.8-5" />
                           </svg>
                         )}
@@ -540,7 +630,12 @@ export default function PlannerApp() {
               {toast.undo.label}
             </button>
           )}
-          <button type="button" className="pl-toast-x" aria-label="Закрыть" onClick={() => usePlanner.setState({ toast: null })}>
+          <button
+            type="button"
+            className="pl-toast-x"
+            aria-label="Закрыть"
+            onClick={() => usePlanner.setState({ toast: null })}
+          >
             <Icon name="close" size={16} />
           </button>
         </div>

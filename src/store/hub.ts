@@ -10,15 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { ipc, isTauri, on } from "../lib/ipc";
 import { mergeShelf } from "../lib/shelf";
-import type {
-  ActivityHeatmap,
-  FocusState,
-  MissionPlanStep,
-  ShelfItem,
-  TaskColor,
-  TaskItem,
-} from "../lib/types";
-import { usePrefs } from "./prefs";
+import type { ActivityHeatmap, FocusState, MissionPlanStep, ShelfItem, TaskColor, TaskItem } from "../lib/types";
 
 export const EMPTY_FOCUS: FocusState = {
   active: false,

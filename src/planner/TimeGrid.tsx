@@ -6,9 +6,23 @@
 
 import { type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskItem } from "../lib/types";
-import { eventColor, eventHex, hexOf, inkOn, categoryOf, type CalEvent, type Suggestion } from "../store/planner";
+import { type CalEvent, categoryOf, eventColor, eventHex, hexOf, inkOn, type Suggestion } from "../store/planner";
 import { InteractiveCard } from "../ui/InteractiveCard";
-import { addDays, addMinutes, dayDiff, gmtLabel, hm, isoDate, minutesOfDay, parseLocal, sameDay, startOfDay, timeLabel, WEEKDAYS_SHORT, weekdayIndex } from "./dates";
+import {
+  addDays,
+  addMinutes,
+  dayDiff,
+  gmtLabel,
+  hm,
+  isoDate,
+  minutesOfDay,
+  parseLocal,
+  sameDay,
+  startOfDay,
+  timeLabel,
+  WEEKDAYS_SHORT,
+  weekdayIndex,
+} from "./dates";
 import { isBanner, layoutBanners, layoutDay } from "./layout";
 
 export const HOUR_H = 48;
@@ -106,7 +120,6 @@ export function TimeGrid(p: Props) {
   // Keep scrolling while a drag holds the pointer at the top or bottom edge.
   const edgeRaf = useRef(0);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!drag) return;
     const tick = () => {
@@ -124,6 +137,7 @@ export function TimeGrid(p: Props) {
     };
     edgeRaf.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(edgeRaf.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag?.kind]);
 
   const onMoveAt = (clientX: number, clientY: number) => {
@@ -334,7 +348,6 @@ export function TimeGrid(p: Props) {
         >
           {days.map((_, i) => (
             <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               key={i}
               className="pl-allday-col"
               style={{ left: `${(i / days.length) * 100}%`, width: `${100 / days.length}%` }}
@@ -420,7 +433,6 @@ export function TimeGrid(p: Props) {
           <div className="pl-gutter">
             {Array.from({ length: 24 }, (_, h) =>
               h === 0 ? null : (
-                // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                 <div key={h} className="pl-hour" style={{ top: h * HOUR_H }}>
                   <span>{timeLabel(h * 60)}</span>
                 </div>
@@ -446,7 +458,6 @@ export function TimeGrid(p: Props) {
                       const isDragged = drag && drag.kind !== "create" && drag.moved && drag.ev.id === ev.id;
                       return (
                         <EventBlock
-                          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                           key={`${ev.id}-${i}`}
                           ev={ev}
                           top={pl.top}
@@ -490,7 +501,6 @@ export function TimeGrid(p: Props) {
                       const color = categoryOf(s.category).color;
                       return (
                         <button
-                          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                           key={`${s.start}-${k}`}
                           type="button"
                           className="pl-sug"

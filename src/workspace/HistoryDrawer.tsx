@@ -53,9 +53,7 @@ function formatUpdatedAt(iso: string): string {
   if (diffMs < 3_600_000) return `${Math.max(1, Math.floor(diffMs / 60_000))} мин`;
   const d = new Date(ts);
   const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   if (sameDay) {
     return d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   }
@@ -208,18 +206,11 @@ export function HistoryDrawer() {
         if (e.target === e.currentTarget) setOpen(false);
       }}
     >
-      <aside
-        className="ws-history-drawer"
-        role="dialog"
-        aria-label="История разговоров"
-        aria-modal="false"
-      >
+      <aside className="ws-history-drawer" role="dialog" aria-label="История разговоров" aria-modal="false">
         <div className="ws-history-head">
           <div className="ws-history-head-title">
             <span>История</span>
-            {conversations.length > 0 && (
-              <span className="ws-history-count">{conversations.length}</span>
-            )}
+            {conversations.length > 0 && <span className="ws-history-count">{conversations.length}</span>}
           </div>
           <button
             type="button"
@@ -260,9 +251,7 @@ export function HistoryDrawer() {
         </div>
 
         {busy && (
-          <div className="ws-history-busy-note">
-            Дождитесь окончания текущей задачи, чтобы переключить разговор
-          </div>
+          <div className="ws-history-busy-note">Дождитесь окончания текущей задачи, чтобы переключить разговор</div>
         )}
 
         <div className="ws-history-list scroll">
@@ -288,9 +277,7 @@ export function HistoryDrawer() {
                         <span className="ws-history-item-title-text">{hit.title || "Новый разговор"}</span>
                       </span>
                       <span className="ws-history-item-meta">
-                        {hit.matchCount > 1 && (
-                          <span className="ws-history-hit-count">{hit.matchCount}</span>
-                        )}
+                        {hit.matchCount > 1 && <span className="ws-history-hit-count">{hit.matchCount}</span>}
                         <span className="ws-history-item-time">{formatUpdatedAt(hit.updatedAt)}</span>
                       </span>
                     </div>
@@ -356,9 +343,7 @@ export function HistoryDrawer() {
               if (isConfirming) {
                 return (
                   <div key={conv.id} className={`ws-history-item is-confirming${isActive ? " is-active" : ""}`}>
-                    <div className="ws-history-confirm-text">
-                      Удалить «{titleText}»?
-                    </div>
+                    <div className="ws-history-confirm-text">Удалить «{titleText}»?</div>
                     <div className="ws-history-confirm-actions">
                       <button
                         type="button"
@@ -368,11 +353,7 @@ export function HistoryDrawer() {
                       >
                         Удалить
                       </button>
-                      <button
-                        type="button"
-                        className="ws-history-confirm-btn"
-                        onClick={() => setConfirmDeleteId(null)}
-                      >
+                      <button type="button" className="ws-history-confirm-btn" onClick={() => setConfirmDeleteId(null)}>
                         Отмена
                       </button>
                     </div>
@@ -404,9 +385,7 @@ export function HistoryDrawer() {
                       </span>
                       <span className="ws-history-item-time">{formatUpdatedAt(conv.updatedAt)}</span>
                     </div>
-                    {conv.preview && (
-                      <div className="ws-history-item-preview">{conv.preview}</div>
-                    )}
+                    {conv.preview && <div className="ws-history-item-preview">{conv.preview}</div>}
                   </button>
 
                   <div className="ws-history-item-actions">

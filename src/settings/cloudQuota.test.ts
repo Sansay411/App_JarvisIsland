@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type CloudStatus,
   counterSeverity,
   formatCountUsage,
   formatLocalResetTime,
@@ -12,7 +13,6 @@ import {
   sanitizeCloudStatusError,
   usagePercent,
   usageRatio,
-  type CloudStatus,
 } from "./cloudQuota";
 
 describe("cloudQuota helpers", () => {

@@ -90,9 +90,7 @@ export function pruneShelfSelection(sel: ShelfSelection, shelf: readonly ShelfIt
     }
   }
   const nextAnchor =
-    sel.anchorId && nextIds.has(sel.anchorId)
-      ? sel.anchorId
-      : (shelf.find((i) => nextIds.has(i.id))?.id ?? null);
+    sel.anchorId && nextIds.has(sel.anchorId) ? sel.anchorId : (shelf.find((i) => nextIds.has(i.id))?.id ?? null);
   if (nextAnchor !== sel.anchorId) changed = true;
   return changed ? { ids: nextIds, anchorId: nextAnchor } : sel;
 }
@@ -178,4 +176,3 @@ export function formatFileCount(count: number): string {
   if (mod10 >= 2 && mod10 <= 4) return `${n} файла`;
   return `${n} файлов`;
 }
-

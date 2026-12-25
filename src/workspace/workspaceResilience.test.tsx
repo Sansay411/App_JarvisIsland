@@ -1,8 +1,8 @@
-import { afterEach, expect, test, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, test, vi } from "vitest";
 import type { AgentStore } from "../store/agent";
 
-const mockAgentState: AgentStore = {
+const mockAgentState = {
   items: [],
   activeTurn: null,
   phase: null,
@@ -13,13 +13,13 @@ const mockAgentState: AgentStore = {
   planTurnId: null,
   loadStatus: vi.fn(async () => {}),
   loadHistory: vi.fn(async () => {}),
-  send: vi.fn(async () => true),
+  send: vi.fn(async () => ({ ok: true as const })),
   retryNotice: vi.fn(async () => true),
   cancel: vi.fn(async () => {}),
   confirm: vi.fn(async () => {}),
   newConversation: vi.fn(async () => {}),
   clearPlan: vi.fn(),
-};
+} as unknown as AgentStore;
 
 vi.mock("../store/agent", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../store/agent")>();

@@ -8,10 +8,10 @@ vi.mock("../lib/useAsyncData", () => ({
   useAsyncData: () => useAsyncDataMock(),
 }));
 
-import { Feed } from "./Feed";
 import { Workout } from "./Body";
-import { StepScreen } from "./ResetApp";
+import { Feed } from "./Feed";
 import { Game, GamePicker } from "./Games";
+import { StepScreen } from "./ResetApp";
 
 describe("Reset activities async error recovery", () => {
   afterEach(() => {
@@ -65,7 +65,7 @@ describe("Reset activities async error recovery", () => {
 
   it("keeps GamePicker and Game playable even when high score metadata fails", () => {
     const pickerHtml = renderToStaticMarkup(<GamePicker onPick={vi.fn()} />);
-    expect(pickerHtml).toContain("Шахматы");
+    expect(pickerHtml).toContain("Судоку");
     expect(pickerHtml).toContain("Спринт счёта");
 
     const gameHtml = renderToStaticMarkup(<Game game="sprint" onDone={vi.fn()} />);

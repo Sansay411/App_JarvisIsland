@@ -9,9 +9,9 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import AreaPickApp from "./areapick/AreaPickApp";
 import type { PickerState } from "./areapick/selection";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 function QaDesktop() {
   const [toast, setToast] = useState<string | null>(null);

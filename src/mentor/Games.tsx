@@ -25,8 +25,18 @@ export const GAME_TRACK: Record<GameId, string> = {
   memory: "mind",
 };
 const GAMES: Array<{ id: GameId; art: ArtName; meta: string; text: string }> = [
-  { id: "sudoku", art: "level", meta: "4×4 и 6×6 · 1–3 мин", text: "Быстрое судоку с моими 3D-иконками. Подсказка, если застрял." },
-  { id: "sprint", art: "sprint", meta: "60 секунд", text: "Примеры в уме на время. Каждый верный: очко, сложность растёт." },
+  {
+    id: "sudoku",
+    art: "level",
+    meta: "4×4 и 6×6 · 1–3 мин",
+    text: "Быстрое судоку с моими 3D-иконками. Подсказка, если застрял.",
+  },
+  {
+    id: "sprint",
+    art: "sprint",
+    meta: "60 секунд",
+    text: "Примеры в уме на время. Каждый верный: очко, сложность растёт.",
+  },
   { id: "words", art: "words", meta: "60 секунд", text: "Слово и перевод. Чем быстрее, тем больше слов." },
   {
     id: "schulte",
@@ -49,13 +59,15 @@ export function GamePicker({ onPick }: { onPick: (g: GameId) => void }) {
   const [best, setBest] = useState<Partial<Record<GameId, number>>>({});
   useEffect(() => {
     let cancelled = false;
-    void Promise.allSettled(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then((results) => {
-      if (cancelled) return;
-      const entries = results
-        .filter((r): r is PromiseFulfilledResult<readonly [GameId, number]> => r.status === "fulfilled")
-        .map((r) => r.value);
-      setBest(Object.fromEntries(entries));
-    });
+    void Promise.allSettled(GAMES.map((g) => mentorIpc.best(GAME_TITLE[g.id]).then((v) => [g.id, v] as const))).then(
+      (results) => {
+        if (cancelled) return;
+        const entries = results
+          .filter((r): r is PromiseFulfilledResult<readonly [GameId, number]> => r.status === "fulfilled")
+          .map((r) => r.value);
+        setBest(Object.fromEntries(entries));
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -158,7 +170,6 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
   const [p, setP] = useState(() => problem(level));
   const [value, setValue] = useState("");
   const ref = useRef<HTMLInputElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => ref.current?.focus(), [p]);
   return (
     <form
@@ -179,6 +190,7 @@ function Sprint({ level, onAnswer }: { level: number; onAnswer: (ok: boolean) =>
         value={value}
         onChange={(e) => setValue(e.target.value.replace(/[^\d-]/g, ""))}
         aria-label="Ответ"
+        autoFocus
       />
       <span className="rs-hint">Ответ и Enter</span>
     </form>
@@ -209,7 +221,14 @@ function Words({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
     return () => window.removeEventListener("keydown", onKey);
   });
   if (wordsState.status === "error") {
-    return <AsyncErrorBanner title="Не удалось загрузить слова" detail={wordsState.error} onRetry={wordsState.retry} compact />;
+    return (
+      <AsyncErrorBanner
+        title="Не удалось загрузить слова"
+        detail={wordsState.error}
+        onRetry={wordsState.retry}
+        compact
+      />
+    );
   }
   if (wordsState.status === "loading" || pairs.length < 4) return <div className="rs-loading">Загружаю слова…</div>;
   const [word, tr] = pairs[k % pairs.length]!;

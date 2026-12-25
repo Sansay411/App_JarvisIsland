@@ -1,4 +1,4 @@
-import { useCallback, type KeyboardEvent, type KeyboardEventHandler } from "react";
+import { type KeyboardEvent, type KeyboardEventHandler, useCallback } from "react";
 
 const NESTED_INTERACTIVE_SELECTOR = [
   "button",

@@ -37,13 +37,11 @@ function isObj(v: unknown): v is Obj {
 
 /** Drops control characters (keeps new lines and tabs) and trims. */
 function cleanText(s: string): string {
-  return (
-    s
-      .replace(/\r\n?/g, "\n")
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally strips ASCII control characters from untrusted text
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-      .trim()
-  );
+  // eslint-disable-next-line no-control-regex
+  return s
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .trim();
 }
 
 export function clampStr(v: unknown, max: number): string {
@@ -370,11 +368,8 @@ function normBars(o: Obj): Block | null {
   } else {
     const labels = pickArr(o, ["labels", "xLabels", "x_labels", "categories"]);
     const values = asArr(o.values);
-    if (labels.length > 0 && values.length > 0) {
-      labels.forEach((l, i) => {
-        push(l, values[i], false);
-      });
-    } else for (const [k, v] of mapEntries(o.data ?? o.values ?? o.items)) push(k, v, false);
+    if (labels.length > 0 && values.length > 0) labels.forEach((l, i) => push(l, values[i], false));
+    else for (const [k, v] of mapEntries(o.data ?? o.values ?? o.items)) push(k, v, false);
   }
   if (items.length === 0) return null;
   const title = optPick(o, ["title", "label", "caption"], CARD_LIMITS.maxCellText);

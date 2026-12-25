@@ -166,34 +166,44 @@ where
                 if e.is_timeout() {
                     AppError::Timeout("Jarvis Cloud не ответил вовремя".into())
                 } else {
-                    AppError::Network("Нет связи с Jarvis Cloud. Проверьте подключение к интернету.".into())
+                    AppError::Network(
+                        "Нет связи с Jarvis Cloud. Проверьте подключение к интернету.".into(),
+                    )
                 }
             })?;
         let code = res.status().as_u16();
         let body = res.text().await.unwrap_or_default();
         match code {
             200 => {
-                return serde_json::from_str::<CloudStatus>(&body)
-                    .map_err(|_| AppError::Provider("Jarvis Cloud вернул неожиданный ответ".into()));
+                return serde_json::from_str::<CloudStatus>(&body).map_err(|_| {
+                    AppError::Provider("Jarvis Cloud вернул неожиданный ответ".into())
+                });
             }
             401 => {
                 forget();
                 if attempt == 0 {
                     continue;
                 }
-                return Err(AppError::Provider("Jarvis Cloud не принял токен устройства".into()));
+                return Err(AppError::Provider(
+                    "Jarvis Cloud не принял токен устройства".into(),
+                ));
             }
             429 => {
                 return Err(AppError::Provider(
-                    limit_message(&body).unwrap_or_else(|| "Превышен лимит запросов Jarvis Cloud".into()),
+                    limit_message(&body)
+                        .unwrap_or_else(|| "Превышен лимит запросов Jarvis Cloud".into()),
                 ));
             }
             s => {
-                return Err(AppError::Provider(format!("Jarvis Cloud временно недоступен (HTTP {s})")));
+                return Err(AppError::Provider(format!(
+                    "Jarvis Cloud временно недоступен (HTTP {s})"
+                )));
             }
         }
     }
-    Err(AppError::Provider("Jarvis Cloud не принял токен устройства".into()))
+    Err(AppError::Provider(
+        "Jarvis Cloud не принял токен устройства".into(),
+    ))
 }
 
 /// Fetch today's per-device Jarvis Cloud quota usage (`GET /v1/status`).
@@ -390,7 +400,11 @@ mod tests {
 
     fn spawn_mock_status_server(
         responses: Vec<(&'static str, &'static str)>,
-    ) -> (String, std::sync::mpsc::Receiver<String>, std::thread::JoinHandle<()>) {
+    ) -> (
+        String,
+        std::sync::mpsc::Receiver<String>,
+        std::thread::JoinHandle<()>,
+    ) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
 
@@ -421,9 +435,27 @@ mod tests {
         let parsed: CloudStatus = serde_json::from_str(raw).expect("parse CloudStatus");
         assert_eq!(parsed.day, "2026-12-24");
         assert_eq!(parsed.resets_in, 14520);
-        assert_eq!(parsed.chat, QuotaCounter { used: 42, limit: 300 });
-        assert_eq!(parsed.tts, QuotaCounter { used: 12, limit: 300 });
-        assert_eq!(parsed.stt_seconds, QuotaCounter { used: 185, limit: 1200 });
+        assert_eq!(
+            parsed.chat,
+            QuotaCounter {
+                used: 42,
+                limit: 300
+            }
+        );
+        assert_eq!(
+            parsed.tts,
+            QuotaCounter {
+                used: 12,
+                limit: 300
+            }
+        );
+        assert_eq!(
+            parsed.stt_seconds,
+            QuotaCounter {
+                used: 185,
+                limit: 1200
+            }
+        );
 
         let encoded = serde_json::to_value(&parsed).expect("serialize CloudStatus");
         assert_eq!(encoded["resetsIn"], 14520);
@@ -435,12 +467,21 @@ mod tests {
     async fn status_retries_once_on_401_after_forgetting_token() {
         let body = r#"{"day":"2026-12-24","resetsIn":3600,"chat":{"used":10,"limit":300},"tts":{"used":5,"limit":300},"sttSeconds":{"used":60,"limit":1200}}"#;
         let (base, rx, handle) = spawn_mock_status_server(vec![
-            ("401 Unauthorized", r#"{"error":{"message":"bad token","code":"jarvis_error"}}"#),
+            (
+                "401 Unauthorized",
+                r#"{"error":{"message":"bad token","code":"jarvis_error"}}"#,
+            ),
             ("200 OK", body),
         ]);
-        let tokens = std::sync::Arc::new(Mutex::new(vec!["j1.fresh.token".to_string(), "j1.stale.token".to_string()]));
+        let tokens = std::sync::Arc::new(Mutex::new(vec![
+            "j1.fresh.token".to_string(),
+            "j1.stale.token".to_string(),
+        ]));
         let forgot = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let client = reqwest::Client::builder().no_proxy().build().expect("test client");
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test client");
 
         let tokens_ref = tokens.clone();
         let forgot_ref = forgot.clone();
@@ -466,19 +507,32 @@ mod tests {
         let first_req = rx.recv().expect("first request");
         let second_req = rx.recv().expect("second request");
         assert!(first_req.contains("GET /v1/status "));
-        assert!(first_req.to_ascii_lowercase().contains("authorization: bearer j1.stale.token"));
-        assert!(second_req.to_ascii_lowercase().contains("authorization: bearer j1.fresh.token"));
+        assert!(first_req
+            .to_ascii_lowercase()
+            .contains("authorization: bearer j1.stale.token"));
+        assert!(second_req
+            .to_ascii_lowercase()
+            .contains("authorization: bearer j1.fresh.token"));
     }
 
     #[tokio::test]
     async fn status_does_not_retry_past_second_401_and_hides_token() {
         let (base, _rx, handle) = spawn_mock_status_server(vec![
-            ("401 Unauthorized", r#"{"error":{"message":"bad","code":"jarvis_error"}}"#),
-            ("401 Unauthorized", r#"{"error":{"message":"still bad","code":"jarvis_error"}}"#),
+            (
+                "401 Unauthorized",
+                r#"{"error":{"message":"bad","code":"jarvis_error"}}"#,
+            ),
+            (
+                "401 Unauthorized",
+                r#"{"error":{"message":"still bad","code":"jarvis_error"}}"#,
+            ),
         ]);
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let forgot = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let client = reqwest::Client::builder().no_proxy().build().expect("test client");
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test client");
 
         let calls_ref = calls.clone();
         let forgot_ref = forgot.clone();

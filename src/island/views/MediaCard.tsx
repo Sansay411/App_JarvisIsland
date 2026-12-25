@@ -147,14 +147,14 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
       aria-hidden="true"
     >
       {kind === "spotify" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.68} height={size * 0.68} fill="none">
+        <svg viewBox="0 0 16 16" width={size * 0.68} height={size * 0.68} fill="none">
           <path d="M3.3 6.1c3.1-.9 6.7-.7 9.5.8" stroke="#040406" strokeWidth="1.55" strokeLinecap="round" />
           <path d="M4.1 8.7c2.5-.7 5.3-.5 7.6.7" stroke="#040406" strokeWidth="1.35" strokeLinecap="round" />
           <path d="M4.8 11.1c1.9-.5 4-.3 5.7.5" stroke="#040406" strokeWidth="1.2" strokeLinecap="round" />
         </svg>
       )}
       {kind === "apple" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="none">
+        <svg viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="none">
           <path
             d="M6.4 11.4V4.7l5.2-1.1v6.8"
             stroke="#fff"
@@ -167,12 +167,12 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
         </svg>
       )}
       {kind === "yandex" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.78} height={size * 0.78}>
+        <svg viewBox="0 0 16 16" width={size * 0.78} height={size * 0.78}>
           <path d={STARBURST} fill="#ffd21f" />
         </svg>
       )}
       {kind === "soundcloud" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.72} height={size * 0.72} fill="#fff">
+        <svg viewBox="0 0 16 16" width={size * 0.72} height={size * 0.72} fill="#fff">
           <path d="M6.6 5.4c.6-.5 1.4-.8 2.3-.8 1.8 0 3.2 1.3 3.4 3 .2-.1.5-.1.7-.1 1 0 1.8.8 1.8 1.8s-.8 1.8-1.8 1.8H6.6V5.4Z" />
           <rect x="5.1" y="6.4" width="0.9" height="4.7" rx=".45" />
           <rect x="3.6" y="7.2" width="0.9" height="3.9" rx=".45" />
@@ -180,42 +180,34 @@ export function SourceBadge({ aumid, site, size = 19 }: { aumid: string; site?: 
         </svg>
       )}
       {kind === "vk" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.7} height={size * 0.7} fill="#fff">
+        <svg viewBox="0 0 16 16" width={size * 0.7} height={size * 0.7} fill="#fff">
           <path d="M8.5 11.6C4.6 11.6 2.4 8.9 2.3 4.5h2c.1 3.2 1.5 4.6 2.6 4.9V4.5h1.9v2.8c1.1-.1 2.3-1.4 2.7-2.8h1.9c-.3 1.7-1.6 3-2.5 3.5.9.4 2.4 1.6 2.9 3.6h-2.1c-.4-1.4-1.6-2.4-2.9-2.6v2.6h-.3Z" />
         </svg>
       )}
       {kind === "twitch" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="#fff">
+        <svg viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="#fff">
           <path d="M4 2.5 3 5v8h2.6v1.5h1.5L8.6 13h2.2L13 10.8V2.5H4Zm8 7.8-1.5 1.5H8.2l-1.3 1.3v-1.3H5V3.5h7v6.8Z" />
           <path d="M9.6 5.2h1v3h-1zM7 5.2h1v3H7z" />
         </svg>
       )}
       {kind === "telegram" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="none">
+        <svg viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="none">
           <path d="M12.9 3.6 2.8 7.5l3.3 1.2 1.3 3.5 2-1.9 2.5 1.8 1-8.5Z" fill="#fff" />
         </svg>
       )}
       {kind === "youtube" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.6} height={size * 0.6} fill="none">
+        <svg viewBox="0 0 16 16" width={size * 0.6} height={size * 0.6} fill="none">
           <path d="M6.2 5v6l5-3-5-3Z" fill="#fff" />
         </svg>
       )}
       {kind === "browser" && (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          width={size * 0.66}
-          height={size * 0.66}
-          fill="none"
-          stroke="#fff"
-          strokeWidth="1.2"
-        >
+        <svg viewBox="0 0 16 16" width={size * 0.66} height={size * 0.66} fill="none" stroke="#fff" strokeWidth="1.2">
           <circle cx="8" cy="8" r="5.4" />
           <path d="M2.6 8h10.8M8 2.6c1.6 1.5 2.3 3.3 2.3 5.4S9.6 11.9 8 13.4C6.4 11.9 5.7 10.1 5.7 8S6.4 4.1 8 2.6Z" />
         </svg>
       )}
       {kind === "generic" && (
-        <svg aria-hidden="true" viewBox="0 0 16 16" width={size * 0.64} height={size * 0.64} fill="none">
+        <svg viewBox="0 0 16 16" width={size * 0.64} height={size * 0.64} fill="none">
           <path
             d="M6.6 11.3V4.8l4.8-1v6.5"
             stroke="#fff"
@@ -354,8 +346,7 @@ function ScrubTimeline({ posMs, durationMs }: { posMs: number; durationMs: numbe
   };
 
   return (
-    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
-    <div className="media-scrub-row" role="group" aria-label={`${fmt(effectiveMs)} из ${fmt(durationMs)}`}>
+    <div className="media-scrub-row" aria-label={`${fmt(effectiveMs)} из ${fmt(durationMs)}`}>
       <span className="media-time">{fmt(effectiveMs)}</span>
       <div
         ref={trackRef}
@@ -456,7 +447,6 @@ export function MediaCard({ media }: { media: MediaState }) {
           </div>
           <div className="nook-transport">
             <button
-              type="button"
               className="transport-btn"
               aria-label="Предыдущий трек"
               disabled={!media.canPrevious || busy !== null}
@@ -465,7 +455,6 @@ export function MediaCard({ media }: { media: MediaState }) {
               <Icon name="previous" size={14} />
             </button>
             <button
-              type="button"
               className="transport-btn is-primary"
               aria-label={playing ? "Пауза" : "Воспроизвести"}
               disabled={!media.canToggle || busy !== null}
@@ -474,7 +463,6 @@ export function MediaCard({ media }: { media: MediaState }) {
               <Icon name={playing ? "pause" : "play"} size={16} />
             </button>
             <button
-              type="button"
               className="transport-btn"
               aria-label="Следующий трек"
               disabled={!media.canNext || busy !== null}

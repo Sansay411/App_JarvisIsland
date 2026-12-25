@@ -281,10 +281,7 @@ export function SynapseSkin(props: EyesProps) {
             Math.atan2(s.sy[q]! - BOX_H / 2, s.sx[q]! - (side ? f.rx : f.lx)),
         );
         if (s.shapeKind === "arc") order.sort((p, q) => s.sx[p]! - s.sx[q]!);
-        order.forEach((k, j) => {
-          if (j === 0) ctx.moveTo(s.sx[k]!, s.sy[k]!);
-          else ctx.lineTo(s.sx[k]!, s.sy[k]!);
-        });
+        order.forEach((k, j) => (j === 0 ? ctx.moveTo(s.sx[k]!, s.sy[k]!) : ctx.lineTo(s.sx[k]!, s.sy[k]!)));
         if (s.shapeKind !== "arc") ctx.closePath();
         ctx.strokeStyle = `rgba(${rgb},${(0.2 * s.shape * life).toFixed(3)})`;
         ctx.lineWidth = 1.6;

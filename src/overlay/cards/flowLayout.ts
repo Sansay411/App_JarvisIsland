@@ -224,11 +224,7 @@ function layoutDirected(block: FlowBlock, requested: FlowDirection | undefined):
 
   const orderPos = new Map<string, number>();
   const refreshPos = () => {
-    for (const arr of layers) {
-      arr.forEach((id, i) => {
-        orderPos.set(id, i);
-      });
-    }
+    layers.forEach((arr) => arr.forEach((id, i) => orderPos.set(id, i)));
   };
   refreshPos();
 

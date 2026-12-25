@@ -7,18 +7,27 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useCallback, useEffect, useState } from "react";
+import heroUrl from "../../installer/ui/hero.png";
 import { isTauri } from "../lib/ipc";
 import { useAsyncData } from "../lib/useAsyncData";
-import heroUrl from "../../installer/ui/hero.png";
-import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type Intervention, type Reward } from "../store/mentor";
+import {
+  daysRu,
+  type Intervention,
+  mentorIpc,
+  minutesRu,
+  type Reward,
+  startMentorFeed,
+  useMentor,
+} from "../store/mentor";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
-import { Feed, type FeedResult } from "./Feed";
-import { Game, GamePicker, GAME_TITLE, GAME_TRACK, PUZZLES, type GameId } from "./Games";
-import { Memory, Schulte, Sudoku } from "./Puzzles";
-import { Breath, Workout } from "./Body";
-import { ART } from "./art";
 import { Icon, type IconName } from "../ui/Icon";
 import { WindowTitleBar } from "../ui/WindowTitleBar";
+import { ART } from "./art";
+import { Breath, Workout } from "./Body";
+import { Feed, type FeedResult } from "./Feed";
+import { GAME_TITLE, GAME_TRACK, Game, type GameId, GamePicker, PUZZLES } from "./Games";
+import { Memory, Schulte, Sudoku } from "./Puzzles";
 import "./reset.css";
 
 type Mood = "bored" | "tired" | "avoid" | "rest" | null;
@@ -212,10 +221,34 @@ export default function ResetApp() {
   const learnable = Boolean(iv && iv.url && (iv.site === "youtube" || iv.site === "shorts"));
 
   const tiles = [
-    { id: "feed", title: "Лента знаний", meta: "7 карточек · 3 мин", text: "Код, английский, тело. Как лента — только после неё ты умнее.", earn: "+3 мин видео" },
-    { id: "games", title: "Игры для головы", meta: "Спринты 60 сек · головоломки 1–3 мин", text: "Счёт, слова, судоку, Шульте и мемори. Быстрая разминка мозга без затягивания.", earn: "+2 мин видео" },
-    { id: "workout", title: "Разминка", meta: "3 упражнения · 3 мин", text: "Движение снимает тягу лучше силы воли.", earn: "+3 мин видео" },
-    { id: "step", title: "Шаг по проекту", meta: "10 минут фокуса", text: "Самое маленькое действие. Дальше пойдёт само.", earn: "+2 XP за минуту" },
+    {
+      id: "feed",
+      title: "Лента знаний",
+      meta: "7 карточек · 3 мин",
+      text: "Код, английский, тело. Как лента — только после неё ты умнее.",
+      earn: "+3 мин видео",
+    },
+    {
+      id: "games",
+      title: "Игры для головы",
+      meta: "Спринты 60 сек · головоломки 1–3 мин",
+      text: "Счёт, слова, судоку, Шульте и мемори. Быстрая разминка мозга без затягивания.",
+      earn: "+2 мин видео",
+    },
+    {
+      id: "workout",
+      title: "Разминка",
+      meta: "3 упражнения · 3 мин",
+      text: "Движение снимает тягу лучше силы воли.",
+      earn: "+3 мин видео",
+    },
+    {
+      id: "step",
+      title: "Шаг по проекту",
+      meta: "10 минут фокуса",
+      text: "Самое маленькое действие. Дальше пойдёт само.",
+      earn: "+2 XP за минуту",
+    },
   ];
 
   return (
@@ -250,7 +283,6 @@ export default function ResetApp() {
                 Утром ты решил: <b>«{iv.ifThen}»</b>
               </p>
             )}
-            {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
             <div className="rs-moods" role="group" aria-label="Что тянет">
               <span>Что тянет?</span>
               {MOODS.map((m) => (
@@ -340,14 +372,39 @@ export default function ResetApp() {
               (() => {
                 const g = screen.game;
                 const done = (score: number, note: string, minutes: number) =>
-                  void finish("game", GAME_TRACK[g], GAME_TITLE[g], Math.max(0.5, minutes), score, Math.min(90, Math.round(score / 3)), 0, note, g === "schulte" ? 900 : 0);
-                return g === "sudoku" ? <Sudoku onDone={done} /> : g === "schulte" ? <Schulte onDone={done} /> : <Memory onDone={done} />;
+                  void finish(
+                    "game",
+                    GAME_TRACK[g],
+                    GAME_TITLE[g],
+                    Math.max(0.5, minutes),
+                    score,
+                    Math.min(90, Math.round(score / 3)),
+                    0,
+                    note,
+                    g === "schulte" ? 900 : 0,
+                  );
+                return g === "sudoku" ? (
+                  <Sudoku onDone={done} />
+                ) : g === "schulte" ? (
+                  <Schulte onDone={done} />
+                ) : (
+                  <Memory onDone={done} />
+                );
               })()
             ) : (
               <Game
                 game={screen.game}
                 onDone={(score, minutes) =>
-                  void finish("game", GAME_TRACK[screen.game], GAME_TITLE[screen.game], Math.max(0.5, minutes), score, Math.min(60, score * 2), 0, `${score} очков`)
+                  void finish(
+                    "game",
+                    GAME_TRACK[screen.game],
+                    GAME_TITLE[screen.game],
+                    Math.max(0.5, minutes),
+                    score,
+                    Math.min(60, score * 2),
+                    0,
+                    `${score} очков`,
+                  )
                 }
               />
             )}
@@ -498,7 +555,7 @@ export function StepScreen({ onStarted }: { onStarted: (title: string, minutes: 
   const [own, setOwn] = useState("");
   const [tiny, setTiny] = useState("");
   const [minutes, setMinutes] = useState(10);
-  const chosen = own.trim() ? null : steps?.[pick] ?? null;
+  const chosen = own.trim() ? null : (steps?.[pick] ?? null);
   const title = own.trim() || chosen?.title || "";
   const start = async () => {
     if (!title) return;
@@ -513,12 +570,15 @@ export function StepScreen({ onStarted }: { onStarted: (title: string, minutes: 
       <div className="rs-step-list" role="radiogroup">
         {stepsState.status === "loading" && <div className="rs-loading">Смотрю календарь, задачи и репозитории…</div>}
         {stepsState.status === "error" && (
-          <AsyncErrorBanner title="Не удалось загрузить шаги" detail={stepsState.error} onRetry={stepsState.retry} compact />
+          <AsyncErrorBanner
+            title="Не удалось загрузить шаги"
+            detail={stepsState.error}
+            onRetry={stepsState.retry}
+            compact
+          />
         )}
         {steps?.map((s, k) => (
-          // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
           <button
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             key={k}
             type="button"
             role="radio"
@@ -539,10 +599,23 @@ export function StepScreen({ onStarted }: { onStarted: (title: string, minutes: 
             </span>
           </button>
         ))}
-        <input className="rs-input" aria-label="Своя задача для фокуса" placeholder="Или своё: над чем поработать" value={own} onChange={(e) => setOwn(e.target.value)} />
+        <input
+          className="rs-input"
+          aria-label="Своя задача для фокуса"
+          placeholder="Или своё: над чем поработать"
+          value={own}
+          onChange={(e) => setOwn(e.target.value)}
+        />
       </div>
       <div className="rs-step-row">
-        <input className="rs-input" aria-label="Первый крошечный шаг" placeholder="Первый крошечный шаг: например, «открыть файл и написать заголовок функции»" value={tiny} onChange={(e) => setTiny(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void start()} />
+        <input
+          className="rs-input"
+          aria-label="Первый крошечный шаг"
+          placeholder="Первый крошечный шаг: например, «открыть файл и написать заголовок функции»"
+          value={tiny}
+          onChange={(e) => setTiny(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && void start()}
+        />
         <div className="rs-chips">
           {[10, 15, 25].map((m) => (
             <button

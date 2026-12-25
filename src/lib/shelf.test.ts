@@ -196,4 +196,3 @@ describe("batch path extraction & actions", () => {
     expect(isSafeHttpUrl("not a url")).toBe(false);
   });
 });
-

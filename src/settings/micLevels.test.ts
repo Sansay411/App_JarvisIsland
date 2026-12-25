@@ -3,12 +3,12 @@ import {
   clampGain,
   formatDb,
   formatGain,
+  type MicMeter,
   meterFraction,
   nextMeterDisplay,
   phasePrompt,
   snrWord,
   testProgress,
-  type MicMeter,
 } from "./micLevels";
 
 describe("micLevels", () => {

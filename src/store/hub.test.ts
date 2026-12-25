@@ -1,6 +1,6 @@
-import { expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { expect, test, vi } from "vitest";
 import { EMPTY_FOCUS, startHubFeed, useHub } from "./hub";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -27,12 +27,7 @@ test("startHubFeed loads active hub slices without routines IPC or hub:routines 
   expect(listenedEvents).not.toContain("hub:routines");
 
   const invokedCommands = vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
-  expect(invokedCommands).toEqual([
-    "hub_tasks_list",
-    "hub_focus_get",
-    "hub_shelf_list",
-    "hub_activity_get",
-  ]);
+  expect(invokedCommands).toEqual(["hub_tasks_list", "hub_focus_get", "hub_shelf_list", "hub_activity_get"]);
   expect(invokedCommands).not.toContain("hub_routines_list");
 
   const state = useHub.getState() as unknown as Record<string, unknown>;

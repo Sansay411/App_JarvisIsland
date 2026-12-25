@@ -5,6 +5,7 @@ import {
   isClickGesture,
   normalizeLogicalRect,
   nudgeRect,
+  type PickerWindow,
   physicalSizeOf,
   resizeRect,
   sizeLabelPosition,

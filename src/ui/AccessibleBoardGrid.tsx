@@ -4,14 +4,14 @@
 // roving tabIndex + arrow-key DOM focus navigation.
 
 import {
-  useCallback,
-  useRef,
-  useState,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  useCallback,
+  useRef,
+  useState,
 } from "react";
 
 export interface GridCellRenderProps {

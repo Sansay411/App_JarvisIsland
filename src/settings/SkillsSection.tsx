@@ -321,7 +321,10 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
           />
         )}
       </Row>
-      <Row label="Когда применять" hint={`Кратко ${tone(vy, "опишите", "опиши")} ситуацию, при которой нужен этот навык.`}>
+      <Row
+        label="Когда применять"
+        hint={`Кратко ${tone(vy, "опишите", "опиши")} ситуацию, при которой нужен этот навык.`}
+      >
         <input
           value={state.description}
           maxLength={400}
@@ -429,7 +432,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
         {skills.length === 0 ? (
           <p className="empty">
-            Пока ни одного навыка. {tone(
+            Пока ни одного навыка.{" "}
+            {tone(
               vy,
               "Скажите «запомни, как вы это сделали» после задачи — или установите готовый по ссылке ниже.",
               "Скажи «запомни, как ты это сделал» после задачи — или установи готовый по ссылке ниже.",
@@ -568,7 +572,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
                 <div className="skill-preview-foot">
                   <span className="skill-preview-safe">
-                    {tone(vy, "Проверьте", "Проверь")} шаги перед установкой. Навык не отменяет правила безопасности и подтверждения.
+                    {tone(vy, "Проверьте", "Проверь")} шаги перед установкой. Навык не отменяет правила безопасности и
+                    подтверждения.
                   </span>
                   <div className="skill-preview-actions">
                     <button type="button" className="btn" disabled={installBusy} onClick={() => setPreview(null)}>

@@ -5,7 +5,7 @@
 
 import { type PointerEvent as RPointerEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskItem } from "../lib/types";
-import { eventColor, hexOf, inkOn, type CalEvent } from "../store/planner";
+import { type CalEvent, eventColor, hexOf, inkOn } from "../store/planner";
 import { InteractiveCard } from "../ui/InteractiveCard";
 import { addDays, hm, isoDate, MONTHS_SHORT, parseLocal, sameDay, startOfDay, WEEKDAYS_SHORT } from "./dates";
 import { isBanner, layoutBanners } from "./layout";
@@ -132,10 +132,7 @@ export function MonthView(p: Props) {
                   (c.tasks.length - shownTasks.length);
                 const isOver = drag?.moved && drag.over === idx;
                 return (
-                  // biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior
-                  // biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls
                   <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                     key={i}
                     className={`pl-month-cell${outside ? " is-outside" : ""}${isOver ? " is-over" : ""}`}
                     onClick={(e) => {

@@ -108,11 +108,7 @@ export const useIsland = create<IslandStore>((set) => ({
     }),
   setDeck: (peekDeck) =>
     set((s) => {
-      const lastTopDeck = isTopLevelDeck(peekDeck)
-        ? peekDeck
-        : isTopLevelDeck(s.peekDeck)
-          ? s.peekDeck
-          : s.lastTopDeck;
+      const lastTopDeck = isTopLevelDeck(peekDeck) ? peekDeck : isTopLevelDeck(s.peekDeck) ? s.peekDeck : s.lastTopDeck;
       return s.peekDeck === peekDeck
         ? { lastTopDeck, focusBannerDismissed: true, forceFocusBanner: false }
         : {

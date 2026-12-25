@@ -612,7 +612,8 @@ fn normalize_impl(text: &str, transliterate_latin: bool) -> String {
         }
         // Latin: abbreviations letter by letter, other words transliterated.
         if transliterate_latin && is_latin_word(core_lead) {
-            let said = if core_lead.len() <= 5 && core_lead.chars().all(|c| c.is_ascii_uppercase()) {
+            let said = if core_lead.len() <= 5 && core_lead.chars().all(|c| c.is_ascii_uppercase())
+            {
                 spell_letters(core_lead)
             } else {
                 transliterate(core_lead)
@@ -762,19 +763,37 @@ mod tests {
 
     #[test]
     fn multilingual_non_cyrillic_markdown_and_mixed_cyrillic_forms() {
-        let multi_md = normalize_for_voice("**Build** `#42` _ready_ | 3.5s", "en-US-AndrewMultilingualNeural");
+        let multi_md = normalize_for_voice(
+            "**Build** `#42` _ready_ | 3.5s",
+            "en-US-AndrewMultilingualNeural",
+        );
         assert_eq!(multi_md, "Build 42 ready 3.5s");
 
         let eng_md = normalize_for_voice("**Build** `#42` _ready_ | 3.5s", "en-GB-RyanNeural");
         assert_eq!(eng_md, "Build 42 ready 3.5s");
 
-        let mixed_time = normalize_for_voice("Встреча в Zoom в 14:30 и 9:05.", "en-US-AndrewMultilingualNeural");
-        assert_eq!(mixed_time, "Встреча в Zoom в четырнадцать тридцать и девять ноль пять.");
+        let mixed_time = normalize_for_voice(
+            "Встреча в Zoom в 14:30 и 9:05.",
+            "en-US-AndrewMultilingualNeural",
+        );
+        assert_eq!(
+            mixed_time,
+            "Встреча в Zoom в четырнадцать тридцать и девять ноль пять."
+        );
 
-        let mixed_decimal = normalize_for_voice("Релиз Rust 3.5 и версия 1,25.", "en-US-AndrewMultilingualNeural");
-        assert_eq!(mixed_decimal, "Релиз Rust три и пять и версия одна и два пять.");
+        let mixed_decimal = normalize_for_voice(
+            "Релиз Rust 3.5 и версия 1,25.",
+            "en-US-AndrewMultilingualNeural",
+        );
+        assert_eq!(
+            mixed_decimal,
+            "Релиз Rust три и пять и версия одна и два пять."
+        );
 
         let eng_with_cyrillic = normalize_for_voice("Открыл VS Code за 25 мс.", "en-GB-RyanNeural");
-        assert_eq!(eng_with_cyrillic, "Открыл Ви Эс Код за двадцать пять миллисекунд.");
+        assert_eq!(
+            eng_with_cyrillic,
+            "Открыл Ви Эс Код за двадцать пять миллисекунд."
+        );
     }
 }

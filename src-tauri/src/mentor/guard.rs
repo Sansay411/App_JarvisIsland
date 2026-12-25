@@ -225,9 +225,19 @@ async fn tick(app: &AppHandle, mentor: &Arc<Mentor>, t: &mut Tick) -> AppResult<
         flush(mentor, t, false);
     }
     let (short, yt, _, strict) = mentor.budgets_with_strict()?;
-    let b = if site_group(s.site) == "youtube" { yt } else { short };
+    let b = if site_group(s.site) == "youtube" {
+        yt
+    } else {
+        short
+    };
     let used = b.used_sec + t.pending.floor() as u32;
-    let w = Watching { site: s.site.into(), label: site_label(s.site).into(), used_sec: used, limit_sec: b.limit_sec, strict: strict.clone() };
+    let w = Watching {
+        site: s.site.into(),
+        label: site_label(s.site).into(),
+        used_sec: used,
+        limit_sec: b.limit_sec,
+        strict: strict.clone(),
+    };
     *mentor.watching.lock() = Some(w.clone());
     let _ = app.emit(EVT_WATCHING, Some(&w));
     if t.emitted.is_none() {

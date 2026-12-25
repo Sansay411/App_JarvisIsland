@@ -47,8 +47,19 @@
   --bone-hi: #ffffff;
   --on-bone: #0a0a0c;
 
-  /* Task rings: one quiet neutral ring for every task */
+  /* Task rings: one quiet neutral ring for every task (>= 3.0:1 vs graphite-1/2/3) */
   --ring-neutral: #7c7c88;
+  --ring-blue: var(--ring-neutral);
+  --ring-amber: var(--ring-neutral);
+  --ring-coral: var(--ring-neutral);
+  --ring-emerald: var(--ring-neutral);
+  --ring-violet: var(--ring-neutral);
+
+  /* Focus rings (WCAG 2.2 SC 2.4.7 & SC 1.4.11 >= 3.0:1) */
+  --focus-ring-color: var(--amber);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring: var(--focus-ring-width) solid var(--focus-ring-color);
 
   /* Contribution calendar: graphite to amber */
   --heat-0: #17161a;

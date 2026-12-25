@@ -158,7 +158,6 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
   // Rare blinks, scheduled with timers so nothing runs between them; often
   // while watching a timer, slow and heavy at night.
   const timer = useRef<number | undefined>(undefined);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: blinkBoth closes over stable motion values and calmness
   useEffect(() => {
     const canBlink = (mood === "idle" || mood === "attentive") && !activity;
     if (!canBlink) return;
@@ -194,7 +193,7 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
     };
     schedule();
     return () => window.clearTimeout(t);
-  }, [mood, reduced, watch, bob, activity, calmness, drift, glanceY]);
+  }, [mood, reduced, watch, bob, activity, calmness]);
 
   // Busy with a tool: one small animation per kind. Searching looks up and
   // aside, reading runs along lines below, typing flicks down at the keys
@@ -447,7 +446,7 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
     }
 
     return () => {
-      for (const r of runs) r.stop();
+      runs.forEach((r) => r.stop());
       animate(drift, 0, { duration: 0.22 });
       animate(glanceY, 0, { duration: 0.22 });
       animate(widen, 1, { duration: 0.22 });
@@ -459,7 +458,7 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
       animate(blinkL, 1, { duration: 0.15 });
       animate(blinkR, 1, { duration: 0.15 });
     };
-  }, [activity, reduced, calmness, drift, glanceY, widen, hop, sizeL, sizeR, lidL, lidR, blinkL, blinkR]);
+  }, [activity, reduced, calmness]);
 
   // Thinking scans left and right between tools; a timer's last seconds hold gaze right.
   useEffect(() => {
@@ -511,7 +510,6 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
   }, [reduced, mood, life]);
 
   // One-shot expressions.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: replays only on a new emote, not when look or motion settings change
   useEffect(() => {
     if (!emote) return;
     const timers: number[] = [];
@@ -605,12 +603,13 @@ export function useFaceMotion(props: EyesProps, options: FaceMotionOptions = {})
     return () => {
       // A pending «tilt back» must still happen when the next emote cuts in.
       if (timers.length) {
-        for (const id of timers) window.clearTimeout(id);
+        timers.forEach((id) => window.clearTimeout(id));
         animate(tiltL, 0, { duration: 0.25 });
         animate(tiltR, 0, { duration: 0.25 });
       }
     };
     // Replays only on a new emote, not when the look or motion setting changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emote, emoteSeq]);
 
   const showArcs = mood === "happy" || emote === "laugh" || emote === "boop";

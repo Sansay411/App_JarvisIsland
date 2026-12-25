@@ -26,15 +26,10 @@ function TimerRow({ t }: { t: Reminder }) {
         <span style={{ transform: `scaleX(${left / total})` }} />
       </span>
       <span className="clock-label">{t.text || "Таймер"}</span>
-      <button
-        type="button"
-        className="clock-btn"
-        aria-label="Добавить минуту"
-        onClick={() => void reminderExtend(t.id, 60)}
-      >
+      <button className="clock-btn" aria-label="Добавить минуту" onClick={() => void reminderExtend(t.id, 60)}>
         +1 мин
       </button>
-      <button type="button" className="icon-btn" aria-label="Отменить таймер" onClick={() => void reminderDone(t.id)}>
+      <button className="icon-btn" aria-label="Отменить таймер" onClick={() => void reminderDone(t.id)}>
         <Icon name="close" size={12} />
       </button>
     </div>
@@ -58,15 +53,15 @@ function StopwatchRow() {
             ? "Секундомер"
             : "На паузе"}
       </span>
-      <button type="button" className="clock-btn" onClick={() => void stopwatchAction(s.running ? "pause" : "start")}>
+      <button className="clock-btn" onClick={() => void stopwatchAction(s.running ? "pause" : "start")}>
         {s.running ? "Пауза" : "Дальше"}
       </button>
       {s.running ? (
-        <button type="button" className="clock-btn" onClick={() => void stopwatchAction("lap")}>
+        <button className="clock-btn" onClick={() => void stopwatchAction("lap")}>
           Круг
         </button>
       ) : (
-        <button type="button" className="clock-btn" onClick={() => void stopwatchAction("reset")}>
+        <button className="clock-btn" onClick={() => void stopwatchAction("reset")}>
           Сброс
         </button>
       )}

@@ -82,13 +82,19 @@ export const ipc = {
     },
   },
   shortcuts: {
-    problems: () => (isTauri() ? invoke<ShortcutProblem[]>("shortcut_problems") : Promise.resolve<ShortcutProblem[]>([])),
+    problems: () =>
+      isTauri() ? invoke<ShortcutProblem[]>("shortcut_problems") : Promise.resolve<ShortcutProblem[]>([]),
     pause: () => (isTauri() ? invoke<void>("shortcut_pause") : noopAsync()),
     resume: () => (isTauri() ? invoke<void>("shortcut_resume") : noopAsync()),
     probe: (action: ShortcutAction, shortcut: string, all: ShortcutSettings) =>
       isTauri()
         ? invoke<ShortcutProbeResult>("shortcut_probe", { action, shortcut, all })
-        : Promise.resolve<ShortcutProbeResult>({ ok: true, normalized: shortcut.trim(), status: shortcut.trim() ? "ok" : "empty", message: null }),
+        : Promise.resolve<ShortcutProbeResult>({
+            ok: true,
+            normalized: shortcut.trim(),
+            status: shortcut.trim() ? "ok" : "empty",
+            message: null,
+          }),
   },
   audio: {
     get: () => invoke<AudioState>("audio_get"),

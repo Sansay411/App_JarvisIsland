@@ -39,7 +39,6 @@ export function Workout({ onDone }: { onDone: (moves: number) => void }) {
     if (!moves || i + 1 >= moves.length) onDone(n);
     else setI(i + 1);
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (left === null) return;
     if (left <= 0) {
@@ -48,17 +47,23 @@ export function Workout({ onDone }: { onDone: (moves: number) => void }) {
     }
     const id = window.setTimeout(() => setLeft(left - 1), 1000);
     return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left]);
   if (workoutState.status === "loading") return <div className="rs-loading">Готовлю разминку…</div>;
   if (workoutState.status === "error") {
-    return <AsyncErrorBanner title="Не удалось загрузить разминку" detail={workoutState.error} onRetry={workoutState.retry} />;
+    return (
+      <AsyncErrorBanner
+        title="Не удалось загрузить разминку"
+        detail={workoutState.error}
+        onRetry={workoutState.retry}
+      />
+    );
   }
   if (!moves || !move) return <div className="rs-loading">Готовлю разминку…</div>;
   return (
     <div className="rs-body-screen">
       <ol className="steps rs-moves">
         {moves.map((m, k) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
           <li key={k} className={`step${k < i ? " is-done" : k === i ? " is-run" : ""}`}>
             <span className="mark" aria-hidden="true" />
             <span className="step-text">

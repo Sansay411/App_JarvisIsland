@@ -16,7 +16,8 @@ pub fn log_file_path() -> Option<PathBuf> {
 }
 
 pub fn init(mic_probe: bool) -> WorkerGuard {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,jarvis_lib=debug"));
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,jarvis_lib=debug"));
     let file = log_dir().and_then(|dir| {
         std::fs::create_dir_all(&dir).ok()?;
         let name = if mic_probe {

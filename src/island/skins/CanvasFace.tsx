@@ -194,7 +194,6 @@ export function CanvasFace({ face, m, pad, draw, glyphColor }: CanvasFaceProps) 
     reduced,
   } = m;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -255,7 +254,7 @@ export function CanvasFace({ face, m, pad, draw, glyphColor }: CanvasFaceProps) 
       observer?.disconnect();
       document.removeEventListener("visibilitychange", sync);
       window.removeEventListener("resize", driver.invalidate);
-      for (const off of offs) off();
+      offs.forEach((off) => off());
     };
   }, [
     mood,
@@ -316,7 +315,6 @@ export function CanvasFace({ face, m, pad, draw, glyphColor }: CanvasFaceProps) 
       />
       {activity && (
         <svg
-          aria-hidden="true"
           width={BOX_W * scale}
           height={BOX_H * scale}
           viewBox={`0 0 ${BOX_W} ${BOX_H}`}

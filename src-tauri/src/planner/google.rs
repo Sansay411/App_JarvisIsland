@@ -44,7 +44,8 @@ const AHEAD_DAYS: i64 = 120;
 const PUSH_CONCURRENCY: usize = 8;
 
 const FILTER_DELETE: &str = "deleted = 1 AND sync_state = 'delete' AND google_id IS NOT NULL AND (sync_state != '' OR google_id IS NULL)";
-const FILTER_INSERT: &str = "deleted = 0 AND google_id IS NULL AND (sync_state != '' OR google_id IS NULL)";
+const FILTER_INSERT: &str =
+    "deleted = 0 AND google_id IS NULL AND (sync_state != '' OR google_id IS NULL)";
 const FILTER_PATCH: &str = "deleted = 0 AND sync_state = 'push' AND google_id IS NOT NULL AND (sync_state != '' OR google_id IS NULL)";
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -507,6 +508,7 @@ fn events_url_with_base(base: &str, calendar: &str, event: Option<&str>) -> url:
     u
 }
 
+#[cfg(test)]
 fn events_url(calendar: &str, event: Option<&str>) -> url::Url {
     events_url_with_base(API, calendar, event)
 }
@@ -518,7 +520,10 @@ async fn call_with_token(
     url: url::Url,
     body: Option<&Value>,
 ) -> AppResult<(u16, Value)> {
-    let mut req = http().request(method, url).bearer_auth(token).timeout(Duration::from_secs(30));
+    let mut req = http()
+        .request(method, url)
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(30));
     if let Some(b) = body {
         req = req.json(b);
     }
@@ -749,20 +754,48 @@ pub async fn sync(planner: &Arc<Planner>) -> AppResult<SyncStatus> {
 }
 
 enum PatchOutcome {
-    Updated { id: String, updated_at: String },
-    Reinserted { id: String, google_id: String, updated_at: String },
+    Updated {
+        id: String,
+        updated_at: String,
+    },
+    Reinserted {
+        id: String,
+        google_id: String,
+        updated_at: String,
+    },
 }
 
-async fn post_remote(planner: &Planner, api_base: &str, cal: &str, token: &str, e: &CalEvent) -> AppResult<String> {
+async fn post_remote(
+    planner: &Planner,
+    api_base: &str,
+    cal: &str,
+    token: &str,
+    e: &CalEvent,
+) -> AppResult<String> {
     let url = events_url_with_base(api_base, cal, None);
-    let (code, v) = call_with_token(planner, token, reqwest::Method::POST, url, Some(&to_google(e))).await?;
+    let (code, v) = call_with_token(
+        planner,
+        token,
+        reqwest::Method::POST,
+        url,
+        Some(&to_google(e)),
+    )
+    .await?;
     if code >= 300 {
         return Err(api_error(code, &v));
     }
-    Ok(v.get("id").and_then(Value::as_str).unwrap_or_default().to_string())
+    Ok(v.get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string())
 }
 
-async fn push_changes(planner: &Arc<Planner>, api_base: &str, cal: &str, token: &str) -> AppResult<()> {
+async fn push_changes(
+    planner: &Arc<Planner>,
+    api_base: &str,
+    cal: &str,
+    token: &str,
+) -> AppResult<()> {
     // 1. Deletions.
     let deletes = {
         let p = Arc::clone(planner);
@@ -775,7 +808,8 @@ async fn push_changes(planner: &Arc<Planner>, api_base: &str, cal: &str, token: 
             .map(|(e, _)| async move {
                 let gid = e.google_id.unwrap_or_default();
                 let url = events_url_with_base(api_base, cal, Some(&gid));
-                let (code, v) = call_with_token(planner, token, reqwest::Method::DELETE, url, None).await?;
+                let (code, v) =
+                    call_with_token(planner, token, reqwest::Method::DELETE, url, None).await?;
                 if code < 300 || code == 404 || code == 410 {
                     Ok(e.id)
                 } else {
@@ -799,7 +833,8 @@ async fn push_changes(planner: &Arc<Planner>, api_base: &str, cal: &str, token: 
                 p.store().with_conn(|conn| {
                     let tx = conn.unchecked_transaction()?;
                     {
-                        let mut stmt = tx.prepare_cached("DELETE FROM planner_events WHERE id = ?1")?;
+                        let mut stmt =
+                            tx.prepare_cached("DELETE FROM planner_events WHERE id = ?1")?;
                         for id in &succeeded {
                             stmt.execute(params![id])?;
                         }
@@ -877,12 +912,21 @@ async fn push_changes(planner: &Arc<Planner>, api_base: &str, cal: &str, token: 
                 let gid = e.google_id.clone().unwrap_or_default();
                 let url = events_url_with_base(api_base, cal, Some(&gid));
                 let body = to_google(&e);
-                let (code, v) = call_with_token(planner, token, reqwest::Method::PATCH, url, Some(&body)).await?;
+                let (code, v) =
+                    call_with_token(planner, token, reqwest::Method::PATCH, url, Some(&body))
+                        .await?;
                 match code {
-                    200..=299 => Ok(PatchOutcome::Updated { id: e.id, updated_at: e.updated_at }),
+                    200..=299 => Ok(PatchOutcome::Updated {
+                        id: e.id,
+                        updated_at: e.updated_at,
+                    }),
                     404 | 410 => {
                         let new_gid = post_remote(planner, api_base, cal, token, &e).await?;
-                        Ok(PatchOutcome::Reinserted { id: e.id, google_id: new_gid, updated_at: e.updated_at })
+                        Ok(PatchOutcome::Reinserted {
+                            id: e.id,
+                            google_id: new_gid,
+                            updated_at: e.updated_at,
+                        })
                     }
                     _ => Err(api_error(code, &v)),
                 }
@@ -1373,12 +1417,17 @@ mod tests {
 
     #[test]
     fn apply_remote_uses_single_select_regardless_of_event_count() {
+        use rusqlite::ffi;
         use std::ffi::CStr;
         use std::os::raw::{c_int, c_uint, c_void};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        use rusqlite::ffi;
 
-        unsafe extern "C" fn count_selects(mask: c_uint, ctx: *mut c_void, p: *mut c_void, _x: *mut c_void) -> c_int {
+        unsafe extern "C" fn count_selects(
+            mask: c_uint,
+            ctx: *mut c_void,
+            p: *mut c_void,
+            _x: *mut c_void,
+        ) -> c_int {
             if mask == ffi::SQLITE_TRACE_STMT as c_uint && !p.is_null() && !ctx.is_null() {
                 let sql_ptr = ffi::sqlite3_sql(p as *mut ffi::sqlite3_stmt);
                 if !sql_ptr.is_null() {
@@ -1408,14 +1457,22 @@ mod tests {
             recurring: false,
         };
         let initial: Vec<Remote> = (0..100).map(|i| make(i, &format!("Event {i}"))).collect();
-        assert_eq!(apply_remote(&p, &initial, "2026-11-01", "2026-12-01").unwrap(), 100);
+        assert_eq!(
+            apply_remote(&p, &initial, "2026-11-01", "2026-12-01").unwrap(),
+            100
+        );
 
         let selects = Arc::new(AtomicUsize::new(0));
         let ctx_ptr = Arc::as_ptr(&selects) as *mut c_void;
         p.store()
             .with_conn(|conn| {
                 unsafe {
-                    ffi::sqlite3_trace_v2(conn.handle(), ffi::SQLITE_TRACE_STMT as c_uint, Some(count_selects), ctx_ptr);
+                    ffi::sqlite3_trace_v2(
+                        conn.handle(),
+                        ffi::SQLITE_TRACE_STMT as c_uint,
+                        Some(count_selects),
+                        ctx_ptr,
+                    );
                 }
                 Ok(())
             })
@@ -1423,7 +1480,10 @@ mod tests {
 
         // Unchanged pass: 100 remote events, exactly 1 SELECT.
         selects.store(0, Ordering::Relaxed);
-        assert_eq!(apply_remote(&p, &initial, "2026-11-01", "2026-12-01").unwrap(), 0);
+        assert_eq!(
+            apply_remote(&p, &initial, "2026-11-01", "2026-12-01").unwrap(),
+            0
+        );
         assert_eq!(selects.load(Ordering::Relaxed), 1);
 
         // Mixed pass (10 updated, 5 deleted, 5 inserted): still exactly 1 SELECT.
@@ -1435,7 +1495,10 @@ mod tests {
             mixed.push(make(i, &format!("New {i}")));
         }
         selects.store(0, Ordering::Relaxed);
-        assert_eq!(apply_remote(&p, &mixed, "2026-11-01", "2026-12-01").unwrap(), 20);
+        assert_eq!(
+            apply_remote(&p, &mixed, "2026-11-01", "2026-12-01").unwrap(),
+            20
+        );
         assert_eq!(selects.load(Ordering::Relaxed), 1);
 
         p.store()
@@ -1451,7 +1514,11 @@ mod tests {
     #[test]
     fn pending_sync_queries_use_partial_index() {
         let p = planner();
-        for (name, filter) in [("delete", FILTER_DELETE), ("insert", FILTER_INSERT), ("patch", FILTER_PATCH)] {
+        for (name, filter) in [
+            ("delete", FILTER_DELETE),
+            ("insert", FILTER_INSERT),
+            ("patch", FILTER_PATCH),
+        ] {
             let plan: Vec<String> = p
                 .store()
                 .with_conn(|conn| {
@@ -1462,7 +1529,8 @@ mod tests {
                 })
                 .unwrap();
             assert!(
-                plan.iter().any(|line| line.contains("planner_events_pending")),
+                plan.iter()
+                    .any(|line| line.contains("planner_events_pending")),
                 "expected {name} query to use planner_events_pending, got: {plan:?}"
             );
         }
@@ -1473,7 +1541,9 @@ mod tests {
         F: Fn(String, String, String) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = (u16, String)> + Send + 'static,
     {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
         let port = listener.local_addr().unwrap().port();
         let handler = Arc::new(handler);
         tokio::spawn(async move {
@@ -1494,7 +1564,8 @@ mod tests {
                         }
                         len += n;
                         if header_end.is_none() {
-                            if let Some(pos) = buf[..len].windows(4).position(|w| w == b"\r\n\r\n") {
+                            if let Some(pos) = buf[..len].windows(4).position(|w| w == b"\r\n\r\n")
+                            {
                                 header_end = Some(pos + 4);
                                 let head = String::from_utf8_lossy(&buf[..pos]);
                                 for line in head.lines() {
@@ -1600,19 +1671,65 @@ mod tests {
         .unwrap();
 
         let all = p.list("2026-11-23", "2026-11-24").unwrap();
-        let ev_404 = all.iter().find(|e| e.google_id.as_deref() == Some("gid-404")).unwrap().id.clone();
-        let ev_410 = all.iter().find(|e| e.google_id.as_deref() == Some("gid-410")).unwrap().id.clone();
-        let ev_race = all.iter().find(|e| e.google_id.as_deref() == Some("gid-race")).unwrap().id.clone();
-        let ev_del = all.iter().find(|e| e.google_id.as_deref() == Some("gid-del")).unwrap().id.clone();
+        let ev_404 = all
+            .iter()
+            .find(|e| e.google_id.as_deref() == Some("gid-404"))
+            .unwrap()
+            .id
+            .clone();
+        let ev_410 = all
+            .iter()
+            .find(|e| e.google_id.as_deref() == Some("gid-410"))
+            .unwrap()
+            .id
+            .clone();
+        let ev_race = all
+            .iter()
+            .find(|e| e.google_id.as_deref() == Some("gid-race"))
+            .unwrap()
+            .id
+            .clone();
+        let ev_del = all
+            .iter()
+            .find(|e| e.google_id.as_deref() == Some("gid-del"))
+            .unwrap()
+            .id
+            .clone();
 
-        p.update(&ev_404, EventPatch { title: Some("Missing edited".into()), ..Default::default() }).unwrap();
-        p.update(&ev_410, EventPatch { title: Some("Gone edited".into()), ..Default::default() }).unwrap();
-        p.update(&ev_race, EventPatch { title: Some("Race edited 1".into()), ..Default::default() }).unwrap();
+        p.update(
+            &ev_404,
+            EventPatch {
+                title: Some("Missing edited".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        p.update(
+            &ev_410,
+            EventPatch {
+                title: Some("Gone edited".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        p.update(
+            &ev_race,
+            EventPatch {
+                title: Some("Race edited 1".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         p.delete(&ev_del, false).unwrap();
 
         // Also create 10 brand-new local events to verify concurrent POSTs.
         for i in 0..10 {
-            p.create(EventInput { title: format!("New {i}"), start: "2026-11-25T10:00".into(), ..Default::default() }).unwrap();
+            p.create(EventInput {
+                title: format!("New {i}"),
+                start: "2026-11-25T10:00".into(),
+                ..Default::default()
+            })
+            .unwrap();
         }
 
         let post_seq = Arc::new(AtomicUsize::new(1));
@@ -1638,11 +1755,22 @@ mod tests {
                         let id = post_seq.fetch_add(1, Ordering::SeqCst);
                         (200, json!({ "id": format!("created-{id}") }).to_string())
                     }
-                    ("PATCH", p) if p.ends_with("/gid-404") => (404, json!({ "error": { "message": "not found" } }).to_string()),
-                    ("PATCH", p) if p.ends_with("/gid-410") => (410, json!({ "error": { "message": "gone" } }).to_string()),
+                    ("PATCH", p) if p.ends_with("/gid-404") => (
+                        404,
+                        json!({ "error": { "message": "not found" } }).to_string(),
+                    ),
+                    ("PATCH", p) if p.ends_with("/gid-410") => {
+                        (410, json!({ "error": { "message": "gone" } }).to_string())
+                    }
                     ("PATCH", p) if p.ends_with("/gid-race") => {
                         // Simulate user editing the event while PATCH is in flight!
-                        let _ = p_for_srv.update(&ev_race_for_srv, EventPatch { title: Some("Race edited 2".into()), ..Default::default() });
+                        let _ = p_for_srv.update(
+                            &ev_race_for_srv,
+                            EventPatch {
+                                title: Some("Race edited 2".into()),
+                                ..Default::default()
+                            },
+                        );
                         (200, json!({ "id": "gid-race" }).to_string())
                     }
                     _ => (200, json!({}).to_string()),
@@ -1656,7 +1784,10 @@ mod tests {
         push_changes(&p, &base, "primary", "tok").await.unwrap();
 
         let peak = peak_check.load(Ordering::SeqCst);
-        assert!(peak > 1 && peak <= PUSH_CONCURRENCY, "expected bounded concurrency in 2..={PUSH_CONCURRENCY}, got {peak}");
+        assert!(
+            peak > 1 && peak <= PUSH_CONCURRENCY,
+            "expected bounded concurrency in 2..={PUSH_CONCURRENCY}, got {peak}"
+        );
 
         // Deleted row is gone from SQLite.
         assert!(local_rows(&p, FILTER_DELETE).unwrap().is_empty());
@@ -1665,8 +1796,16 @@ mod tests {
         // 404 and 410 were re-inserted with new google_ids and cleared sync_state.
         let r404 = p.get(&ev_404).unwrap();
         let r410 = p.get(&ev_410).unwrap();
-        assert!(r404.google_id.as_deref().unwrap_or("").starts_with("created-"));
-        assert!(r410.google_id.as_deref().unwrap_or("").starts_with("created-"));
+        assert!(r404
+            .google_id
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("created-"));
+        assert!(r410
+            .google_id
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("created-"));
         // The concurrently edited event MUST keep sync_state = 'push'.
         let pending_patches = local_rows(&p, FILTER_PATCH).unwrap();
         assert_eq!(pending_patches.len(), 1);
@@ -1679,9 +1818,17 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let p = planner();
-        *p.google.access.lock() = Some(("cached-tok".into(), Instant::now() + Duration::from_secs(3600)));
+        *p.google.access.lock() = Some((
+            "cached-tok".into(),
+            Instant::now() + Duration::from_secs(3600),
+        ));
         for i in 0..20 {
-            p.create(EventInput { title: format!("Batch {i}"), start: "2026-11-26T10:00".into(), ..Default::default() }).unwrap();
+            p.create(EventInput {
+                title: format!("Batch {i}"),
+                start: "2026-11-26T10:00".into(),
+                ..Default::default()
+            })
+            .unwrap();
         }
 
         let hits = Arc::new(AtomicUsize::new(0));
@@ -1694,24 +1841,49 @@ mod tests {
                     (200, json!({ "id": format!("ok-{n}") }).to_string())
                 } else {
                     tokio::time::sleep(Duration::from_millis(20)).await;
-                    (429, json!({ "error": { "message": "rate limit" } }).to_string())
+                    (
+                        429,
+                        json!({ "error": { "message": "rate limit" } }).to_string(),
+                    )
                 }
             }
         })
         .await;
 
-        let err = push_changes(&p, &base, "primary", "cached-tok").await.unwrap_err();
-        assert!(matches!(err, AppError::Network(_)), "expected AppError::Network on 429, got {err:?}");
+        let err = push_changes(&p, &base, "primary", "cached-tok")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, AppError::Network(_)),
+            "expected AppError::Network on 429, got {err:?}"
+        );
         // Already-succeeded POSTs were committed so retries won't duplicate them.
         let remaining = local_rows(&p, FILTER_INSERT).unwrap().len();
-        assert!(remaining < 20, "expected already-succeeded inserts to be committed, remaining={remaining}");
+        assert!(
+            remaining < 20,
+            "expected already-succeeded inserts to be committed, remaining={remaining}"
+        );
         // Stopped launching new requests instead of running all 20.
-        assert!(hits.load(Ordering::SeqCst) < 20, "expected push to stop launching new requests after 429");
+        assert!(
+            hits.load(Ordering::SeqCst) < 20,
+            "expected push to stop launching new requests after 429"
+        );
 
         // Now test 401 clears cached access token.
-        let base_401 = spawn_mock_http(|_, _, _| async { (401, json!({ "error": { "message": "unauthorized" } }).to_string()) }).await;
-        let err401 = push_changes(&p, &base_401, "primary", "cached-tok").await.unwrap_err();
+        let base_401 = spawn_mock_http(|_, _, _| async {
+            (
+                401,
+                json!({ "error": { "message": "unauthorized" } }).to_string(),
+            )
+        })
+        .await;
+        let err401 = push_changes(&p, &base_401, "primary", "cached-tok")
+            .await
+            .unwrap_err();
         assert!(matches!(err401, AppError::Provider(_)));
-        assert!(p.google.access.lock().is_none(), "expected 401 to clear cached access token");
+        assert!(
+            p.google.access.lock().is_none(),
+            "expected 401 to clear cached access token"
+        );
     }
 }

@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type DependencyList } from "react";
+import { type DependencyList, useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "./ipc";
 
-export type AsyncState<T> =
-  | { status: "loading" }
-  | { status: "ready"; data: T }
-  | { status: "error"; error: string };
+export type AsyncState<T> = { status: "loading" } | { status: "ready"; data: T } | { status: "error"; error: string };
 
 export interface UseAsyncDataOptions<T> {
   /** When false, the loader is not called. Defaults to true. */
@@ -29,10 +26,7 @@ export interface AsyncRunner {
  * Ignores stale responses from superseded retries or disposed callers,
  * and formats rejections through `errorMessage`.
  */
-export function createAsyncRunner<T>(
-  loader: () => Promise<T>,
-  onState: (state: AsyncState<T>) => void,
-): AsyncRunner {
+export function createAsyncRunner<T>(loader: () => Promise<T>, onState: (state: AsyncState<T>) => void): AsyncRunner {
   let seq = 0;
   let disposed = false;
 

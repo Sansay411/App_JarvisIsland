@@ -30,9 +30,7 @@ describe("sudoku", () => {
       const clues = puzzle.filter(Boolean).length;
       expect(clues).toBeGreaterThanOrEqual(mode.clues);
       expect(clues).toBeLessThan(mode.n * mode.n);
-      puzzle.forEach((v, i) => {
-        if (v) expect(v).toBe(solution[i]);
-      });
+      puzzle.forEach((v, i) => v && expect(v).toBe(solution[i]));
     });
   }
 });

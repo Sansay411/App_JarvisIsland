@@ -256,7 +256,7 @@ useSystem.subscribe((state) => {
   } catch {
     /* storage unavailable: remembered for this session only */
   }
-  for (const f of lastListeners) f();
+  lastListeners.forEach((f) => f());
 });
 
 export function hasActiveMedia(m: MediaState | null): m is MediaState {

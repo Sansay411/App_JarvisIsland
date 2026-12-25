@@ -34,7 +34,13 @@ function resolveColor(value: string, vars: Record<string, string>): string {
 
 function relativeLuminance(hex: string): number {
   const clean = hex.replace("#", "");
-  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean;
   const r = parseInt(full.slice(0, 2), 16) / 255;
   const g = parseInt(full.slice(2, 4), 16) / 255;
   const b = parseInt(full.slice(4, 6), 16) / 255;
@@ -76,7 +82,14 @@ describe("WCAG 2.2 focus tokens and contrast", () => {
     const g1 = resolveColor(g1Raw!, vars);
     const g2 = resolveColor(g2Raw!, vars);
 
-    for (const token of ["--ring-blue", "--ring-amber", "--ring-coral", "--ring-emerald", "--ring-violet", "--focus-ring-color"]) {
+    for (const token of [
+      "--ring-blue",
+      "--ring-amber",
+      "--ring-coral",
+      "--ring-emerald",
+      "--ring-violet",
+      "--focus-ring-color",
+    ]) {
       const raw = vars[token];
       expect(raw, `token ${token} should be defined`).toBeDefined();
       const color = resolveColor(raw!, vars);
@@ -105,7 +118,14 @@ describe("WCAG 2.2 focus tokens and contrast", () => {
       readText("../../site/public/styles.css"),
     ]);
 
-    for (const sel of ["button:focus-visible", "input:focus-visible", "textarea:focus-visible", "select:focus-visible", "a:focus-visible", "[tabindex]:focus-visible"]) {
+    for (const sel of [
+      "button:focus-visible",
+      "input:focus-visible",
+      "textarea:focus-visible",
+      "select:focus-visible",
+      "a:focus-visible",
+      "[tabindex]:focus-visible",
+    ]) {
       expect(baseCss).toContain(sel);
     }
     expect(islandCss).toContain(".focus-task-row:focus-within .focus-task-del");

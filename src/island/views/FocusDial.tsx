@@ -4,6 +4,7 @@
 // Every effect is one-shot (on an event); nothing loops while idle.
 
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
+import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { useRangeSlider } from "../../ui/useRangeSlider";
 import { FlipNumber } from "./FocusDeck";
 
@@ -94,7 +95,6 @@ export function FocusDial({
   // Shake once on pause / resume.
   const [scope, animate] = useAnimate();
   const firstPause = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (firstPause.current) {
       firstPause.current = false;
@@ -180,7 +180,6 @@ export function FocusDial({
         <div key={`burst-${burstKey}`} className="focus-dial-burst" aria-hidden="true">
           {sparks.map((p, i) => (
             <motion.span
-              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               key={i}
               className={`focus-spark${p.amber ? " is-amber" : ""}`}
               style={{ width: p.s, height: p.s }}

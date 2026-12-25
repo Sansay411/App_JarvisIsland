@@ -10,7 +10,6 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 import { Island } from "./island/Island";
 import { primeShelfThumbs } from "./island/shelfThumbs";
@@ -23,19 +22,17 @@ import { useBluetooth } from "./store/bluetooth";
 import { ACTIVITIES, type Activity, type Emote, emote as triggerEmote } from "./store/emote";
 import { useFiles } from "./store/files";
 import { useGithub } from "./store/github";
-import { useAgent } from "./store/agent";
-import { useWeather, type Weather } from "./store/weather";
-import { primeShelfThumbs } from "./island/shelfThumbs";
-import { useBluetooth } from "./store/bluetooth";
-import { useShortcuts } from "./store/shortcuts";
-import { useMentor } from "./store/mentor";
+import { EMPTY_FOCUS, localDateIso, useHub } from "./store/hub";
+import { useIsland } from "./store/island";
 import { useMcpPrompt } from "./store/mcpPrompt";
 import { useMentor } from "./store/mentor";
 import { usePrefs } from "./store/prefs";
+import { useShortcuts } from "./store/shortcuts";
 import { useSystem } from "./store/system";
 import { useTts } from "./store/tts";
 import { outputLevel, useVoice } from "./store/voice";
 import { useWeather, type Weather } from "./store/weather";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 const SAMPLE_WEATHER: Weather = {
   place: {
@@ -662,7 +659,14 @@ function QaHarness() {
   const selectActivity = (act: Activity | null) => {
     setActiveActivity(act);
     if (!act) {
-      useAgent.setState({ activeTurn: null, phase: null, items: [], runningTool: null, awaitingCount: 0, awaitingToolTitle: null });
+      useAgent.setState({
+        activeTurn: null,
+        phase: null,
+        items: [],
+        runningTool: null,
+        awaitingCount: 0,
+        awaitingToolTitle: null,
+      });
       return;
     }
     const sample = SAMPLE_TOOL_FOR_ACTIVITY[act];
@@ -723,7 +727,12 @@ function QaHarness() {
     useVoice.setState({ state: "idle", error: null, userLine: "", assistantLine: "" });
     useFiles.setState({ open: false, loading: false, error: null, paths: [], files: [], actions: [], job: null });
     useMcpPrompt.setState({ prompt: null, submitting: false, error: null });
-    useBluetooth.setState({ devices: buildBtDevices(id === "sound-single" ? "single" : id === "sound-low" ? "low" : id === "sound-empty" ? "away" : "pods"), hello: null });
+    useBluetooth.setState({
+      devices: buildBtDevices(
+        id === "sound-single" ? "single" : id === "sound-low" ? "low" : id === "sound-empty" ? "away" : "pods",
+      ),
+      hello: null,
+    });
     useShortcuts.setState({ problems: [], card: false, dismissedKey: null });
     useIsland.setState({ pinned: id === "pinned" });
     if (id !== "watching") useMentor.setState({ watching: null });
@@ -764,7 +773,17 @@ function QaHarness() {
             runningTool: { tool: "web_search", title: "Ищу погоду на завтра" },
             awaitingCount: 0,
             awaitingToolTitle: null,
-            items: [{ kind: "tool", id: "qa-tool", turnId: "qa-turn", tool: "web_search", title: "Ищу погоду на завтра", status: "running", args: {} }],
+            items: [
+              {
+                kind: "tool",
+                id: "qa-tool",
+                turnId: "qa-turn",
+                tool: "web_search",
+                title: "Ищу погоду на завтра",
+                status: "running",
+                args: {},
+              },
+            ],
           }
         : { activeTurn: null, phase: null, runningTool: null, awaitingCount: 0, awaitingToolTitle: null, items: [] },
     );
@@ -1329,7 +1348,6 @@ function QaHarness() {
     }
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     document.body.classList.add("island-window");
     const params = new URLSearchParams(window.location.search);

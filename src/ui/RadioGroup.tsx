@@ -4,15 +4,15 @@
 // framer-motion layoutId thumbs.
 
 import {
+  type ButtonHTMLAttributes,
   createContext,
+  type HTMLAttributes,
+  type ReactNode,
   useCallback,
   useContext,
   useMemo,
-  type ButtonHTMLAttributes,
-  type HTMLAttributes,
-  type ReactNode,
 } from "react";
-import { useRovingTabIndex, type RovingItemProps, type RovingOrientation } from "./useRovingTabIndex";
+import { type RovingItemProps, type RovingOrientation, useRovingTabIndex } from "./useRovingTabIndex";
 
 interface RadioGroupContextValue {
   value: string | null;

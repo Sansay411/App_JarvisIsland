@@ -26,8 +26,7 @@ const SPEAK_SELECTION_PROMPT =
 function ScheduledList({ jobs, compact = false }: { jobs: Reminder[]; compact?: boolean }) {
   if (jobs.length === 0) return null;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout
-    <div className={`scheduled-box${compact ? " is-compact" : ""}`} role="region" aria-label="Задачи по расписанию">
+    <div className={`scheduled-box${compact ? " is-compact" : ""}`} aria-label="Задачи по расписанию">
       <div className="scheduled-head">
         <WsIcon name="repeat" size={11} className="scheduled-head-icon" />
         <span>По расписанию</span>

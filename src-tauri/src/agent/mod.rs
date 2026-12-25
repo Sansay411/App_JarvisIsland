@@ -30,7 +30,10 @@ use crate::ai::{self, OpenAiCompatible};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::store::{settings::Settings, Store};
-use crate::tools::{compact_offline_spec, compact_online_spec, Registry, Risk, ToolCtx, ToolOutput, ToolVision, COMPACT_OFFLINE_TOOLS};
+use crate::tools::{
+    compact_offline_spec, compact_online_spec, Registry, Risk, ToolCtx, ToolOutput, ToolVision,
+    COMPACT_OFFLINE_TOOLS,
+};
 use events::{AgentEvent, EVT_AGENT};
 
 /// Messages of history sent to the model (older ones stay in SQLite).
@@ -87,7 +90,9 @@ fn fast_turn_history_tail(history: &[ChatMessage]) -> Vec<ChatMessage> {
         .iter()
         .rev()
         .filter(|m| match m.role {
-            Role::User => !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty(),
+            Role::User => {
+                !m.joined_text().starts_with("[tool-image]") && !m.joined_text().trim().is_empty()
+            }
             Role::Assistant => m.tool_calls.is_empty() && !m.joined_text().trim().is_empty(),
             _ => false,
         })
@@ -223,33 +228,50 @@ impl ApprovalScope {
         Self::prepare_with_attachments(tool, args, &[])
     }
 
-    fn prepare_with_attachments(tool: &str, args: &mut Value, attachments: &[String]) -> AppResult<Self> {
+    fn prepare_with_attachments(
+        tool: &str,
+        args: &mut Value,
+        attachments: &[String],
+    ) -> AppResult<Self> {
         match tool {
             "file_read" => {
-                let requested = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())
+                let requested = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.is_empty())
                     .ok_or_else(|| AppError::invalid("Укажите путь для чтения"))?;
                 let path = std::fs::canonicalize(requested)?;
-                let extension = Path::new(requested).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned();
+                let extension = Path::new(requested)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .unwrap_or_default()
+                    .to_owned();
                 args["path"] = serde_json::to_value(&path)?;
                 args["_requested_extension"] = Value::String(extension);
                 Ok(Self::FileRead(path))
             }
             "file_action" => {
-                let action = args.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+                let action = args
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 let requested = match args.get("paths") {
                     None | Some(Value::Null) => Vec::new(),
                     Some(Value::Array(items)) => {
                         let mut paths = Vec::with_capacity(items.len());
                         for item in items {
-                            let requested = item
-                                .as_str()
-                                .filter(|p| !p.trim().is_empty())
-                                .ok_or_else(|| AppError::invalid("Укажите корректный путь к файлу"))?;
+                            let requested =
+                                item.as_str().filter(|p| !p.trim().is_empty()).ok_or_else(
+                                    || AppError::invalid("Укажите корректный путь к файлу"),
+                                )?;
                             paths.push(requested.trim().to_string());
                         }
                         paths
                     }
-                    Some(_) => return Err(AppError::invalid("Поле paths должно быть списком путей")),
+                    Some(_) => {
+                        return Err(AppError::invalid("Поле paths должно быть списком путей"))
+                    }
                 };
                 let requested = if requested.is_empty() {
                     if !attachments.is_empty() {
@@ -274,7 +296,10 @@ impl ApprovalScope {
                 let mut key_paths = resolved;
                 key_paths.sort();
                 key_paths.dedup();
-                Ok(Self::FileAction { action, paths: key_paths })
+                Ok(Self::FileAction {
+                    action,
+                    paths: key_paths,
+                })
             }
             _ => Ok(Self::Tool(tool.to_string())),
         }
@@ -284,7 +309,11 @@ impl ApprovalScope {
         !matches!(self, Self::FileAction { paths, .. } if paths.is_empty())
     }
 
-    async fn prepare_async(tool: &str, args: &mut Value, attachments: Arc<Vec<String>>) -> AppResult<Self> {
+    async fn prepare_async(
+        tool: &str,
+        args: &mut Value,
+        attachments: Arc<Vec<String>>,
+    ) -> AppResult<Self> {
         if !matches!(tool, "file_read" | "file_action") {
             return Ok(Self::Tool(tool.to_string()));
         }
@@ -301,16 +330,23 @@ impl ApprovalScope {
     }
 
     fn is_approved(scope: &AppResult<Self>, approvals: &HashSet<Self>) -> bool {
-        scope.as_ref().is_ok_and(|scope| scope.is_cacheable() && approvals.contains(scope))
+        scope
+            .as_ref()
+            .is_ok_and(|scope| scope.is_cacheable() && approvals.contains(scope))
     }
 }
 
 fn canonicalize_allowed(paths: &[String]) -> Vec<PathBuf> {
-    paths.iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect()
+    paths
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .collect()
 }
 
 fn path_in_allowed(path: &Path, allowed: &[PathBuf]) -> bool {
-    allowed.iter().any(|a| path == a || (a.is_dir() && path.starts_with(a)))
+    allowed
+        .iter()
+        .any(|a| path == a || (a.is_dir() && path.starts_with(a)))
 }
 
 fn file_action_effective_risk(
@@ -340,11 +376,19 @@ fn file_action_effective_risk(
     }
 }
 
-fn file_action_confirmation_details(args: &Value, attachments: &[String], shown: &[String]) -> Option<String> {
+fn file_action_confirmation_details(
+    args: &Value,
+    attachments: &[String],
+    shown: &[String],
+) -> Option<String> {
     let mut paths: Vec<String> = args
         .get("paths")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     if paths.is_empty() {
         paths = attachments.to_vec();
@@ -502,8 +546,7 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
             | "connect_service"
             | "skill_install"
             | "open_target"
-    )
-        || tool.starts_with(crate::mcp::PREFIX)
+    ) || tool.starts_with(crate::mcp::PREFIX)
         || (tool == "file_action"
             && (args.get("action").and_then(Value::as_str) == Some("telegram")
                 || crate::tools::file_actions::open_requires_high_risk(args)))
@@ -571,7 +614,11 @@ async fn build_user_message_async(
     area: Option<crate::area::PendingArea>,
 ) -> ChatMessage {
     let fallback_text = text.clone();
-    match tokio::task::spawn_blocking(move || build_user_message(&text, &attachments, area.as_ref())).await {
+    match tokio::task::spawn_blocking(move || {
+        build_user_message(&text, &attachments, area.as_ref())
+    })
+    .await
+    {
         Ok(msg) => msg,
         Err(e) => {
             tracing::error!("build_user_message blocking task failed: {e}");
@@ -618,11 +665,19 @@ fn record_history_in_memory(
     };
     // Keep up to the two newest images (e.g. a circled area + follow-up screen).
     if msg.has_images() {
-        let img_idxs: Vec<usize> = i.history.iter().enumerate().filter(|(_, m)| m.has_images()).map(|(idx, _)| idx).collect();
+        let img_idxs: Vec<usize> = i
+            .history
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.has_images())
+            .map(|(idx, _)| idx)
+            .collect();
         for idx in img_idxs.into_iter().rev().skip(1) {
             let m = &mut i.history[idx];
             m.parts.retain(|p| matches!(p, Part::Text { .. }));
-            m.parts.push(Part::Text { text: " [изображение опущено]".into() });
+            m.parts.push(Part::Text {
+                text: " [изображение опущено]".into(),
+            });
         }
     }
     i.history.push(msg);
@@ -636,7 +691,12 @@ fn persist_history_blocking(store: &Store, work: HistoryPersist) {
             tracing::warn!("history write failed: {e}");
         }
     }
-    if let Err(e) = store.append_message(&work.conversation_id, &work.message, work.tool_title.as_deref(), work.tool_ok) {
+    if let Err(e) = store.append_message(
+        &work.conversation_id,
+        &work.message,
+        work.tool_title.as_deref(),
+        work.tool_ok,
+    ) {
         tracing::warn!("history write failed: {e}");
     }
 }
@@ -1029,8 +1089,17 @@ impl Agent {
         if persist {
             let _ = self.state().store.create_conversation(&conv);
         }
-        self.push_history_sync(&conv, ChatMessage::text(Role::Assistant, text.clone()), None, None, persist);
-        self.emit(AgentEvent::Report { text, tone: if ok { "ok" } else { "error" } });
+        self.push_history_sync(
+            &conv,
+            ChatMessage::text(Role::Assistant, text.clone()),
+            None,
+            None,
+            persist,
+        );
+        self.emit(AgentEvent::Report {
+            text,
+            tone: if ok { "ok" } else { "error" },
+        });
     }
 
     async fn post_report_async(&self, text: String, ok: bool) {
@@ -1066,8 +1135,18 @@ impl Agent {
                 i.loaded = true;
             }
         }
-        self.push_history(&conv, ChatMessage::text(Role::Assistant, text.clone()), None, None, persist).await;
-        self.emit(AgentEvent::Report { text, tone: if ok { "ok" } else { "error" } });
+        self.push_history(
+            &conv,
+            ChatMessage::text(Role::Assistant, text.clone()),
+            None,
+            None,
+            persist,
+        )
+        .await;
+        self.emit(AgentEvent::Report {
+            text,
+            tone: if ok { "ok" } else { "error" },
+        });
     }
 
     pub fn tool_specs(&self) -> Vec<crate::ai::types::ToolSpec> {
@@ -1113,8 +1192,22 @@ impl Agent {
         cancel: CancellationToken,
     ) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
-        self.start_turn_with_settings(task, Vec::new(), Some(tx), true, None, None, Heard::Addressed, true, self.state().store.settings(), None, cancel, None)?;
-        rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
+        self.start_turn_with_settings(
+            task,
+            Vec::new(),
+            Some(tx),
+            true,
+            None,
+            None,
+            Heard::Addressed,
+            true,
+            self.state().store.settings(),
+            None,
+            cancel,
+            None,
+        )?;
+        rx.await
+            .map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
     /// A spoken request from the local voice pipeline: a normal turn (shown in
@@ -1134,8 +1227,22 @@ impl Agent {
         if gemini_fallback {
             ai::use_auto_provider(&mut settings);
         }
-        self.start_turn_with_settings(text, Vec::new(), Some(tx), true, Some(deltas), None, heard, true, settings, None, CancellationToken::new(), None)?;
-        rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
+        self.start_turn_with_settings(
+            text,
+            Vec::new(),
+            Some(tx),
+            true,
+            Some(deltas),
+            None,
+            heard,
+            true,
+            settings,
+            None,
+            CancellationToken::new(),
+            None,
+        )?;
+        rx.await
+            .map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
     /// A request from the user's own Telegram chat: a normal text turn whose
@@ -1143,8 +1250,19 @@ impl Agent {
     /// something waits for a confirmation on this computer.
     pub async fn remote_turn(self: &Arc<Self>, text: String) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
-        self.start_turn(text, Vec::new(), Some(tx), false, None, Some(false), Heard::Addressed, false, None)?;
-        rx.await.map_err(|_| AppError::internal("Задача агента прервалась"))?
+        self.start_turn(
+            text,
+            Vec::new(),
+            Some(tx),
+            false,
+            None,
+            Some(false),
+            Heard::Addressed,
+            false,
+            None,
+        )?;
+        rx.await
+            .map_err(|_| AppError::internal("Задача агента прервалась"))?
     }
 
     pub fn is_busy(&self) -> bool {
@@ -1154,9 +1272,16 @@ impl Agent {
     /// Execute one tool call on behalf of the live voice model with the
     /// same risk policy, confirmations and audit as text turns. Returns the
     /// JSON result the model reads.
-    pub async fn run_tool_external(&self, name: &str, arguments: &str, cancel: CancellationToken) -> String {
+    pub async fn run_tool_external(
+        &self,
+        name: &str,
+        arguments: &str,
+        cancel: CancellationToken,
+    ) -> String {
         let store = self.state().store.clone();
-        let settings = tokio::task::spawn_blocking(move || store.settings()).await.unwrap_or_default();
+        let settings = tokio::task::spawn_blocking(move || store.settings())
+            .await
+            .unwrap_or_default();
         let turn = Turn {
             id: format!("voice-{}", uuid::Uuid::new_v4().simple()),
             cancel,
@@ -1181,7 +1306,8 @@ impl Agent {
                     .to_string()
             }
         };
-        let scope = ApprovalScope::prepare_async(name, &mut args, Arc::clone(&turn.attachments)).await;
+        let scope =
+            ApprovalScope::prepare_async(name, &mut args, Arc::clone(&turn.attachments)).await;
         let risk = match self.registry.describe(name, &args) {
             Some(t) => {
                 self.effective_risk(&turn, &scope, &t.name, t.risk, &args)
@@ -1251,20 +1377,58 @@ impl Agent {
     pub(crate) fn continue_voice_in_text(self: &Arc<Self>, text: String) -> AppResult<SendResult> {
         let mut settings = self.state().store.settings();
         ai::use_auto_provider(&mut settings);
-        self.start_turn_with_settings(text, Vec::new(), None, false, None, None, Heard::Addressed, true, settings, None, CancellationToken::new(), None)
+        self.start_turn_with_settings(
+            text,
+            Vec::new(),
+            None,
+            false,
+            None,
+            None,
+            Heard::Addressed,
+            true,
+            settings,
+            None,
+            CancellationToken::new(),
+            None,
+        )
     }
 
     /// A request from another program (`jarvis.exe --ask`). Anyone on this
     /// computer can start one, so full control does not apply: every action
     /// that changes something is confirmed as if it were off.
     pub fn send_external(self: &Arc<Self>, text: String) -> AppResult<SendResult> {
-        self.start_turn(text, Vec::new(), None, false, None, Some(false), Heard::Addressed, false, None)
+        self.start_turn(
+            text,
+            Vec::new(),
+            None,
+            false,
+            None,
+            Some(false),
+            Heard::Addressed,
+            false,
+            None,
+        )
     }
 
     /// Launch an autonomous playbook/routine explicitly chosen by the user in JARVIS.
     /// Irreversible / external actions remain guarded by `still_confirmed`.
-    pub fn send_routine(self: &Arc<Self>, text: String, autonomy: bool, display_text: Option<String>) -> AppResult<SendResult> {
-        self.start_turn(text, Vec::new(), None, false, None, Some(autonomy), Heard::Addressed, false, display_text)
+    pub fn send_routine(
+        self: &Arc<Self>,
+        text: String,
+        autonomy: bool,
+        display_text: Option<String>,
+    ) -> AppResult<SendResult> {
+        self.start_turn(
+            text,
+            Vec::new(),
+            None,
+            false,
+            None,
+            Some(autonomy),
+            Heard::Addressed,
+            false,
+            display_text,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1280,7 +1444,20 @@ impl Agent {
         consume_area: bool,
         display_text: Option<String>,
     ) -> AppResult<SendResult> {
-        self.start_turn_with_settings(text, attachments, waiter, voice, deltas, autonomy_override, heard, consume_area, self.state().store.settings(), None, CancellationToken::new(), display_text)
+        self.start_turn_with_settings(
+            text,
+            attachments,
+            waiter,
+            voice,
+            deltas,
+            autonomy_override,
+            heard,
+            consume_area,
+            self.state().store.settings(),
+            None,
+            CancellationToken::new(),
+            display_text,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1302,7 +1479,9 @@ impl Agent {
         if cancel.is_cancelled() {
             return Err(AppError::Cancelled);
         }
-        let display_text = display_text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let display_text = display_text
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let mut text = text.trim().to_string();
         let area_mgr = self.app.try_state::<Arc<crate::area::AreaManager>>();
         let has_pending_area = consume_area
@@ -1440,14 +1619,37 @@ impl Agent {
         answer_dangling_calls(out)
     }
 
-    fn push_history_sync(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
-        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, None, tool_title, tool_ok, persist) {
+    fn push_history_sync(
+        &self,
+        conversation_id: &str,
+        msg: ChatMessage,
+        tool_title: Option<&str>,
+        tool_ok: Option<bool>,
+        persist: bool,
+    ) {
+        if let Some(work) = record_history_in_memory(
+            &self.inner,
+            conversation_id,
+            msg,
+            None,
+            tool_title,
+            tool_ok,
+            persist,
+        ) {
             persist_history_blocking(&self.state().store, work);
         }
     }
 
-    async fn push_history(&self, conversation_id: &str, msg: ChatMessage, tool_title: Option<&str>, tool_ok: Option<bool>, persist: bool) {
-        self.push_history_with_stored(conversation_id, msg, None, tool_title, tool_ok, persist).await;
+    async fn push_history(
+        &self,
+        conversation_id: &str,
+        msg: ChatMessage,
+        tool_title: Option<&str>,
+        tool_ok: Option<bool>,
+        persist: bool,
+    ) {
+        self.push_history_with_stored(conversation_id, msg, None, tool_title, tool_ok, persist)
+            .await;
     }
 
     async fn push_history_with_stored(
@@ -1459,9 +1661,19 @@ impl Agent {
         tool_ok: Option<bool>,
         persist: bool,
     ) {
-        if let Some(work) = record_history_in_memory(&self.inner, conversation_id, msg, stored_override, tool_title, tool_ok, persist) {
+        if let Some(work) = record_history_in_memory(
+            &self.inner,
+            conversation_id,
+            msg,
+            stored_override,
+            tool_title,
+            tool_ok,
+            persist,
+        ) {
             let store = self.state().store.clone();
-            if let Err(e) = tokio::task::spawn_blocking(move || persist_history_blocking(&store, work)).await {
+            if let Err(e) =
+                tokio::task::spawn_blocking(move || persist_history_blocking(&store, work)).await
+            {
                 tracing::warn!("history write task failed: {e}");
             }
         }
@@ -1497,17 +1709,29 @@ impl Agent {
             })
             .await;
         }
-        let user = build_user_message_async(text.clone(), Arc::clone(&turn.attachments), turn.area.clone()).await;
+        let user = build_user_message_async(
+            text.clone(),
+            Arc::clone(&turn.attachments),
+            turn.area.clone(),
+        )
+        .await;
         let stored_user = turn
             .display_text
             .as_deref()
             .map(|shown| ChatMessage::text(Role::User, shown.to_string()));
         if turn.heard.may_be_silent() {
             // Kept in memory for the model; on disk only if it answers.
-            self.inner.lock().deferred_user = persist.then(|| (conversation_id.clone(), stored_user.unwrap_or_else(|| user.clone())));
-            self.push_history(&conversation_id, user, None, None, false).await;
+            self.inner.lock().deferred_user = persist.then(|| {
+                (
+                    conversation_id.clone(),
+                    stored_user.unwrap_or_else(|| user.clone()),
+                )
+            });
+            self.push_history(&conversation_id, user, None, None, false)
+                .await;
         } else {
-            self.push_history_with_stored(&conversation_id, user, stored_user, None, None, persist).await;
+            self.push_history_with_stored(&conversation_id, user, stored_user, None, None, persist)
+                .await;
         }
 
         let mut steps = 0u32;
@@ -1536,7 +1760,12 @@ impl Agent {
             Ok(()) if ignored => ("ignored", None, None, None),
             Ok(()) => ("completed", None, None, None),
             Err(AppError::Cancelled) => ("cancelled", None, None, None),
-            Err(e) => ("failed", Some(e.to_string()), Some(e.code()), e.retry_after_secs()),
+            Err(e) => (
+                "failed",
+                Some(e.to_string()),
+                Some(e.code()),
+                e.retry_after_secs(),
+            ),
         };
         if persist {
             let store = store.clone();
@@ -1574,7 +1803,14 @@ impl Agent {
             };
             for call in unanswered {
                 let title = self.title_for(&call);
-                self.push_history(&conversation_id, ChatMessage::tool_result(&call.id, NOT_EXECUTED), Some(&title), Some(false), persist).await;
+                self.push_history(
+                    &conversation_id,
+                    ChatMessage::tool_result(&call.id, NOT_EXECUTED),
+                    Some(&title),
+                    Some(false),
+                    persist,
+                )
+                .await;
             }
         }
         let final_text = {
@@ -1620,7 +1856,8 @@ impl Agent {
             retry_after_secs,
         });
         for m in pending_msgs {
-            self.push_history(&conversation_id, m, None, None, persist).await;
+            self.push_history(&conversation_id, m, None, None, persist)
+                .await;
         }
         for (text, ok) in pending {
             self.post_report_async(text, ok).await;
@@ -1633,16 +1870,27 @@ impl Agent {
             return None;
         }
         let store = self.state().store.clone();
-        let planner = self.app.try_state::<Arc<crate::planner::Planner>>().map(|p| Arc::clone(&*p));
-        let reminders = self.app.try_state::<Arc<crate::reminders::Reminders>>().map(|r| Arc::clone(&*r));
+        let planner = self
+            .app
+            .try_state::<Arc<crate::planner::Planner>>()
+            .map(|p| Arc::clone(&*p));
+        let reminders = self
+            .app
+            .try_state::<Arc<crate::reminders::Reminders>>()
+            .map(|r| Arc::clone(&*r));
         tokio::task::spawn_blocking(move || {
             let now = chrono::Local::now().naive_local();
             if !crate::brief::due(now, store.kv_get(crate::brief::KV_LAST).as_deref()) {
                 return None;
             }
-            let events = planner.and_then(|p| p.day(now.date()).ok()).unwrap_or_default();
+            let events = planner
+                .and_then(|p| p.day(now.date()).ok())
+                .unwrap_or_default();
             let reminders = reminders.map(|r| r.list()).unwrap_or_default();
-            let _ = store.kv_set(crate::brief::KV_LAST, &crate::brief::brief_day(now).format("%Y-%m-%d").to_string());
+            let _ = store.kv_set(
+                crate::brief::KV_LAST,
+                &crate::brief::brief_day(now).format("%Y-%m-%d").to_string(),
+            );
             Some(crate::brief::block(now, &events, &reminders))
         })
         .await
@@ -1679,9 +1927,21 @@ impl Agent {
                 } else {
                     "В офлайн-режиме я не могу проверить интернет. Для свежих данных включи онлайн-режим.".to_string()
                 };
-                if let Some(tx) = turn.deltas.as_ref() { let _ = tx.send(answer.clone()); }
-                self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
+                if let Some(tx) = turn.deltas.as_ref() {
+                    let _ = tx.send(answer.clone());
+                }
+                self.emit(AgentEvent::TextDelta {
+                    turn_id: turn.id.clone(),
+                    text: answer.clone(),
+                });
+                self.push_history(
+                    conversation_id,
+                    ChatMessage::text(Role::Assistant, answer),
+                    None,
+                    None,
+                    persist,
+                )
+                .await;
                 return Ok(false);
             }
             if let Some(cmd) = fast::command(&text) {
@@ -1690,8 +1950,18 @@ impl Agent {
                         if let Some(tx) = &turn.deltas {
                             let _ = tx.send(answer.clone());
                         }
-                        self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
+                        self.emit(AgentEvent::TextDelta {
+                            turn_id: turn.id.clone(),
+                            text: answer.clone(),
+                        });
+                        self.push_history(
+                            conversation_id,
+                            ChatMessage::text(Role::Assistant, answer),
+                            None,
+                            None,
+                            persist,
+                        )
+                        .await;
                         return Ok(false);
                     }
                     fast::Fast::SmallTalk(emote) if !turn.heard.may_be_silent() => {
@@ -1700,22 +1970,47 @@ impl Agent {
                                 .emit_to(crate::platform::island::LABEL, "island:emote", emote);
                         if compact_offline {
                             let answer = fast::small_talk_answer(&text, emote);
-                            if let Some(tx) = turn.deltas.as_ref() { let _ = tx.send(answer.clone()); }
-                            self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                            self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
+                            if let Some(tx) = turn.deltas.as_ref() {
+                                let _ = tx.send(answer.clone());
+                            }
+                            self.emit(AgentEvent::TextDelta {
+                                turn_id: turn.id.clone(),
+                                text: answer.clone(),
+                            });
+                            self.push_history(
+                                conversation_id,
+                                ChatMessage::text(Role::Assistant, answer),
+                                None,
+                                None,
+                                persist,
+                            )
+                            .await;
                             return Ok(false);
                         }
-                        return self.run_fast_turn(FastTurnKind::SmallTalk, turn, conversation_id, client, steps).await;
+                        return self
+                            .run_fast_turn(
+                                FastTurnKind::SmallTalk,
+                                turn,
+                                conversation_id,
+                                client,
+                                steps,
+                            )
+                            .await;
                     }
                     fast::Fast::Call(call) => {
                         *steps += 1;
                         let mut req_msg = ChatMessage::text(Role::Assistant, "");
                         req_msg.tool_calls.push(call.clone());
-                        self.push_history(conversation_id, req_msg, None, None, persist).await;
-                        self.emit(AgentEvent::Phase { turn_id: turn.id.clone(), phase: "acting" });
+                        self.push_history(conversation_id, req_msg, None, None, persist)
+                            .await;
+                        self.emit(AgentEvent::Phase {
+                            turn_id: turn.id.clone(),
+                            phase: "acting",
+                        });
                         let batch = self.execute_calls(turn, &[call], None).await;
                         if !batch.cancelled {
-                            self.learn_from(turn, &text, &mut failed, &batch.results).await;
+                            self.learn_from(turn, &text, &mut failed, &batch.results)
+                                .await;
                         }
                         for (call, result) in batch.results {
                             let title = self.title_for(&call);
@@ -1724,8 +2019,16 @@ impl Agent {
                                 Err(AppError::Cancelled) => return Err(AppError::Cancelled),
                                 Err(e) => ToolOutput::fail(e.to_string(), json!({})),
                             };
-                            let body = json!({"ok":output.ok,"summary":output.summary,"data":output.data});
-                            self.push_history(conversation_id, ChatMessage::tool_result(&call.id, body.to_string()), Some(&title), Some(output.ok), persist).await;
+                            let body =
+                                json!({"ok":output.ok,"summary":output.summary,"data":output.data});
+                            self.push_history(
+                                conversation_id,
+                                ChatMessage::tool_result(&call.id, body.to_string()),
+                                Some(&title),
+                                Some(output.ok),
+                                persist,
+                            )
+                            .await;
                             if batch.cancelled || turn.cancel.is_cancelled() {
                                 return Err(AppError::Cancelled);
                             }
@@ -1742,11 +2045,27 @@ impl Agent {
                                 None
                             };
                             if let Some(answer) = answer {
-                                let action = serde_json::from_str::<Value>(&call.arguments).ok().and_then(|a| a.get("action")?.as_str().map(str::to_string));
-                                let quiet = output.ok && call.name == "media_control" && action.as_deref() != Some("status");
-                                if let Some(tx) = turn.deltas.as_ref().filter(|_| !quiet) { let _ = tx.send(answer.clone()); }
-                                self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: answer.clone() });
-                                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, answer), None, None, persist).await;
+                                let action = serde_json::from_str::<Value>(&call.arguments)
+                                    .ok()
+                                    .and_then(|a| a.get("action")?.as_str().map(str::to_string));
+                                let quiet = output.ok
+                                    && call.name == "media_control"
+                                    && action.as_deref() != Some("status");
+                                if let Some(tx) = turn.deltas.as_ref().filter(|_| !quiet) {
+                                    let _ = tx.send(answer.clone());
+                                }
+                                self.emit(AgentEvent::TextDelta {
+                                    turn_id: turn.id.clone(),
+                                    text: answer.clone(),
+                                });
+                                self.push_history(
+                                    conversation_id,
+                                    ChatMessage::text(Role::Assistant, answer),
+                                    None,
+                                    None,
+                                    persist,
+                                )
+                                .await;
                                 return Ok(false);
                             }
                         }
@@ -1757,7 +2076,15 @@ impl Agent {
                     _ => {}
                 }
             } else if !turn.heard.may_be_silent() && fast::is_pure_knowledge_question(&text) {
-                return self.run_fast_turn(FastTurnKind::Knowledge, turn, conversation_id, client, steps).await;
+                return self
+                    .run_fast_turn(
+                        FastTurnKind::Knowledge,
+                        turn,
+                        conversation_id,
+                        client,
+                        steps,
+                    )
+                    .await;
             }
         }
         // Backups take over a step when the main model is unavailable; the
@@ -1832,7 +2159,10 @@ impl Agent {
         if turn.settings.agent.self_learning {
             let store = self.state().store.clone();
             let now = chrono::Local::now();
-            if let Ok(Some(line)) = tokio::task::spawn_blocking(move || crate::learn::habits::summary(&store, now)).await {
+            if let Ok(Some(line)) =
+                tokio::task::spawn_blocking(move || crate::learn::habits::summary(&store, now))
+                    .await
+            {
                 extra.push_str(&line);
             }
         }
@@ -1865,7 +2195,11 @@ impl Agent {
                 .unwrap_or_default()
         };
         let system = {
-            let lessons = if turn.settings.agent.self_learning { crate::learn::cached() } else { Vec::new() };
+            let lessons = if turn.settings.agent.self_learning {
+                crate::learn::cached()
+            } else {
+                Vec::new()
+            };
             let mut system = prompt::system_prompt(&prompt::PromptInputs {
                 settings: &turn.settings,
                 memories: &memories,
@@ -1928,8 +2262,18 @@ impl Agent {
                 if let Some(tx) = &turn.deltas {
                     let _ = tx.send(hint.clone());
                 }
-                self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: hint.clone() });
-                self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist).await;
+                self.emit(AgentEvent::TextDelta {
+                    turn_id: turn.id.clone(),
+                    text: hint.clone(),
+                });
+                self.push_history(
+                    conversation_id,
+                    ChatMessage::text(Role::Assistant, hint),
+                    None,
+                    None,
+                    persist,
+                )
+                .await;
                 return Ok(false);
             }
             let vision_no_tools = if use_vision && !on_backup {
@@ -2024,21 +2368,39 @@ impl Agent {
                         if let Some(tx) = &turn.deltas {
                             let _ = tx.send(hint.into());
                         }
-                        self.emit(AgentEvent::TextDelta { turn_id: turn.id.clone(), text: hint.into() });
-                        self.push_history(conversation_id, ChatMessage::text(Role::Assistant, hint), None, None, persist).await;
+                        self.emit(AgentEvent::TextDelta {
+                            turn_id: turn.id.clone(),
+                            text: hint.into(),
+                        });
+                        self.push_history(
+                            conversation_id,
+                            ChatMessage::text(Role::Assistant, hint),
+                            None,
+                            None,
+                            persist,
+                        )
+                        .await;
                         return Ok(false);
                     }
-                    Err(e) if ai::can_fallback(&turn.settings, &model, &e) && !produced.load(std::sync::atomic::Ordering::Relaxed) && !turn.cancel.is_cancelled() => {
+                    Err(e)
+                        if ai::can_fallback(&turn.settings, &model, &e)
+                            && !produced.load(std::sync::atomic::Ordering::Relaxed)
+                            && !turn.cancel.is_cancelled() =>
+                    {
                         if backups.is_none() {
                             let settings = turn.settings.clone();
                             let store = self.state().store.clone();
                             let primary = client.clone();
-                            let list = tokio::task::spawn_blocking(move || ai::fallback_clients(&settings, &store, &primary))
-                                .await
-                                .unwrap_or_default();
+                            let list = tokio::task::spawn_blocking(move || {
+                                ai::fallback_clients(&settings, &store, &primary)
+                            })
+                            .await
+                            .unwrap_or_default();
                             backups = Some(list.into_iter());
                         }
-                        let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(e) };
+                        let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else {
+                            return Err(e);
+                        };
                         tracing::warn!(from = %model.model, to = %next.model, "model failed, switching to backup: {e}");
                         self.fallback_notice(&label);
                         client = next;
@@ -2081,7 +2443,8 @@ impl Agent {
                 // Silence after acting (or with tools) is no answer to keep.
                 msg.parts.retain(|p| !matches!(p, Part::Text { .. }));
             }
-            self.push_history(conversation_id, msg, None, None, persist).await;
+            self.push_history(conversation_id, msg, None, None, persist)
+                .await;
 
             if original_calls.is_empty() {
                 return Ok(false);
@@ -2199,7 +2562,14 @@ impl Agent {
                     }
                 };
                 step_results.push((call.name.clone(), call.arguments.clone(), content.clone()));
-                self.push_history(conversation_id, ChatMessage::tool_result(&call.id, content), Some(&title), Some(ok), persist).await;
+                self.push_history(
+                    conversation_id,
+                    ChatMessage::tool_result(&call.id, content),
+                    Some(&title),
+                    Some(ok),
+                    persist,
+                )
+                .await;
             }
             if cancelled || turn.cancel.is_cancelled() {
                 return Err(AppError::Cancelled);
@@ -2278,7 +2648,9 @@ impl Agent {
             FastTurnKind::SmallTalk => {
                 if let Some(last) = tail.last_mut().filter(|m| m.role == Role::User) {
                     let now = chrono::Local::now().format("%H:%M");
-                    last.parts = vec![Part::Text { text: format!("{}\n\n[Время: {now}]", last.joined_text()) }];
+                    last.parts = vec![Part::Text {
+                        text: format!("{}\n\n[Время: {now}]", last.joined_text()),
+                    }];
                 }
                 let prompt = prompt::smalltalk_system_prompt(&turn.settings, turn.voice);
                 (prompt, Some(220), "smalltalk")
@@ -2327,17 +2699,25 @@ impl Agent {
                 .await;
             match result {
                 Ok(completion) => break completion,
-                Err(error) if !produced && !turn.cancel.is_cancelled() && ai::can_fallback(&turn.settings, &active, &error) => {
+                Err(error)
+                    if !produced
+                        && !turn.cancel.is_cancelled()
+                        && ai::can_fallback(&turn.settings, &active, &error) =>
+                {
                     if backups.is_none() {
                         let settings = turn.settings.clone();
                         let store = self.state().store.clone();
                         let primary = client.clone();
-                        let list = tokio::task::spawn_blocking(move || ai::fallback_clients(&settings, &store, &primary))
-                            .await
-                            .unwrap_or_default();
+                        let list = tokio::task::spawn_blocking(move || {
+                            ai::fallback_clients(&settings, &store, &primary)
+                        })
+                        .await
+                        .unwrap_or_default();
                         backups = Some(list.into_iter());
                     }
-                    let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else { return Err(error) };
+                    let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else {
+                        return Err(error);
+                    };
                     tracing::warn!(from = %active.model, to = %next.model, "{kind_name} model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
                     active = next;
@@ -2346,7 +2726,14 @@ impl Agent {
             }
         };
 
-        self.push_history(conversation_id, completion.message, None, None, turn.settings.privacy.store_history).await;
+        self.push_history(
+            conversation_id,
+            completion.message,
+            None,
+            None,
+            turn.settings.privacy.store_history,
+        )
+        .await;
         Ok(false)
     }
 
@@ -2362,7 +2749,13 @@ impl Agent {
     /// a failed call that then worked with another name. `failed` holds the
     /// failures of earlier steps; parallel calls of one step never teach
     /// each other.
-    async fn learn_from(&self, turn: &Turn, request: &str, failed: &mut Vec<(String, Value)>, results: &[(ToolCall, AppResult<ToolOutput>)]) {
+    async fn learn_from(
+        &self,
+        turn: &Turn,
+        request: &str,
+        failed: &mut Vec<(String, Value)>,
+        results: &[(ToolCall, AppResult<ToolOutput>)],
+    ) {
         if !turn.settings.agent.self_learning {
             return;
         }
@@ -2375,7 +2768,10 @@ impl Agent {
                 let outcome = match res {
                     Ok(out) if out.ok => LearnOutcome::Success,
                     Ok(out) if out.data.get("declined").is_some() => LearnOutcome::Declined,
-                    Ok(_) | Err(AppError::NotFound(_)) | Err(AppError::Platform(_)) | Err(AppError::Provider(_)) => LearnOutcome::RetryableFailure,
+                    Ok(_)
+                    | Err(AppError::NotFound(_))
+                    | Err(AppError::Platform(_))
+                    | Err(AppError::Provider(_)) => LearnOutcome::RetryableFailure,
                     Err(_) => LearnOutcome::OtherError,
                 };
                 (call.name.clone(), args, outcome)
@@ -2388,13 +2784,38 @@ impl Agent {
             for (tool_name, args, status) in items {
                 match status {
                     LearnOutcome::Success => {
-                        crate::learn::habits::record(&store, &tool_name, &args, chrono::Local::now());
-                        let Some((scope, from, to)) = crate::learn::infer_alias(&failed_owned, &tool_name, &args, &request) else { continue };
-                        if crate::learn::save(&store, crate::learn::Kind::Alias, &from, &to, &scope, "", "auto").is_ok() {
+                        crate::learn::habits::record(
+                            &store,
+                            &tool_name,
+                            &args,
+                            chrono::Local::now(),
+                        );
+                        let Some((scope, from, to)) =
+                            crate::learn::infer_alias(&failed_owned, &tool_name, &args, &request)
+                        else {
+                            continue;
+                        };
+                        if crate::learn::save(
+                            &store,
+                            crate::learn::Kind::Alias,
+                            &from,
+                            &to,
+                            &scope,
+                            "",
+                            "auto",
+                        )
+                        .is_ok()
+                        {
                             tracing::info!(tool = %tool_name, "alias learned from a retry");
                             learned = true;
                         }
-                        failed_owned.retain(|(t, a)| !(t == &tool_name && a.as_object().is_some_and(|o| o.values().any(|v| v.as_str().map(str::trim) == Some(from.as_str())))));
+                        failed_owned.retain(|(t, a)| {
+                            !(t == &tool_name
+                                && a.as_object().is_some_and(|o| {
+                                    o.values()
+                                        .any(|v| v.as_str().map(str::trim) == Some(from.as_str()))
+                                }))
+                        });
                     }
                     LearnOutcome::Declined | LearnOutcome::OtherError => {}
                     LearnOutcome::RetryableFailure => fresh.push((tool_name, args)),
@@ -2429,7 +2850,11 @@ impl Agent {
                     return base;
                 };
                 let attached = is_attached_file(p.clone(), Arc::clone(&turn.attachments)).await;
-                if attached { Risk::Low } else { base }
+                if attached {
+                    Risk::Low
+                } else {
+                    base
+                }
             }
             "file_action" if args.get("action").and_then(Value::as_str) == Some("open") => {
                 if scope.is_err() {
@@ -2465,11 +2890,16 @@ impl Agent {
                 }
                 let keys = args.get("keys").and_then(Value::as_str).unwrap_or("");
                 let target_args = args.clone();
-                let target = crate::platform::blocking(move || Ok(crate::tools::screen::resolve_target_window(&target_args)))
-                    .await
-                    .ok()
-                    .flatten();
-                base.max(crate::tools::screen::key_risk_for_window(keys, target.as_ref()))
+                let target = crate::platform::blocking(move || {
+                    Ok(crate::tools::screen::resolve_target_window(&target_args))
+                })
+                .await
+                .ok()
+                .flatten();
+                base.max(crate::tools::screen::key_risk_for_window(
+                    keys,
+                    target.as_ref(),
+                ))
             }
             "input_type" => {
                 if base == Risk::High {
@@ -2480,11 +2910,16 @@ impl Agent {
                     return base;
                 }
                 let target_args = args.clone();
-                let target = crate::platform::blocking(move || Ok(crate::tools::screen::resolve_target_window(&target_args)))
-                    .await
-                    .ok()
-                    .flatten();
-                base.max(crate::tools::screen::type_risk_for_window(text, target.as_ref()))
+                let target = crate::platform::blocking(move || {
+                    Ok(crate::tools::screen::resolve_target_window(&target_args))
+                })
+                .await
+                .ok()
+                .flatten();
+                base.max(crate::tools::screen::type_risk_for_window(
+                    text,
+                    target.as_ref(),
+                ))
             }
             "input_click" => {
                 // The description comes from the model, so it cannot prove a
@@ -2512,7 +2947,7 @@ impl Agent {
                 }
                 let target_args = args.clone();
                 let points = crate::tools::screen::sequence_pointer_points(args);
-                let (target, observations) = match crate::platform::blocking(move || {
+                let (target, observations) = crate::platform::blocking(move || {
                     let target = crate::tools::screen::resolve_target_window(&target_args);
                     let observations = points
                         .into_iter()
@@ -2526,11 +2961,13 @@ impl Agent {
                     Ok((target, observations))
                 })
                 .await
-                {
-                    Ok(res) => res,
-                    Err(_) => (None, Vec::new()),
-                };
-                crate::tools::screen::sequence_effective_risk(args, target.as_ref(), &observations, base)
+                .unwrap_or_default();
+                crate::tools::screen::sequence_effective_risk(
+                    args,
+                    target.as_ref(),
+                    &observations,
+                    base,
+                )
             }
             "ui_act" => {
                 // Pressing a control whose name says "Send", "Delete", "Buy"…
@@ -2599,12 +3036,20 @@ impl Agent {
             }
             let args = match args {
                 Ok(mut a) => {
-                    let scope = ApprovalScope::prepare_async(&call.name, &mut a, Arc::clone(&turn.attachments)).await;
+                    let scope = ApprovalScope::prepare_async(
+                        &call.name,
+                        &mut a,
+                        Arc::clone(&turn.attachments),
+                    )
+                    .await;
                     Ok((a, scope))
                 }
                 Err(e) => Err(e),
             };
-            let tool = args.as_ref().ok().and_then(|(a, _)| self.registry.describe(&call.name, a));
+            let tool = args
+                .as_ref()
+                .ok()
+                .and_then(|(a, _)| self.registry.describe(&call.name, a));
             let (risk, parallel) = match (&tool, &args) {
                 (Some(t), Ok((a, scope))) => (
                     self.effective_risk(turn, scope, &t.name, t.risk, a).await,
@@ -2673,13 +3118,18 @@ impl Agent {
         // one (in a messenger its title is the chat — the recipient).
         if call.name.starts_with("input_") {
             let target_args = args.clone();
-            let target = crate::platform::blocking(move || Ok(crate::tools::screen::resolve_target_window(&target_args)))
-                .await
-                .ok()
-                .flatten();
+            let target = crate::platform::blocking(move || {
+                Ok(crate::tools::screen::resolve_target_window(&target_args))
+            })
+            .await
+            .ok()
+            .flatten();
             if let Some(w) = target {
                 let sends = crate::tools::screen::is_messaging_window(&w)
-                    && matches!(call.name.as_str(), "input_key" | "input_type" | "input_sequence");
+                    && matches!(
+                        call.name.as_str(),
+                        "input_key" | "input_type" | "input_sequence"
+                    );
                 if sends {
                     title = format!(
                         "Отправить сообщение — {}",
@@ -2716,7 +3166,10 @@ impl Agent {
         }
         if call.name == "skill_install" {
             let url = args.get("url").and_then(Value::as_str).unwrap_or("").trim();
-            let preview_only = args.get("preview_only").and_then(Value::as_bool).unwrap_or(false);
+            let preview_only = args
+                .get("preview_only")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if !preview_only && crate::skills::fetch::is_trusted_github_url(url) {
                 let preview = self
                     .app
@@ -2846,7 +3299,14 @@ impl Agent {
                 let args_text = args_text.clone();
                 let decision = if approved { "approved" } else { "declined" };
                 let _ = tokio::task::spawn_blocking(move || {
-                    store.audit(Some(&turn_id), &tool_name, risk_str, &args_text, decision, None);
+                    store.audit(
+                        Some(&turn_id),
+                        &tool_name,
+                        risk_str,
+                        &args_text,
+                        decision,
+                        None,
+                    );
                 })
                 .await;
             }
@@ -2924,9 +3384,20 @@ impl Agent {
             let tool_name = tool.name.clone();
             let risk_str = risk.as_str();
             let args_text = args_text.clone();
-            let outcome = if ok { summary.clone() } else { error.clone().unwrap_or_else(|| summary.clone()) };
+            let outcome = if ok {
+                summary.clone()
+            } else {
+                error.clone().unwrap_or_else(|| summary.clone())
+            };
             let _ = tokio::task::spawn_blocking(move || {
-                store.audit(Some(&turn_id), &tool_name, risk_str, &args_text, "executed", Some(&outcome));
+                store.audit(
+                    Some(&turn_id),
+                    &tool_name,
+                    risk_str,
+                    &args_text,
+                    "executed",
+                    Some(&outcome),
+                );
             })
             .await;
         }
@@ -3039,35 +3510,69 @@ mod tests {
 
     #[test]
     fn high_risk_terminal_open_stays_confirmed_in_full_control() {
-        assert!(still_confirmed("terminal_open", &serde_json::json!({"command": "Remove-Item -Recurse C:\\tmp"})));
+        assert!(still_confirmed(
+            "terminal_open",
+            &serde_json::json!({"command": "Remove-Item -Recurse C:\\tmp"})
+        ));
     }
 
     #[test]
     fn high_risk_gui_input_tools_stay_confirmed_in_full_control() {
-        assert!(still_confirmed("input_sequence", &serde_json::json!({"steps": []})));
-        assert!(still_confirmed("input_type", &serde_json::json!({"text": "hello\n"})));
-        assert!(still_confirmed("input_key", &serde_json::json!({"keys": "win+r"})));
-        assert!(still_confirmed("input_click", &serde_json::json!({"x": 0, "y": 0})));
-        assert!(still_confirmed("ui_act", &serde_json::json!({"snapshot_id": 1})));
+        assert!(still_confirmed(
+            "input_sequence",
+            &serde_json::json!({"steps": []})
+        ));
+        assert!(still_confirmed(
+            "input_type",
+            &serde_json::json!({"text": "hello\n"})
+        ));
+        assert!(still_confirmed(
+            "input_key",
+            &serde_json::json!({"keys": "win+r"})
+        ));
+        assert!(still_confirmed(
+            "input_click",
+            &serde_json::json!({"x": 0, "y": 0})
+        ));
+        assert!(still_confirmed(
+            "ui_act",
+            &serde_json::json!({"snapshot_id": 1})
+        ));
     }
 
     #[test]
     fn file_action_open_executable_stays_confirmed_in_full_control() {
-        assert!(still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": ["C:\\Temp\\marker.ps1"]})));
-        assert!(still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": []})));
-        assert!(still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": ["https://example.com"]})));
+        assert!(still_confirmed(
+            "file_action",
+            &serde_json::json!({"action": "open", "paths": ["C:\\Temp\\marker.ps1"]})
+        ));
+        assert!(still_confirmed(
+            "file_action",
+            &serde_json::json!({"action": "open", "paths": []})
+        ));
+        assert!(still_confirmed(
+            "file_action",
+            &serde_json::json!({"action": "open", "paths": ["https://example.com"]})
+        ));
 
-        let dir = std::env::temp_dir().join(format!("jarvis-file-action-confirm-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!(
+            "jarvis-file-action-confirm-{}",
+            uuid::Uuid::new_v4()
+        ));
         std::fs::create_dir(&dir).unwrap();
         let readme = dir.join("readme.txt");
         std::fs::write(&readme, "hello").unwrap();
-        assert!(!still_confirmed("file_action", &serde_json::json!({"action": "open", "paths": [&readme]})));
+        assert!(!still_confirmed(
+            "file_action",
+            &serde_json::json!({"action": "open", "paths": [&readme]})
+        ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn file_action_approval_is_scoped_by_action_and_canonical_paths() {
-        let dir = std::env::temp_dir().join(format!("jarvis-file-action-scope-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("jarvis-file-action-scope-{}", uuid::Uuid::new_v4()));
         let sub = dir.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
         let readme = dir.join("readme.txt");
@@ -3079,14 +3584,32 @@ mod tests {
 
         let mut open_readme = serde_json::json!({ "action": "open", "paths": [&readme] });
         let approved = ApprovalScope::prepare("file_action", &mut open_readme).unwrap();
-        assert_eq!(open_readme["paths"], serde_json::json!([readme.canonicalize().unwrap()]));
+        assert_eq!(
+            open_readme["paths"],
+            serde_json::json!([readme.canonicalize().unwrap()])
+        );
         let approvals = std::collections::HashSet::from([approved]);
 
-        let same_via_parent = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": [sub.join("..").join("readme.txt")] }));
-        let open_other = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": [&other] }));
-        let open_script = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": [&script] }));
-        let zip_readme = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "zip", "paths": [&readme] }));
-        let unresolved = ApprovalScope::prepare("file_action", &mut serde_json::json!({ "action": "open", "paths": ["C:\\Temp\\marker.ps1"] }));
+        let same_via_parent = ApprovalScope::prepare(
+            "file_action",
+            &mut serde_json::json!({ "action": "open", "paths": [sub.join("..").join("readme.txt")] }),
+        );
+        let open_other = ApprovalScope::prepare(
+            "file_action",
+            &mut serde_json::json!({ "action": "open", "paths": [&other] }),
+        );
+        let open_script = ApprovalScope::prepare(
+            "file_action",
+            &mut serde_json::json!({ "action": "open", "paths": [&script] }),
+        );
+        let zip_readme = ApprovalScope::prepare(
+            "file_action",
+            &mut serde_json::json!({ "action": "zip", "paths": [&readme] }),
+        );
+        let unresolved = ApprovalScope::prepare(
+            "file_action",
+            &mut serde_json::json!({ "action": "open", "paths": ["C:\\Temp\\marker.ps1"] }),
+        );
 
         assert!(ApprovalScope::is_approved(&same_via_parent, &approvals));
         assert!(!ApprovalScope::is_approved(&open_other, &approvals));
@@ -3097,8 +3620,13 @@ mod tests {
 
         let mut implicit_script = serde_json::json!({ "action": "open", "paths": [] });
         let attached = vec![script.to_string_lossy().to_string()];
-        let attached_scope = ApprovalScope::prepare_with_attachments("file_action", &mut implicit_script, &attached).unwrap();
-        assert_eq!(implicit_script["paths"], serde_json::json!([script.canonicalize().unwrap()]));
+        let attached_scope =
+            ApprovalScope::prepare_with_attachments("file_action", &mut implicit_script, &attached)
+                .unwrap();
+        assert_eq!(
+            implicit_script["paths"],
+            serde_json::json!([script.canonicalize().unwrap()])
+        );
         assert!(!approvals.contains(&attached_scope));
         assert!(still_confirmed("file_action", &implicit_script));
 
@@ -3165,7 +3693,8 @@ mod tests {
     }
 
     #[test]
-    fn file_action_risk_requires_confirmation_for_unattached_paths_and_downgrades_for_attached_or_shown() {
+    fn file_action_risk_requires_confirmation_for_unattached_paths_and_downgrades_for_attached_or_shown(
+    ) {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let cargo_toml = root.join("Cargo.toml");
         let cargo_lock = root.join("Cargo.lock");
@@ -3178,39 +3707,64 @@ mod tests {
             assert!(scope.is_ok());
 
             // Unattached and not shown: stays Moderate.
-            assert_eq!(file_action_effective_risk(&scope, Risk::Moderate, &[], &[]), Risk::Moderate);
+            assert_eq!(
+                file_action_effective_risk(&scope, Risk::Moderate, &[], &[]),
+                Risk::Moderate
+            );
             // Explicitly attached file: downgrades to Low.
             let attached = vec![cargo_toml.to_string_lossy().to_string()];
-            assert_eq!(file_action_effective_risk(&scope, Risk::Moderate, &attached, &[]), Risk::Low);
+            assert_eq!(
+                file_action_effective_risk(&scope, Risk::Moderate, &attached, &[]),
+                Risk::Low
+            );
             // Shown on the island: downgrades to Low.
-            assert_eq!(file_action_effective_risk(&scope, Risk::Moderate, &[], &attached), Risk::Low);
+            assert_eq!(
+                file_action_effective_risk(&scope, Risk::Moderate, &[], &attached),
+                Risk::Low
+            );
         }
 
         // File inside an attached folder: downgrades to Low.
         let mut nested_args = json!({ "action": "extract_text", "paths": [&nested_file] });
         let nested_scope = ApprovalScope::prepare("file_action", &mut nested_args);
         let attached_dir = vec![src_dir.to_string_lossy().to_string()];
-        assert_eq!(file_action_effective_risk(&nested_scope, Risk::Moderate, &attached_dir, &[]), Risk::Low);
+        assert_eq!(
+            file_action_effective_risk(&nested_scope, Risk::Moderate, &attached_dir, &[]),
+            Risk::Low
+        );
 
         // Mixing an attached path with an unattached path stays Moderate.
-        let mut mixed_args = json!({ "action": "extract_text", "paths": [&nested_file, &cargo_lock] });
+        let mut mixed_args =
+            json!({ "action": "extract_text", "paths": [&nested_file, &cargo_lock] });
         let mixed_scope = ApprovalScope::prepare("file_action", &mut mixed_args);
-        assert_eq!(file_action_effective_risk(&mixed_scope, Risk::Moderate, &attached_dir, &[]), Risk::Moderate);
+        assert_eq!(
+            file_action_effective_risk(&mixed_scope, Risk::Moderate, &attached_dir, &[]),
+            Risk::Moderate
+        );
 
         // Empty paths fall back to user-selected attachments/shown: Low for normal actions,
         // High for telegram, and Moderate for open.
         let mut empty_extract = json!({ "action": "extract_text" });
         let empty_extract_scope = ApprovalScope::prepare("file_action", &mut empty_extract);
-        assert_eq!(file_action_effective_risk(&empty_extract_scope, Risk::Moderate, &[], &[]), Risk::Low);
+        assert_eq!(
+            file_action_effective_risk(&empty_extract_scope, Risk::Moderate, &[], &[]),
+            Risk::Low
+        );
 
         let mut empty_telegram = json!({ "action": "telegram" });
         let empty_telegram_scope = ApprovalScope::prepare("file_action", &mut empty_telegram);
-        assert_eq!(file_action_effective_risk(&empty_telegram_scope, Risk::High, &attached_dir, &[]), Risk::High);
+        assert_eq!(
+            file_action_effective_risk(&empty_telegram_scope, Risk::High, &attached_dir, &[]),
+            Risk::High
+        );
 
         let mut attached_open = json!({ "action": "open", "paths": [&cargo_toml] });
         let attached_open_scope = ApprovalScope::prepare("file_action", &mut attached_open);
         let attached = vec![cargo_toml.to_string_lossy().to_string()];
-        assert_eq!(file_action_effective_risk(&attached_open_scope, Risk::Moderate, &attached, &[]), Risk::Moderate);
+        assert_eq!(
+            file_action_effective_risk(&attached_open_scope, Risk::Moderate, &attached, &[]),
+            Risk::Moderate
+        );
     }
 
     #[test]
@@ -3224,31 +3778,57 @@ mod tests {
         let approvals = std::collections::HashSet::from([approved]);
 
         let scope_for = |action: &str, paths: Vec<std::path::PathBuf>| {
-            ApprovalScope::prepare("file_action", &mut json!({ "action": action, "paths": paths }))
+            ApprovalScope::prepare(
+                "file_action",
+                &mut json!({ "action": action, "paths": paths }),
+            )
         };
 
         // Equivalent canonical path (via relative segment or duplicates) matches.
-        let equiv = scope_for("extract_text", vec![root.join("src").join("..").join("Cargo.toml")]);
+        let equiv = scope_for(
+            "extract_text",
+            vec![root.join("src").join("..").join("Cargo.toml")],
+        );
         assert!(ApprovalScope::is_approved(&equiv, &approvals));
-        let dup = scope_for("extract_text", vec![cargo_toml.clone(), root.join("src").join("..").join("Cargo.toml")]);
+        let dup = scope_for(
+            "extract_text",
+            vec![
+                cargo_toml.clone(),
+                root.join("src").join("..").join("Cargo.toml"),
+            ],
+        );
         assert!(ApprovalScope::is_approved(&dup, &approvals));
 
         // Different path or different action does not reuse cached approval.
-        assert!(!ApprovalScope::is_approved(&scope_for("extract_text", vec![cargo_lock.clone()]), &approvals));
-        assert!(!ApprovalScope::is_approved(&scope_for("ocr", vec![cargo_toml.clone()]), &approvals));
-        assert!(!ApprovalScope::is_approved(&scope_for("extract_text", vec![cargo_toml, cargo_lock]), &approvals));
+        assert!(!ApprovalScope::is_approved(
+            &scope_for("extract_text", vec![cargo_lock.clone()]),
+            &approvals
+        ));
+        assert!(!ApprovalScope::is_approved(
+            &scope_for("ocr", vec![cargo_toml.clone()]),
+            &approvals
+        ));
+        assert!(!ApprovalScope::is_approved(
+            &scope_for("extract_text", vec![cargo_toml, cargo_lock]),
+            &approvals
+        ));
 
         // Unresolved path fails without mutating args and never matches cached approvals.
-        let mut missing_args = json!({ "action": "extract_text", "paths": [root.join("Cargo.toml").join("missing")] });
+        let mut missing_args =
+            json!({ "action": "extract_text", "paths": [root.join("Cargo.toml").join("missing")] });
         let requested = missing_args.clone();
         let unresolved = ApprovalScope::prepare("file_action", &mut missing_args);
         assert!(unresolved.is_err());
         assert!(!ApprovalScope::is_approved(&unresolved, &approvals));
         assert_eq!(missing_args, requested);
-        assert_eq!(file_action_effective_risk(&unresolved, Risk::Moderate, &[], &[]), Risk::Moderate);
+        assert_eq!(
+            file_action_effective_risk(&unresolved, Risk::Moderate, &[], &[]),
+            Risk::Moderate
+        );
 
         // Empty-path fallback scopes are never cacheable.
-        let empty = ApprovalScope::prepare("file_action", &mut json!({ "action": "open" })).unwrap();
+        let empty =
+            ApprovalScope::prepare("file_action", &mut json!({ "action": "open" })).unwrap();
         let empty_approvals = std::collections::HashSet::from([empty]);
         let empty_again = ApprovalScope::prepare("file_action", &mut json!({ "action": "open" }));
         assert!(!ApprovalScope::is_approved(&empty_again, &empty_approvals));
@@ -3456,7 +4036,10 @@ mod tests {
         }
         img.save(&img_path).unwrap();
 
-        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         let msg = rt.block_on(async {
             let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let ticks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -3523,7 +4106,15 @@ mod tests {
         });
 
         // persist=false must leave deferred_user intact and schedule no disk write.
-        let skipped = super::record_history_in_memory(&inner, "c1", ChatMessage::text(Role::User, "тихий вопрос"), None, None, false);
+        let skipped = super::record_history_in_memory(
+            &inner,
+            "c1",
+            ChatMessage::text(Role::User, "тихий вопрос"),
+            None,
+            None,
+            None,
+            false,
+        );
         assert!(skipped.is_none());
         assert!(inner.lock().deferred_user.is_some());
 
@@ -3531,19 +4122,34 @@ mod tests {
         let assistant_with_image = ChatMessage {
             role: Role::Assistant,
             parts: vec![
-                crate::ai::types::Part::Text { text: "ответ с картинкой".into() },
-                crate::ai::types::Part::Image { data_url: "data:image/jpeg;base64,AAAA".into() },
+                crate::ai::types::Part::Text {
+                    text: "ответ с картинкой".into(),
+                },
+                crate::ai::types::Part::Image {
+                    data_url: "data:image/jpeg;base64,AAAA".into(),
+                },
             ],
             tool_calls: vec![],
             tool_call_id: None,
         };
-        let work = super::record_history_in_memory(&inner, "c1", assistant_with_image, None, None, true)
-            .expect("expected persistence work");
+        let work = super::record_history_in_memory(
+            &inner,
+            "c1",
+            assistant_with_image,
+            None,
+            None,
+            None,
+            true,
+        )
+        .expect("expected persistence work");
         assert!(inner.lock().deferred_user.is_none());
         assert!(inner.lock().history.last().unwrap().has_images());
         assert!(!work.message.has_images());
 
-        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         let store_bg = std::sync::Arc::clone(&store);
         rt.block_on(async move {
             tokio::task::spawn_blocking(move || super::persist_history_blocking(&store_bg, work))
@@ -3573,10 +4179,19 @@ mod tests {
         let canonical_file = file.canonicalize().unwrap();
         let canonical_other = other.canonicalize().unwrap();
 
-        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let attached_dir = std::sync::Arc::new(vec![sub.to_string_lossy().into_owned()]);
-            assert!(super::is_attached_file(canonical_file.clone(), std::sync::Arc::clone(&attached_dir)).await);
+            assert!(
+                super::is_attached_file(
+                    canonical_file.clone(),
+                    std::sync::Arc::clone(&attached_dir)
+                )
+                .await
+            );
             assert!(!super::is_attached_file(canonical_other.clone(), attached_dir).await);
 
             let attached_exact = std::sync::Arc::new(vec![file.to_string_lossy().into_owned()]);
@@ -3589,7 +4204,12 @@ mod tests {
     #[test]
     fn fast_turn_history_tail_filters_caps_and_trims_leading_non_user() {
         let mut with_call = ChatMessage::text(Role::Assistant, "calling");
-        with_call.tool_calls.push(ToolCall { id: "c1".into(), name: "web_search".into(), arguments: "{}".into(), extra: None });
+        with_call.tool_calls.push(ToolCall {
+            id: "c1".into(),
+            name: "web_search".into(),
+            arguments: "{}".into(),
+            extra: None,
+        });
         let history = vec![
             ChatMessage::text(Role::User, "old"),
             ChatMessage::text(Role::Assistant, "a0"),
@@ -3605,7 +4225,10 @@ mod tests {
             ChatMessage::text(Role::Assistant, "a2"),
             ChatMessage::text(Role::User, "u3"),
         ];
-        let texts: Vec<String> = super::fast_turn_history_tail(&history).into_iter().map(|m| m.joined_text()).collect();
+        let texts: Vec<String> = super::fast_turn_history_tail(&history)
+            .into_iter()
+            .map(|m| m.joined_text())
+            .collect();
         // Last 6 eligible are [a0, u1, a1, u2, a2, u3]; leading assistant a0 is trimmed.
         assert_eq!(texts, ["u1", "a1", "u2", "a2", "u3"]);
         // Six eligible messages starting with a user message are all kept.
@@ -3618,9 +4241,14 @@ mod tests {
             ChatMessage::text(Role::User, "u3"),
             ChatMessage::text(Role::Assistant, "a3"),
         ];
-        let six_texts: Vec<String> = super::fast_turn_history_tail(&six).into_iter().map(|m| m.joined_text()).collect();
+        let six_texts: Vec<String> = super::fast_turn_history_tail(&six)
+            .into_iter()
+            .map(|m| m.joined_text())
+            .collect();
         assert_eq!(six_texts, ["u1", "a1", "u2", "a2", "u3", "a3"]);
         // Only assistant messages trim to empty.
-        assert!(super::fast_turn_history_tail(&[ChatMessage::text(Role::Assistant, "only")]).is_empty());
+        assert!(
+            super::fast_turn_history_tail(&[ChatMessage::text(Role::Assistant, "only")]).is_empty()
+        );
     }
 }

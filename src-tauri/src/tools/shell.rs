@@ -12,9 +12,32 @@ use crate::platform::supervisor::{self, Spec};
 
 /// Simple read-only commands (first word, with no metacharacters) allowed at `Risk::Low`.
 const READ_ONLY: &[&str] = &[
-    "get-childitem", "gci", "dir", "ls", "get-item", "gi", "get-location", "pwd", "test-path", "resolve-path",
-    "get-process", "gps", "get-service", "get-date", "get-computerinfo", "get-netipaddress", "get-volume",
-    "get-psdrive", "write-output", "echo", "whoami", "hostname", "systeminfo", "tasklist", "where.exe", "tree",
+    "get-childitem",
+    "gci",
+    "dir",
+    "ls",
+    "get-item",
+    "gi",
+    "get-location",
+    "pwd",
+    "test-path",
+    "resolve-path",
+    "get-process",
+    "gps",
+    "get-service",
+    "get-date",
+    "get-computerinfo",
+    "get-netipaddress",
+    "get-volume",
+    "get-psdrive",
+    "write-output",
+    "echo",
+    "whoami",
+    "hostname",
+    "systeminfo",
+    "tasklist",
+    "where.exe",
+    "tree",
     "get-uptime",
 ];
 
@@ -56,28 +79,104 @@ const READ_ONLY_NO_ARGS: &[(&str, &[&str])] = &[("ipconfig", &["/all"])];
 
 /// Words that make a command destructive, system-level or externally visible.
 const DANGEROUS: &[&str] = &[
-    "remove-item", "rm", "del", "erase", "rd", "rmdir", "format", "format-volume", "clear-disk", "shutdown",
-    "restart-computer", "stop-computer", "stop-process", "kill", "taskkill", "reg", "regedit", "set-itemproperty",
-    "new-itemproperty", "remove-itemproperty", "sc", "sc.exe", "net", "netsh", "bcdedit", "diskpart", "cipher",
-    "invoke-webrequest", "iwr", "curl", "wget", "invoke-restmethod", "irm", "invoke-expression", "iex",
-    "start-process", "set-executionpolicy", "install-module", "install-package", "winget", "choco", "msiexec",
-    "send-mailmessage", "takeown", "icacls", "attrib", "vssadmin", "wmic", "schtasks", "powershell", "pwsh", "cmd",
-    "mshta", "rundll32", "certutil", "regsvr32", "cscript", "wscript", "bitsadmin", "robocopy", "xcopy", "cmdkey",
+    "remove-item",
+    "rm",
+    "del",
+    "erase",
+    "rd",
+    "rmdir",
+    "format",
+    "format-volume",
+    "clear-disk",
+    "shutdown",
+    "restart-computer",
+    "stop-computer",
+    "stop-process",
+    "kill",
+    "taskkill",
+    "reg",
+    "regedit",
+    "set-itemproperty",
+    "new-itemproperty",
+    "remove-itemproperty",
+    "sc",
+    "sc.exe",
+    "net",
+    "netsh",
+    "bcdedit",
+    "diskpart",
+    "cipher",
+    "invoke-webrequest",
+    "iwr",
+    "curl",
+    "wget",
+    "invoke-restmethod",
+    "irm",
+    "invoke-expression",
+    "iex",
+    "start-process",
+    "set-executionpolicy",
+    "install-module",
+    "install-package",
+    "winget",
+    "choco",
+    "msiexec",
+    "send-mailmessage",
+    "takeown",
+    "icacls",
+    "attrib",
+    "vssadmin",
+    "wmic",
+    "schtasks",
+    "powershell",
+    "pwsh",
+    "cmd",
+    "mshta",
+    "rundll32",
+    "certutil",
+    "regsvr32",
+    "cscript",
+    "wscript",
+    "bitsadmin",
+    "robocopy",
+    "xcopy",
+    "cmdkey",
     "runas",
 ];
 
 /// PowerShell cmdlet verb prefixes that mutate state or execute arbitrary actions.
 const MUTATING_PREFIXES: &[&str] = &[
-    "set-", "new-", "out-", "add-", "copy-", "move-", "clear-", "start-", "invoke-", "remove-", "stop-", "restart-",
-    "rename-", "disable-", "enable-", "register-", "unregister-", "install-", "uninstall-", "export-",
+    "set-",
+    "new-",
+    "out-",
+    "add-",
+    "copy-",
+    "move-",
+    "clear-",
+    "start-",
+    "invoke-",
+    "remove-",
+    "stop-",
+    "restart-",
+    "rename-",
+    "disable-",
+    "enable-",
+    "register-",
+    "unregister-",
+    "install-",
+    "uninstall-",
+    "export-",
 ];
 
 /// Short PowerShell aliases for mutating or file-writing cmdlets (checked on the command word only).
-const MUTATING_ALIASES: &[&str] = &["ni", "ac", "clc", "ii", "icm", "saps", "sp", "spps", "si", "ri", "rni", "mi", "cpi", "tee"];
+const MUTATING_ALIASES: &[&str] = &[
+    "ni", "ac", "clc", "ii", "icm", "saps", "sp", "spps", "si", "ri", "rni", "mi", "cpi", "tee",
+];
 
 /// Script interpreters and shells that execute arbitrary code unless only queried for `--version`.
 const SCRIPT_INTERPRETERS: &[&str] = &[
-    "python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php", "lua", "bash", "sh", "zsh", "wsl",
+    "python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php", "lua", "bash", "sh",
+    "zsh", "wsl",
 ];
 
 /// PowerShell grouping, expression, redirection, script-block, invocation, and escape metacharacters.
@@ -256,13 +355,18 @@ fn classify_powershell(command: &str) -> Risk {
         let read_only = if base_no_exe == "git" {
             let sub = rest.first().copied().unwrap_or("");
             let args = rest.get(1..).unwrap_or(&[]);
-            let writes_file = args.iter().any(|w| w.starts_with("--output") || *w == "--ext-diff");
+            let writes_file = args
+                .iter()
+                .any(|w| w.starts_with("--output") || *w == "--ext-diff");
             if let Some((_, flags)) = GIT_LISTING.iter().find(|(name, _)| *name == sub) {
                 args.iter().all(|w| flags.contains(w))
             } else {
                 GIT_READ_ONLY.contains(&sub) && !writes_file
             }
-        } else if let Some((_, flags)) = READ_ONLY_NO_ARGS.iter().find(|(name, _)| *name == base || *name == base_no_exe) {
+        } else if let Some((_, flags)) = READ_ONLY_NO_ARGS
+            .iter()
+            .find(|(name, _)| *name == base || *name == base_no_exe)
+        {
             rest.iter().all(|w| flags.contains(w))
         } else if version_only {
             true
@@ -428,7 +532,14 @@ mod tests {
         for command in ["echo ok", "ls", "git status", "pwd", "whoami", "hostname"] {
             assert_eq!(super::classify(command), Risk::Low, "{command}");
         }
-        for command in ["", "cat file.txt", "cat /etc/hosts", "sort -o file input", "unknown", "git log --output=file"] {
+        for command in [
+            "",
+            "cat file.txt",
+            "cat /etc/hosts",
+            "sort -o file input",
+            "unknown",
+            "git log --output=file",
+        ] {
             assert_ne!(super::classify(command), Risk::Low, "{command}");
         }
     }
@@ -436,7 +547,10 @@ mod tests {
     #[test]
     fn risk_classification() {
         assert_eq!(classify("Get-ChildItem C:\\Users"), Risk::Low);
-        assert_eq!(classify("Get-ChildItem C:\\Users | Select-Object Name"), Risk::Moderate);
+        assert_eq!(
+            classify("Get-ChildItem C:\\Users | Select-Object Name"),
+            Risk::Moderate
+        );
         assert_eq!(classify("git status"), Risk::Low);
         assert_eq!(classify("git log"), Risk::Low);
         assert_eq!(classify("pwd"), Risk::Low);
@@ -468,7 +582,10 @@ mod tests {
         assert_eq!(classify("ipconfig /release"), Risk::Moderate);
         assert_eq!(classify("ipconfig /all"), Risk::Low);
         assert_eq!(classify("Get-ChildItem | % { Remove-Item $_ }"), Risk::High);
-        assert_eq!(classify("Get-ChildItem | ForEach-Object { $_.Delete() }"), Risk::High);
+        assert_eq!(
+            classify("Get-ChildItem | ForEach-Object { $_.Delete() }"),
+            Risk::High
+        );
         assert_eq!(classify("(rm x)"), Risk::High);
     }
 
@@ -487,7 +604,11 @@ mod tests {
             "echo { Get-Process }",
         ] {
             assert_eq!(classify(command), Risk::High, "{command}");
-            assert_eq!(super::classify(command), Risk::High, "super::classify({command})");
+            assert_eq!(
+                super::classify(command),
+                Risk::High,
+                "super::classify({command})"
+            );
         }
     }
 
@@ -502,7 +623,11 @@ mod tests {
             "findstr ok C:\\Users\\Public\\marker.txt",
         ] {
             assert_ne!(classify(command), Risk::Low, "{command}");
-            assert_ne!(super::classify(command), Risk::Low, "super::classify({command})");
+            assert_ne!(
+                super::classify(command),
+                Risk::Low,
+                "super::classify({command})"
+            );
         }
     }
 
@@ -532,11 +657,7 @@ mod tests {
 
     #[test]
     fn parse_ambiguity_and_chaining_never_classify_low() {
-        for command in [
-            "echo \"unterminated",
-            "echo 'unterminated",
-            "echo \0hidden",
-        ] {
+        for command in ["echo \"unterminated", "echo 'unterminated", "echo \0hidden"] {
             assert_eq!(classify(command), Risk::High, "{command}");
         }
         for command in [

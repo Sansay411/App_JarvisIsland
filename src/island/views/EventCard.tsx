@@ -55,13 +55,11 @@ export function EventCard() {
   const focusActive = useHub((s) => s.focus.active);
   const focusStart = useHub((s) => s.focusStart);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (card) emote(card.started ? "surprised" : "wake");
   }, [card?.event.id, card?.started]);
 
   // Unanswered, it folds into the compact count-down; a pointer on it holds it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     if (!card || hovered) return;
     const t = window.setTimeout(hide, 20_000);

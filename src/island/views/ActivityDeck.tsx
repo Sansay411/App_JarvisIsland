@@ -3,16 +3,13 @@
 // GitHub green. Data: `hub_github_get` (GraphQL through the signed-in GitHub
 // CLI, or the public profile). Nothing here is made up.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { useReducedMotion } from "motion/react";
-import { countUpValue, waveDelay } from "../motion";
-import { localDateIso } from "../../store/hub";
-import { useGithub } from "../../store/github";
-import { islandInputHandlers, useIsland } from "../../store/island";
-import { Icon } from "../../ui/Icon";
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { GithubActivity, GithubDay } from "../../lib/types";
 import { useGithub } from "../../store/github";
 import { localDateIso } from "../../store/hub";
+import { islandInputHandlers, useIsland } from "../../store/island";
+import { Icon } from "../../ui/Icon";
 import { countUpValue, waveDelay } from "../motion";
 
 const WEEKS = 52;
@@ -163,7 +160,9 @@ export function ActivityDeck() {
               <span className="streak-avatar is-letter">{activity.name.charAt(0).toUpperCase()}</span>
             )}
             <span className="streak-name">{activity.name}</span>
-            {activity.name.toLowerCase() !== activity.login.toLowerCase() && <span className="streak-login">@{activity.login}</span>}
+            {activity.name.toLowerCase() !== activity.login.toLowerCase() && (
+              <span className="streak-login">@{activity.login}</span>
+            )}
           </span>
         </div>
         <span
@@ -178,7 +177,6 @@ export function ActivityDeck() {
         </span>
       </header>
 
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
       <div className="streak-matrix" onMouseLeave={() => setHovered(null)}>
         <div className="streak-months" aria-hidden="true">
           {months.map((m) => (
@@ -190,13 +188,11 @@ export function ActivityDeck() {
         <div className="streak-grid" role="img" aria-label={`Календарь вкладов GitHub: ${fmt(activity.total)} за год`}>
           {weeks.map((col, w) => (
             <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
               key={w}
               className="streak-col"
               style={{ "--wave-delay": `${waveDelay(w, weeks.length)}s` } as CSSProperties}
             >
               {col.map((c) => (
-                // biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior
                 <span
                   key={c.iso}
                   className={`streak-cell ${c.future ? "is-future" : `l${Math.min(4, Math.max(0, c.day.level))}`}${c.today ? " is-today" : ""}`}

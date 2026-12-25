@@ -37,7 +37,12 @@ pub fn shrink(img: &Rgba, max: u32) -> Rgba {
 pub fn encode_png(img: &Rgba) -> AppResult<Vec<u8>> {
     let mut out = Vec::new();
     image::codecs::png::PngEncoder::new(&mut out)
-        .write_image(&img.pixels, img.width, img.height, image::ExtendedColorType::Rgba8)
+        .write_image(
+            &img.pixels,
+            img.width,
+            img.height,
+            image::ExtendedColorType::Rgba8,
+        )
         .map_err(|e| AppError::internal(format!("PNG: {e}")))?;
     Ok(out)
 }
@@ -45,7 +50,12 @@ pub fn encode_png(img: &Rgba) -> AppResult<Vec<u8>> {
 pub fn encode_webp_lossless(img: &Rgba) -> AppResult<Vec<u8>> {
     let mut out = Vec::new();
     image::codecs::webp::WebPEncoder::new_lossless(&mut out)
-        .write_image(&img.pixels, img.width, img.height, image::ExtendedColorType::Rgba8)
+        .write_image(
+            &img.pixels,
+            img.width,
+            img.height,
+            image::ExtendedColorType::Rgba8,
+        )
         .map_err(|e| AppError::internal(format!("WebP: {e}")))?;
     Ok(out)
 }
@@ -65,7 +75,12 @@ pub fn flatten_rgb(img: &Rgba) -> Vec<u8> {
 pub fn encode_jpeg(img: &Rgba, quality: u8) -> AppResult<Vec<u8>> {
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
-        .write_image(&flatten_rgb(img), img.width, img.height, image::ExtendedColorType::Rgb8)
+        .write_image(
+            &flatten_rgb(img),
+            img.width,
+            img.height,
+            image::ExtendedColorType::Rgb8,
+        )
         .map_err(|e| AppError::internal(format!("JPEG: {e}")))?;
     Ok(out)
 }
@@ -103,7 +118,11 @@ mod tests {
         for _ in 0..(width * height) {
             pixels.extend_from_slice(&pixel);
         }
-        Rgba { width, height, pixels }
+        Rgba {
+            width,
+            height,
+            pixels,
+        }
     }
 
     #[test]
@@ -119,7 +138,11 @@ mod tests {
         assert_eq!((thin_scaled.width, thin_scaled.height), (2, 1));
 
         // Mismatched pixel buffer falls back to returning the original dimensions/bytes.
-        let malformed = Rgba { width: 4, height: 4, pixels: vec![1, 2, 3] };
+        let malformed = Rgba {
+            width: 4,
+            height: 4,
+            pixels: vec![1, 2, 3],
+        };
         let fallback = shrink(&malformed, 2);
         assert_eq!((fallback.width, fallback.height), (4, 4));
         assert_eq!(fallback.pixels, vec![1, 2, 3]);
@@ -149,9 +172,7 @@ mod tests {
         let img = Rgba {
             width: 2,
             height: 2,
-            pixels: vec![
-                255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 64, 10, 20, 30, 0,
-            ],
+            pixels: vec![255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 64, 10, 20, 30, 0],
         };
         let bytes = encode_png(&img).unwrap();
         assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
@@ -162,7 +183,11 @@ mod tests {
 
         assert!(decode_png_bytes(b"not a png").is_err());
 
-        let empty = Rgba { width: 0, height: 0, pixels: Vec::new() };
+        let empty = Rgba {
+            width: 0,
+            height: 0,
+            pixels: Vec::new(),
+        };
         assert!(encode_png(&empty).is_err());
     }
 
@@ -208,12 +233,18 @@ mod tests {
         let img = solid(3, 2, [40, 80, 120, 255]);
         let url = thumbnail_data_url(&img).unwrap();
         let b64 = url.strip_prefix("data:image/png;base64,").unwrap();
-        let png = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
         let decoded = decode_png_bytes(&png).unwrap();
         assert_eq!((decoded.width, decoded.height), (3, 2));
         assert_eq!(decoded.pixels, img.pixels);
 
-        let empty = Rgba { width: 0, height: 0, pixels: Vec::new() };
+        let empty = Rgba {
+            width: 0,
+            height: 0,
+            pixels: Vec::new(),
+        };
         assert!(thumbnail_data_url(&empty).is_none());
     }
 }

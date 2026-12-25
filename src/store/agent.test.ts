@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import { afterEach, expect, test, vi } from "vitest";
+import { stripMarkdownForSpeech } from "../lib/workspace-ipc";
 import { applyAgentEvent, flushTextDelta, formatItemsAsMarkdown, isProviderSetupError, useAgent } from "./agent";
 import { useArea } from "./area";
 import { usePrefs } from "./prefs";
-import { stripMarkdownForSpeech } from "../lib/workspace-ipc";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../lib/workspace-ipc", () => ({
@@ -136,7 +137,14 @@ test("flushes buffered textDelta synchronously before toolStarted, confirmationR
   applyAgentEvent({ type: "textDelta", turnId: "t2", text: "**weather**..." });
 
   // toolStarted must flush buffered text before adding tool row
-  applyAgentEvent({ type: "toolStarted", turnId: "t2", callId: "call-1", tool: "web_search", title: "Searching weather", args: {} });
+  applyAgentEvent({
+    type: "toolStarted",
+    turnId: "t2",
+    callId: "call-1",
+    tool: "web_search",
+    title: "Searching weather",
+    args: {},
+  });
   applyAgentEvent({ type: "toolFinished", turnId: "t2", callId: "call-1", ok: true, summary: "Sunny", error: null });
 
   // confirmationRequired must flush buffered text before adding awaiting tool row
@@ -164,7 +172,9 @@ test("flushes buffered textDelta synchronously before toolStarted, confirmationR
   expect(items[3]).toMatchObject({ kind: "assistant", text: "Need permission.", streaming: false });
   expect(items[5]).toMatchObject({ kind: "assistant", text: "Done! It is sunny.", streaming: false });
 
-  expect(stripMarkdownForSpeech).toHaveBeenCalledWith("Checking **weather**...\n\nNeed permission.\n\nDone! It is sunny.");
+  expect(stripMarkdownForSpeech).toHaveBeenCalledWith(
+    "Checking **weather**...\n\nNeed permission.\n\nDone! It is sunny.",
+  );
   expect(invoke).toHaveBeenCalledWith("tts_speak", {
     text: "Checking weather...\n\nNeed permission.\n\nDone! It is sunny.",
     interrupt: true,
@@ -179,9 +189,10 @@ test("flushes buffered textDelta before newConversation and loadHistory so stale
     return rafQueue.length;
   });
   vi.stubGlobal("cancelAnimationFrame", cancelSpy);
-  vi.mocked(invoke).mockResolvedValueOnce(undefined).mockResolvedValueOnce([
-    { role: "user", text: "Old message" },
-  ]);
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "agent_history") return [{ role: "user", text: "Old message" }];
+    return undefined;
+  });
 
   applyAgentEvent({ type: "textDelta", turnId: "t-stale", text: "stale chunk" });
   await useAgent.getState().newConversation();
@@ -210,7 +221,14 @@ test("maintains O(1) runningTool and awaitingCount scalars without changing on t
   expect(useAgent.getState().runningTool).toBeNull();
   expect(useAgent.getState().awaitingCount).toBe(0);
 
-  applyAgentEvent({ type: "toolStarted", turnId: "t3", callId: "c1", tool: "web_search", title: "Searching docs", args: {} });
+  applyAgentEvent({
+    type: "toolStarted",
+    turnId: "t3",
+    callId: "c1",
+    tool: "web_search",
+    title: "Searching docs",
+    args: {},
+  });
   const runningRef = useAgent.getState().runningTool;
   expect(runningRef).toEqual({ tool: "web_search", title: "Searching docs" });
   expect(useAgent.getState().awaitingCount).toBe(0);
@@ -482,8 +500,22 @@ test("loads, switches, renames, deletes, and exports conversations while guardin
   const sampleList = {
     activeId: "c1",
     conversations: [
-      { id: "c1", title: "Первый чат", preview: "Ответ 1", messageCount: 2, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:05:00Z" },
-      { id: "c2", title: "Второй чат", preview: "Ответ 2", messageCount: 3, createdAt: "2026-12-01T09:00:00Z", updatedAt: "2026-12-01T09:05:00Z" },
+      {
+        id: "c1",
+        title: "Первый чат",
+        preview: "Ответ 1",
+        messageCount: 2,
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-01T10:05:00Z",
+      },
+      {
+        id: "c2",
+        title: "Второй чат",
+        preview: "Ответ 2",
+        messageCount: 3,
+        createdAt: "2026-12-01T09:00:00Z",
+        updatedAt: "2026-12-01T09:05:00Z",
+      },
     ],
   };
   vi.mocked(invoke).mockResolvedValueOnce(sampleList);
@@ -532,15 +564,35 @@ test("ignores stale search responses and formats Markdown without tool items", a
   let resolveFirst!: (value: unknown) => void;
   let resolveSecond!: (value: unknown) => void;
   vi.mocked(invoke)
-    .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
-    .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveFirst = r;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveSecond = r;
+        }),
+    );
 
   const first = useAgent.getState().searchConversations("doc");
   const second = useAgent.getState().searchConversations("docker");
 
-  resolveSecond([{ conversationId: "c2", title: "Docker", snippet: "\x1edocker\x1f compose", updatedAt: "2026-12-01T10:00:00Z", matchCount: 2 }]);
+  resolveSecond([
+    {
+      conversationId: "c2",
+      title: "Docker",
+      snippet: "\x1edocker\x1f compose",
+      updatedAt: "2026-12-01T10:00:00Z",
+      matchCount: 2,
+    },
+  ]);
   await second;
-  resolveFirst([{ conversationId: "c1", title: "Docs", snippet: "\x1edoc\x1f", updatedAt: "2026-12-01T09:00:00Z", matchCount: 1 }]);
+  resolveFirst([
+    { conversationId: "c1", title: "Docs", snippet: "\x1edoc\x1f", updatedAt: "2026-12-01T09:00:00Z", matchCount: 1 },
+  ]);
   await first;
 
   expect(useAgent.getState().searchResults).toHaveLength(1);
@@ -561,9 +613,7 @@ test("displays clean displayText in chat while sending full prompt to agent_send
 
   await useAgent.getState().send(internalPrompt, [], displayText);
 
-  expect(useAgent.getState().items).toEqual([
-    expect.objectContaining({ kind: "user", text: displayText }),
-  ]);
+  expect(useAgent.getState().items).toEqual([expect.objectContaining({ kind: "user", text: displayText })]);
   expect(invoke).toHaveBeenCalledWith(
     "agent_send",
     expect.objectContaining({

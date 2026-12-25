@@ -1850,6 +1850,7 @@
   transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .focus-task-row:hover .focus-task-del,
+.focus-task-row:focus-within .focus-task-del,
 .focus-task-del:focus-visible {
   opacity: 1;
 }

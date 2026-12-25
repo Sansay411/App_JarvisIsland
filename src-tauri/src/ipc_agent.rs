@@ -22,7 +22,9 @@ use crate::platform;
 use crate::state::AppState;
 use crate::store::{
     secrets,
-    settings::{should_auto_open_onboarding, ProviderPreset, Settings, ONBOARDING_VERSION, PRESETS},
+    settings::{
+        should_auto_open_onboarding, ProviderPreset, Settings, ONBOARDING_VERSION, PRESETS,
+    },
     ConversationSearchHit, ConversationSummary, Memory, TaskRecord,
 };
 
@@ -72,7 +74,10 @@ pub async fn agent_history(agent: State<'_, Arc<Agent>>) -> AppResult<Vec<Histor
     platform::blocking(move || Ok(agent.history())).await
 }
 
-async fn set_full_control_in_store(store: Arc<crate::store::Store>, enabled: bool) -> AppResult<bool> {
+async fn set_full_control_in_store(
+    store: Arc<crate::store::Store>,
+    enabled: bool,
+) -> AppResult<bool> {
     platform::blocking(move || {
         let mut settings = store.settings();
         settings.agent.full_control = enabled;
@@ -101,7 +106,10 @@ pub async fn agent_conversations_list(
     platform::blocking(move || {
         let active_id = agent.conversation_id();
         let conversations = store.list_conversations(limit)?;
-        Ok(ConversationsList { active_id, conversations })
+        Ok(ConversationsList {
+            active_id,
+            conversations,
+        })
     })
     .await
 }
@@ -170,7 +178,11 @@ pub async fn agent_conversation_export(
 }
 
 #[tauri::command]
-pub async fn agent_set_full_control(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<bool> {
+pub async fn agent_set_full_control(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> AppResult<bool> {
     let enabled = set_full_control_in_store(state.store.clone(), enabled).await?;
     let _ = app.emit("settings:changed", ());
     Ok(enabled)
@@ -217,8 +229,12 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
     let (llm_key, key_origin) = ai::llm_key_binding(store).unwrap_or_default();
     let has_llm_key = llm_key.is_some();
     let active_origin = ai::origin_of(&settings.provider.effective_base_url());
-    let llm_key_matches_origin = has_llm_key && (key_origin.is_empty() || key_origin == active_origin);
-    let azure_region = secrets::get(secrets::AZURE_SPEECH_REGION).ok().flatten().unwrap_or_default();
+    let llm_key_matches_origin =
+        has_llm_key && (key_origin.is_empty() || key_origin == active_origin);
+    let azure_region = secrets::get(secrets::AZURE_SPEECH_REGION)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let log_file = crate::logging::log_file_path().map(|p| p.display().to_string());
     SettingsView {
         settings,
@@ -237,7 +253,11 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
             .lock()
             .clone(),
         log_path: log_file,
-        data_path: app.path().app_local_data_dir().ok().map(|p| p.display().to_string()),
+        data_path: app
+            .path()
+            .app_local_data_dir()
+            .ok()
+            .map(|p| p.display().to_string()),
         app_version: app.package_info().version.to_string(),
         os_info: crate::support::os_info_string(),
     }
@@ -1124,6 +1144,7 @@ fn normalize_settings_section(section: Option<&str>) -> Option<&'static str> {
         .find(|id| id.eq_ignore_ascii_case(candidate))
 }
 
+#[cfg(test)]
 fn settings_window_url(section: Option<&str>) -> String {
     match normalize_settings_section(section) {
         Some(id) => format!("index.html?section={id}"),
@@ -1132,7 +1153,11 @@ fn settings_window_url(section: Option<&str>) -> String {
 }
 
 #[tauri::command]
-pub async fn settings_open(app: AppHandle, section: Option<String>, focus: Option<String>) -> AppResult<()> {
+pub async fn settings_open(
+    app: AppHandle,
+    section: Option<String>,
+    focus: Option<String>,
+) -> AppResult<()> {
     let target = normalize_settings_section(section.as_deref());
     let focus = focus.filter(|s| !s.trim().is_empty());
     if let Some(w) = app.get_webview_window("settings") {
@@ -1290,21 +1315,31 @@ fn record_welcome_dismiss(app: &AppHandle, store: &crate::store::Store) {
     }
 }
 
-async fn dismiss_welcome_in_store(store: Arc<crate::store::Store>, handled: &AtomicBool) -> AppResult<bool> {
+async fn dismiss_welcome_in_store(
+    store: Arc<crate::store::Store>,
+    handled: &AtomicBool,
+) -> AppResult<bool> {
     if handled.swap(true, Ordering::AcqRel) {
         return Ok(false);
     }
     platform::blocking(move || Ok(persist_welcome_dismiss(&store))).await
 }
 
-async fn complete_welcome_in_store(store: Arc<crate::store::Store>, handled: &AtomicBool) -> AppResult<WelcomeGreeting> {
+async fn complete_welcome_in_store(
+    store: Arc<crate::store::Store>,
+    handled: &AtomicBool,
+) -> AppResult<WelcomeGreeting> {
     handled.store(true, Ordering::Release);
     platform::blocking(move || {
         let mut settings = store.settings();
         settings.onboarding.done = true;
         settings.onboarding.version = ONBOARDING_VERSION;
         store.save_settings(&settings)?;
-        Ok(welcome_greeting(&settings.persona.user_name, &settings.persona.address, &settings.shortcuts.workspace))
+        Ok(welcome_greeting(
+            &settings.persona.user_name,
+            &settings.persona.address,
+            &settings.shortcuts.workspace,
+        ))
     })
     .await
 }
@@ -1580,7 +1615,9 @@ mod tests {
         );
     }
 
-    fn hold_store_lock(store: Arc<crate::store::Store>) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    fn hold_store_lock(
+        store: Arc<crate::store::Store>,
+    ) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
@@ -1602,7 +1639,9 @@ mod tests {
         let mut fut = Box::pin(set_full_control_in_store(store.clone(), true));
         // On a current_thread runtime, timeout only fires if the handler yields
         // instead of blocking the calling thread on Store's mutex.
-        assert!(tokio::time::timeout(Duration::from_millis(25), &mut fut).await.is_err());
+        assert!(tokio::time::timeout(Duration::from_millis(25), &mut fut)
+            .await
+            .is_err());
 
         let _ = release_tx.send(());
         holder.join().unwrap();
@@ -1610,7 +1649,9 @@ mod tests {
         assert!(fut.await.unwrap());
         assert!(store.settings().agent.full_control);
 
-        assert!(!set_full_control_in_store(store.clone(), false).await.unwrap());
+        assert!(!set_full_control_in_store(store.clone(), false)
+            .await
+            .unwrap());
         assert!(!store.settings().agent.full_control);
     }
 
@@ -1621,7 +1662,11 @@ mod tests {
 
         let (release_tx, holder) = hold_store_lock(store.clone());
         let mut dismiss_fut = Box::pin(dismiss_welcome_in_store(store.clone(), &handled));
-        assert!(tokio::time::timeout(Duration::from_millis(25), &mut dismiss_fut).await.is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(25), &mut dismiss_fut)
+                .await
+                .is_err()
+        );
         // WELCOME_HANDLED is marked before awaiting the blocking save so a
         // concurrent window-destroy event cannot double-count dismissal.
         assert!(handled.load(Ordering::Acquire));
@@ -1632,13 +1677,20 @@ mod tests {
         assert!(dismiss_fut.await.unwrap());
         assert_eq!(store.settings().onboarding.dismissed_count, 1);
         // Second dismissal with the same flag is a no-op.
-        assert!(!dismiss_welcome_in_store(store.clone(), &handled).await.unwrap());
+        assert!(!dismiss_welcome_in_store(store.clone(), &handled)
+            .await
+            .unwrap());
         assert_eq!(store.settings().onboarding.dismissed_count, 1);
 
         let complete_handled = AtomicBool::new(false);
         let (release_tx, holder) = hold_store_lock(store.clone());
-        let mut complete_fut = Box::pin(complete_welcome_in_store(store.clone(), &complete_handled));
-        assert!(tokio::time::timeout(Duration::from_millis(25), &mut complete_fut).await.is_err());
+        let mut complete_fut =
+            Box::pin(complete_welcome_in_store(store.clone(), &complete_handled));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(25), &mut complete_fut)
+                .await
+                .is_err()
+        );
         assert!(complete_handled.load(Ordering::Acquire));
 
         let _ = release_tx.send(());
@@ -1655,10 +1707,23 @@ mod tests {
     fn settings_section_validation_accepts_known_ids_and_rejects_unknown_ones() {
         for &id in SETTINGS_SECTIONS {
             assert_eq!(normalize_settings_section(Some(id)), Some(id));
-            assert_eq!(normalize_settings_section(Some(&format!("  {}  ", id.to_uppercase()))), Some(id));
-            assert_eq!(settings_window_url(Some(id)), format!("index.html?section={id}"));
+            assert_eq!(
+                normalize_settings_section(Some(&format!("  {}  ", id.to_uppercase()))),
+                Some(id)
+            );
+            assert_eq!(
+                settings_window_url(Some(id)),
+                format!("index.html?section={id}")
+            );
         }
-        for invalid in [None, Some(""), Some("   "), Some("unknown"), Some("../voice"), Some("voice&x=1")] {
+        for invalid in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("unknown"),
+            Some("../voice"),
+            Some("voice&x=1"),
+        ] {
             assert_eq!(normalize_settings_section(invalid), None);
             assert_eq!(settings_window_url(invalid), "index.html");
         }

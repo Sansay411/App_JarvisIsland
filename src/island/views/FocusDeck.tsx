@@ -14,16 +14,9 @@ import { useHub } from "../../store/hub";
 import { islandInputHandlers } from "../../store/island";
 import { useTick } from "../../store/stopwatch";
 import { Icon } from "../../ui/Icon";
+import { InteractiveCard } from "../../ui/InteractiveCard";
 import { FOCUS_PRESETS } from "../motion";
 import { FocusDial } from "./FocusDial";
-import { Icon } from "../../ui/Icon";
-import { InteractiveCard } from "../../ui/InteractiveCard";
-import { emote } from "../../store/emote";
-import { islandInputHandlers } from "../../store/island";
-import { useHub } from "../../store/hub";
-import { focusBlock, useAgenda } from "../../store/agenda";
-import { useTick } from "../../store/stopwatch";
-import type { TaskItem } from "../../lib/types";
 
 const PRESETS = FOCUS_PRESETS;
 
@@ -133,7 +126,14 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
       role="region"
       aria-label="Текущая сессия фокуса"
     >
-      <FocusRingSvg size={48} stroke={3.8} fraction={ringFrac} centerLabel={minsCeil} paused={focus.paused} live={!focus.paused} />
+      <FocusRingSvg
+        size={48}
+        stroke={3.8}
+        fraction={ringFrac}
+        centerLabel={minsCeil}
+        paused={focus.paused}
+        live={!focus.paused}
+      />
 
       <div className="focus-banner-body">
         <div className="focus-eyebrow">
@@ -162,8 +162,6 @@ export function FocusHoverBanner({ onExpand }: { onExpand: () => void }) {
         </div>
       </div>
 
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls */}
       <div className="focus-banner-actions" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
@@ -320,7 +318,6 @@ export function FocusDeck() {
                 }}
                 {...inputProps}
               />
-              {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
               <div className="focus-presets" role="group" aria-label="Длительность фокуса">
                 {PRESETS.map((m) => (
                   <button
@@ -403,25 +400,19 @@ export function FocusDeck() {
             </div>
           ) : (
             <AnimatePresence initial={false}>
-            {sortedTasks.map((t, i) => (
-              <motion.div
-                layout
-                key={t.id}
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0, transition: { delay: Math.min(i, 6) * 0.035 } }}
-                exit={{ opacity: 0, x: 16, transition: { duration: 0.18 } }}
-                transition={{ type: "spring", stiffness: 480, damping: 36 }}
-                className={`focus-task-row${t.completed ? " is-done" : ""}${focus.active && focus.taskId === t.id ? " is-current" : ""}`}
-              >
-                <button
-                  type="button"
-                  className={`hit-target task-ring ring-${t.color || "blue"}${t.completed ? " is-checked" : ""}`}
-                  aria-label={t.completed ? "Снять отметку" : "Выполнить задачу"}
-                  onClick={() => void taskToggle(t.id)}
+              {sortedTasks.map((t, i) => (
+                <motion.div
+                  layout
+                  key={t.id}
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0, transition: { delay: Math.min(i, 6) * 0.035 } }}
+                  exit={{ opacity: 0, x: 16, transition: { duration: 0.18 } }}
+                  transition={{ type: "spring", stiffness: 480, damping: 36 }}
+                  className={`focus-task-row${t.completed ? " is-done" : ""}${focus.active && focus.taskId === t.id ? " is-current" : ""}`}
                 >
                   <button
                     type="button"
-                    className={`task-ring ring-${t.color || "blue"}${t.completed ? " is-checked" : ""}`}
+                    className={`hit-target task-ring ring-${t.color || "blue"}${t.completed ? " is-checked" : ""}`}
                     aria-label={t.completed ? "Снять отметку" : "Выполнить задачу"}
                     onClick={() => void taskToggle(t.id)}
                   >
@@ -441,16 +432,16 @@ export function FocusDeck() {
 
                   {t.scheduledTime && <span className="focus-task-time">{t.scheduledTime}</span>}
 
-                <button
-                  type="button"
-                  className="icon-btn focus-task-del"
-                  aria-label="Удалить задачу"
-                  onClick={() => void taskRemove(t.id)}
-                >
-                  <Icon name="close" size={11} />
-                </button>
-              </motion.div>
-            ))}
+                  <button
+                    type="button"
+                    className="icon-btn focus-task-del"
+                    aria-label="Удалить задачу"
+                    onClick={() => void taskRemove(t.id)}
+                  >
+                    <Icon name="close" size={11} />
+                  </button>
+                </motion.div>
+              ))}
             </AnimatePresence>
           )}
         </div>

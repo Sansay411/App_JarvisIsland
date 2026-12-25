@@ -114,7 +114,11 @@ export function buildIssueUrl({
     bodyLines.push(`- Память: \`${diagnostics.workingSetMb.toFixed(1)} МБ\``);
     bodyLines.push(`- Мониторы: \`${diagnostics.monitors.length}\``);
   }
-  bodyLines.push("", "### Логи", "<!-- При желании приложите очищенный ZIP из Настройки → Основное → О программе → Экспорт логов -->");
+  bodyLines.push(
+    "",
+    "### Логи",
+    "<!-- При желании приложите очищенный ZIP из Настройки → Основное → О программе → Экспорт логов -->",
+  );
 
   const params = new URLSearchParams({
     title: `[v${version}] `,

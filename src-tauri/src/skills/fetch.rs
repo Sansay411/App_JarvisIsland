@@ -52,8 +52,8 @@ fn is_public_ipv6(ip: Ipv6Addr) -> bool {
     let seg = ip.segments();
     // Require global unicast 2000::/3 (excludes ::, ::1, ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8, 100::/64).
     let global_unicast = (seg[0] & 0xe000) == 0x2000;
-    let documentation = (seg[0] == 0x2001 && seg[1] == 0x0db8)
-        || (seg[0] == 0x3fff && (seg[1] & 0xf000) == 0x0000);
+    let documentation =
+        (seg[0] == 0x2001 && seg[1] == 0x0db8) || (seg[0] == 0x3fff && (seg[1] & 0xf000) == 0x0000);
     let benchmarking = seg[0] == 0x2001 && seg[1] == 0x0002 && seg[2] == 0;
     let orchid = seg[0] == 0x2001 && (seg[1] & 0xfff0) == 0x0010;
     global_unicast
@@ -93,7 +93,9 @@ pub fn is_trusted_github_url(raw: &str) -> bool {
 pub fn validate_public_url(raw: &str) -> AppResult<Url> {
     let text = raw.trim();
     if text.is_empty() || text.len() > MAX_URL_LEN {
-        return Err(AppError::invalid("Укажите корректную HTTPS-ссылку на SKILL.md"));
+        return Err(AppError::invalid(
+            "Укажите корректную HTTPS-ссылку на SKILL.md",
+        ));
     }
     let url = Url::parse(text).map_err(|_| AppError::invalid("Некорректная ссылка на навык"))?;
     let public = match url.host() {
@@ -110,10 +112,7 @@ pub fn validate_public_url(raw: &str) -> AppResult<Url> {
         Some(Host::Ipv6(ip)) => is_public_ip(IpAddr::V6(ip)),
         None => false,
     };
-    if url.scheme() != "https"
-        || !public
-        || !url.username().is_empty()
-        || url.password().is_some()
+    if url.scheme() != "https" || !public || !url.username().is_empty() || url.password().is_some()
     {
         return Err(AppError::invalid(
             "Поддерживаются только публичные HTTPS-ссылки без логина и пароля",
@@ -277,10 +276,8 @@ async fn resolve_public_addrs(url: &Url, cancel: &CancellationToken) -> AppResul
             Ok(vec![SocketAddr::new(IpAddr::V6(ip), port)])
         }
         Some(Host::Domain(domain)) => {
-            let lookup = tokio::time::timeout(
-                FETCH_TIMEOUT,
-                tokio::net::lookup_host((domain, port)),
-            );
+            let lookup =
+                tokio::time::timeout(FETCH_TIMEOUT, tokio::net::lookup_host((domain, port)));
             let resolved = tokio::select! {
                 _ = cancel.cancelled() => return Err(AppError::Cancelled),
                 r = lookup => match r {
@@ -296,7 +293,9 @@ async fn resolve_public_addrs(url: &Url, cancel: &CancellationToken) -> AppResul
                 },
             };
             if resolved.is_empty() {
-                return Err(AppError::Network("Не удалось разрешить адрес сервера".into()));
+                return Err(AppError::Network(
+                    "Не удалось разрешить адрес сервера".into(),
+                ));
             }
             if resolved.iter().any(|addr| !is_public_ip(addr.ip())) {
                 return Err(AppError::invalid(
@@ -353,9 +352,7 @@ async fn fetch_with_pinned_redirects(
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(|| {
-                    AppError::Network(
-                        "Сервер вернул перенаправление без заголовка Location".into(),
-                    )
+                    AppError::Network("Сервер вернул перенаправление без заголовка Location".into())
                 })?;
             let next_raw = current_url
                 .join(location)
@@ -373,7 +370,10 @@ async fn fetch_with_pinned_redirects(
 }
 
 /// Download a `SKILL.md` text file from a public HTTPS URL. Returns `(resolved_url, text)`.
-pub async fn fetch_skill_text(input_url: &str, cancel: &CancellationToken) -> AppResult<(String, String)> {
+pub async fn fetch_skill_text(
+    input_url: &str,
+    cancel: &CancellationToken,
+) -> AppResult<(String, String)> {
     let candidates = resolve_skill_urls(input_url)?;
 
     let mut last_err: Option<AppError> = None;
@@ -387,14 +387,15 @@ pub async fn fetch_skill_text(input_url: &str, cancel: &CancellationToken) -> Ap
                 continue;
             }
         };
-        let (final_url, mut resp) = match fetch_with_pinned_redirects(candidate_url, addrs, cancel).await {
-            Ok(pair) => pair,
-            Err(e @ AppError::Cancelled) | Err(e @ AppError::InvalidInput(_)) => return Err(e),
-            Err(e) => {
-                last_err = Some(e);
-                continue;
-            }
-        };
+        let (final_url, mut resp) =
+            match fetch_with_pinned_redirects(candidate_url, addrs, cancel).await {
+                Ok(pair) => pair,
+                Err(e @ AppError::Cancelled) | Err(e @ AppError::InvalidInput(_)) => return Err(e),
+                Err(e) => {
+                    last_err = Some(e);
+                    continue;
+                }
+            };
 
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_FOUND && idx + 1 < candidates.len() {
@@ -560,7 +561,10 @@ mod tests {
             "100::1",
         ] {
             let ip: IpAddr = private_or_reserved.parse().unwrap();
-            assert!(!is_public_ip(ip), "expected non-public: {private_or_reserved}");
+            assert!(
+                !is_public_ip(ip),
+                "expected non-public: {private_or_reserved}"
+            );
         }
 
         for public in [
@@ -589,7 +593,10 @@ mod tests {
             "https://gist.github.com/acme/123456",
             "https://gist.githubusercontent.com/acme/123456/raw",
         ] {
-            assert!(is_trusted_github_url(trusted), "expected trusted: {trusted}");
+            assert!(
+                is_trusted_github_url(trusted),
+                "expected trusted: {trusted}"
+            );
         }
 
         for untrusted in [
@@ -599,7 +606,10 @@ mod tests {
             "https://user:pass@github.com/acme/tools",
             "https://localhost./SKILL.md",
         ] {
-            assert!(!is_trusted_github_url(untrusted), "expected untrusted: {untrusted}");
+            assert!(
+                !is_trusted_github_url(untrusted),
+                "expected untrusted: {untrusted}"
+            );
         }
     }
 
@@ -608,7 +618,10 @@ mod tests {
         let url = Url::parse("https://localhost/SKILL.md").unwrap();
         let cancel = CancellationToken::new();
         let err = resolve_public_addrs(&url, &cancel).await.unwrap_err();
-        assert!(matches!(err, AppError::InvalidInput(_)), "unexpected error: {err:?}");
+        assert!(
+            matches!(err, AppError::InvalidInput(_)),
+            "unexpected error: {err:?}"
+        );
     }
 
     #[tokio::test]
@@ -653,9 +666,11 @@ mod tests {
 
             // Hop 0 uses a non-existent domain pinned to our local test listener via resolve_to_addrs,
             // proving both socket-address pinning and redirect validation on hop 1.
-            let initial_url =
-                Url::parse(&format!("http://example.invalid:{}/SKILL.md", redirect_addr.port()))
-                    .unwrap();
+            let initial_url = Url::parse(&format!(
+                "http://example.invalid:{}/SKILL.md",
+                redirect_addr.port()
+            ))
+            .unwrap();
             let cancel = CancellationToken::new();
             let err = fetch_with_pinned_redirects(initial_url, vec![redirect_addr], &cancel)
                 .await
@@ -668,7 +683,10 @@ mod tests {
         }
 
         secret_task.abort();
-        assert!(!secret_hit.load(Ordering::SeqCst), "redirect target should never be contacted");
+        assert!(
+            !secret_hit.load(Ordering::SeqCst),
+            "redirect target should never be contacted"
+        );
     }
 
     #[test]

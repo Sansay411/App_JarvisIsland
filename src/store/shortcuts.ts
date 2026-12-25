@@ -2,8 +2,8 @@
 // The island shows a dismissible conflict card when any configured shortcut
 // failed to register, and hides it automatically once resolved in Settings.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
 import { ipc, isTauri, on } from "../lib/ipc";
 import type { ShortcutProblem } from "../lib/types";
 

@@ -8,9 +8,19 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import type { BtDevice, BtKind, BtPart } from "../../lib/types";
-import { humanMinutes, isAudio, isCharging, levelOf, levelTone, primaryAudio, useBluetooth } from "../../store/bluetooth";
-import { useSystem } from "../../store/system";
+import {
+  humanMinutes,
+  isAudio,
+  isCharging,
+  levelOf,
+  levelTone,
+  primaryAudio,
+  useBluetooth,
+} from "../../store/bluetooth";
 import { TOP_DECK_LABELS, useIsland } from "../../store/island";
+import { useSystem } from "../../store/system";
+import { Icon, type IconName } from "../../ui/Icon";
+import { Slider } from "../../ui/Slider";
 import "./sound.css";
 
 export function kindIcon(kind: BtKind): IconName {
@@ -90,7 +100,7 @@ export function BatteryRing({
         <Icon name={icon} size={Math.round(size * 0.4)} />
       </span>
       {charging && (
-        <span className="bt-ring-bolt" role="img" aria-label="Заряжается">
+        <span className="bt-ring-bolt" aria-label="Заряжается">
           <Icon name="bolt" size={Math.max(9, Math.round(size * 0.18))} />
         </span>
       )}
@@ -355,10 +365,18 @@ export function SoundDeck() {
         </button>
       </div>
       <div className="sound-body">
-        <div className="sound-hero">{main ? pods ? <PodsHero d={main} /> : <SingleHero d={main} /> : <Away devices={devices} />}</div>
+        <div className="sound-hero">
+          {main ? pods ? <PodsHero d={main} /> : <SingleHero d={main} /> : <Away devices={devices} />}
+        </div>
         <div className="nook-hairline" aria-hidden="true" />
         <div className="sound-side">
-          {main ? <Facts d={main} /> : shown ? <Facts d={shown} /> : <div className="bt-facts is-empty">Здесь будет всё о заряде гарнитуры</div>}
+          {main ? (
+            <Facts d={main} />
+          ) : shown ? (
+            <Facts d={shown} />
+          ) : (
+            <div className="bt-facts is-empty">Здесь будет всё о заряде гарнитуры</div>
+          )}
           <div className="sound-foot">
             <Slider
               icon={audio?.muted ? "muted" : "volume"}
@@ -450,7 +468,6 @@ export function HeadsetHello() {
   ];
   const pods = Boolean(d.left || d.right || d.case);
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls
     <div className={`view view-hello${low ? " is-low" : ""}`} onClick={dismiss} role="status">
       <div className="hello-main">
         <BatteryRing level={level} charging={isCharging(d)} icon={kindIcon(d.kind)} size={50} stroke={3.5} />

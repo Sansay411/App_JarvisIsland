@@ -52,7 +52,6 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
     // last mistakes); the backend keeps it to one batch in ten minutes.
     void mentorIpc.generate().catch(() => {});
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     shownAt.current = performance.now();
   }, [i]);
@@ -67,7 +66,7 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
     if (!card || !isQuestion || picked === null) return;
     const d = card.data as Record<string, string>;
     const head = picked === answer ? (combo >= 3 ? "Огонь — серия!" : "Верно.") : "Мимо — запомним и повторим завтра.";
-    const detail = card.kind === "word" ? [d.ex, d.exRu].filter(Boolean).join(" — ") : d.explain ?? "";
+    const detail = card.kind === "word" ? [d.ex, d.exRu].filter(Boolean).join(" — ") : (d.explain ?? "");
     announce(detail ? `${head} ${detail}` : head, "polite");
   }, [card, isQuestion, picked, answer, combo, announce]);
 
@@ -167,9 +166,8 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   return (
     <div className="rs-feed" onWheel={onWheel}>
       <div className="rs-feed-top">
-        <div className="rs-dots" role="img" aria-label={`Карточка ${i + 1} из ${cards.length}`}>
+        <div className="rs-dots" aria-label={`Карточка ${i + 1} из ${cards.length}`}>
           {dots.map((c, k) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             <i key={k} className={c} />
           ))}
         </div>
@@ -239,7 +237,6 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
               const state = picked === null ? "" : k === answer ? " is-right" : k === picked ? " is-wrong" : " is-dim";
               return (
                 <button
-                  // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
                   key={k}
                   type="button"
                   className={`rs-option${state}`}

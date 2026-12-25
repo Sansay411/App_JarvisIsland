@@ -1,12 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { formatCountdown, formatLocalResetTime, pickQuickSwitchProvider, type QuotaSettingsSnapshot } from "./quotaLimit";
 import type { ProviderPreset } from "../settings/ModelSection";
+import {
+  formatCountdown,
+  formatLocalResetTime,
+  pickQuickSwitchProvider,
+  type QuotaSettingsSnapshot,
+} from "./quotaLimit";
 
 const PRESETS: ProviderPreset[] = [
-  { id: "jarvis-cloud", label: "Jarvis Cloud — бесплатно, без ключа", baseUrl: "https://jarvis-cloud.credo-x5.workers.dev/v1", defaultModel: "deepseek-flash", needsKey: false, dashscope: false },
-  { id: "deepseek", label: "DeepSeek V4.1 Flash", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-flash", needsKey: true, dashscope: false },
-  { id: "gemini", label: "Google Gemini — свой ключ AI Studio", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", defaultModel: "gemini-3.1-flash-lite", needsKey: true, dashscope: false },
-  { id: "ollama", label: "Ollama (локально)", baseUrl: "http://localhost:11434/v1", defaultModel: "", needsKey: false, dashscope: false },
+  {
+    id: "jarvis-cloud",
+    label: "Jarvis Cloud — бесплатно, без ключа",
+    baseUrl: "https://jarvis-cloud.credo-x5.workers.dev/v1",
+    defaultModel: "deepseek-flash",
+    needsKey: false,
+    dashscope: false,
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek V4.1 Flash",
+    baseUrl: "https://api.deepseek.com/v1",
+    defaultModel: "deepseek-flash",
+    needsKey: true,
+    dashscope: false,
+  },
+  {
+    id: "gemini",
+    label: "Google Gemini — свой ключ AI Studio",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    defaultModel: "gemini-3.1-flash-lite",
+    needsKey: true,
+    dashscope: false,
+  },
+  {
+    id: "ollama",
+    label: "Ollama (локально)",
+    baseUrl: "http://localhost:11434/v1",
+    defaultModel: "",
+    needsKey: false,
+    dashscope: false,
+  },
 ];
 
 function baseSnapshot(overrides: Partial<QuotaSettingsSnapshot> = {}): QuotaSettingsSnapshot {
@@ -69,13 +102,15 @@ describe("quotaLimit helpers", () => {
   it("picks Gemini when a Gemini key is saved and no fallback is configured", () => {
     const option = pickQuickSwitchProvider(baseSnapshot({ hasGeminiKey: true }));
     expect(option?.label).toBe("Gemini");
-    expect(option?.nextSettings.provider).toMatchObject({ mode: "own", preset: "gemini", model: "gemini-3.1-flash-lite" });
+    expect(option?.nextSettings.provider).toMatchObject({
+      mode: "own",
+      preset: "gemini",
+      model: "gemini-3.1-flash-lite",
+    });
   });
 
   it("picks a matching BYOK provider when an LLM key is saved for its origin", () => {
-    const option = pickQuickSwitchProvider(
-      baseSnapshot({ hasLlmKey: true, llmKeyOrigin: "https://api.deepseek.com" }),
-    );
+    const option = pickQuickSwitchProvider(baseSnapshot({ hasLlmKey: true, llmKeyOrigin: "https://api.deepseek.com" }));
     expect(option?.label).toBe("DeepSeek V4.1 Flash");
     expect(option?.nextSettings.provider).toMatchObject({ mode: "own", preset: "deepseek", model: "deepseek-flash" });
   });

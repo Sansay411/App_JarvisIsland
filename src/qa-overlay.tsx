@@ -10,9 +10,9 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import OverlayApp from "./overlay/OverlayApp";
 import type { OverlayCursorState, OverlayItem, OverlayMonitor } from "./overlay/types";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 type SceneId = "ring" | "guide" | "arrow" | "card" | "cursor" | "done" | "mark";
 
@@ -64,7 +64,6 @@ function QaOverlayHarness() {
     }));
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useLayoutEffect(() => {
     measure();
     // Web fonts and late layout move the fake controls: measure again.
@@ -120,7 +119,6 @@ function QaOverlayHarness() {
     h: Math.round(b.h * dpi),
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const items: OverlayItem[] = useMemo(() => {
     if (scene === "mark") {
       return [
@@ -253,7 +251,6 @@ function QaOverlayHarness() {
     ];
   }, [scene, boxes, dpi, guideIdx, cardClosed]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   const cursor: OverlayCursorState | null = useMemo(() => {
     if (scene !== "cursor") return null;
     const r = toPhys(boxes.export);
@@ -279,8 +276,6 @@ function QaOverlayHarness() {
   };
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: pointer-driven overlay/widget handled alongside existing keyboard controls
-    // biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior
     <div
       style={{
         position: "fixed",

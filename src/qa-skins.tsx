@@ -8,10 +8,10 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 import { JarvisFace } from "./island/skins/JarvisFace";
 import { type EyeMood, normalizeSkin, SKINS, type SkinId } from "./island/skins/types";
 import { ACTIVITIES, type Activity, type Emote } from "./store/emote";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 const MOODS: EyeMood[] = ["idle", "attentive", "thinking", "listening", "speaking", "happy", "error", "sleep"];
 const EMOTES: Emote[] = [
@@ -94,46 +94,39 @@ function App() {
     >
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {SKINS.map((s) => (
-          <button type="button" key={s.id} data-skin={s.id} style={chip(skin === s.id)} onClick={() => setSkin(s.id)}>
+          <button key={s.id} data-skin={s.id} style={chip(skin === s.id)} onClick={() => setSkin(s.id)}>
             {s.label}
           </button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {MOODS.map((md) => (
-          <button type="button" key={md} data-mood={md} style={chip(mood === md)} onClick={() => setMood(md)}>
+          <button key={md} data-mood={md} style={chip(mood === md)} onClick={() => setMood(md)}>
             {md}
           </button>
         ))}
-        <button type="button" style={chip(bob)} onClick={() => setBob((b) => !b)}>
+        <button style={chip(bob)} onClick={() => setBob((b) => !b)}>
           music
         </button>
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
         {EMOTES.map((e) => (
-          <button type="button" key={e} data-emote={e} style={chip(emote === e)} onClick={() => fire(e)}>
+          <button key={e} data-emote={e} style={chip(emote === e)} onClick={() => fire(e)}>
             {e}
           </button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-        <button type="button" style={chip(activity === null)} onClick={() => setActivity(null)}>
+        <button style={chip(activity === null)} onClick={() => setActivity(null)}>
           без работы
         </button>
         {ACTIVITIES.map((a) => (
-          <button
-            type="button"
-            key={a.id}
-            data-activity={a.id}
-            style={chip(activity === a.id)}
-            onClick={() => setActivity(a.id)}
-          >
+          <button key={a.id} data-activity={a.id} style={chip(activity === a.id)} onClick={() => setActivity(a.id)}>
             {a.id}
           </button>
         ))}
       </div>
 
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom interactive container preserving existing pointer/keyboard behavior */}
       <div
         style={{
           display: "grid",

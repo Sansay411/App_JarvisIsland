@@ -4,13 +4,12 @@
 // right here, a workout, a breath, a project step or all of «Перезагрузка».
 
 import { useEffect, useRef, useState } from "react";
-import { Icon, type IconName } from "../../ui/Icon";
-import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 import { isTauri } from "../../lib/ipc";
 import { emote } from "../../store/emote";
 import { useIsland } from "../../store/island";
 import { daysRu, type FeedCard, mentorIpc, minutesRu, type ResetScreen, useMentor } from "../../store/mentor";
 import { Icon, type IconName } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -98,7 +97,6 @@ function QuickCard({ onClose }: { onClose: () => void }) {
     setPicked(null);
     shownAt.current = performance.now();
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional dependency list for effect/memo timing
   useEffect(() => {
     void load();
   }, []);
@@ -166,11 +164,9 @@ function QuickCard({ onClose }: { onClose: () => void }) {
       ) : (
         <div className="growth-card-q">{String(card.data.q ?? "")}</div>
       )}
-      {/* biome-ignore lint/a11y/useSemanticElements: custom-styled widget preserving existing DOM and CSS layout */}
       <div className="growth-card-options" role="group" aria-label="Варианты ответа">
         {options.map((o, k) => (
           <button
-            // biome-ignore lint/suspicious/noArrayIndexKey: static positional list/grid where order never changes
             key={k}
             type="button"
             disabled={picked !== null}
@@ -252,7 +248,7 @@ export function GrowthDeck() {
                 <Icon name="rank" size={13} />
                 Уровень {st.level} · {st.levelName}
               </span>
-              <div className="growth-bar" role="img" aria-label="Прогресс уровня">
+              <div className="growth-bar" aria-label="Прогресс уровня">
                 <i style={{ width: `${levelPct}%` }} />
               </div>
               <span className="growth-level-next">{Math.max(0, st.levelTo - st.xpTotal)} XP до следующего</span>

@@ -32,10 +32,7 @@ export function AsyncErrorBanner({
   const safeDetail = sanitizeErrorDetail(detail);
 
   return (
-    <div
-      className={`async-error${compact ? " is-compact" : ""}${className ? ` ${className}` : ""}`}
-      role="alert"
-    >
+    <div className={`async-error${compact ? " is-compact" : ""}${className ? ` ${className}` : ""}`} role="alert">
       <div className="async-error-body">
         <span className="async-error-icon" aria-hidden="true">
           <Icon name="alert" size={16} />

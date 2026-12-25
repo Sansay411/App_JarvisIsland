@@ -311,7 +311,10 @@ struct ReloadState {
 
 impl ReloadQueue {
     fn new(tx: tokio::sync::mpsc::UnboundedSender<String>) -> Self {
-        Self { tx, state: Arc::default() }
+        Self {
+            tx,
+            state: Arc::default(),
+        }
     }
 
     fn push(&self, id: &str) {
@@ -618,7 +621,9 @@ impl Hub {
             .collect();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let reloads = ReloadQueue::new(tx);
-        let home = store.kv_get(KV_HOME).and_then(|s| serde_json::from_str(&s).ok());
+        let home = store
+            .kv_get(KV_HOME)
+            .and_then(|s| serde_json::from_str(&s).ok());
         Arc::new(Hub {
             app,
             servers: RwLock::new(servers),
@@ -638,7 +643,10 @@ impl Hub {
         let (configs_json, tools_json) = {
             let servers = self.servers.read();
             let configs: Vec<&ServerConfig> = servers.values().map(|s| &s.config).collect();
-            let tools: BTreeMap<&String, Vec<ToolDef>> = servers.iter().map(|(id, s)| (id, s.tools.read().clone())).collect();
+            let tools: BTreeMap<&String, Vec<ToolDef>> = servers
+                .iter()
+                .map(|(id, s)| (id, s.tools.read().clone()))
+                .collect();
             (
                 serde_json::to_string(&configs).unwrap_or_else(|_| "[]".into()),
                 serde_json::to_string(&tools).unwrap_or_else(|_| "{}".into()),
@@ -1031,8 +1039,15 @@ impl Hub {
     }
 
     /// Add or replace a server. `secrets: None` keeps the stored ones.
-    pub async fn upsert(self: &Arc<Self>, config: ServerConfig, secrets: Option<Secrets>, previous_id: Option<String>) -> AppResult<()> {
-        let server = register_server(&self.servers, config, secrets, previous_id, |id, s| s.save(id))?;
+    pub async fn upsert(
+        self: &Arc<Self>,
+        config: ServerConfig,
+        secrets: Option<Secrets>,
+        previous_id: Option<String>,
+    ) -> AppResult<()> {
+        let server = register_server(&self.servers, config, secrets, previous_id, |id, s| {
+            s.save(id)
+        })?;
         self.persist()?;
         self.changed();
         if server.config.enabled {
@@ -1158,7 +1173,9 @@ impl Hub {
                 drain_reloads(rx, hub.reloads.clone(), MAX_CONCURRENT_PROBES, move |id| {
                     let hub = hub.clone();
                     async move {
-                        let Some(server) = hub.servers.read().get(&id).cloned() else { return };
+                        let Some(server) = hub.servers.read().get(&id).cloned() else {
+                            return;
+                        };
                         if let Err(e) = hub.reload_tools(&server).await {
                             tracing::warn!(server = %id, "mcp tools reload failed: {e}");
                         }
@@ -1234,8 +1251,12 @@ fn validate_config(config: &mut ServerConfig) -> AppResult<()> {
         return Err(AppError::invalid("Укажите название сервера"));
     }
     match &mut config.transport {
-        TransportConfig::Stdio { command, .. } if command.trim().is_empty() => return Err(AppError::invalid("Укажите команду запуска")),
-        TransportConfig::Http { url } if url.trim().is_empty() => return Err(AppError::invalid("Укажите адрес сервера")),
+        TransportConfig::Stdio { command, .. } if command.trim().is_empty() => {
+            return Err(AppError::invalid("Укажите команду запуска"))
+        }
+        TransportConfig::Http { url } if url.trim().is_empty() => {
+            return Err(AppError::invalid("Укажите адрес сервера"))
+        }
         TransportConfig::Stdio { command, .. } => *command = command.trim().to_string(),
         TransportConfig::Http { url } => *url = url.trim().to_string(),
     }
@@ -1251,7 +1272,14 @@ fn register_server(
     mut save_secrets: impl FnMut(&str, &Secrets) -> AppResult<()>,
 ) -> AppResult<Arc<Server>> {
     validate_config(&mut config)?;
-    config.id = slug(if config.id.trim().is_empty() { &config.name } else { &config.id }, 24);
+    config.id = slug(
+        if config.id.trim().is_empty() {
+            &config.name
+        } else {
+            &config.id
+        },
+        24,
+    );
     let (replacing, same_endpoint, tools) = {
         let map = servers.read();
         if config.id.is_empty() {
@@ -1259,18 +1287,27 @@ fn register_server(
         }
         let replacing = previous_id.filter(|p| map.contains_key(p));
         if replacing.as_deref() != Some(config.id.as_str()) && map.contains_key(&config.id) {
-            return Err(AppError::invalid(format!("Сервер с идентификатором «{}» уже есть", config.id)));
+            return Err(AppError::invalid(format!(
+                "Сервер с идентификатором «{}» уже есть",
+                config.id
+            )));
         }
         // Stored headers belong to the address they were entered for: a server
         // moved to another origin or transport gets none until typed again.
-        let same_endpoint = replacing.as_ref().and_then(|p| map.get(p).map(|s| s.config.transport.clone())).is_some_and(|old| {
-            match (&old, &config.transport) {
+        let same_endpoint = replacing
+            .as_ref()
+            .and_then(|p| map.get(p).map(|s| s.config.transport.clone()))
+            .is_some_and(|old| match (&old, &config.transport) {
                 (TransportConfig::Stdio { .. }, TransportConfig::Stdio { .. }) => true,
-                (TransportConfig::Http { url: a }, TransportConfig::Http { url: b }) => same_origin(a, b),
+                (TransportConfig::Http { url: a }, TransportConfig::Http { url: b }) => {
+                    same_origin(a, b)
+                }
                 _ => false,
-            }
-        });
-        let tools = replacing.as_ref().and_then(|p| map.get(p).map(|s| s.tools.read().clone())).unwrap_or_default();
+            });
+        let tools = replacing
+            .as_ref()
+            .and_then(|p| map.get(p).map(|s| s.tools.read().clone()))
+            .unwrap_or_default();
         (replacing, same_endpoint, tools)
     };
     let secrets = match secrets {
@@ -1352,7 +1389,11 @@ where
     persist()?;
     changed();
     if !to_probe.is_empty() {
-        stream::iter(to_probe).map(probe_one).buffer_unordered(MAX_CONCURRENT_PROBES).collect::<Vec<()>>().await;
+        stream::iter(to_probe)
+            .map(probe_one)
+            .buffer_unordered(MAX_CONCURRENT_PROBES)
+            .collect::<Vec<()>>()
+            .await;
         persist()?;
         changed();
     }
@@ -1373,12 +1414,17 @@ async fn drain_reloads<F, Fut>(
     let sem = Arc::new(Semaphore::new(max_concurrent));
     let reload_one = Arc::new(reload_one);
     while let Some(id) = rx.recv().await {
-        let Ok(permit) = sem.clone().acquire_owned().await else { break };
+        let Ok(permit) = sem.clone().acquire_owned().await else {
+            break;
+        };
         if !reloads.start(&id) {
             drop(permit);
             continue;
         }
-        let guard = ReloadGuard { reloads: reloads.clone(), id: id.clone() };
+        let guard = ReloadGuard {
+            reloads: reloads.clone(),
+            id: id.clone(),
+        };
         let reload_one = reload_one.clone();
         tokio::spawn(async move {
             let _permit = permit;
@@ -1566,13 +1612,27 @@ mod tests {
         .unwrap();
 
         assert_eq!(added.len(), 6);
-        assert_eq!(persist_calls.load(Ordering::SeqCst), 2, "import must persist exactly twice (before and after probes)");
+        assert_eq!(
+            persist_calls.load(Ordering::SeqCst),
+            2,
+            "import must persist exactly twice (before and after probes)"
+        );
         assert_eq!(changed_calls.load(Ordering::SeqCst), 2);
-        assert!(max_in_flight.load(Ordering::SeqCst) > 1, "probes must run concurrently");
-        assert!(max_in_flight.load(Ordering::SeqCst) <= MAX_CONCURRENT_PROBES, "concurrency must respect MAX_CONCURRENT_PROBES");
+        assert!(
+            max_in_flight.load(Ordering::SeqCst) > 1,
+            "probes must run concurrently"
+        );
+        assert!(
+            max_in_flight.load(Ordering::SeqCst) <= MAX_CONCURRENT_PROBES,
+            "concurrency must respect MAX_CONCURRENT_PROBES"
+        );
         let order = finished.lock().clone();
         assert_eq!(order.len(), 5, "disabled server must not be probed");
-        assert_eq!(order.last().map(String::as_str), Some("a_slow"), "healthy servers must finish before stalled server");
+        assert_eq!(
+            order.last().map(String::as_str),
+            Some("a_slow"),
+            "healthy servers must finish before stalled server"
+        );
         assert_eq!(servers.read()["b_fast1"].tools.read().len(), 1);
         assert!(servers.read()["f_off"].tools.read().is_empty());
     }
@@ -1727,18 +1787,30 @@ mod tests {
             })
         };
 
-        tokio::time::timeout(Duration::from_secs(2), first_started.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), first_started.notified())
+            .await
+            .unwrap();
         // Burst of notifications during the active reload must schedule at most one follow-up.
         reloads.push("alpha");
         reloads.push("alpha");
         reloads.push("alpha");
         allow_first_finish.notify_one();
 
-        tokio::time::timeout(Duration::from_secs(2), second_done.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), second_done.notified())
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
 
-        assert_eq!(runs.load(Ordering::SeqCst), 2, "expected initial reload plus one deduplicated follow-up");
-        assert_eq!(max_concurrent_for_alpha.load(Ordering::SeqCst), 1, "same server must not reload concurrently");
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            2,
+            "expected initial reload plus one deduplicated follow-up"
+        );
+        assert_eq!(
+            max_concurrent_for_alpha.load(Ordering::SeqCst),
+            1,
+            "same server must not reload concurrently"
+        );
         worker.abort();
     }
 }

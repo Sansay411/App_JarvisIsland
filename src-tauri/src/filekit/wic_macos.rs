@@ -3,8 +3,8 @@ use image::ImageDecoder;
 use std::path::Path;
 
 pub use super::image_ops::{
-    OcrLineBoxes, Rgba, decode_png_bytes, encode_jpeg, encode_png, encode_webp_lossless, flatten_rgb, shrink,
-    thumbnail_data_url,
+    decode_png_bytes, encode_jpeg, encode_png, encode_webp_lossless, flatten_rgb, shrink,
+    thumbnail_data_url, OcrLineBoxes, Rgba,
 };
 
 pub fn decode(path: &Path, max_side: Option<u32>) -> AppResult<Rgba> {
@@ -60,8 +60,6 @@ pub fn ocr_image(_path: &Path) -> AppResult<String> {
 pub fn ocr_pdf(_path: &Path, _progress: impl FnMut(u32, u32) -> bool) -> AppResult<String> {
     Err(AppError::unsupported("OCR пока не поддерживается на macOS"))
 }
-
-pub type OcrLineBoxes = Vec<(String, [f64; 4])>;
 
 /// Screen text recognition is Windows OCR only.
 pub fn ocr_words(
@@ -146,9 +144,4 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(decode(&path, None).is_err());
     }
-}
-
-/// Screen text recognition is Windows OCR only.
-pub fn ocr_words(_width: u32, _height: u32, _rgba: &[u8], _upscale: u32) -> AppResult<Vec<OcrLineBoxes>> {
-    Err(AppError::unsupported("Распознавание текста на экране доступно в Windows"))
 }

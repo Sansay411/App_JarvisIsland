@@ -1,7 +1,7 @@
-import { expect, test } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Markdown, safeHttpUrl } from "./Markdown";
+import { expect, test } from "vitest";
 import { stripMarkdownForSpeech } from "../lib/workspace-ipc";
+import { Markdown, safeHttpUrl } from "./Markdown";
 
 test("safeHttpUrl permits http and https only and rejects unsafe schemes", () => {
   expect(safeHttpUrl("https://example.com/logs?id=42")).toBe("https://example.com/logs?id=42");
@@ -37,8 +37,8 @@ test("renders safe http/https links as external anchors and leaves unsafe scheme
   expect(html).toContain(
     '<a class="md-link" href="http://127.0.0.1:8080/log" target="_blank" rel="noopener noreferrer">локальный</a>',
   );
-  expect(html).not.toContain("href=\"javascript:");
-  expect(html).not.toContain("href=\"data:");
+  expect(html).not.toContain('href="javascript:');
+  expect(html).not.toContain('href="data:');
   expect(html).toContain("[xss](javascript:alert(1))");
   expect(html).toContain("[data](data:text/html,hi)");
 });

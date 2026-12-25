@@ -66,7 +66,7 @@ pub fn reveal_in_file_manager(path: &Path) -> AppResult<()> {
             .raw_arg(&arg)
             .spawn()
             .map_err(|e| AppError::platform(format!("Проводник: {e}")))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(target_os = "macos")]
     {
@@ -75,12 +75,14 @@ pub fn reveal_in_file_manager(path: &Path) -> AppResult<()> {
             .arg(&abs)
             .spawn()
             .map_err(|e| AppError::platform(format!("Finder: {e}")))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = abs;
-        Err(AppError::unsupported("Открытие папки не поддерживается на этой ОС"))
+        Err(AppError::unsupported(
+            "Открытие папки не поддерживается на этой ОС",
+        ))
     }
 }
 
@@ -134,7 +136,21 @@ fn is_key_char(b: u8) -> bool {
 fn is_path_segment_char(b: u8) -> bool {
     !matches!(
         b,
-        b'\\' | b'/' | b' ' | b'\t' | b'\r' | b'\n' | b'"' | b'\'' | b',' | b';' | b')' | b']' | b'}' | b'>' | b':'
+        b'\\'
+            | b'/'
+            | b' '
+            | b'\t'
+            | b'\r'
+            | b'\n'
+            | b'"'
+            | b'\''
+            | b','
+            | b';'
+            | b')'
+            | b']'
+            | b'}'
+            | b'>'
+            | b':'
     )
 }
 
@@ -178,7 +194,12 @@ fn redact_home_paths(input: &str, home_dir: Option<&Path>) -> String {
             ];
             for variant in variants {
                 if variant.len() >= 3 {
-                    text = replace_literal(&text, &variant, "<HOME>", cfg!(windows) || variant.contains(":\\") || variant.contains(":/"));
+                    text = replace_literal(
+                        &text,
+                        &variant,
+                        "<HOME>",
+                        cfg!(windows) || variant.contains(":\\") || variant.contains(":/"),
+                    );
                 }
             }
         }
@@ -192,7 +213,12 @@ fn redact_home_paths(input: &str, home_dir: Option<&Path>) -> String {
     text
 }
 
-fn redact_user_segment(input: &str, prefix: &str, replacement_prefix: &str, ignore_case: bool) -> String {
+fn redact_user_segment(
+    input: &str,
+    prefix: &str,
+    replacement_prefix: &str,
+    ignore_case: bool,
+) -> String {
     let hay = if ignore_case {
         input.to_ascii_lowercase()
     } else {
@@ -430,7 +456,11 @@ fn redact_key_value_secrets(input: &str) -> String {
                     let val_start = j;
                     let mut val_end = j;
                     if let Some(q) = quote {
-                        while val_end < bytes.len() && bytes[val_end] != q && bytes[val_end] != b'\n' && bytes[val_end] != b'\r' {
+                        while val_end < bytes.len()
+                            && bytes[val_end] != q
+                            && bytes[val_end] != b'\n'
+                            && bytes[val_end] != b'\r'
+                        {
                             val_end += 1;
                         }
                     } else {
@@ -544,7 +574,9 @@ pub fn build_diagnostics_zip(
 
     let failed_tasks: Vec<FailedTaskSummary> = recent_tasks
         .iter()
-        .filter(|t| t.status == "failed" || t.error.as_deref().is_some_and(|e| !e.trim().is_empty()))
+        .filter(|t| {
+            t.status == "failed" || t.error.as_deref().is_some_and(|e| !e.trim().is_empty())
+        })
         .filter_map(|t| {
             let err = t.error.as_deref()?.trim();
             if err.is_empty() {
@@ -626,7 +658,8 @@ mod tests {
     use std::io::Read;
 
     fn temp_test_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("jarvis-support-{tag}-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("jarvis-support-{tag}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -641,7 +674,8 @@ mod tests {
 
         // Without jarvis.log yet, resolves to log_dir.
         assert_eq!(
-            resolve_allowlisted_path("logs", Some(log_dir.clone()), Some(data_dir.clone())).unwrap(),
+            resolve_allowlisted_path("logs", Some(log_dir.clone()), Some(data_dir.clone()))
+                .unwrap(),
             log_dir
         );
 
@@ -649,20 +683,30 @@ mod tests {
         let log_file = log_dir.join("jarvis.log");
         std::fs::write(&log_file, b"hello").unwrap();
         assert_eq!(
-            resolve_allowlisted_path("logs", Some(log_dir.clone()), Some(data_dir.clone())).unwrap(),
+            resolve_allowlisted_path("logs", Some(log_dir.clone()), Some(data_dir.clone()))
+                .unwrap(),
             log_file
         );
 
         // Data resolves to data_dir.
         assert_eq!(
-            resolve_allowlisted_path("data", Some(log_dir.clone()), Some(data_dir.clone())).unwrap(),
+            resolve_allowlisted_path("data", Some(log_dir.clone()), Some(data_dir.clone()))
+                .unwrap(),
             data_dir
         );
 
         // Arbitrary paths or unknown targets are rejected.
-        for bad in ["", "C:\\Windows", "/etc/passwd", "../logs", "logs/jarvis.log", "secrets"] {
+        for bad in [
+            "",
+            "C:\\Windows",
+            "/etc/passwd",
+            "../logs",
+            "logs/jarvis.log",
+            "secrets",
+        ] {
             assert!(
-                resolve_allowlisted_path(bad, Some(log_dir.clone()), Some(data_dir.clone())).is_err(),
+                resolve_allowlisted_path(bad, Some(log_dir.clone()), Some(data_dir.clone()))
+                    .is_err(),
                 "expected {bad:?} to be rejected"
             );
         }
@@ -690,22 +734,70 @@ mod tests {
 
         let cleaned = redact_text(sample, Some(&home));
 
-        assert!(!cleaned.contains("Alice"), "Windows home username leaked: {cleaned}");
-        assert!(!cleaned.contains("bob"), "macOS home username leaked: {cleaned}");
-        assert!(!cleaned.contains("charlie"), "Linux home username leaked: {cleaned}");
-        assert!(!cleaned.contains("eyJhbGci"), "Bearer token leaked: {cleaned}");
-        assert!(!cleaned.contains("sk-proj-1234"), "OpenAI key leaked: {cleaned}");
-        assert!(!cleaned.contains("AIzaSyD-"), "Gemini key leaked: {cleaned}");
-        assert!(!cleaned.contains("550e8400-e29b"), "Jarvis cloud token leaked: {cleaned}");
-        assert!(!cleaned.contains("123456789:AAH"), "Telegram URL token leaked: {cleaned}");
-        assert!(!cleaned.contains("987654321:BBH"), "Telegram raw token leaked: {cleaned}");
-        assert!(!cleaned.contains("supersecretvalue12345"), "x-goog-api-key leaked: {cleaned}");
-        assert!(!cleaned.contains("my_secret_key_987654"), "api_key query param leaked: {cleaned}");
-        assert!(cleaned.contains("<HOME>"), "expected <HOME> marker: {cleaned}");
-        assert!(cleaned.contains("Bearer [REDACTED]"), "expected redacted bearer: {cleaned}");
-        assert!(cleaned.contains("[REDACTED_TELEGRAM_TOKEN]"), "expected redacted telegram token: {cleaned}");
-        assert!(cleaned.contains("[REDACTED_KEY]"), "expected redacted key: {cleaned}");
-        assert!(cleaned.contains("&foo=bar"), "non-secret query param should remain: {cleaned}");
+        assert!(
+            !cleaned.contains("Alice"),
+            "Windows home username leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("bob"),
+            "macOS home username leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("charlie"),
+            "Linux home username leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("eyJhbGci"),
+            "Bearer token leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("sk-proj-1234"),
+            "OpenAI key leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("AIzaSyD-"),
+            "Gemini key leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("550e8400-e29b"),
+            "Jarvis cloud token leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("123456789:AAH"),
+            "Telegram URL token leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("987654321:BBH"),
+            "Telegram raw token leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("supersecretvalue12345"),
+            "x-goog-api-key leaked: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("my_secret_key_987654"),
+            "api_key query param leaked: {cleaned}"
+        );
+        assert!(
+            cleaned.contains("<HOME>"),
+            "expected <HOME> marker: {cleaned}"
+        );
+        assert!(
+            cleaned.contains("Bearer [REDACTED]"),
+            "expected redacted bearer: {cleaned}"
+        );
+        assert!(
+            cleaned.contains("[REDACTED_TELEGRAM_TOKEN]"),
+            "expected redacted telegram token: {cleaned}"
+        );
+        assert!(
+            cleaned.contains("[REDACTED_KEY]"),
+            "expected redacted key: {cleaned}"
+        );
+        assert!(
+            cleaned.contains("&foo=bar"),
+            "non-secret query param should remain: {cleaned}"
+        );
     }
 
     #[test]
@@ -736,10 +828,16 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
 
         // Missing downloads falls back to desktop.
-        assert_eq!(choose_export_dir(Some(dl.clone()), Some(desk.clone()), tmp.clone()), desk);
+        assert_eq!(
+            choose_export_dir(Some(dl.clone()), Some(desk.clone()), tmp.clone()),
+            desk
+        );
         // Existing downloads wins.
         std::fs::create_dir_all(&dl).unwrap();
-        assert_eq!(choose_export_dir(Some(dl.clone()), Some(desk.clone()), tmp.clone()), dl);
+        assert_eq!(
+            choose_export_dir(Some(dl.clone()), Some(desk.clone()), tmp.clone()),
+            dl
+        );
         // Missing both falls back to temp.
         assert_eq!(choose_export_dir(None, None, tmp.clone()), tmp);
 
