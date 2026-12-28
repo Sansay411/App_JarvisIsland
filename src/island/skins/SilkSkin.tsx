@@ -10,7 +10,7 @@
 // red, sleep lays it almost flat and dim.
 
 import { useRef } from "react";
-import { CanvasFace, approach, clamp, hash01, mix, wobble, type FaceFrame } from "./CanvasFace";
+import { approach, CanvasFace, clamp, type FaceFrame, hash01, mix, wobble } from "./CanvasFace";
 import type { EyesProps } from "./types";
 import { BOX_H, BOX_W, useFaceMotion } from "./useFaceMotion";
 
@@ -88,7 +88,14 @@ const BLOOD: Pal = { deep: [140, 16, 44], mid: [255, 70, 98], lav: [255, 160, 17
 const rgba = (c: Rgb, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a, 0, 1).toFixed(3)})`;
 const blend = (a: Rgb, b: Rgb, t: number): Rgb => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 const blendPal = (a: Pal, b: Pal, t: number): Pal =>
-  t <= 0.001 ? a : { deep: blend(a.deep, b.deep, t), mid: blend(a.mid, b.mid, t), lav: blend(a.lav, b.lav, t), hot: blend(a.hot, b.hot, t) };
+  t <= 0.001
+    ? a
+    : {
+        deep: blend(a.deep, b.deep, t),
+        mid: blend(a.mid, b.mid, t),
+        lav: blend(a.lav, b.lav, t),
+        hot: blend(a.hot, b.hot, t),
+      };
 
 interface State {
   phase: number;
@@ -134,12 +141,41 @@ export function SilkSkin(props: EyesProps) {
     const warm = f.mood === "happy" || f.arcL || f.hearts;
 
     const tAmp =
-      f.mood === "sleep" ? 1.1 : busy ? 3.4 : voice ? 3.2 + f.lvl * 8.5 : f.mood === "attentive" ? 4.4 : warm ? 4.6 : f.mood === "error" ? 4 : 3.8;
+      f.mood === "sleep"
+        ? 1.1
+        : busy
+          ? 3.4
+          : voice
+            ? 3.2 + f.lvl * 8.5
+            : f.mood === "attentive"
+              ? 4.4
+              : warm
+                ? 4.6
+                : f.mood === "error"
+                  ? 4
+                  : 3.8;
     const tSpeed =
-      f.mood === "sleep" ? 0.12 : busy ? 1.25 : f.mood === "speaking" ? 1.1 + f.lvl * 0.8 : voice ? 0.8 : f.mood === "error" ? 1.8 : f.mood === "attentive" ? 0.7 : 0.45;
+      f.mood === "sleep"
+        ? 0.12
+        : busy
+          ? 1.25
+          : f.mood === "speaking"
+            ? 1.1 + f.lvl * 0.8
+            : voice
+              ? 0.8
+              : f.mood === "error"
+                ? 1.8
+                : f.mood === "attentive"
+                  ? 0.7
+                  : 0.45;
     s.amp = approach(s.amp, tAmp, voice ? 12 : 2.5, dt);
     s.speed = approach(s.speed, tSpeed, 2, dt);
-    s.bright = approach(s.bright, f.mood === "sleep" ? 0.38 : f.mood === "attentive" || voice || warm ? 1.15 : 1, 3, dt);
+    s.bright = approach(
+      s.bright,
+      f.mood === "sleep" ? 0.38 : f.mood === "attentive" || voice || warm ? 1.15 : 1,
+      3,
+      dt,
+    );
     s.err = approach(s.err, f.mood === "error" ? 1 : 0, 5, dt);
     s.joy = approach(s.joy, warm ? 1 : 0, 3, dt);
     s.sleep = approach(s.sleep, f.mood === "sleep" ? 1 : 0, 2, dt);
@@ -167,7 +203,8 @@ export function SilkSkin(props: EyesProps) {
         env *
           amp *
           w.amp *
-          (Math.sin(Math.PI * 2 * w.k * along - ph * w.sp * 2 + w.ph) * 0.74 + Math.sin(Math.PI * 2 * w.k2 * along + ph * w.sp2 * 1.6 + w.ph2) * 0.26);
+          (Math.sin(Math.PI * 2 * w.k * along - ph * w.sp * 2 + w.ph) * 0.74 +
+            Math.sin(Math.PI * 2 * w.k2 * along + ph * w.sp2 * 1.6 + w.ph2) * 0.26);
       if (s.err > 0.01) y += s.err * env * 1.1 * wobble(u * 40 + t * 21, w.ph);
       y += s.joy * 1.8 * ((2 * u - 1) ** 2 - 0.4) * env;
       return y;
@@ -265,7 +302,9 @@ export function SilkSkin(props: EyesProps) {
           for (let r = 0; r < rows; r++) {
             const fr = (r + 0.5) / rows;
             const seed = i * 31 + r;
-            const tw = f.reduced ? 0 : Math.max(0, Math.sin(t * 2.4 + hash01(seed) * 60)) ** 20 * (0.8 + s.sparkle * 2.5);
+            const tw = f.reduced
+              ? 0
+              : Math.max(0, Math.sin(t * 2.4 + hash01(seed) * 60)) ** 20 * (0.8 + s.sparkle * 2.5);
             const al = (0.12 + 0.3 * spot + pulse) * env * a * Math.sin(fr * Math.PI) * (1 + tw);
             if (al < 0.015) continue;
             ctx.globalAlpha = clamp(al, 0, 1);

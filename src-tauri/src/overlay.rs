@@ -55,7 +55,13 @@ pub struct OverlayMonitor {
 
 impl Default for OverlayMonitor {
     fn default() -> Self {
-        OverlayMonitor { origin_x: 0, origin_y: 0, width: 1920, height: 1080, scale: 1.0 }
+        OverlayMonitor {
+            origin_x: 0,
+            origin_y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+        }
     }
 }
 
@@ -138,8 +144,19 @@ pub struct HitTrackerState {
 
 impl HitTrackerState {
     /// Whether the overlay should receive the mouse (`true`) or let it through.
-    pub fn step(&mut self, rects: &[HitRect], px: i32, py: i32, button_down: bool, scale: f64) -> bool {
-        let margin = if self.interactive { (4.0 * scale.max(1.0)).round() as i32 } else { 0 };
+    pub fn step(
+        &mut self,
+        rects: &[HitRect],
+        px: i32,
+        py: i32,
+        button_down: bool,
+        scale: f64,
+    ) -> bool {
+        let margin = if self.interactive {
+            (4.0 * scale.max(1.0)).round() as i32
+        } else {
+            0
+        };
         let inside = point_in_any_rect(rects, px, py, margin);
         if button_down && !self.was_down {
             self.press_inside = inside;
@@ -157,11 +174,20 @@ impl HitTrackerState {
 /// Physical screen point → overlay CSS pixels on `mon`.
 pub fn physical_to_css_point(px: f64, py: f64, mon: OverlayMonitor) -> (f64, f64) {
     let s = safe_scale(mon.scale);
-    ((px - mon.origin_x as f64) / s, (py - mon.origin_y as f64) / s)
+    (
+        (px - mon.origin_x as f64) / s,
+        (py - mon.origin_y as f64) / s,
+    )
 }
 
 /// Overlay CSS rectangle on `mon` → physical screen pixels.
-pub fn css_to_physical_rect(x: f64, y: f64, width: f64, height: f64, mon: OverlayMonitor) -> HitRect {
+pub fn css_to_physical_rect(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    mon: OverlayMonitor,
+) -> HitRect {
     let s = safe_scale(mon.scale);
     HitRect {
         x: mon.origin_x + (x * s).round() as i32,
@@ -177,24 +203,41 @@ fn target_rect_from_items(items: &[Value]) -> Option<display::Rect> {
     let rect = |v: &Value| -> Option<display::Rect> {
         let (x, y) = (num(v, "x")?, num(v, "y")?);
         let (w, h) = (num(v, "w").unwrap_or(0.0), num(v, "h").unwrap_or(0.0));
-        Some(display::Rect { x: x.round() as i32, y: y.round() as i32, width: w.round().max(1.0) as i32, height: h.round().max(1.0) as i32 })
+        Some(display::Rect {
+            x: x.round() as i32,
+            y: y.round() as i32,
+            width: w.round().max(1.0) as i32,
+            height: h.round().max(1.0) as i32,
+        })
     };
-    items.iter().find_map(|item| match item.get("kind").and_then(Value::as_str).unwrap_or("") {
-        "ring" | "caption" | "mark" => rect(item),
-        "arrow" => item.get("to").and_then(rect),
-        "card" => item.get("anchor").and_then(rect),
-        _ => None,
-    })
+    items.iter().find_map(
+        |item| match item.get("kind").and_then(Value::as_str).unwrap_or("") {
+            "ring" | "caption" | "mark" => rect(item),
+            "arrow" => item.get("to").and_then(rect),
+            "card" => item.get("anchor").and_then(rect),
+            _ => None,
+        },
+    )
 }
 
 fn rect_center(rect: display::Rect) -> (i32, i32) {
-    (rect.x.saturating_add(rect.width / 2), rect.y.saturating_add(rect.height / 2))
+    (
+        rect.x.saturating_add(rect.width / 2),
+        rect.y.saturating_add(rect.height / 2),
+    )
 }
 
 fn monitor_for_rect(monitors: &[MonitorInfo], rect: display::Rect) -> Option<OverlayMonitor> {
     let (x, y) = rect_center(rect);
-    monitors.iter().filter_map(|m| rect.intersection(m.bounds).map(|r| (m, r)))
-        .max_by_key(|(m, r)| (i64::from(r.width) * i64::from(r.height), monitor_contains(m, x, y)))
+    monitors
+        .iter()
+        .filter_map(|m| rect.intersection(m.bounds).map(|r| (m, r)))
+        .max_by_key(|(m, r)| {
+            (
+                i64::from(r.width) * i64::from(r.height),
+                monitor_contains(m, x, y),
+            )
+        })
         .map(|(m, _)| OverlayMonitor::from(m))
         .or_else(|| pick_monitor(monitors, Some((x, y))))
 }
@@ -209,16 +252,25 @@ pub fn item_lifetime(item: &Value) -> Option<Duration> {
     } else {
         DEFAULT_ITEM_SECONDS
     };
-    let secs = item.get("seconds").and_then(Value::as_f64).unwrap_or(default_seconds);
+    let secs = item
+        .get("seconds")
+        .and_then(Value::as_f64)
+        .unwrap_or(default_seconds);
     (secs > 0.0 && secs.is_finite()).then(|| Duration::from_secs_f64(secs.min(3600.0)))
 }
 
 fn monitor_contains(m: &MonitorInfo, px: i32, py: i32) -> bool {
-    px >= m.bounds.x && px < m.bounds.x + m.bounds.width && py >= m.bounds.y && py < m.bounds.y + m.bounds.height
+    px >= m.bounds.x
+        && px < m.bounds.x + m.bounds.width
+        && py >= m.bounds.y
+        && py < m.bounds.y + m.bounds.height
 }
 
 /// The monitor holding `target` (or the nearest one), else the primary.
-pub fn pick_monitor(monitors: &[MonitorInfo], target: Option<(i32, i32)>) -> Option<OverlayMonitor> {
+pub fn pick_monitor(
+    monitors: &[MonitorInfo],
+    target: Option<(i32, i32)>,
+) -> Option<OverlayMonitor> {
     if monitors.is_empty() {
         return None;
     }
@@ -229,14 +281,21 @@ pub fn pick_monitor(monitors: &[MonitorInfo], target: Option<(i32, i32)>) -> Opt
         let nearest = monitors.iter().min_by_key(|m| {
             let cx = px.clamp(m.bounds.x, m.bounds.x + m.bounds.width - 1);
             let cy = py.clamp(m.bounds.y, m.bounds.y + m.bounds.height - 1);
-            let (dx, dy) = (i128::from(px) - i128::from(cx), i128::from(py) - i128::from(cy));
+            let (dx, dy) = (
+                i128::from(px) - i128::from(cx),
+                i128::from(py) - i128::from(cy),
+            );
             dx * dx + dy * dy
         });
         if let Some(m) = nearest {
             return Some(OverlayMonitor::from(m));
         }
     }
-    monitors.iter().find(|m| m.primary).or_else(|| monitors.first()).map(OverlayMonitor::from)
+    monitors
+        .iter()
+        .find(|m| m.primary)
+        .or_else(|| monitors.first())
+        .map(OverlayMonitor::from)
 }
 
 /// Monitor for a draw: the one holding the items; for unpositioned items
@@ -325,7 +384,12 @@ fn state() -> &'static Arc<OverlayState> {
                 cursor: None,
                 cursor_seq: 0,
             }),
-            tracker_lock: StdMutex::new(TrackerShared { rects: Vec::new(), scale: 1.0, visible: false, app: None }),
+            tracker_lock: StdMutex::new(TrackerShared {
+                rects: Vec::new(),
+                scale: 1.0,
+                visible: false,
+                app: None,
+            }),
             tracker_cv: Condvar::new(),
             tracker_started: AtomicBool::new(false),
             shown: AtomicBool::new(false),
@@ -362,7 +426,9 @@ fn spawn_tracker_if_needed() {
         return;
     }
     let st_arc = Arc::clone(st);
-    let _ = std::thread::Builder::new().name("overlay-tracker".into()).spawn(move || tracker_loop(st_arc));
+    let _ = std::thread::Builder::new()
+        .name("overlay-tracker".into())
+        .spawn(move || tracker_loop(st_arc));
 }
 
 /// Cursor position (physical pixels) and whether the left button is down.
@@ -432,7 +498,12 @@ fn tracker_loop(st: Arc<OverlayState>) {
         let escape = escape_down();
         if let Some(app) = app {
             if escape && !was_escape_down && !is_guide_active() {
-                let has_card = st.inner.lock().items.iter().any(|item| item.value["kind"] == "card");
+                let has_card = st
+                    .inner
+                    .lock()
+                    .items
+                    .iter()
+                    .any(|item| item.value["kind"] == "card");
                 if has_card {
                     let _ = clear(&app);
                 }
@@ -466,16 +537,21 @@ fn set_click_through(app: &AppHandle, ignore: bool) {
 
 #[cfg(windows)]
 fn hwnd_of(win: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> {
-    win.hwnd().ok().map(|raw| windows::Win32::Foundation::HWND(raw.0 as *mut _))
+    win.hwnd()
+        .ok()
+        .map(|raw| windows::Win32::Foundation::HWND(raw.0 as *mut _))
 }
 
 /// One-time window styling: square corners, no border, excluded from capture.
 #[cfg(windows)]
 fn style_overlay_window(win: &WebviewWindow) {
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DONOTROUND,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+    };
 
     let Some(hwnd) = hwnd_of(win) else { return };
     unsafe {
@@ -533,7 +609,10 @@ fn place_and_show(win: &WebviewWindow, mon: OverlayMonitor) {
 fn place_and_show(win: &WebviewWindow, mon: OverlayMonitor) {
     use tauri::{PhysicalPosition, PhysicalSize};
     let _ = win.set_position(PhysicalPosition::new(mon.origin_x, mon.origin_y));
-    let _ = win.set_size(PhysicalSize::new(mon.width.max(1) as u32, mon.height.max(1) as u32));
+    let _ = win.set_size(PhysicalSize::new(
+        mon.width.max(1) as u32,
+        mon.height.max(1) as u32,
+    ));
     let _ = win.set_position(PhysicalPosition::new(mon.origin_x, mon.origin_y));
     let _ = win.show();
 }
@@ -610,7 +689,11 @@ fn hide(app: &AppHandle) {
 /// `{ items, replace, monitor }`. Without `replace`, items with the same `id`
 /// are updated in place and the rest are added. Must not be called from a
 /// synchronous command on the main thread (window creation would block).
-pub fn draw(app: &tauri::AppHandle, items: Vec<serde_json::Value>, replace: bool) -> crate::error::AppResult<()> {
+pub fn draw(
+    app: &tauri::AppHandle,
+    items: Vec<serde_json::Value>,
+    replace: bool,
+) -> crate::error::AppResult<()> {
     if replace && items.is_empty() {
         return clear(app);
     }
@@ -623,14 +706,29 @@ pub fn draw(app: &tauri::AppHandle, items: Vec<serde_json::Value>, replace: bool
         let mut inner = state().inner.lock();
         inner.items.retain(|it| it.alive(now));
         let current = (inner.visible && !inner.items.is_empty()).then_some(inner.monitor);
-        let mon = target.and_then(|rect| monitor_for_rect(&monitors, rect))
-            .unwrap_or_else(|| choose_monitor(&monitors, None, if replace { None } else { current }, cursor));
+        let mon = target
+            .and_then(|rect| monitor_for_rect(&monitors, rect))
+            .unwrap_or_else(|| {
+                choose_monitor(
+                    &monitors,
+                    None,
+                    if replace { None } else { current },
+                    cursor,
+                )
+            });
         if replace {
-            inner.items = items.iter().cloned().map(|v| StoredItem::new(v, now)).collect();
+            inner.items = items
+                .iter()
+                .cloned()
+                .map(|v| StoredItem::new(v, now))
+                .collect();
         } else {
             for item in &items {
                 let fresh = StoredItem::new(item.clone(), now);
-                match fresh.id().and_then(|id| inner.items.iter().position(|old| old.id() == Some(id))) {
+                match fresh
+                    .id()
+                    .and_then(|id| inner.items.iter().position(|old| old.id() == Some(id)))
+                {
                     Some(i) => inner.items[i] = fresh,
                     None => inner.items.push(fresh),
                 }
@@ -641,7 +739,15 @@ pub fn draw(app: &tauri::AppHandle, items: Vec<serde_json::Value>, replace: bool
         // Moved to another monitor: everything is re-sent for the new origin.
         let moved = !replace && current.is_some_and(|c| c != mon);
         if moved {
-            (mon, inner.items.iter().map(|it| it.payload_at(now)).collect::<Vec<_>>(), true)
+            (
+                mon,
+                inner
+                    .items
+                    .iter()
+                    .map(|it| it.payload_at(now))
+                    .collect::<Vec<_>>(),
+                true,
+            )
         } else {
             (mon, items, replace)
         }
@@ -650,8 +756,12 @@ pub fn draw(app: &tauri::AppHandle, items: Vec<serde_json::Value>, replace: bool
     ensure_window(app)?;
     show_on(app, mon);
     update_tracker(Some(app), true, mon.scale, None);
-    app.emit_to(LABEL, EVT_DRAW, json!({ "items": payload_items, "replace": payload_replace, "monitor": mon }))
-        .map_err(|e| AppError::internal(format!("Не удалось показать подсказку на экране: {e}")))?;
+    app.emit_to(
+        LABEL,
+        EVT_DRAW,
+        json!({ "items": payload_items, "replace": payload_replace, "monitor": mon }),
+    )
+    .map_err(|e| AppError::internal(format!("Не удалось показать подсказку на экране: {e}")))?;
     Ok(())
 }
 
@@ -688,7 +798,10 @@ fn update_cursor_state(
     if click {
         inner.cursor_seq = inner.cursor_seq.saturating_add(1);
     }
-    let clean_label = label.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let clean_label = label
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let cursor = VirtualCursorState {
         visible: true,
         x,
@@ -713,7 +826,14 @@ fn clear_cursor_state(inner: &mut OverlayInner) -> bool {
     inner.items.is_empty()
 }
 
-fn emit_cursor(app: &AppHandle, x: i32, y: i32, label: Option<&str>, mode: &str, click: bool) -> AppResult<()> {
+fn emit_cursor(
+    app: &AppHandle,
+    x: i32,
+    y: i32,
+    label: Option<&str>,
+    mode: &str,
+    click: bool,
+) -> AppResult<()> {
     let monitors = display::list_monitors();
     let (cursor, mon) = {
         let mut inner = state().inner.lock();
@@ -721,18 +841,34 @@ fn emit_cursor(app: &AppHandle, x: i32, y: i32, label: Option<&str>, mode: &str,
     };
     ensure_window(app)?;
     show_on(app, mon);
-    app.emit_to(LABEL, EVT_CURSOR, json!({ "cursor": cursor, "monitor": mon }))
-        .map_err(|e| AppError::internal(format!("Не удалось показать курсор на экране: {e}")))?;
+    app.emit_to(
+        LABEL,
+        EVT_CURSOR,
+        json!({ "cursor": cursor, "monitor": mon }),
+    )
+    .map_err(|e| AppError::internal(format!("Не удалось показать курсор на экране: {e}")))?;
     Ok(())
 }
 
 /// Where the virtual cursor is now (physical pixels), if it is shown.
 pub fn cursor_pos() -> Option<(i32, i32)> {
-    state().inner.lock().cursor.as_ref().filter(|c| c.visible).map(|c| (c.x, c.y))
+    state()
+        .inner
+        .lock()
+        .cursor
+        .as_ref()
+        .filter(|c| c.visible)
+        .map(|c| (c.x, c.y))
 }
 
 /// Show or move Jarvis's click-through virtual cursor at physical `(x, y)`.
-pub fn cursor_show(app: &AppHandle, x: i32, y: i32, label: Option<&str>, mode: &str) -> AppResult<()> {
+pub fn cursor_show(
+    app: &AppHandle,
+    x: i32,
+    y: i32,
+    label: Option<&str>,
+    mode: &str,
+) -> AppResult<()> {
     emit_cursor(app, x, y, label, mode, false)
 }
 
@@ -766,7 +902,10 @@ pub fn pulse(app: &tauri::AppHandle) {
 /// True when `(px, py)` is over an interactive overlay element (a card, the
 /// caption's close button): such clicks belong to the overlay itself.
 pub fn interactive_hit(px: i32, py: i32) -> bool {
-    let g = state().tracker_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let g = state()
+        .tracker_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let margin = (4.0 * g.scale.max(1.0)).round() as i32;
     g.visible && point_in_any_rect(&g.rects, px, py, margin)
 }
@@ -834,7 +973,10 @@ pub fn overlay_dismiss_item(app: AppHandle, id: Option<String>, empty: bool) {
             inner.items.retain(|it| it.alive(at));
         }
         inner.visible = !inner.items.is_empty();
-        (inner.items.is_empty(), inner.items.is_empty() && inner.cursor.is_none())
+        (
+            inner.items.is_empty(),
+            inner.items.is_empty() && inner.cursor.is_none(),
+        )
     };
     if items_empty {
         update_tracker(Some(&app), false, 1.0, Some(Vec::new()));
@@ -856,13 +998,31 @@ mod tests {
     use super::*;
     use crate::platform::display::Rect;
 
-    fn mon(id: isize, x: i32, y: i32, width: i32, height: i32, scale: f64, primary: bool) -> MonitorInfo {
+    fn mon(
+        id: isize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        scale: f64,
+        primary: bool,
+    ) -> MonitorInfo {
         MonitorInfo {
             id,
             name: format!("DISP{id}"),
             primary,
-            bounds: Rect { x, y, width, height },
-            work_area: Rect { x, y, width, height: height - 48 },
+            bounds: Rect {
+                x,
+                y,
+                width,
+                height,
+            },
+            work_area: Rect {
+                x,
+                y,
+                width,
+                height: height - 48,
+            },
             scale,
         }
     }
@@ -870,16 +1030,44 @@ mod tests {
     #[test]
     fn physical_css_coordinate_conversion_handles_multi_monitor_and_dpi() {
         // Left secondary monitor at 125% DPI with a negative origin.
-        let m = OverlayMonitor { origin_x: -1920, origin_y: 120, width: 1920, height: 1080, scale: 1.25 };
+        let m = OverlayMonitor {
+            origin_x: -1920,
+            origin_y: 120,
+            width: 1920,
+            height: 1080,
+            scale: 1.25,
+        };
         let (cx, cy) = physical_to_css_point(-1420.0, 370.0, m);
         assert!((cx - 400.0).abs() < 1e-6);
         assert!((cy - 200.0).abs() < 1e-6);
-        assert_eq!(css_to_physical_rect(cx, cy, 120.0, 40.0, m), HitRect { x: -1420, y: 370, width: 150, height: 50 });
+        assert_eq!(
+            css_to_physical_rect(cx, cy, 120.0, 40.0, m),
+            HitRect {
+                x: -1420,
+                y: 370,
+                width: 150,
+                height: 50
+            }
+        );
 
         // 4K at 200%.
-        let m2 = OverlayMonitor { origin_x: 0, origin_y: 0, width: 3840, height: 2160, scale: 2.0 };
+        let m2 = OverlayMonitor {
+            origin_x: 0,
+            origin_y: 0,
+            width: 3840,
+            height: 2160,
+            scale: 2.0,
+        };
         assert_eq!(physical_to_css_point(1000.0, 500.0, m2), (500.0, 250.0));
-        assert_eq!(css_to_physical_rect(10.0, 20.0, 100.0, 40.0, m2), HitRect { x: 20, y: 40, width: 200, height: 80 });
+        assert_eq!(
+            css_to_physical_rect(10.0, 20.0, 100.0, 40.0, m2),
+            HitRect {
+                x: 20,
+                y: 40,
+                width: 200,
+                height: 80
+            }
+        );
 
         // A broken scale never divides by zero.
         let m3 = OverlayMonitor { scale: 0.0, ..m2 };
@@ -898,52 +1086,110 @@ mod tests {
         let right = pick_monitor(&displays, Some((3000, 900))).unwrap();
         assert_eq!((right.origin_x, right.scale), (2560, 2.0));
         // The shared edge belongs to the right-hand monitor.
-        assert_eq!(pick_monitor(&displays, Some((2560, 10))).unwrap().origin_x, 2560);
+        assert_eq!(
+            pick_monitor(&displays, Some((2560, 10))).unwrap().origin_x,
+            2560
+        );
         // Off every screen: the nearest one.
-        assert_eq!(pick_monitor(&displays, Some((-5000, 200))).unwrap().origin_x, -1920);
+        assert_eq!(
+            pick_monitor(&displays, Some((-5000, 200)))
+                .unwrap()
+                .origin_x,
+            -1920
+        );
         assert_eq!(pick_monitor(&displays, None).unwrap().scale, 1.5);
         assert!(pick_monitor(&[], Some((0, 0))).is_none());
     }
 
     #[test]
     fn choose_monitor_keeps_unpositioned_items_where_the_user_looks() {
-        let displays = vec![mon(1, 0, 0, 1920, 1080, 1.0, true), mon(2, 1920, 0, 2560, 1440, 1.25, false)];
+        let displays = vec![
+            mon(1, 0, 0, 1920, 1080, 1.0, true),
+            mon(2, 1920, 0, 2560, 1440, 1.25, false),
+        ];
         let second = OverlayMonitor::from(&displays[1]);
         // Positioned items pick their own monitor.
-        assert_eq!(choose_monitor(&displays, Some((100, 100)), Some(second), None).origin_x, 0);
+        assert_eq!(
+            choose_monitor(&displays, Some((100, 100)), Some(second), None).origin_x,
+            0
+        );
         // A bare caption stays on the monitor already shown...
-        assert_eq!(choose_monitor(&displays, None, Some(second), Some((10, 10))), second);
+        assert_eq!(
+            choose_monitor(&displays, None, Some(second), Some((10, 10))),
+            second
+        );
         // ...or goes where the cursor is.
-        assert_eq!(choose_monitor(&displays, None, None, Some((2000, 500))), second);
+        assert_eq!(
+            choose_monitor(&displays, None, None, Some((2000, 500))),
+            second
+        );
         assert_eq!(choose_monitor(&displays, None, None, None).origin_x, 0);
-        assert_eq!(choose_monitor(&[], None, None, None), OverlayMonitor::default());
+        assert_eq!(
+            choose_monitor(&[], None, None, None),
+            OverlayMonitor::default()
+        );
     }
 
     #[test]
     fn target_point_extracts_from_ring_arrow_caption_or_card() {
-        let target_point_from_items = |items: &[Value]| target_rect_from_items(items).map(rect_center);
-        assert_eq!(target_point_from_items(&[json!({"kind": "ring", "x": 100, "y": 200, "w": 80, "h": 40})]), Some((140, 220)));
-        assert_eq!(target_point_from_items(&[json!({"kind": "arrow", "to": {"x": 310, "y": 420}})]), Some((310, 420)));
+        let target_point_from_items =
+            |items: &[Value]| target_rect_from_items(items).map(rect_center);
         assert_eq!(
-            target_point_from_items(&[json!({"kind": "card", "id": "c1", "anchor": {"x": 50, "y": 60, "w": 100, "h": 20}, "spec": {}})]),
+            target_point_from_items(&[
+                json!({"kind": "ring", "x": 100, "y": 200, "w": 80, "h": 40})
+            ]),
+            Some((140, 220))
+        );
+        assert_eq!(
+            target_point_from_items(&[json!({"kind": "arrow", "to": {"x": 310, "y": 420}})]),
+            Some((310, 420))
+        );
+        assert_eq!(
+            target_point_from_items(&[
+                json!({"kind": "card", "id": "c1", "anchor": {"x": 50, "y": 60, "w": 100, "h": 20}, "spec": {}})
+            ]),
             Some((100, 70))
         );
-        assert_eq!(target_point_from_items(&[json!({"kind": "caption", "text": "Привет"})]), None);
+        assert_eq!(
+            target_point_from_items(&[json!({"kind": "caption", "text": "Привет"})]),
+            None
+        );
         // The first positioned item wins, even after an unpositioned one.
         assert_eq!(
-            target_point_from_items(&[json!({"kind": "caption", "text": "a"}), json!({"kind": "ring", "x": 0, "y": 0, "w": 10, "h": 10})]),
+            target_point_from_items(&[
+                json!({"kind": "caption", "text": "a"}),
+                json!({"kind": "ring", "x": 0, "y": 0, "w": 10, "h": 10})
+            ]),
             Some((5, 5))
         );
     }
 
     #[test]
     fn item_lifetime_defaults_and_persistence() {
-        assert_eq!(item_lifetime(&json!({"kind": "ring"})), Some(Duration::from_secs(8)));
-        assert_eq!(item_lifetime(&json!({"kind": "arrow", "seconds": 2.5})), Some(Duration::from_millis(2500)));
-        assert_eq!(item_lifetime(&json!({"kind": "ring", "persistent": true})), None);
-        assert_eq!(item_lifetime(&json!({"kind": "caption", "seconds": 0})), None);
-        assert_eq!(item_lifetime(&json!({"kind": "card", "id": "c"})), Some(Duration::from_secs(90)));
-        assert_eq!(item_lifetime(&json!({"kind": "card", "id": "c", "seconds": 3})), Some(Duration::from_secs(3)));
+        assert_eq!(
+            item_lifetime(&json!({"kind": "ring"})),
+            Some(Duration::from_secs(8))
+        );
+        assert_eq!(
+            item_lifetime(&json!({"kind": "arrow", "seconds": 2.5})),
+            Some(Duration::from_millis(2500))
+        );
+        assert_eq!(
+            item_lifetime(&json!({"kind": "ring", "persistent": true})),
+            None
+        );
+        assert_eq!(
+            item_lifetime(&json!({"kind": "caption", "seconds": 0})),
+            None
+        );
+        assert_eq!(
+            item_lifetime(&json!({"kind": "card", "id": "c"})),
+            Some(Duration::from_secs(90))
+        );
+        assert_eq!(
+            item_lifetime(&json!({"kind": "card", "id": "c", "seconds": 3})),
+            Some(Duration::from_secs(3))
+        );
     }
 
     #[test]
@@ -952,24 +1198,48 @@ mod tests {
             mon(1, 0, 0, 2560, 1440, 1.5, true),
             mon(2, -1920, -900, 1920, 1080, 1.25, false),
         ];
-        let target = display::Rect { x: -800, y: -700, width: 1700, height: 1450 };
-        assert_eq!(pick_monitor(&displays, Some(rect_center(target))).unwrap().origin_x, 0);
+        let target = display::Rect {
+            x: -800,
+            y: -700,
+            width: 1700,
+            height: 1450,
+        };
+        assert_eq!(
+            pick_monitor(&displays, Some(rect_center(target)))
+                .unwrap()
+                .origin_x,
+            0
+        );
         let selected = monitor_for_rect(&displays, target).unwrap();
-        assert_eq!((selected.origin_x, selected.origin_y, selected.scale), (-1920, -900, 1.25));
-        assert_eq!(physical_to_css_point(-800.0, -700.0, selected), (896.0, 160.0));
+        assert_eq!(
+            (selected.origin_x, selected.origin_y, selected.scale),
+            (-1920, -900, 1.25)
+        );
+        assert_eq!(
+            physical_to_css_point(-800.0, -700.0, selected),
+            (896.0, 160.0)
+        );
     }
 
     #[test]
     fn reemitting_a_card_only_sends_its_remaining_lifetime() {
         let now = Instant::now();
         let card = StoredItem::new(json!({"kind": "card", "id": "c"}), now);
-        assert_eq!(card.payload_at(now + Duration::from_secs(89))["seconds"], json!(1.0));
+        assert_eq!(
+            card.payload_at(now + Duration::from_secs(89))["seconds"],
+            json!(1.0)
+        );
         assert!(!card.alive(now + Duration::from_secs(90)));
     }
 
     #[test]
     fn hit_tracker_handles_hysteresis_and_drag_capture() {
-        let rects = vec![HitRect { x: 100, y: 100, width: 200, height: 120 }];
+        let rects = vec![HitRect {
+            x: 100,
+            y: 100,
+            width: 200,
+            height: 120,
+        }];
         let mut t = HitTrackerState::default();
         assert!(!t.step(&rects, 50, 50, false, 1.0));
         assert!(t.step(&rects, 150, 150, false, 1.0));
@@ -989,7 +1259,10 @@ mod tests {
 
     #[test]
     fn virtual_cursor_state_tracks_clicks_and_monitors() {
-        let displays = vec![mon(1, 0, 0, 1920, 1080, 1.0, true), mon(2, 1920, 0, 2560, 1440, 1.25, false)];
+        let displays = vec![
+            mon(1, 0, 0, 1920, 1080, 1.0, true),
+            mon(2, 1920, 0, 2560, 1440, 1.25, false),
+        ];
         let mut inner = OverlayInner {
             items: Vec::new(),
             monitor: OverlayMonitor::default(),
@@ -997,12 +1270,28 @@ mod tests {
             cursor: None,
             cursor_seq: 0,
         };
-        let (c1, m1) = update_cursor_state(&mut inner, &displays, 2200, 300, Some("Кнопка «Файл»"), "moving", false);
+        let (c1, m1) = update_cursor_state(
+            &mut inner,
+            &displays,
+            2200,
+            300,
+            Some("Кнопка «Файл»"),
+            "moving",
+            false,
+        );
         assert_eq!(m1.origin_x, 1920);
         assert_eq!(c1.click_seq, 0);
         assert_eq!(c1.label.as_deref(), Some("Кнопка «Файл»"));
 
-        let (c2, _) = update_cursor_state(&mut inner, &displays, 2200, 300, Some("Кнопка «Файл»"), "click", true);
+        let (c2, _) = update_cursor_state(
+            &mut inner,
+            &displays,
+            2200,
+            300,
+            Some("Кнопка «Файл»"),
+            "click",
+            true,
+        );
         assert_eq!(c2.click_seq, 1);
         assert_eq!(c2.state, "click");
         assert!(clear_cursor_state(&mut inner));

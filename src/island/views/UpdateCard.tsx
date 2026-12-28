@@ -1,8 +1,8 @@
 // A new version of JARVIS is out: one card per version, «Обновить» downloads,
 // verifies, installs and restarts; «Позже» puts it away (Settings keeps it).
 
-import { Icon } from "../../ui/Icon";
 import { useUpdates } from "../../store/updates";
+import { Icon } from "../../ui/Icon";
 import { BatteryRing } from "./SoundDeck";
 
 export function UpdateCard() {
@@ -22,7 +22,13 @@ export function UpdateCard() {
         <div className="hello-text">
           <span className="hello-title">Джарвис {next.version}</span>
           <span className="hello-sub">
-            {error ? error : busy ? (pct != null ? `Скачиваю обновление — ${pct}%` : "Скачиваю обновление…") : `Доступно обновление · сейчас ${next.current}`}
+            {error
+              ? error
+              : busy
+                ? pct != null
+                  ? `Скачиваю обновление — ${pct}%`
+                  : "Скачиваю обновление…"
+                : `Доступно обновление · сейчас ${next.current}`}
           </span>
         </div>
         {!busy && (

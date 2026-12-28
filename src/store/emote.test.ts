@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITIES, ACTIVITY_HOLD_MS, activityOf, activityStep, type Activity } from "./emote";
+import { ACTIVITIES, ACTIVITY_HOLD_MS, type Activity, activityOf, activityStep } from "./emote";
 import toolNames from "./toolNames.json";
 
 /** Every built-in tool registered in `src-tauri/src/tools/*`; a Rust test

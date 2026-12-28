@@ -12,7 +12,7 @@ export function primeShelfThumbs(entries: Record<string, string | null>) {
 }
 
 export function useShelfThumb(path: string | null): string | null {
-  const [url, setUrl] = useState<string | null>(() => (path ? cache.get(path) ?? null : null));
+  const [url, setUrl] = useState<string | null>(() => (path ? (cache.get(path) ?? null) : null));
   useEffect(() => {
     if (!path) return;
     if (cache.has(path)) {

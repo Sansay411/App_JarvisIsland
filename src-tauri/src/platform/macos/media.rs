@@ -256,7 +256,8 @@ mod tests {
             let track: Track = serde_json::from_value(json!({
                 "source":"com.apple.Music","title":"","artist":"","album":"","status":status,
                 "position":0,"duration":0,"key":""
-            })).unwrap();
+            }))
+            .unwrap();
             let state = state(Some(track));
             assert!(state.available && state.can_toggle);
             assert_eq!(state.source_app, "com.apple.Music");

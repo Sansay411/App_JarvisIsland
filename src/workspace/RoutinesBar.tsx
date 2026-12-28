@@ -5,10 +5,10 @@
 // via `hub_routine_save`.
 
 import { useEffect, useState } from "react";
+import { type RoutineItem, useWorkspaceRoutines, workspaceIpc } from "../lib/workspace-ipc";
 import { useAgent } from "../store/agent";
 import { usePrefs } from "../store/prefs";
-import { formatNextDue, reminderCancel, useScheduledJobs, type Reminder } from "../store/reminders";
-import { useWorkspaceRoutines, workspaceIpc, type RoutineItem } from "../lib/workspace-ipc";
+import { formatNextDue, type Reminder, reminderCancel, useScheduledJobs } from "../store/reminders";
 import { routineIconName, WsIcon } from "./WorkspaceIcons";
 
 const ICON_OPTIONS = [
@@ -19,6 +19,7 @@ const ICON_OPTIONS = [
   { id: "bolt", label: "Авто" },
 ] as const;
 
+const SPEAK_SELECTION_LABEL = "Озвучь выделенный текст";
 const SPEAK_SELECTION_PROMPT =
   "Захвати выделенный текст в активном окне через selection_grab и озвучь его вслух через speak_aloud.";
 
@@ -35,7 +36,9 @@ function ScheduledList({ jobs, compact = false }: { jobs: Reminder[]; compact?: 
         {jobs.map((job) => (
           <div key={job.id} className="scheduled-row">
             <div className="scheduled-main">
-              <span className="scheduled-text" title={job.text}>{job.text}</span>
+              <span className="scheduled-text" title={job.text}>
+                {job.text}
+              </span>
               <span className="scheduled-meta">
                 {job.repeatLabel && <span className="scheduled-rule">{job.repeatLabel}</span>}
                 <span className="scheduled-next">след. {formatNextDue(job.dueAt)}</span>
@@ -84,13 +87,13 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
     if (activeTurn) return;
     const res = await workspaceIpc.routines.run(r.id);
     if (!res) {
-      await send(r.prompt, []);
+      await send(r.prompt, [], r.displayText?.trim() || r.title);
     }
   };
 
   const triggerSpeakSelection = () => {
     if (activeTurn) return;
-    void send(SPEAK_SELECTION_PROMPT, []);
+    void send(SPEAK_SELECTION_PROMPT, [], SPEAK_SELECTION_LABEL);
   };
 
   const handleSave = async () => {
@@ -168,17 +171,20 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
           <div className="routine-inline-form">
             <div className="routine-form-row">
               <input
+                aria-label="Название сценария"
                 value={title}
                 placeholder="Название сценария (напр. Режим кода)"
                 onChange={(e) => setTitle(e.target.value)}
               />
               <input
+                aria-label="Краткое описание сценария"
                 value={subtitle}
                 placeholder="Краткое описание"
                 onChange={(e) => setSubtitle(e.target.value)}
               />
             </div>
             <textarea
+              aria-label="Инструкция для Джарвиса"
               rows={2}
               value={prompt}
               placeholder="Поручение Джарвису: какие окна разложить, что проверить или запустить…"
@@ -296,17 +302,20 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
         <div className="routine-inline-form">
           <div className="routine-form-row">
             <input
+              aria-label="Название сценария"
               value={title}
               placeholder="Название (напр. Чистый рабочий стол)"
               onChange={(e) => setTitle(e.target.value)}
             />
             <input
+              aria-label="Краткое описание сценария"
               value={subtitle}
               placeholder="Подзаголовок"
               onChange={(e) => setSubtitle(e.target.value)}
             />
           </div>
           <textarea
+            aria-label="Инструкция для Джарвиса"
             rows={2}
             value={prompt}
             placeholder="Инструкция для Джарвиса…"

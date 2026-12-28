@@ -13,45 +13,46 @@
 pub mod agent;
 pub mod ai;
 pub mod area;
+pub mod bluetooth;
 pub mod brain;
 pub mod brief;
-pub mod bluetooth;
 pub mod cards;
-pub mod cloud;
 pub mod clips;
+pub mod cloud;
 pub mod error;
 pub mod filekit;
 pub mod geo;
 pub mod github;
 pub mod hub;
 mod ipc;
+mod ipc_agent;
 mod ipc_area;
 mod ipc_clips;
 mod ipc_files;
 mod ipc_hub;
-pub mod jobs;
-pub mod learn;
 mod ipc_mcp;
 mod ipc_mentor;
 mod ipc_planner;
 mod ipc_skills;
 pub mod ipc_tts;
+pub mod jobs;
+pub mod learn;
+mod logging;
 pub mod mcp;
 pub mod mentor;
-mod ipc_agent;
-mod logging;
 pub mod overlay;
 pub mod planner;
 pub mod platform;
 pub mod reminders;
-pub mod skills;
 pub mod repeat;
 pub mod screen_text;
-pub mod stopwatch;
-pub mod telegram;
 mod shortcuts;
+pub mod skills;
 mod state;
+pub mod stopwatch;
 pub mod store;
+pub mod support;
+pub mod telegram;
 pub mod tools;
 pub mod updater;
 pub mod util;
@@ -70,16 +71,48 @@ use state::AppState;
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let chat = MenuItem::with_id(app, "chat", "Открыть чат", true, None::<&str>)?;
-    let area_pick = MenuItem::with_id(app, "area_pick", "Выделить область (Ctrl+Alt+A)", true, None::<&str>)?;
+    let area_pick = MenuItem::with_id(
+        app,
+        "area_pick",
+        "Выделить область (Ctrl+Alt+A)",
+        true,
+        None::<&str>,
+    )?;
     let games_item = MenuItem::with_id(app, "games", "Игры (Перезагрузка)", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "toggle", "Показать или скрыть остров", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(
+        app,
+        "toggle",
+        "Показать или скрыть остров",
+        true,
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
     let update = MenuItem::with_id(app, "update", "Проверить обновления", true, None::<&str>)?;
-    let cancel = MenuItem::with_id(app, "cancel", "Остановить текущую задачу", true, None::<&str>)?;
+    let cancel = MenuItem::with_id(
+        app,
+        "cancel",
+        "Остановить текущую задачу",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Выйти из JARVIS", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&chat, &area_pick, &games_item, &toggle, &sep, &cancel, &settings, &update, &sep2, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &chat,
+            &area_pick,
+            &games_item,
+            &toggle,
+            &sep,
+            &cancel,
+            &settings,
+            &update,
+            &sep2,
+            &quit,
+        ],
+    )?;
     TrayIconBuilder::with_id("jarvis")
         .icon(app.default_window_icon().cloned().expect("bundled icon"))
         .tooltip("JARVIS")
@@ -96,19 +129,22 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = area::open_picker(&app) {
                         tracing::warn!("tray area_pick failed: {e}");
-                        app.state::<Arc<agent::Agent>>().post_report(e.to_string(), false);
+                        app.state::<Arc<agent::Agent>>()
+                            .post_report(e.to_string(), false);
                         emit_command(&app, "open-workspace");
                     }
                 });
             }
             "games" => {
-                let _ = app.state::<Arc<mentor::Mentor>>().voluntary(Some("games".into()));
+                let _ = app
+                    .state::<Arc<mentor::Mentor>>()
+                    .voluntary(Some("games".into()));
             }
             "cancel" => app.state::<Arc<agent::Agent>>().cancel(),
             "settings" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = ipc_agent::settings_open(app).await;
+                    let _ = ipc_agent::settings_open(app, None, None).await;
                 });
             }
             "update" => {
@@ -120,11 +156,20 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                     match updates.check(&app).await {
                         Ok(Some(_)) => {
                             if let Err(e) = updates.install(&app).await {
-                                app.state::<Arc<agent::Agent>>().post_report(e.to_string(), false);
+                                app.state::<Arc<agent::Agent>>()
+                                    .post_report(e.to_string(), false);
                             }
                         }
-                        Ok(None) => app.state::<Arc<agent::Agent>>().post_report(format!("Установлена последняя версия Джарвиса — {}.", env!("CARGO_PKG_VERSION")), true),
-                        Err(e) => app.state::<Arc<agent::Agent>>().post_report(e.to_string(), false),
+                        Ok(None) => app.state::<Arc<agent::Agent>>().post_report(
+                            format!(
+                                "Установлена последняя версия Джарвиса — {}.",
+                                env!("CARGO_PKG_VERSION")
+                            ),
+                            true,
+                        ),
+                        Err(e) => app
+                            .state::<Arc<agent::Agent>>()
+                            .post_report(e.to_string(), false),
                     }
                 });
             }
@@ -132,7 +177,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, button_state: tauri::tray::MouseButtonState::Up, .. } = event {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
                 let app = tray.app_handle();
                 app.state::<AppState>().island.set_user_hidden(false);
                 emit_command(app, "open-workspace");
@@ -165,7 +215,10 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
     // user's own after running in a fresh one).
     if let Some(pos) = argv.iter().position(|a| a == "--conversation") {
         if let Some(id) = argv.get(pos + 1) {
-            if let Err(e) = app.state::<Arc<agent::Agent>>().use_conversation(id.clone()) {
+            if let Err(e) = app
+                .state::<Arc<agent::Agent>>()
+                .use_conversation(id.clone())
+            {
                 tracing::warn!("--conversation: {e}");
             }
         }
@@ -181,8 +234,11 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
             } else if cmd == "quit" {
                 app.state::<Arc<voice::VoiceManager>>().stop();
                 app.state::<Arc<agent::Agent>>().cancel();
-                let handle=app.clone();
-                tauri::async_runtime::spawn(async move {tokio::time::sleep(Duration::from_millis(500)).await;handle.exit(0);});
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    handle.exit(0);
+                });
             } else if cmd == "stop-voice" {
                 app.state::<Arc<voice::VoiceManager>>().stop();
             } else if cmd == "new-conversation" {
@@ -194,11 +250,16 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = area::open_picker(&handle) {
                         tracing::warn!("area-pick failed: {e}");
-                        handle.state::<Arc<agent::Agent>>().post_report(e.to_string(), false);
+                        handle
+                            .state::<Arc<agent::Agent>>()
+                            .post_report(e.to_string(), false);
                         emit_command(&handle, "open-workspace");
                     }
                 });
-            } else if matches!(cmd.as_str(), "toggle-workspace" | "open-workspace" | "toggle-voice") {
+            } else if matches!(
+                cmd.as_str(),
+                "toggle-workspace" | "open-workspace" | "toggle-voice"
+            ) {
                 app.state::<AppState>().island.set_user_hidden(false);
                 emit_command(app, cmd);
             }
@@ -208,7 +269,7 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
     if argv.iter().any(|a| a == "--settings") {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = ipc_agent::settings_open(app).await;
+            let _ = ipc_agent::settings_open(app, None, None).await;
         });
         return true;
     }
@@ -258,12 +319,25 @@ pub fn run() {
             // surfaces the running instance instead of starting another.
             shortcuts::launch(app, argv);
         }))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_local_data_dir()?;
             let store = Arc::new(store::Store::open(&data_dir.join("jarvis.db"))?);
+            {
+                let fts_store = store.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) =
+                        platform::blocking(move || fts_store.backfill_messages_fts()).await
+                    {
+                        tracing::warn!("messages FTS5 backfill failed: {e}");
+                    }
+                });
+            }
             learn::reload(&store);
             let settings = store.settings();
             learn::set_enabled(settings.agent.self_learning);
@@ -285,16 +359,23 @@ pub fn run() {
             let mcp = mcp::Hub::new(app.handle().clone());
             mcp.spawn_background();
             app.manage(mcp.clone());
-            app.manage(Arc::new(skills::SkillStore::new(data_dir.join("skills"), Some(app.handle().clone()))));
+            app.manage(Arc::new(skills::SkillStore::new(
+                data_dir.join("skills"),
+                Some(app.handle().clone()),
+            )));
             let registry = Arc::new(tools::Registry::new(mcp));
             app.manage(agent::Agent::new(app.handle().clone(), registry));
             let hub = hub::Hub::new(app.handle().clone())?;
             hub.spawn();
             app.manage(hub);
-            let planner = planner::Planner::new(app.handle().clone(), app.state::<AppState>().store.clone());
+            let planner =
+                planner::Planner::new(app.handle().clone(), app.state::<AppState>().store.clone());
             planner::google::spawn(planner.clone());
             app.manage(planner);
-            let mentor = mentor::Mentor::new(Some(app.handle().clone()), app.state::<AppState>().store.clone())?;
+            let mentor = mentor::Mentor::new(
+                Some(app.handle().clone()),
+                app.state::<AppState>().store.clone(),
+            )?;
             mentor::guard::spawn(app.handle().clone(), mentor.clone());
             app.manage(mentor.clone());
             let bot = Arc::new(telegram::Bot::default());
@@ -347,7 +428,10 @@ pub fn run() {
             // have loaded, at background priority.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(12)).await;
-                let _ = platform::blocking(move || platform::in_background(|| apps.ensure_fresh(Duration::from_secs(600)))).await;
+                let _ = platform::blocking(move || {
+                    platform::in_background(|| apps.ensure_fresh(Duration::from_secs(600)))
+                })
+                .await;
             });
 
             if let Err(e) = sync_autostart(app.handle(), settings.launch_at_startup) {
@@ -360,11 +444,20 @@ pub fn run() {
                 shortcuts::launch(app.handle(), argv);
             }
             for p in shortcuts::apply(app.handle(), &settings.shortcuts) {
-                tracing::warn!("{p}");
+                tracing::warn!("{}: {}", p.label, p.reason);
             }
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "settings" {
+                if matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                ) {
+                    shortcuts::resume(window.app_handle());
+                }
+                return;
+            }
             if window.label() == ipc_agent::WELCOME_LABEL {
                 if matches!(event, WindowEvent::Destroyed) {
                     ipc_agent::on_welcome_destroyed(window.app_handle());
@@ -374,7 +467,8 @@ pub fn run() {
             if window.label() == area::PICKER_LABEL {
                 match event {
                     WindowEvent::Destroyed => {
-                        if let Some(mgr) = window.app_handle().try_state::<Arc<area::AreaManager>>() {
+                        if let Some(mgr) = window.app_handle().try_state::<Arc<area::AreaManager>>()
+                        {
                             mgr.on_picker_destroyed();
                         }
                     }
@@ -403,7 +497,6 @@ pub fn run() {
             ipc::island_notch_geometry,
             ipc::island_begin_input,
             ipc::island_end_input,
-            ipc::island_set_hidden,
             ipc::island_context,
             ipc::perf_report,
             ipc::update_status,
@@ -421,16 +514,17 @@ pub fn run() {
             ipc::media_app_icon,
             ipc::media_control,
             ipc::media_seek,
-            ipc::windows_list,
-            ipc::window_focus,
-            ipc::apps_search,
             ipc::app_launch,
             ipc::diagnostics_get,
+            ipc::support_reveal_path,
+            ipc::support_export_logs,
             ipc::shortcut_problems,
+            ipc::shortcut_pause,
+            ipc::shortcut_resume,
+            ipc::shortcut_probe,
             ipc::jobs_list,
             ipc::voice_toggle,
             ipc::voice_stop,
-            ipc::voice_status,
             ipc::voice_mic_monitor,
             ipc::voice_mic_test,
             ipc::audio_devices,
@@ -439,7 +533,6 @@ pub fn run() {
             ipc::stt_download_offline_pack,
             ipc::stt_download_cancel,
             ipc::tts_voices,
-            ipc::tts_preview,
             ipc::job_cancel,
             ipc_files::files_inspect,
             ipc_files::files_action,
@@ -448,7 +541,6 @@ pub fn run() {
             ipc_files::reminders_list,
             ipc_files::reminder_done,
             ipc_files::reminder_cancel,
-            ipc_files::reminder_skip,
             ipc_files::reminder_snooze,
             ipc_files::reminder_extend,
             ipc_files::stopwatch_get,
@@ -457,7 +549,6 @@ pub fn run() {
             ipc_clips::clips_status,
             ipc_clips::clips_set_enabled,
             ipc_clips::clips_paste,
-            ipc_clips::clips_copy,
             ipc_clips::clips_pin,
             ipc_clips::clips_delete,
             ipc_clips::clips_clear,
@@ -467,6 +558,12 @@ pub fn run() {
             ipc_agent::agent_confirm,
             ipc_agent::agent_new_conversation,
             ipc_agent::agent_history,
+            ipc_agent::agent_conversations_list,
+            ipc_agent::agent_conversations_search,
+            ipc_agent::agent_conversation_switch,
+            ipc_agent::agent_conversation_rename,
+            ipc_agent::agent_conversation_delete,
+            ipc_agent::agent_conversation_export,
             ipc_agent::agent_set_full_control,
             ipc_agent::settings_get,
             ipc_agent::settings_read,
@@ -476,10 +573,10 @@ pub fn run() {
             ipc_agent::provider_test,
             ipc_agent::model_probe,
             ipc_agent::models_list,
-            ipc_agent::ollama_pull,
             ipc_agent::ollama_prepare,
             ipc_agent::ollama_pull_cancel,
             ipc_agent::ollama_open_download,
+            ipc_agent::cloud_status,
             ipc_agent::memories_list,
             ipc_agent::memory_add,
             ipc_agent::memory_delete,
@@ -543,7 +640,6 @@ pub fn run() {
             ipc_tts::tts_speak,
             ipc_tts::tts_stop,
             ipc_tts::tts_status,
-            ipc_tts::tts_benchmark,
             ipc_planner::planner_open,
             ipc_planner::planner_events,
             ipc_planner::planner_create,

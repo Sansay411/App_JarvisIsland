@@ -5,10 +5,13 @@ use std::time::Duration;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner, GetClipboardSequenceNumber,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+};
 use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
@@ -40,7 +43,12 @@ pub use super::data_clipboard::ClipboardContent;
 
 pub fn read() -> AppResult<ClipboardContent> {
     let _guard = Open::acquire()?;
-    unsafe { Ok(ClipboardContent { text: text_open(usize::MAX), files: files_open() }) }
+    unsafe {
+        Ok(ClipboardContent {
+            text: text_open(usize::MAX),
+            files: files_open(),
+        })
+    }
 }
 
 /// The text on the clipboard, which must be open. `max_bytes` skips larger
@@ -121,14 +129,19 @@ unsafe fn bytes_of(handle: HANDLE, limit: usize) -> Option<Vec<u8>> {
 /// `CanIncludeInClipboardHistory` holding a DWORD 0).
 pub fn snapshot() -> AppResult<Snapshot> {
     let _guard = Open::acquire()?;
-    let mut s = Snapshot { sequence: unsafe { GetClipboardSequenceNumber() }, ..Default::default() };
+    let mut s = Snapshot {
+        sequence: unsafe { GetClipboardSequenceNumber() },
+        ..Default::default()
+    };
     unsafe {
         if let Ok(owner) = GetClipboardOwner() {
             let mut pid = 0u32;
             GetWindowThreadProcessId(owner, Some(&mut pid));
             s.owner_pid = (pid != 0).then_some(pid);
         }
-        if available(registered(w!("ExcludeClipboardContentFromMonitorProcessing"))) {
+        if available(registered(w!(
+            "ExcludeClipboardContentFromMonitorProcessing"
+        ))) {
             s.private = true;
             return Ok(s);
         }
@@ -150,14 +163,18 @@ pub fn snapshot() -> AppResult<Snapshot> {
         }
         let png = registered(w!("PNG"));
         if available(png) {
-            s.png = GetClipboardData(png).ok().and_then(|h| bytes_of(h, MAX_IMAGE_BYTES));
+            s.png = GetClipboardData(png)
+                .ok()
+                .and_then(|h| bytes_of(h, MAX_IMAGE_BYTES));
         }
         if s.png.is_none() {
             // Windows converts between DIB formats, so a bitmap from any
             // program is available as DIBV5 (with alpha when it has some).
             for format in [CF_DIBV5.0 as u32, CF_DIB.0 as u32] {
                 if available(format) {
-                    s.dib = GetClipboardData(format).ok().and_then(|h| bytes_of(h, MAX_IMAGE_BYTES));
+                    s.dib = GetClipboardData(format)
+                        .ok()
+                        .and_then(|h| bytes_of(h, MAX_IMAGE_BYTES));
                     if s.dib.is_some() {
                         break;
                     }
@@ -187,7 +204,9 @@ unsafe fn set_bytes(format: u32, bytes: &[u8]) -> AppResult<()> {
     let hg = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
     let p = GlobalLock(hg) as *mut u8;
     if p.is_null() {
-        return Err(AppError::platform("Не удалось выделить память для буфера обмена"));
+        return Err(AppError::platform(
+            "Не удалось выделить память для буфера обмена",
+        ));
     }
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
     let _ = GlobalUnlock(hg);
@@ -208,7 +227,9 @@ pub fn write_files(paths: &[String]) -> AppResult<()> {
     }
     let mut list: Vec<u16> = Vec::new();
     for p in paths {
-        let abs = std::path::absolute(p).map(|a| a.to_string_lossy().replace('/', "\\")).unwrap_or_else(|_| p.clone());
+        let abs = std::path::absolute(p)
+            .map(|a| a.to_string_lossy().replace('/', "\\"))
+            .unwrap_or_else(|_| p.clone());
         list.extend(abs.encode_utf16());
         list.push(0);
     }
@@ -220,9 +241,16 @@ pub fn write_files(paths: &[String]) -> AppResult<()> {
         let hg = GlobalAlloc(GMEM_MOVEABLE, header + list.len() * 2)?;
         let p = GlobalLock(hg) as *mut u8;
         if p.is_null() {
-            return Err(AppError::platform("Не удалось выделить память для буфера обмена"));
+            return Err(AppError::platform(
+                "Не удалось выделить память для буфера обмена",
+            ));
         }
-        let df = DROPFILES { pFiles: header as u32, pt: POINT::default(), fNC: BOOL(0), fWide: BOOL(1) };
+        let df = DROPFILES {
+            pFiles: header as u32,
+            pt: POINT::default(),
+            fNC: BOOL(0),
+            fWide: BOOL(1),
+        };
         std::ptr::write_unaligned(p as *mut DROPFILES, df);
         std::ptr::copy_nonoverlapping(list.as_ptr() as *const u8, p.add(header), list.len() * 2);
         let _ = GlobalUnlock(hg);
@@ -265,7 +293,9 @@ pub fn write_text(text: &str) -> AppResult<()> {
         let hg = GlobalAlloc(GMEM_MOVEABLE, bytes)?;
         let p = GlobalLock(hg) as *mut u16;
         if p.is_null() {
-            return Err(AppError::platform("Не удалось выделить память для буфера обмена"));
+            return Err(AppError::platform(
+                "Не удалось выделить память для буфера обмена",
+            ));
         }
         std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
         let _ = GlobalUnlock(hg);

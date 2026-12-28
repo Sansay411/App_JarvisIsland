@@ -9,9 +9,16 @@ use crate::error::AppResult;
 use crate::store::clips::Clip;
 
 #[tauri::command]
-pub async fn clips_list(clips: State<'_, Arc<Clips>>, query: Option<String>, limit: Option<u32>) -> AppResult<Vec<Clip>> {
+pub async fn clips_list(
+    clips: State<'_, Arc<Clips>>,
+    query: Option<String>,
+    limit: Option<u32>,
+) -> AppResult<Vec<Clip>> {
     let clips = Arc::clone(clips.inner());
-    crate::platform::blocking(move || clips.list(query.as_deref().unwrap_or(""), limit.unwrap_or(60))).await
+    crate::platform::blocking(move || {
+        clips.list(query.as_deref().unwrap_or(""), limit.unwrap_or(60))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -33,13 +40,6 @@ pub async fn clips_set_enabled(clips: State<'_, Arc<Clips>>, enabled: bool) -> A
 pub async fn clips_paste(clips: State<'_, Arc<Clips>>, id: i64) -> AppResult<String> {
     let clips = Arc::clone(clips.inner());
     clips.paste(id).await
-}
-
-/// Put the entry on the clipboard without pasting.
-#[tauri::command]
-pub async fn clips_copy(clips: State<'_, Arc<Clips>>, id: i64) -> AppResult<()> {
-    let clips = Arc::clone(clips.inner());
-    crate::platform::blocking(move || clips.copy(id).map(|_| ())).await
 }
 
 #[tauri::command]

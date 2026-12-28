@@ -86,7 +86,11 @@ fn digest(kind: &str, data: &[u8]) -> String {
     hasher.update(kind.as_bytes());
     hasher.update([0]);
     hasher.update(data);
-    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The text on one line, cut to what the list can show.
@@ -152,7 +156,14 @@ impl NewClip {
 
     /// `png` is the picture as stored; `pixel_hash` identifies its pixels, so
     /// the same picture copied from two programs is one entry.
-    pub fn image(png: Vec<u8>, pixel_hash: &str, width: u32, height: u32, thumb: String, source: &str) -> NewClip {
+    pub fn image(
+        png: Vec<u8>,
+        pixel_hash: &str,
+        width: u32,
+        height: u32,
+        thumb: String,
+        source: &str,
+    ) -> NewClip {
         NewClip {
             kind: ClipKind::Image,
             hash: digest("image", pixel_hash.as_bytes()),
@@ -214,17 +225,35 @@ impl Store {
 
     /// Stores a copy, or moves the identical earlier one to the top (keeping
     /// its pin and first source), then applies the limits.
-    pub(crate) fn clip_add_at(&self, new: &NewClip, limits: ClipLimits, now: DateTime<Utc>) -> AppResult<i64> {
+    pub(crate) fn clip_add_at(
+        &self,
+        new: &NewClip,
+        limits: ClipLimits,
+        now: DateTime<Utc>,
+    ) -> AppResult<i64> {
         // Stored and pruned in one breath would hand back the id of nothing.
-        if new.image.as_ref().is_some_and(|png| png.len() as u64 > limits.max_image_bytes) {
+        if new
+            .image
+            .as_ref()
+            .is_some_and(|png| png.len() as u64 > limits.max_image_bytes)
+        {
             return Err(AppError::invalid("Картинка больше лимита истории буфера"));
         }
         let conn = self.conn.lock();
         let at = stamp(now);
-        let existing: Option<i64> = conn.query_row("SELECT id FROM clips WHERE hash = ?1", params![new.hash], |r| r.get(0)).optional()?;
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM clips WHERE hash = ?1",
+                params![new.hash],
+                |r| r.get(0),
+            )
+            .optional()?;
         let id = match existing {
             Some(id) => {
-                conn.execute("UPDATE clips SET used_at = ?2 WHERE id = ?1", params![id, at])?;
+                conn.execute(
+                    "UPDATE clips SET used_at = ?2 WHERE id = ?1",
+                    params![id, at],
+                )?;
                 id
             }
             None => {
@@ -255,15 +284,26 @@ impl Store {
     pub fn clip_get(&self, id: i64) -> AppResult<Option<ClipContent>> {
         let conn = self.conn.lock();
         let found = conn
-            .query_row(&format!("SELECT {COLUMNS}, body, image FROM clips WHERE id = ?1"), params![id], |r| {
-                Ok(ClipContent { clip: row_to_clip(r)?, body: r.get(11)?, image: r.get(12)? })
-            })
+            .query_row(
+                &format!("SELECT {COLUMNS}, body, image FROM clips WHERE id = ?1"),
+                params![id],
+                |r| {
+                    Ok(ClipContent {
+                        clip: row_to_clip(r)?,
+                        body: r.get(11)?,
+                        image: r.get(12)?,
+                    })
+                },
+            )
             .optional()?;
         Ok(found)
     }
 
     pub fn clip_set_pinned(&self, id: i64, pinned: bool) -> AppResult<bool> {
-        Ok(self.conn.lock().execute("UPDATE clips SET pinned = ?2 WHERE id = ?1", params![id, pinned])? == 1)
+        Ok(self.conn.lock().execute(
+            "UPDATE clips SET pinned = ?2 WHERE id = ?1",
+            params![id, pinned],
+        )? == 1)
     }
 
     /// An item was used: it goes back to the top.
@@ -272,16 +312,27 @@ impl Store {
     }
 
     pub(crate) fn clip_touch_at(&self, id: i64, now: DateTime<Utc>) -> AppResult<bool> {
-        Ok(self.conn.lock().execute("UPDATE clips SET used_at = ?2 WHERE id = ?1", params![id, stamp(now)])? == 1)
+        Ok(self.conn.lock().execute(
+            "UPDATE clips SET used_at = ?2 WHERE id = ?1",
+            params![id, stamp(now)],
+        )? == 1)
     }
 
     pub fn clip_delete(&self, id: i64) -> AppResult<bool> {
-        Ok(self.conn.lock().execute("DELETE FROM clips WHERE id = ?1", params![id])? == 1)
+        Ok(self
+            .conn
+            .lock()
+            .execute("DELETE FROM clips WHERE id = ?1", params![id])?
+            == 1)
     }
 
     /// Returns how many items were removed.
     pub fn clips_clear(&self, keep_pinned: bool) -> AppResult<u32> {
-        let sql = if keep_pinned { "DELETE FROM clips WHERE pinned = 0" } else { "DELETE FROM clips" };
+        let sql = if keep_pinned {
+            "DELETE FROM clips WHERE pinned = 0"
+        } else {
+            "DELETE FROM clips"
+        };
         Ok(self.conn.lock().execute(sql, [])? as u32)
     }
 
@@ -294,7 +345,8 @@ impl Store {
     }
 }
 
-const COLUMNS: &str = "id, kind, preview, size, width, height, thumb, source, pinned, created_at, used_at";
+const COLUMNS: &str =
+    "id, kind, preview, size, width, height, thumb, source, pinned, created_at, used_at";
 
 fn row_to_clip(r: &Row) -> rusqlite::Result<Clip> {
     Ok(Clip {
@@ -314,7 +366,12 @@ fn row_to_clip(r: &Row) -> rusqlite::Result<Clip> {
 
 /// `%query%` for LIKE, with the query's own wildcards taken literally.
 fn like_pattern(query: &str) -> String {
-    let escaped = query.trim().to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let escaped = query
+        .trim()
+        .to_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
     format!("%{escaped}%")
 }
 
@@ -329,7 +386,10 @@ fn prune(conn: &Connection, limits: ClipLimits, now: DateTime<Utc>) -> AppResult
     let mut removed = 0;
     if limits.keep_days > 0 {
         let cutoff = stamp(now - Duration::days(i64::from(limits.keep_days)));
-        removed += conn.execute("DELETE FROM clips WHERE pinned = 0 AND used_at < ?1", params![cutoff])?;
+        removed += conn.execute(
+            "DELETE FROM clips WHERE pinned = 0 AND used_at < ?1",
+            params![cutoff],
+        )?;
     }
     removed += conn.execute(
         "DELETE FROM clips WHERE pinned = 0 AND id NOT IN \
@@ -368,20 +428,37 @@ mod tests {
         t0() + Duration::minutes(n)
     }
     fn limits() -> ClipLimits {
-        ClipLimits { max_items: 100, keep_days: 7, max_image_bytes: 1_000_000 }
+        ClipLimits {
+            max_items: 100,
+            keep_days: 7,
+            max_image_bytes: 1_000_000,
+        }
     }
     fn add(s: &Store, text: &str, at: DateTime<Utc>) -> i64 {
-        s.clip_add_at(&NewClip::text(text, "chrome"), limits(), at).unwrap()
+        s.clip_add_at(&NewClip::text(text, "chrome"), limits(), at)
+            .unwrap()
     }
     fn add_with(s: &Store, text: &str, at: DateTime<Utc>, lim: ClipLimits) -> i64 {
-        s.clip_add_at(&NewClip::text(text, "chrome"), lim, at).unwrap()
+        s.clip_add_at(&NewClip::text(text, "chrome"), lim, at)
+            .unwrap()
     }
     fn picture(s: &Store, tag: &str, bytes: usize, at: DateTime<Utc>) -> i64 {
-        let clip = NewClip::image(vec![7; bytes], tag, 10, 8, "data:image/png;base64,AA".into(), "Snip");
+        let clip = NewClip::image(
+            vec![7; bytes],
+            tag,
+            10,
+            8,
+            "data:image/png;base64,AA".into(),
+            "Snip",
+        );
         s.clip_add_at(&clip, limits(), at).unwrap()
     }
     fn previews(s: &Store, query: &str) -> Vec<String> {
-        s.clips_list(query, 50).unwrap().into_iter().map(|c| c.preview).collect()
+        s.clips_list(query, 50)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.preview)
+            .collect()
     }
 
     #[test]
@@ -408,7 +485,8 @@ mod tests {
         let s = Store::in_memory().unwrap();
         let id = add(&s, "a", min(0));
         s.clip_set_pinned(id, true).unwrap();
-        s.clip_add_at(&NewClip::text("a", "Code"), limits(), min(1)).unwrap();
+        s.clip_add_at(&NewClip::text("a", "Code"), limits(), min(1))
+            .unwrap();
         let clip = &s.clips_list("", 10).unwrap()[0];
         assert!(clip.pinned);
         assert_eq!(clip.source, "chrome");
@@ -417,7 +495,10 @@ mod tests {
     #[test]
     fn pinned_items_stay_on_top_and_survive_the_item_limit() {
         let s = Store::in_memory().unwrap();
-        let lim = ClipLimits { max_items: 2, ..limits() };
+        let lim = ClipLimits {
+            max_items: 2,
+            ..limits()
+        };
         let a = add_with(&s, "a", min(0), lim);
         s.clip_set_pinned(a, true).unwrap();
         add_with(&s, "b", min(1), lim);
@@ -439,7 +520,10 @@ mod tests {
     #[test]
     fn zero_retention_days_keeps_everything() {
         let s = Store::in_memory().unwrap();
-        let lim = ClipLimits { keep_days: 0, ..limits() };
+        let lim = ClipLimits {
+            keep_days: 0,
+            ..limits()
+        };
         add_with(&s, "x", min(0), lim);
         add_with(&s, "y", t0() + Duration::days(400), lim);
         assert_eq!(previews(&s, ""), ["y", "x"]);
@@ -466,7 +550,15 @@ mod tests {
     #[test]
     fn search_matches_file_names_and_the_source_program() {
         let s = Store::in_memory().unwrap();
-        s.clip_add_at(&NewClip::files(&["C:\\docs\\Отчёт.xlsx".into(), "C:\\pics\\Фото.jpg".into()], "Explorer"), limits(), min(0)).unwrap();
+        s.clip_add_at(
+            &NewClip::files(
+                &["C:\\docs\\Отчёт.xlsx".into(), "C:\\pics\\Фото.jpg".into()],
+                "Explorer",
+            ),
+            limits(),
+            min(0),
+        )
+        .unwrap();
         add(&s, "text", min(1));
         assert_eq!(s.clips_list("отчёт", 10).unwrap().len(), 1);
         assert_eq!(s.clips_list("explorer", 10).unwrap().len(), 1);
@@ -476,8 +568,18 @@ mod tests {
     #[test]
     fn the_picture_budget_drops_the_oldest_unpinned_pictures_first() {
         let s = Store::in_memory().unwrap();
-        let lim = ClipLimits { max_image_bytes: 1000, ..limits() };
-        let clip = |tag: &str, at| s.clip_add_at(&NewClip::image(vec![1; 600], tag, 10, 8, "data:,".into(), "Snip"), lim, at).unwrap();
+        let lim = ClipLimits {
+            max_image_bytes: 1000,
+            ..limits()
+        };
+        let clip = |tag: &str, at| {
+            s.clip_add_at(
+                &NewClip::image(vec![1; 600], tag, 10, 8, "data:,".into(), "Snip"),
+                lim,
+                at,
+            )
+            .unwrap()
+        };
         let first = clip("a", min(0));
         let second = clip("b", min(1));
         assert!(s.clip_get(first).unwrap().is_none());
@@ -487,7 +589,10 @@ mod tests {
     #[test]
     fn a_picture_larger_than_the_whole_budget_is_refused_instead_of_stored_and_dropped() {
         let s = Store::in_memory().unwrap();
-        let lim = ClipLimits { max_image_bytes: 100, ..limits() };
+        let lim = ClipLimits {
+            max_image_bytes: 100,
+            ..limits()
+        };
         let big = NewClip::image(vec![1; 500], "big", 10, 8, "data:,".into(), "Snip");
         assert!(s.clip_add_at(&big, lim, min(0)).is_err());
         assert!(s.clips_list("", 10).unwrap().is_empty());
@@ -496,8 +601,18 @@ mod tests {
     #[test]
     fn a_pinned_picture_is_outside_the_budget() {
         let s = Store::in_memory().unwrap();
-        let lim = ClipLimits { max_image_bytes: 1000, ..limits() };
-        let clip = |tag: &str, at| s.clip_add_at(&NewClip::image(vec![1; 600], tag, 10, 8, "data:,".into(), "Snip"), lim, at).unwrap();
+        let lim = ClipLimits {
+            max_image_bytes: 1000,
+            ..limits()
+        };
+        let clip = |tag: &str, at| {
+            s.clip_add_at(
+                &NewClip::image(vec![1; 600], tag, 10, 8, "data:,".into(), "Snip"),
+                lim,
+                at,
+            )
+            .unwrap()
+        };
         let keep = clip("a", min(0));
         s.clip_set_pinned(keep, true).unwrap();
         clip("b", min(1));
@@ -528,7 +643,10 @@ mod tests {
         assert!(shown.preview.chars().count() <= 241);
         assert!(shown.preview.ends_with('…'));
         assert_eq!(shown.size, long.chars().count() as u32);
-        assert_eq!(s.clip_get(id).unwrap().unwrap().body.as_deref(), Some(long.as_str()));
+        assert_eq!(
+            s.clip_get(id).unwrap().unwrap().body.as_deref(),
+            Some(long.as_str())
+        );
     }
 
     #[test]
@@ -554,8 +672,17 @@ mod tests {
     #[test]
     fn a_file_list_previews_its_first_names_and_keeps_every_path() {
         let s = Store::in_memory().unwrap();
-        let paths: Vec<String> = ["C:\\a\\один.txt", "C:\\a\\два.txt", "C:\\a\\три.txt", "C:\\a\\четыре.txt"].map(String::from).into();
-        let id = s.clip_add_at(&NewClip::files(&paths, "Explorer"), limits(), min(0)).unwrap();
+        let paths: Vec<String> = [
+            "C:\\a\\один.txt",
+            "C:\\a\\два.txt",
+            "C:\\a\\три.txt",
+            "C:\\a\\четыре.txt",
+        ]
+        .map(String::from)
+        .into();
+        let id = s
+            .clip_add_at(&NewClip::files(&paths, "Explorer"), limits(), min(0))
+            .unwrap();
         let got = s.clip_get(id).unwrap().unwrap();
         assert_eq!(got.clip.kind, ClipKind::Files);
         assert_eq!(got.clip.preview, "один.txt, два.txt, три.txt и ещё 1");

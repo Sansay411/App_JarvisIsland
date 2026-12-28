@@ -1,11 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { countUpValue, deckDirection, FOCUS_PRESETS, middleTruncate, waveDelay } from "./motion";
+import {
+  countUpValue,
+  deckDirection,
+  FOCUS_PRESETS,
+  middleTruncate,
+  parentTopDeck,
+  resolveSwipeDeck,
+  waveDelay,
+} from "./motion";
 
 describe("deckDirection", () => {
   it("follows tab order", () => {
     expect(deckDirection("nook", "tray")).toBe(1);
     expect(deckDirection("activity", "focus")).toBe(-1);
     expect(deckDirection("tray", "tray")).toBe(0);
+  });
+});
+
+describe("resolveSwipeDeck", () => {
+  it("resolves activity swipes relative to growth", () => {
+    expect(parentTopDeck("activity", "nook")).toBe("growth");
+    expect(resolveSwipeDeck("activity", "nook", -40)).toBe("focus");
+    expect(resolveSwipeDeck("activity", "nook", 40)).toBe("tray");
+  });
+
+  it("resolves sound swipes relative to the last top-level tab", () => {
+    expect(parentTopDeck("sound", "focus")).toBe("focus");
+    expect(resolveSwipeDeck("sound", "focus", -40)).toBe("nook");
+    expect(resolveSwipeDeck("sound", "focus", 40)).toBe("growth");
+    expect(resolveSwipeDeck("sound", "nook", -40)).toBeNull();
+    expect(resolveSwipeDeck("sound", "nook", 40)).toBe("focus");
+    expect(resolveSwipeDeck("sound", "tray", 40)).toBeNull();
+    expect(resolveSwipeDeck("sound", "tray", -40)).toBe("growth");
   });
 });
 

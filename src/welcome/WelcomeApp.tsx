@@ -1,29 +1,45 @@
-// First-run «Знакомство» flow: a calm, 6-step introduction so JARVIS knows
-// who it is talking to, what matters to them, their daily rhythm, and their
-// microphone from the very first minute. Every step is skippable.
+// First-run «Знакомство» flow: 3 fast-value steps — Name & Tone, Mic Check,
+// and First Try — so new users reach JARVIS voice and chat value within a minute.
+// Every step is skippable and unvisited steps never mutate settings or memory.
 
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, type MotionValue } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { errorMessage } from "../lib/ipc";
+import { AnimatePresence, type MotionValue, motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type EyeMood, Eyes } from "../island/Eyes";
+import { errorMessage, ipc } from "../lib/ipc";
+import type { ShortcutProblem } from "../lib/types";
 import { hasTauri } from "../lib/workspace-ipc";
-import { Eyes, type EyeMood } from "../island/Eyes";
-import type { Emote } from "../store/emote";
-import { TitleBar } from "../settings/TitleBar";
-import type { Settings } from "../settings/SettingsApp";
-import { Icon } from "../ui/Icon";
 import {
-  GOAL_OPTIONS,
-  OCCUPATION_OPTIONS,
-  STYLE_OPTIONS,
+  clampGain,
+  type MicTestPhase,
+  type MicTestResult,
+  meterFraction,
+  type MicMeter as NativeMicMeter,
+  phasePrompt,
+  testProgress,
+} from "../settings/micLevels";
+import type { Settings } from "../settings/SettingsApp";
+import { TitleBar } from "../settings/TitleBar";
+import type { Emote } from "../store/emote";
+import { Icon } from "../ui/Icon";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
+import { RadioGroup, RadioItem } from "../ui/RadioGroup";
+import {
   answersFromSettings,
   applyOnboardingToSettings,
+  areSpeechModelsReady,
   buildMemoryFacts,
-  mapGoalsToMentorTracks,
-  type GoalId,
+  DEFAULT_SPEECH_DOWNLOAD_BYTES,
+  formatMegabytes,
+  isWakeWordTipActive,
   type OnboardingAnswers,
   type OnboardingStep,
+  remainingSpeechDownloadBytes,
+  type SpeechModelInfo,
+  STEP_LABELS,
+  STYLE_OPTIONS,
+  welcomeDownloadErrorText,
 } from "./onboarding";
 import "./welcome.css";
 
@@ -34,11 +50,21 @@ interface AudioDevices {
   defaultOutput: string | null;
 }
 
-interface SpeechModel {
+interface ModelProgress {
   id: string;
-  kind: "stt" | "vad" | "tts";
-  installed: boolean;
+  done: number;
+  total: number;
+  state: "downloading" | "done" | "cancelled" | "error";
+  error: string | null;
 }
+
+interface BannerError {
+  message: string;
+  retry?: () => void;
+}
+
+const MIC_MONITOR_PING_MS = 2000;
+const PRIMARY_STT_MODEL_ID = "gigaam-v4";
 
 const FALLBACK_SETTINGS: Settings = {
   provider: { preset: "jarvis-cloud", baseUrl: "", model: "deepseek-flash", visionModel: "", temperature: 0.3 },
@@ -49,10 +75,6 @@ const FALLBACK_SETTINGS: Settings = {
     ttsRate: 1.1,
     autoSpeakReplies: false,
     wakeWord: false,
-    realtimeUrl: "",
-    model: "",
-    voice: "",
-    reuseLlmKey: true,
     inputDevice: "",
     outputDevice: "",
     duckMedia: true,
@@ -67,11 +89,26 @@ const FALLBACK_SETTINGS: Settings = {
   shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
   privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: false },
   clipboard: { enabled: true, maxItems: 100, keepDays: 7, skipSecrets: true, ignoredApps: [] },
-  agent: { maxSteps: 24, confirmModerate: true, fullControl: false, virtualCursor: true, projectRoots: [], learnSkills: true, selfLearning: true },
+  agent: {
+    maxSteps: 24,
+    confirmModerate: true,
+    fullControl: false,
+    virtualCursor: true,
+    projectRoots: [],
+    learnSkills: true,
+    selfLearning: true,
+  },
   launchAtStartup: false,
   reduceMotion: false,
   updates: { autoCheck: true },
-  planner: { workStart: "09:00", workEnd: "18:00", dayStartHour: 8, googleClientId: "", googleCalendarId: "primary", islandRemind: 10 },
+  planner: {
+    workStart: "09:00",
+    workEnd: "18:00",
+    dayStartHour: 8,
+    googleClientId: "",
+    googleCalendarId: "primary",
+    islandRemind: 10,
+  },
   mentor: {
     guard: true,
     shortMinutes: 10,
@@ -85,26 +122,34 @@ const FALLBACK_SETTINGS: Settings = {
     nightTo: "",
     ifThen: "",
   },
-  telegram: { enabled: true, chatId: 0, botUsername: "", morning: "08:30", evening: "21:30", remindBefore: 10, agent: true },
+  telegram: {
+    enabled: true,
+    chatId: 0,
+    botUsername: "",
+    morning: "08:30",
+    evening: "21:30",
+    remindBefore: 10,
+    agent: true,
+  },
   onboarding: { done: false, version: 0, dismissedCount: 0 },
 };
 
+const EMPTY_DEVICES: AudioDevices = {
+  inputs: [],
+  outputs: [],
+  defaultInput: null,
+  defaultOutput: null,
+};
+
+/** Strictly for browser preview and QA mode (never shown in live Tauri). */
 const FALLBACK_DEVICES: AudioDevices = {
-  inputs: ["Микрофон (USB Audio)", "Гарнитура (Bluetooth Hands-Free)"],
+  inputs: ["Built-in Microphone", "AirPods Pro (Hands-Free)", "USB Condenser Mic"],
   outputs: ["Динамики (Realtek Audio)"],
-  defaultInput: "Микрофон (USB Audio)",
+  defaultInput: "Built-in Microphone",
   defaultOutput: "Динамики (Realtek Audio)",
 };
 
-const TRACK_LABELS: Record<string, string> = {
-  code: "код",
-  english: "английский",
-  mind: "логика",
-  body: "спорт",
-  projects: "проекты",
-};
-
-const TOTAL_STEPS = 6; // steps 0..5, then step 6 = «Готово»
+const TOTAL_STEPS = STEP_LABELS.length; // 3 steps: 0 (Name & Tone), 1 (Mic Check), 2 (First Try)
 
 function Keycaps({ value }: { value: string }) {
   const keys = value
@@ -138,7 +183,7 @@ function MicMeter({ level, active }: { level: MotionValue<number>; active: boole
         const lit = active && clamped >= threshold * 0.85;
         el.dataset.lit = lit ? "1" : "0";
         const weight = 0.35 + 0.65 * Math.sin(((i + 0.5) / n) * Math.PI);
-        const h = active ? Math.max(4, Math.round(4 + clamped * 20 * weight)) : 4;
+        const h = active ? Math.max(6, Math.round(6 + clamped * 20 * weight)) : 6;
         el.style.height = `${h}px`;
       }
     };
@@ -157,29 +202,62 @@ function MicMeter({ level, active }: { level: MotionValue<number>; active: boole
 
 export interface WelcomeAppProps {
   initialStep?: OnboardingStep;
+  initialModelsReady?: boolean;
   qaMode?: boolean;
+  qaShortcutProblems?: ShortcutProblem[];
   onQaSaved?: (payload: { settings: Settings; facts: string[] }) => void;
 }
 
-export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved }: WelcomeAppProps = {}) {
+export default function WelcomeApp({
+  initialStep = 0,
+  initialModelsReady,
+  qaMode = false,
+  qaShortcutProblems,
+  onQaSaved,
+}: WelcomeAppProps = {}) {
+  const isLiveTauri = hasTauri() && !qaMode;
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [dir, setDir] = useState<1 | -1>(1);
   const [baseSettings, setBaseSettings] = useState<Settings>(FALLBACK_SETTINGS);
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => answersFromSettings(FALLBACK_SETTINGS));
   const [skipped, setSkipped] = useState<Set<number>>(() => new Set());
-  const [devices, setDevices] = useState<AudioDevices>(FALLBACK_DEVICES);
-  const [modelsReady, setModelsReady] = useState<boolean>(true);
+  const [visited, setVisited] = useState<Set<number>>(() => new Set());
+  const [devices, setDevices] = useState<AudioDevices>(() => (isLiveTauri ? EMPTY_DEVICES : FALLBACK_DEVICES));
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [loadingDevices, setLoadingDevices] = useState(false);
+  const [modelsReady, setModelsReady] = useState<boolean>(() => initialModelsReady ?? (qaMode || !hasTauri()));
+  const [speechDownloadBytes, setSpeechDownloadBytes] = useState<number>(DEFAULT_SPEECH_DOWNLOAD_BYTES);
+  const [modelProgress, setModelProgress] = useState<ModelProgress | null>(null);
+  const [wakeWordAfterDownload, setWakeWordAfterDownload] = useState(false);
+  const [shortcutProblems, setShortcutProblems] = useState<ShortcutProblem[]>(qaShortcutProblems ?? []);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<BannerError | null>(null);
+  const { announce } = useLiveAnnouncer();
 
-  // Voice test state on Step 5.
-  const [micTesting, setMicTesting] = useState(false);
-  const [micStatus, setMicStatus] = useState<string | null>(null);
-  const [micHint, setMicHint] = useState<string | null>(null);
-  const [heardText, setHeardText] = useState<string>("");
+  useEffect(() => {
+    if (error) {
+      announce(error.message, "assertive");
+    }
+  }, [error, announce]);
+
+  // Voice monitor & isolated MicLab test state on Step 2 (index 1).
+  const [micMeterError, setMicMeterError] = useState<string | null>(null);
+  const [micTestPhase, setMicTestPhase] = useState<MicTestPhase>("idle");
+  const [micTestProgress, setMicTestProgress] = useState(0);
+  const [micTestResult, setMicTestResult] = useState<MicTestResult | null>(null);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
   const micLevel = useMotionValue(0);
-  const browserMicCleanup = useRef<(() => void) | null>(null);
+  const testRunIdRef = useRef(0);
   const qaSimTimers = useRef<number[]>([]);
+  const qaDownloadTimer = useRef<number | null>(null);
+
+  const micTestRunning = micTestPhase === "silence" || micTestPhase === "speech" || micTestPhase === "analyzing";
+  const modelDownloading = modelProgress?.state === "downloading";
+  const modelDownloadError =
+    modelProgress?.state === "error" ? welcomeDownloadErrorText(modelProgress.error ?? "") : null;
+  const modelDownloadPct = modelDownloading
+    ? Math.min(100, (modelProgress.done / Math.max(1, modelProgress.total)) * 100)
+    : 0;
 
   // Eye presence: gaze + reactive mood & one-shot emotes.
   const notchRef = useRef<HTMLDivElement>(null);
@@ -191,6 +269,32 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
   const reactTimer = useRef<number | undefined>(undefined);
   const reduced = Boolean(useReducedMotion() || baseSettings.reduceMotion);
 
+  const micParams = useMemo(
+    () => ({
+      device: answers.inputDevice,
+      gainMode: baseSettings.voice.micGainMode,
+      gainDb: clampGain(baseSettings.voice.micGainDb),
+      noise: baseSettings.voice.noiseSuppression,
+    }),
+    [
+      answers.inputDevice,
+      baseSettings.voice.micGainDb,
+      baseSettings.voice.micGainMode,
+      baseSettings.voice.noiseSuppression,
+    ],
+  );
+  const micParamsRef = useRef(micParams);
+  micParamsRef.current = micParams;
+
+  const markVisited = useCallback((s: OnboardingStep) => {
+    setVisited((prev) => {
+      if (prev.has(s)) return prev;
+      const next = new Set(prev);
+      next.add(s);
+      return next;
+    });
+  }, []);
+
   const pulseHappy = useCallback((kind?: Emote) => {
     window.clearTimeout(reactTimer.current);
     setEyeMood("happy");
@@ -198,16 +302,19 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
       setEyeEmote(kind);
       setEyeEmoteSeq((n) => n + 1);
     }
-    reactTimer.current = window.setTimeout(() => {
-      setEyeMood("attentive");
-      setEyeEmote(null);
-    }, kind ? 1200 : 950);
+    reactTimer.current = window.setTimeout(
+      () => {
+        setEyeMood("attentive");
+        setEyeEmote(null);
+      },
+      kind ? 1200 : 950,
+    );
   }, []);
 
   // Sync external initialStep changes in QA harness.
   useEffect(() => {
     setStep(initialStep);
-    if (initialStep === 6) {
+    if (initialStep === 2) {
       setEyeMood("happy");
       setEyeEmote("star");
       setEyeEmoteSeq((n) => n + 1);
@@ -221,7 +328,50 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     }
   }, [initialStep]);
 
-  // Load real settings, audio devices, and STT model readiness in Tauri.
+  // Sync external initialModelsReady changes in QA harness.
+  useEffect(() => {
+    if (typeof initialModelsReady === "boolean") {
+      setModelsReady(initialModelsReady);
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+        qaDownloadTimer.current = null;
+      }
+      setModelProgress(null);
+      setWakeWordAfterDownload(false);
+    }
+  }, [initialModelsReady]);
+
+  const refreshModels = useCallback(() => {
+    if (!hasTauri() || qaMode) return;
+    void invoke<SpeechModelInfo[]>("stt_models")
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        setModelsReady(areSpeechModelsReady(list));
+        setSpeechDownloadBytes(remainingSpeechDownloadBytes(list));
+      })
+      .catch(() => {});
+  }, [qaMode]);
+
+  const loadAudioDevices = useCallback(async () => {
+    if (!hasTauri() || qaMode) {
+      setDevices(FALLBACK_DEVICES);
+      setAudioError(null);
+      return;
+    }
+    setLoadingDevices(true);
+    setAudioError(null);
+    try {
+      const d = await invoke<AudioDevices>("audio_devices");
+      setDevices(d ?? EMPTY_DEVICES);
+    } catch (e) {
+      setDevices(EMPTY_DEVICES);
+      setAudioError(errorMessage(e) || "Не удалось получить список микрофонов");
+    } finally {
+      setLoadingDevices(false);
+    }
+  }, [qaMode]);
+
+  // Load real settings, audio devices, and STT model readiness in live Tauri.
   useEffect(() => {
     if (!hasTauri() || qaMode) return;
     let active = true;
@@ -237,21 +387,52 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
         setAnswers(answersFromSettings(merged));
       })
       .catch(() => {});
-    void invoke<AudioDevices>("audio_devices")
-      .then((d) => active && d && setDevices(d))
-      .catch(() => {});
-    void invoke<SpeechModel[]>("stt_models")
+    void loadAudioDevices();
+    refreshModels();
+    void invoke<ShortcutProblem[]>("shortcut_problems")
       .then((list) => {
-        if (!active || !Array.isArray(list)) return;
-        const sttReady = list.some((m) => m.kind === "stt" && m.installed);
-        const vadReady = list.some((m) => m.kind === "vad" && m.installed);
-        setModelsReady(sttReady && vadReady);
+        if (active && Array.isArray(list)) setShortcutProblems(list);
       })
       .catch(() => {});
+    const offProblems = listen<ShortcutProblem[]>("shortcuts:problems", ({ payload }) => {
+      if (active && Array.isArray(payload)) setShortcutProblems(payload);
+    });
     return () => {
       active = false;
+      void offProblems.then((f) => f());
     };
-  }, [qaMode]);
+  }, [loadAudioDevices, qaMode, refreshModels]);
+
+  // Subscribe to native speech model download events.
+  useEffect(() => {
+    if (!hasTauri() || qaMode) return;
+    let alive = true;
+    const off = listen<ModelProgress>("voice:model", (e) => {
+      if (!alive) return;
+      if (e.payload.id !== PRIMARY_STT_MODEL_ID && e.payload.id !== "silero-vad") return;
+      setModelProgress(e.payload);
+      if (e.payload.state !== "downloading") {
+        if (e.payload.state === "cancelled" || e.payload.state === "error") {
+          setWakeWordAfterDownload(false);
+        }
+        refreshModels();
+      }
+    });
+    return () => {
+      alive = false;
+      void off.then((f) => f());
+    };
+  }, [qaMode, refreshModels]);
+
+  // Auto-enable wake word once an inline download triggered by the wake word switch finishes.
+  useEffect(() => {
+    if (modelsReady && wakeWordAfterDownload) {
+      markVisited(1);
+      setAnswers((a) => ({ ...a, wakeWord: true }));
+      setWakeWordAfterDownload(false);
+      pulseHappy("heart");
+    }
+  }, [markVisited, modelsReady, pulseHappy, wakeWordAfterDownload]);
 
   // Gaze tracks the pointer across the welcome window.
   useEffect(() => {
@@ -279,165 +460,248 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     };
   }, [lookX, reduced]);
 
-  const stopMicTest = useCallback(() => {
+  const stopMicActivity = useCallback(() => {
+    testRunIdRef.current += 1;
     for (const t of qaSimTimers.current) window.clearTimeout(t);
     qaSimTimers.current = [];
-    browserMicCleanup.current?.();
-    browserMicCleanup.current = null;
-    setMicTesting(false);
-    setMicStatus(null);
+    setMicTestPhase("idle");
+    setMicTestProgress(0);
     micLevel.set(0);
     if (hasTauri() && !qaMode) {
-      void invoke("voice_stop").catch(() => {});
+      void invoke("voice_mic_monitor", { on: false, mic: micParamsRef.current }).catch(() => {});
     }
   }, [micLevel, qaMode]);
 
-  // Clean up mic test when leaving step 5 or unmounting.
+  // Clean up simulated download timer on unmount.
+  useEffect(
+    () => () => {
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+        qaDownloadTimer.current = null;
+      }
+    },
+    [],
+  );
+
+  // Keep native MicLab monitor running while on Step 2 (index 1), and release the mic when leaving or closing.
   useEffect(() => {
-    if (step !== 5 && micTesting) {
-      stopMicTest();
+    if (step !== 1) {
+      stopMicActivity();
+      return;
     }
-  }, [step, micTesting, stopMicTest]);
-
-  useEffect(() => () => stopMicTest(), [stopMicTest]);
-
-  // Listen to native voice events while testing microphone on Step 5.
-  useEffect(() => {
-    if (!micTesting || !hasTauri() || qaMode) return;
-    let alive = true;
-    const unsubs = [
-      listen<{ input: number; output: number }>("voice:level", (e) => {
-        if (alive) micLevel.set(e.payload.input);
-      }),
-      listen<{ role: "user" | "assistant"; text: string; final: boolean }>("voice:transcript", (e) => {
-        if (!alive || e.payload.role !== "user") return;
-        const text = e.payload.text.trim();
-        if (!text) return;
-        setHeardText((prev) => (e.payload.final ? text : prev ? `${prev} ${text}` : text));
-        if (e.payload.final) {
-          pulseHappy("heart");
-        }
-      }),
-      listen<{ state: string; error: string | null }>("voice:state", (e) => {
-        if (!alive) return;
-        const { state, error: err } = e.payload;
-        if (state === "connecting") setMicStatus("Подключаю микрофон…");
-        else if (state === "listening") setMicStatus("Слушаю — скажите фразу");
-        else if (state === "hearing") setMicStatus("Слышу вас…");
-        else if (state === "thinking" || state === "speaking") setMicStatus("Распознано");
-        else if (state === "error") {
-          setMicHint(err || "Не удалось открыть микрофон");
-          setMicTesting(false);
-          micLevel.set(0);
-        }
-      }),
-    ];
-    return () => {
-      alive = false;
-      unsubs.forEach((p) => void p.then((off) => off()));
-    };
-  }, [micTesting, micLevel, pulseHappy, qaMode]);
-
-  // Browser Web Audio fallback for live level meter when native STT isn't ready.
-  const startBrowserMeter = useCallback(async (): Promise<boolean> => {
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const ctx = new AudioContext();
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      src.connect(analyser);
-      const buf = new Float32Array(analyser.fftSize);
-      let raf = 0;
-      const tick = () => {
-        analyser.getFloatTimeDomainData(buf);
-        let sum = 0;
-        for (const v of buf) sum += v * v;
-        const rms = Math.sqrt(sum / buf.length);
-        const db = 20 * Math.log10(Math.max(rms, 1e-5));
-        micLevel.set(Math.max(0, Math.min(1, (db + 52) / 42)));
-        raf = requestAnimationFrame(tick);
-      };
-      raf = requestAnimationFrame(tick);
-      browserMicCleanup.current = () => {
-        cancelAnimationFrame(raf);
-        stream.getTracks().forEach((t) => t.stop());
-        void ctx.close().catch(() => {});
-      };
-      return true;
-    } catch {
-      return false;
-    }
-  }, [micLevel]);
-
-  const startMicTest = useCallback(async () => {
-    setMicHint(null);
-    setHeardText("");
-    setMicTesting(true);
 
     if (!hasTauri() || qaMode) {
-      setMicStatus("Слушаю — скажите фразу");
+      // Browser/QA preview: animate a live level meter immediately on Step 2.
       let t = 0;
-      const iv = window.setInterval(() => {
-        t += 1;
-        const wave = 0.22 + 0.58 * Math.abs(Math.sin(t * 0.42)) * Math.abs(Math.cos(t * 0.19));
-        micLevel.set(wave);
-      }, 65);
-      qaSimTimers.current.push(iv);
-      const done = window.setTimeout(() => {
-        setHeardText("Джарвис, привет");
-        setMicStatus("Отлично слышно!");
-        pulseHappy("heart");
-      }, 1400);
-      qaSimTimers.current.push(done);
-      return;
+      const id = window.setInterval(() => {
+        t += 0.05;
+        const word = Math.max(0, Math.sin(t * 2.1)) * Math.abs(Math.sin(t * 9));
+        micLevel.set(meterFraction(-62 + word * 42));
+      }, 50);
+      return () => {
+        window.clearInterval(id);
+        micLevel.set(0);
+      };
     }
 
-    if (!baseSettings.voice.enabled) {
-      const ok = await startBrowserMeter();
-      setMicStatus(ok ? "Микрофон работает" : null);
-      setMicHint("Голосовой режим сейчас выключен — включить его можно в Настройках → Голос.");
-      if (!ok) setMicTesting(false);
+    let alive = true;
+    const ping = () => {
+      if (document.visibilityState === "visible") {
+        void invoke("voice_mic_monitor", { on: true, mic: micParamsRef.current }).catch(() => {});
+      }
+    };
+    ping();
+    const keepalive = window.setInterval(ping, MIC_MONITOR_PING_MS);
+    const onUnload = () => {
+      void invoke("voice_mic_monitor", { on: false, mic: micParamsRef.current }).catch(() => {});
+    };
+    window.addEventListener("beforeunload", onUnload);
+
+    const offMeter = listen<NativeMicMeter>("voice:mic-meter", (e) => {
+      if (!alive) return;
+      micLevel.set(meterFraction(e.payload.db));
+      setMicMeterError(e.payload.error);
+    });
+    const offTest = listen<{ phase: MicTestPhase; progress: number }>("voice:mic-test", (e) => {
+      if (!alive) return;
+      if (e.payload.phase === "done" || e.payload.phase === "error") return;
+      setMicTestPhase(e.payload.phase);
+      setMicTestProgress(e.payload.progress);
+    });
+
+    return () => {
+      alive = false;
+      testRunIdRef.current += 1;
+      window.clearInterval(keepalive);
+      window.removeEventListener("beforeunload", onUnload);
+      void offMeter.then((f) => f());
+      void offTest.then((f) => f());
+      void invoke("voice_mic_monitor", { on: false, mic: micParamsRef.current }).catch(() => {});
+      micLevel.set(0);
+    };
+  }, [step, micLevel, qaMode, stopMicActivity]);
+
+  // Switch the live native meter immediately whenever the selected input device or conditioning params change.
+  const firstMicParams = useRef(true);
+  useEffect(() => {
+    if (firstMicParams.current) {
+      firstMicParams.current = false;
       return;
     }
+    setMicTestResult(null);
+    setMicTestError(null);
+    if (step === 1 && hasTauri() && !qaMode && document.visibilityState === "visible") {
+      void invoke("voice_mic_monitor", { on: true, mic: micParams }).catch(() => {});
+    }
+  }, [step, micParams, qaMode]);
 
-    if (!modelsReady) {
-      const ok = await startBrowserMeter();
-      setMicStatus(ok ? "Микрофон работает" : null);
-      setMicHint("Речевая модель ещё не скачана: уровень виден уже сейчас, а распознавание заработает после загрузки в Настройках → Голос.");
-      if (!ok) setMicTesting(false);
+  const startModelDownload = useCallback(async () => {
+    if (modelDownloading) return;
+
+    if (!hasTauri() || qaMode) {
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+      }
+      const total = speechDownloadBytes;
+      let done = 0;
+      setModelProgress({ id: PRIMARY_STT_MODEL_ID, done: 0, total, state: "downloading", error: null });
+      qaDownloadTimer.current = window.setInterval(() => {
+        done = Math.min(total, done + Math.round(total * 0.08));
+        if (done >= total) {
+          if (qaDownloadTimer.current !== null) {
+            window.clearInterval(qaDownloadTimer.current);
+            qaDownloadTimer.current = null;
+          }
+          setModelProgress({ id: PRIMARY_STT_MODEL_ID, done: total, total, state: "done", error: null });
+          setModelsReady(true);
+        } else {
+          setModelProgress({ id: PRIMARY_STT_MODEL_ID, done, total, state: "downloading", error: null });
+        }
+      }, 120);
       return;
     }
 
     try {
-      // Save chosen input device first so VoiceManager opens the selected mic.
-      if (answers.inputDevice !== baseSettings.voice.inputDevice) {
-        const next = structuredClone(baseSettings);
-        next.voice.inputDevice = answers.inputDevice;
-        await invoke("settings_save", { settings: next });
-        setBaseSettings(next);
-      }
-      setMicStatus("Подключаю микрофон…");
-      await invoke("voice_toggle");
+      setModelProgress({
+        id: PRIMARY_STT_MODEL_ID,
+        done: 0,
+        total: speechDownloadBytes,
+        state: "downloading",
+        error: null,
+      });
+      await invoke("stt_download", { id: PRIMARY_STT_MODEL_ID });
     } catch (e) {
-      const ok = await startBrowserMeter();
-      setMicHint(errorMessage(e));
-      if (!ok) {
-        setMicTesting(false);
-        setMicStatus(null);
-      } else {
-        setMicStatus("Микрофон работает (проверка уровня)");
+      const msg = errorMessage(e);
+      if (!msg.toLowerCase().includes("отмен")) {
+        setWakeWordAfterDownload(false);
+        setModelProgress({
+          id: PRIMARY_STT_MODEL_ID,
+          done: 0,
+          total: speechDownloadBytes,
+          state: "error",
+          error: msg,
+        });
       }
     }
-  }, [answers.inputDevice, baseSettings, micLevel, modelsReady, pulseHappy, qaMode, startBrowserMeter]);
+  }, [modelDownloading, qaMode, speechDownloadBytes]);
+
+  const cancelModelDownload = useCallback(() => {
+    setWakeWordAfterDownload(false);
+    if (!hasTauri() || qaMode) {
+      if (qaDownloadTimer.current !== null) {
+        window.clearInterval(qaDownloadTimer.current);
+        qaDownloadTimer.current = null;
+      }
+      setModelProgress(null);
+      return;
+    }
+    void invoke("stt_download_cancel").catch(() => {});
+  }, [qaMode]);
+
+  const startMicTest = useCallback(async () => {
+    if (micTestRunning) return;
+    markVisited(1);
+    const runId = ++testRunIdRef.current;
+    setMicTestResult(null);
+    setMicTestError(null);
+    setMicTestPhase("silence");
+    setMicTestProgress(0);
+
+    if (!hasTauri() || qaMode) {
+      const phases: ReadonlyArray<readonly [MicTestPhase, number]> = [
+        ["silence", 900],
+        ["speech", 1600],
+        ["analyzing", 400],
+      ];
+      for (const [phase, ms] of phases) {
+        if (runId !== testRunIdRef.current) return;
+        setMicTestPhase(phase);
+        const start = performance.now();
+        while (performance.now() - start < ms) {
+          if (runId !== testRunIdRef.current) return;
+          setMicTestProgress((performance.now() - start) / ms);
+          await new Promise<void>((resolve) => {
+            const id = window.setTimeout(resolve, 60);
+            qaSimTimers.current.push(id);
+          });
+        }
+      }
+      if (runId !== testRunIdRef.current) return;
+      const demo: MicTestResult = {
+        deviceName: answers.inputDevice || devices.defaultInput || "Микрофон (демо)",
+        noiseFloorDb: -63,
+        postFloorDb: -84,
+        speechLevelDb: -41,
+        postSpeechDb: -21,
+        snrDb: 22,
+        appliedGainDb: 21,
+        recommendedGainDb: 21,
+        transcript: modelsReady ? "Джарвис, какая сегодня погода?" : "",
+        wakeDetected: modelsReady,
+        sttAvailable: modelsReady,
+        advice: modelsReady
+          ? "Микрофон настроен отлично — голос и обращение слышно чисто."
+          : "Микрофон слышно хорошо. Скачайте речевую модель ниже, чтобы проверить распознавание фразы.",
+        severity: "ok",
+      };
+      setMicTestResult(demo);
+      setMicTestPhase("done");
+      setMicTestProgress(1);
+      pulseHappy("heart");
+      return;
+    }
+
+    try {
+      const result = await invoke<MicTestResult>("voice_mic_test", { mic: micParams });
+      if (runId !== testRunIdRef.current) return;
+      setMicTestResult(result);
+      setMicTestPhase("done");
+      setMicTestProgress(1);
+      if (result.severity !== "error" || result.transcript.trim().length > 0) {
+        pulseHappy("heart");
+      }
+    } catch (e) {
+      if (runId !== testRunIdRef.current) return;
+      setMicTestError(errorMessage(e));
+      setMicTestPhase("error");
+    }
+  }, [
+    answers.inputDevice,
+    devices.defaultInput,
+    markVisited,
+    micParams,
+    micTestRunning,
+    modelsReady,
+    pulseHappy,
+    qaMode,
+  ]);
 
   const goTo = useCallback(
     (next: OnboardingStep, direction?: 1 | -1) => {
       setError(null);
       setDir(direction ?? (next >= step ? 1 : -1));
       setStep(next);
-      if (next === 6) {
+      if (next === 2) {
         setEyeMood("happy");
         setEyeEmote("star");
         setEyeEmoteSeq((n) => n + 1);
@@ -447,13 +711,15 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
   );
 
   const commitAll = useCallback(
-    async (skippedFinal: Set<number>) => {
-      stopMicTest();
+    async (skippedFinal: Set<number>, visitedFinal: Set<number>) => {
+      stopMicActivity();
       setSaving(true);
       setError(null);
       try {
-        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal);
-        const facts = buildMemoryFacts(answers, skippedFinal);
+        const updatedSettings = applyOnboardingToSettings(baseSettings, answers, skippedFinal, visitedFinal, {
+          modelsReady,
+        });
+        const facts = buildMemoryFacts(answers, skippedFinal, visitedFinal);
         if (hasTauri() && !qaMode) {
           await invoke("settings_save", { settings: updatedSettings });
           for (const text of facts) {
@@ -462,14 +728,17 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
         }
         setBaseSettings(updatedSettings);
         onQaSaved?.({ settings: updatedSettings, facts });
-        goTo(6, 1);
+        goTo(2, 1);
       } catch (e) {
-        setError(`Не удалось сохранить настройки: ${errorMessage(e)}`);
+        setError({
+          message: `Не удалось сохранить настройки: ${errorMessage(e)}`,
+          retry: () => void commitAll(skippedFinal, visitedFinal),
+        });
       } finally {
         setSaving(false);
       }
     },
-    [answers, baseSettings, goTo, onQaSaved, qaMode, stopMicTest],
+    [answers, baseSettings, goTo, modelsReady, onQaSaved, qaMode, stopMicActivity],
   );
 
   const handleNext = useCallback(() => {
@@ -478,12 +747,16 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     nextSkipped.delete(step);
     setSkipped(nextSkipped);
 
-    if (step < 5) {
-      goTo((step + 1) as OnboardingStep, 1);
-    } else if (step === 5) {
-      void commitAll(nextSkipped);
+    const nextVisited = new Set(visited);
+    nextVisited.add(step);
+    setVisited(nextVisited);
+
+    if (step === 0) {
+      goTo(1, 1);
+    } else if (step === 1) {
+      void commitAll(nextSkipped, nextVisited);
     }
-  }, [commitAll, goTo, saving, skipped, step]);
+  }, [commitAll, goTo, saving, skipped, step, visited]);
 
   const handleSkip = useCallback(() => {
     if (saving) return;
@@ -491,31 +764,47 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
     nextSkipped.add(step);
     setSkipped(nextSkipped);
 
-    if (step < 5) {
-      goTo((step + 1) as OnboardingStep, 1);
-    } else if (step === 5) {
-      void commitAll(nextSkipped);
+    if (step === 0) {
+      goTo(1, 1);
+    } else if (step === 1) {
+      void commitAll(nextSkipped, visited);
     }
-  }, [commitAll, goTo, saving, skipped, step]);
+  }, [commitAll, goTo, saving, skipped, step, visited]);
 
   const handleBack = useCallback(() => {
-    if (saving || step <= 0 || step >= 6) return;
+    if (saving || step <= 0 || step >= 2) return;
     goTo((step - 1) as OnboardingStep, -1);
   }, [goTo, saving, step]);
 
-  const handleLater = useCallback(() => {
-    stopMicTest();
+  const handleLater = useCallback(async () => {
+    stopMicActivity();
+    setError(null);
     if (hasTauri() && !qaMode) {
-      void invoke("welcome_dismiss").catch(() => {});
+      try {
+        await invoke("welcome_dismiss");
+      } catch (e) {
+        setError({
+          message: `Не удалось закрыть окно: ${errorMessage(e)}`,
+          retry: () => void handleLater(),
+        });
+      }
     }
-  }, [qaMode, stopMicTest]);
+  }, [qaMode, stopMicActivity]);
 
-  const handleFinish = useCallback(() => {
-    stopMicTest();
+  const handleFinish = useCallback(async () => {
+    stopMicActivity();
+    setError(null);
     if (hasTauri() && !qaMode) {
-      void invoke("welcome_complete").catch(() => {});
+      try {
+        await invoke("welcome_complete");
+      } catch (e) {
+        setError({
+          message: `Не удалось завершить знакомство: ${errorMessage(e)}`,
+          retry: () => void handleFinish(),
+        });
+      }
     }
-  }, [qaMode, stopMicTest]);
+  }, [qaMode, stopMicActivity]);
 
   // Keyboard navigation: Enter advances, Alt+ArrowLeft steps back.
   useEffect(() => {
@@ -524,9 +813,9 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === "Enter" && tag !== "BUTTON" && tag !== "SELECT" && tag !== "TEXTAREA") {
         e.preventDefault();
-        if (step === 6) handleFinish();
+        if (step === 2) void handleFinish();
         else handleNext();
-      } else if (e.altKey && e.key === "ArrowLeft" && step > 0 && step < 6) {
+      } else if (e.altKey && e.key === "ArrowLeft" && step > 0 && step < 2) {
         e.preventDefault();
         handleBack();
       }
@@ -537,20 +826,12 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
 
   const vy = answers.address === "vy";
   const trimmedName = answers.userName.trim();
-  const mappedTracks = useMemo(() => mapGoalsToMentorTracks(answers.goals), [answers.goals]);
-  const activeOccupation = OCCUPATION_OPTIONS.find((o) => o.id === answers.occupation);
 
-  const toggleGoal = (id: GoalId) => {
-    setAnswers((a) => {
-      const has = a.goals.includes(id);
-      const goals = has ? a.goals.filter((g) => g !== id) : [...a.goals, id];
-      if (!has) pulseHappy();
-      return { ...a, goals };
-    });
-  };
-
-  const effectiveMood: EyeMood = step === 5 && micTesting ? "listening" : eyeMood;
+  const effectiveMood: EyeMood = step === 1 && micTestRunning ? "listening" : eyeMood;
   const stillEyes = effectiveMood === "listening" || effectiveMood === "speaking" || reduced;
+  const wakeWordTipActive = isWakeWordTipActive(answers.wakeWord, modelsReady);
+  const wakeWordChecked = modelsReady && answers.wakeWord;
+  const micTestTotalProgress = testProgress(micTestPhase, micTestProgress);
 
   const slideVariants = {
     enter: (d: number) => (reduced ? { opacity: 0 } : { opacity: 0, x: d * 24 }),
@@ -560,13 +841,13 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
 
   return (
     <div className="welcome" data-motion={reduced ? "reduce" : undefined}>
-      <TitleBar allowMaximize={false} onClose={step === 6 ? handleFinish : handleLater} />
+      <TitleBar allowMaximize={false} onClose={step === 2 ? () => void handleFinish() : () => void handleLater()} />
 
       <header className="w-head" data-tauri-drag-region>
         <div className="w-notch" ref={notchRef}>
           <Eyes
             mood={effectiveMood}
-            level={step === 5 && micTesting ? micLevel : undefined}
+            level={step === 1 ? micLevel : undefined}
             lookX={stillEyes ? undefined : lookX}
             lookY={stillEyes ? 0 : lookY}
             scale={1.72}
@@ -576,24 +857,39 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
           />
         </div>
 
-        {step < TOTAL_STEPS && (
+        <div className="w-progress">
           <nav className="w-dots" aria-label="Шаги знакомства">
-            {Array.from({ length: TOTAL_STEPS }, (_, idx) => {
+            {STEP_LABELS.map((item, idx) => {
               const active = step === idx;
               const passed = idx < step;
               return (
                 <button
-                  key={idx}
+                  key={item.step}
                   type="button"
-                  className={`w-dot${active ? " is-active" : passed ? " is-done" : ""}`}
-                  aria-label={`Шаг ${idx + 1} из ${TOTAL_STEPS}`}
+                  className={`hit-target w-dot${active ? " is-active" : passed ? " is-done" : ""}`}
+                  aria-label={`Шаг ${idx + 1} из ${TOTAL_STEPS}: ${item.label}`}
                   aria-current={active ? "step" : undefined}
-                  onClick={() => goTo(idx as OnboardingStep)}
+                  onClick={() => goTo(item.step)}
                 />
               );
             })}
           </nav>
-        )}
+          <div className="w-step-labels" aria-hidden="true">
+            {STEP_LABELS.map((item, idx) => {
+              const active = step === idx;
+              const passed = idx < step;
+              return (
+                <span
+                  key={item.step}
+                  className={`w-step-label${active ? " is-active" : passed ? " is-done" : ""}`}
+                  onClick={() => goTo(item.step)}
+                >
+                  {item.label}
+                </span>
+              );
+            })}
+          </div>
+        </div>
       </header>
 
       <main className="w-stage">
@@ -609,33 +905,14 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
             className={`w-step w-step-${step}`}
           >
             {step === 0 && (
-              <div className="w-hero">
-                <h1>Привет, я Джарвис</h1>
-                <p className="w-lead">
-                  Живу в острове наверху экрана и помогаю с делами, планами и голосом. Давай познакомимся за минуту, чтобы я сразу говорил как надо.
-                </p>
-                <div className="w-pillars" aria-hidden="true">
-                  <div className="w-pillar">
-                    <Icon name="chat" size={16} />
-                    <span>Имя и тон</span>
-                  </div>
-                  <div className="w-pillar">
-                    <Icon name="target" size={16} />
-                    <span>Цели и ритм</span>
-                  </div>
-                  <div className="w-pillar">
-                    <Icon name="mic" size={16} />
-                    <span>Голос</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {step === 1 && (
               <div className="w-form">
-                <div className="w-title-block">
+                <div className="w-title-block is-center">
                   <h1>{vy ? "Как к вам обращаться?" : "Как к тебе обращаться?"}</h1>
-                  <p className="w-sub">Буду иногда называть по имени — без навязчивости.</p>
+                  <p className="w-sub">
+                    {vy
+                      ? "Выберите имя и тон — так я сразу заговорю как нужно."
+                      : "Выбери имя и тон — так я сразу заговорю как нужно."}
+                  </p>
                 </div>
 
                 <div className="w-field-row">
@@ -649,7 +926,10 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                     placeholder="Например, Алексей"
                     autoFocus={!qaMode}
                     spellCheck={false}
-                    onChange={(e) => setAnswers((a) => ({ ...a, userName: e.target.value }))}
+                    onChange={(e) => {
+                      markVisited(0);
+                      setAnswers((a) => ({ ...a, userName: e.target.value }));
+                    }}
                     onBlur={() => {
                       if (answers.userName.trim()) pulseHappy("wink");
                     }}
@@ -658,203 +938,69 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
 
                 <div className="w-field-row">
                   <span className="w-label">Обращение</span>
-                  <div className="w-seg" role="radiogroup" aria-label="Обращение">
+                  <RadioGroup
+                    className="w-seg"
+                    label="Обращение"
+                    value={answers.address}
+                    options={["ty", "vy"] as const}
+                    onChange={(id) => {
+                      setAnswers((a) => ({ ...a, address: id }));
+                      pulseHappy();
+                    }}
+                  >
                     {(
                       [
                         { id: "ty", label: "На «ты»" },
                         { id: "vy", label: "На «вы»" },
                       ] as const
                     ).map((opt) => (
-                      <button
+                      <RadioItem
                         key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={answers.address === opt.id}
+                        value={opt.id}
                         className={`w-seg-btn${answers.address === opt.id ? " is-on" : ""}`}
-                        onClick={() => {
-                          setAnswers((a) => ({ ...a, address: opt.id }));
-                          pulseHappy();
-                        }}
                       >
                         {opt.label}
-                      </button>
+                      </RadioItem>
                     ))}
-                  </div>
+                  </RadioGroup>
                 </div>
 
                 <div className="w-field-col">
                   <span className="w-label">Манера общения</span>
-                  <div className="w-style-grid" role="radiogroup" aria-label="Манера общения">
+                  <RadioGroup
+                    className="w-style-grid"
+                    label="Манера общения"
+                    value={answers.style}
+                    options={STYLE_OPTIONS.map((o) => o.id)}
+                    onChange={(id) => {
+                      markVisited(0);
+                      setAnswers((a) => ({ ...a, style: id }));
+                      pulseHappy(id === "witty" ? "wink" : undefined);
+                    }}
+                  >
                     {STYLE_OPTIONS.map((opt) => {
                       const on = answers.style === opt.id;
                       return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={on}
-                          className={`w-style-card${on ? " is-on" : ""}`}
-                          onClick={() => {
-                            setAnswers((a) => ({ ...a, style: opt.id }));
-                            pulseHappy(opt.id === "witty" ? "wink" : undefined);
-                          }}
-                        >
+                        <RadioItem key={opt.id} value={opt.id} className={`w-style-card${on ? " is-on" : ""}`}>
                           <span className="w-style-title">{opt.label}</span>
                           <span className="w-style-hint">{opt.hint}</span>
-                        </button>
+                        </RadioItem>
                       );
                     })}
-                  </div>
+                  </RadioGroup>
                 </div>
               </div>
             )}
 
-            {step === 2 && (
+            {step === 1 && (
               <div className="w-form">
-                <div className="w-title-block">
-                  <h1>{vy ? "Чем вы занимаетесь?" : "Чем ты занимаешься?"}</h1>
-                  <p className="w-sub">Запомню в разделе «Память», чтобы лучше понимать контекст задач.</p>
-                </div>
-
-                <div className="w-chips" role="radiogroup" aria-label="Занятие">
-                  {OCCUPATION_OPTIONS.map((opt) => {
-                    const on = answers.occupation === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        className={`w-chip${on ? " is-on" : ""}`}
-                        onClick={() => {
-                          setAnswers((a) => ({ ...a, occupation: a.occupation === opt.id ? null : opt.id }));
-                          if (!on) pulseHappy("determined");
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="w-field-col">
-                  <label className="w-label" htmlFor="w-occupation-detail">
-                    Коротко о главном <span className="w-opt">(необязательно)</span>
-                  </label>
-                  <input
-                    id="w-occupation-detail"
-                    className="w-input"
-                    value={answers.occupationDetail}
-                    placeholder={activeOccupation?.placeholder ?? "Например: разработка на Rust, дизайн, учёба…"}
-                    onChange={(e) => setAnswers((a) => ({ ...a, occupationDetail: e.target.value }))}
-                  />
-                </div>
-              </div>
-            )}
-
-            {step === 3 && (
-              <div className="w-form">
-                <div className="w-title-block">
-                  <h1>Что сейчас важнее всего?</h1>
-                  <p className="w-sub">Можно выбрать несколько — подстрою советы и треки наставника.</p>
-                </div>
-
-                <div className="w-chips w-chips-multi" role="group" aria-label="Цели и интересы">
-                  {GOAL_OPTIONS.map((g) => {
-                    const on = answers.goals.includes(g.id);
-                    return (
-                      <button
-                        key={g.id}
-                        type="button"
-                        aria-pressed={on}
-                        className={`w-chip${on ? " is-on" : ""}`}
-                        onClick={() => toggleGoal(g.id)}
-                      >
-                        {on && <Icon name="check" size={13} className="w-chip-check" />}
-                        <span>{g.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {mappedTracks && (
-                  <p className="w-meta">
-                    Треки наставника: {mappedTracks.map((t) => TRACK_LABELS[t] ?? t).join(", ")}.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {step === 4 && (
-              <div className="w-form">
-                <div className="w-title-block">
-                  <h1>{vy ? "Ваш ритм дня" : "Твой ритм дня"}</h1>
-                  <p className="w-sub">Поможет планировать глубокую работу и не отвлекать не вовремя.</p>
-                </div>
-
-                <div className="w-rhythm-card">
-                  <div className="w-rhythm-row">
-                    <div>
-                      <div className="w-rhythm-title">Рабочие или учебные часы</div>
-                      <div className="w-rhythm-hint">Сохранится в настройках планировщика</div>
-                    </div>
-                    <div className="w-time-pair">
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Начало рабочего дня"
-                        value={answers.workStart}
-                        onChange={(e) => {
-                          setAnswers((a) => ({ ...a, workStart: e.target.value }));
-                          pulseHappy();
-                        }}
-                      />
-                      <span className="w-dash">—</span>
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Конец рабочего дня"
-                        value={answers.workEnd}
-                        onChange={(e) => {
-                          setAnswers((a) => ({ ...a, workEnd: e.target.value }));
-                          pulseHappy();
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="w-rhythm-row">
-                    <div>
-                      <div className="w-rhythm-title">Обычный подъём и сон</div>
-                      <div className="w-rhythm-hint">Запомню в «Памяти» для режима дня</div>
-                    </div>
-                    <div className="w-time-pair">
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Время подъёма"
-                        value={answers.wakeTime}
-                        onChange={(e) => setAnswers((a) => ({ ...a, wakeTime: e.target.value }))}
-                      />
-                      <span className="w-dash">—</span>
-                      <input
-                        type="time"
-                        className="w-time"
-                        aria-label="Время сна"
-                        value={answers.sleepTime}
-                        onChange={(e) => setAnswers((a) => ({ ...a, sleepTime: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {step === 5 && (
-              <div className="w-form">
-                <div className="w-title-block">
+                <div className="w-title-block is-center">
                   <h1>Проверим голос</h1>
-                  <p className="w-sub">Можно выбрать микрофон и сразу убедиться, что Джарвис хорошо слышит.</p>
+                  <p className="w-sub">
+                    {vy
+                      ? "Выберите микрофон и проверьте, что Джарвис вас слышит."
+                      : "Выбери микрофон и проверь, что Джарвис тебя слышит."}
+                  </p>
                 </div>
 
                 <div className="w-field-row">
@@ -865,7 +1011,11 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                     id="w-mic"
                     className="w-select"
                     value={answers.inputDevice}
-                    onChange={(e) => setAnswers((a) => ({ ...a, inputDevice: e.target.value }))}
+                    disabled={loadingDevices}
+                    onChange={(e) => {
+                      markVisited(1);
+                      setAnswers((a) => ({ ...a, inputDevice: e.target.value }));
+                    }}
                   >
                     <option value="">По умолчанию{devices.defaultInput ? ` (${devices.defaultInput})` : ""}</option>
                     {devices.inputs.map((d) => (
@@ -876,49 +1026,159 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                   </select>
                 </div>
 
+                {audioError && (
+                  <div className="w-inline-error" role="alert">
+                    <span>Не удалось загрузить микрофоны: {audioError}</span>
+                    <button
+                      type="button"
+                      className="w-error-retry"
+                      disabled={loadingDevices}
+                      onClick={() => void loadAudioDevices()}
+                    >
+                      {loadingDevices ? "Обновляю…" : "Повторить"}
+                    </button>
+                  </div>
+                )}
+
                 <div className="w-voice-box">
                   <div className="w-voice-top">
-                    <div>
-                      <div className="w-voice-prompt">Скажите: «Джарвис, привет»</div>
-                      <div className="w-voice-state">
-                        {micStatus ?? (micTesting ? "Слушаю…" : "Нажмите кнопку, чтобы проверить звук")}
+                    <div className="w-voice-copy">
+                      <div className="w-voice-prompt">
+                        {micTestRunning
+                          ? phasePrompt(micTestPhase)
+                          : modelsReady
+                            ? vy
+                              ? "Скажите: «Джарвис, какая сегодня погода?»"
+                              : "Скажи: «Джарвис, какая сегодня погода?»"
+                            : "Уровень выбранного микрофона"}
+                      </div>
+                      <div className={`w-voice-state${micTestRunning ? " is-listening" : ""}`}>
+                        {micTestRunning && <span className="w-voice-dot" aria-hidden="true" />}
+                        {micMeterError ? (
+                          <span className="w-voice-err">{micMeterError}</span>
+                        ) : micTestRunning ? (
+                          "Изолированная проверка — без записи в чат"
+                        ) : micTestError ? (
+                          <span className="w-voice-err">{micTestError}</span>
+                        ) : micTestResult ? (
+                          micTestResult.advice
+                        ) : modelsReady ? (
+                          vy ? (
+                            "Нажмите «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                          ) : (
+                            "Нажми «Проверить», чтобы убедиться, что Джарвис чисто слышит"
+                          )
+                        ) : (
+                          "Говорите в микрофон — уровень видно сразу, проверка речи откроется после загрузки модели"
+                        )}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className={`w-btn ${micTesting ? "w-btn-quiet" : "w-btn-primary"}`}
-                      onClick={() => (micTesting ? stopMicTest() : void startMicTest())}
+                      className={`w-btn ${micTestRunning ? "w-btn-quiet" : "w-btn-primary"}`}
+                      disabled={micTestRunning}
+                      onClick={() => void startMicTest()}
                     >
                       <Icon name="mic" size={14} />
-                      <span>{micTesting ? "Остановить" : "Проверить"}</span>
+                      <span>
+                        {micTestRunning ? "Слушаю…" : micTestResult || micTestError ? "Ещё раз" : "Проверить"}
+                      </span>
                     </button>
                   </div>
 
-                  <MicMeter level={micLevel} active={micTesting} />
+                  <MicMeter level={micLevel} active={!micMeterError} />
 
-                  {heardText && (
-                    <div className="w-heard" role="status">
-                      <Icon name="check" size={13} />
-                      <span>Услышал: «{heardText}»</span>
+                  {micTestRunning && (
+                    <div className="w-progress-bar" aria-hidden="true">
+                      <span style={{ transform: `scaleX(${micTestTotalProgress})` }} />
                     </div>
                   )}
-                  {micHint && <p className="w-voice-hint">{micHint}</p>}
+
+                  {micTestResult && !micTestRunning && micTestResult.sttAvailable && (
+                    <div className={`w-heard${micTestResult.transcript ? "" : " is-empty"}`} role="status">
+                      <Icon name={micTestResult.transcript ? "check" : "alert"} size={13} />
+                      <span>
+                        {micTestResult.transcript
+                          ? `Услышал: «${micTestResult.transcript}»`
+                          : "Речь не разобрана — проверьте микрофон и попробуйте ещё раз"}
+                      </span>
+                    </div>
+                  )}
+                  <p className="w-voice-note">Проверка работает локально и не меняет настройки до сохранения</p>
                 </div>
 
-                <div className="w-switch-row">
+                {!modelsReady && (
+                  <div className="w-model-card">
+                    <div className="w-model-info">
+                      <div className="w-rhythm-title">Локальная речевая модель</div>
+                      <div className="w-rhythm-hint">
+                        {modelDownloadError ? (
+                          <span className="w-voice-err">{modelDownloadError}</span>
+                        ) : modelDownloading ? (
+                          modelDownloadPct >= 100 ? (
+                            "Распаковка модели распознавания…"
+                          ) : (
+                            `Скачиваю GigaAM v4 и Silero VAD — ${Math.floor(modelDownloadPct)}%`
+                          )
+                        ) : (
+                          "Нужна для распознавания фраз и отклика на «Джарвис, …»"
+                        )}
+                      </div>
+                      {modelDownloading && (
+                        <div className="w-progress-bar" aria-hidden="true">
+                          <span style={{ width: `${modelDownloadPct}%` }} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="w-model-actions">
+                      {modelDownloading ? (
+                        <button type="button" className="w-btn w-btn-quiet w-btn-sm" onClick={cancelModelDownload}>
+                          Отмена
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="w-btn w-btn-primary w-btn-sm"
+                          onClick={() => void startModelDownload()}
+                        >
+                          <Icon name="drop" size={14} />
+                          <span>
+                            {modelDownloadError ? "Повторить" : `Скачать, ${formatMegabytes(speechDownloadBytes)}`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className={`w-switch-row${!modelsReady ? " is-pending" : ""}`}>
                   <div>
                     <div className="w-rhythm-title">Откликаться на «Джарвис, …»</div>
-                    <div className="w-rhythm-hint">Держать микрофон готовым к обращению по имени</div>
+                    <div className="w-rhythm-hint">
+                      {modelsReady
+                        ? "Держать микрофон готовым к обращению по имени"
+                        : modelDownloading && wakeWordAfterDownload
+                          ? "Ожидает загрузки модели — включится сразу после скачивания"
+                          : "Доступно после загрузки речевой модели — нажмите, чтобы скачать и включить"}
+                    </div>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={answers.wakeWord}
+                    aria-checked={wakeWordChecked}
                     aria-label="Откликаться на имя"
-                    className={`w-switch${answers.wakeWord ? " is-on" : ""}`}
+                    className={`w-switch${wakeWordChecked ? " is-on" : ""}${!modelsReady && wakeWordAfterDownload ? " is-pending" : ""}`}
                     onClick={() => {
-                      setAnswers((a) => ({ ...a, wakeWord: !a.wakeWord }));
-                      pulseHappy();
+                      markVisited(1);
+                      if (modelsReady) {
+                        setAnswers((a) => ({ ...a, wakeWord: !a.wakeWord }));
+                        pulseHappy();
+                      } else if (modelDownloading) {
+                        setWakeWordAfterDownload((v) => !v);
+                      } else {
+                        setWakeWordAfterDownload(true);
+                        void startModelDownload();
+                      }
                     }}
                   >
                     <span />
@@ -927,12 +1187,14 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
               </div>
             )}
 
-            {step === 6 && (
+            {step === 2 && (
               <div className="w-done">
                 <div className="w-title-block is-center">
                   <h1>{trimmedName ? `Готово, ${trimmedName}!` : "Всё готово!"}</h1>
                   <p className="w-sub">
-                    {vy ? "Я запомнил ваши предпочтения. Три короткие подсказки на старт:" : "Я всё запомнил. Три короткие подсказки на старт:"}
+                    {vy
+                      ? "Я запомнил ваши настройки. Попробуйте первую команду:"
+                      : "Я запомнил твои настройки. Попробуй первую команду:"}
                   </p>
                 </div>
 
@@ -943,7 +1205,11 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                     </span>
                     <div className="w-tip-body">
                       <strong>Быстрый чат</strong>
-                      <span>Открыть или свернуть окно разговора с любого экрана</span>
+                      <span>
+                        {vy
+                          ? "Откройте или сверните окно разговора с любого экрана"
+                          : "Открой или сверни окно разговора с любого экрана"}
+                      </span>
                     </div>
                     <Keycaps value={baseSettings.shortcuts.workspace} />
                   </li>
@@ -952,21 +1218,60 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                       <Icon name="mic" size={16} />
                     </span>
                     <div className="w-tip-body">
-                      <strong>Голосом: «Джарвис, …»</strong>
-                      <span>{answers.wakeWord ? "Зовите по имени или включайте клавишей" : "Включайте голосовой режим клавишей или кнопкой на острове"}</span>
+                      <strong>{wakeWordTipActive ? "Голосом: «Джарвис, …»" : "Голосовой режим"}</strong>
+                      <span>
+                        {wakeWordTipActive
+                          ? vy
+                            ? "Зовите по имени или включайте клавишей"
+                            : "Зови по имени или включай клавишей"
+                          : vy
+                            ? "Включайте голосовой режим клавишей или кнопкой на острове"
+                            : "Включай голосовой режим клавишей или кнопкой на острове"}
+                      </span>
                     </div>
                     <Keycaps value={baseSettings.shortcuts.voice} />
                   </li>
                   <li>
                     <span className="w-tip-icon">
-                      <Icon name="settings" size={16} />
+                      <Icon name="clipboard" size={16} />
                     </span>
                     <div className="w-tip-body">
-                      <strong>Настройки и память</strong>
-                      <span>Иконка в трее или шестерёнка на острове — там можно изменить всё</span>
+                      <strong>История буфера обмена</strong>
+                      <span>Поиск по скопированным текстам и вставка по Enter</span>
                     </div>
+                    <Keycaps value={baseSettings.shortcuts.clipboard} />
+                  </li>
+                  <li>
+                    <span className="w-tip-icon">
+                      <Icon name="area" size={16} />
+                    </span>
+                    <div className="w-tip-body">
+                      <strong>Спроси про область</strong>
+                      <span>Выделите область экрана или окно, чтобы задать вопрос</span>
+                    </div>
+                    <Keycaps value={baseSettings.shortcuts.area} />
                   </li>
                 </ul>
+
+                {shortcutProblems.length > 0 && (
+                  <div className="w-shortcut-warn" role="status">
+                    <span className="w-shortcut-warn-icon" aria-hidden="true">
+                      <Icon name="alert" size={15} />
+                    </span>
+                    <span className="w-shortcut-warn-text">
+                      {shortcutProblems.length === 1
+                        ? `«${shortcutProblems[0]!.shortcut}» (${shortcutProblems[0]!.label}) занято другой программой.`
+                        : `Занято сочетаний: ${shortcutProblems.length} (${shortcutProblems.map((p) => p.shortcut || p.label).join(", ")}).`}
+                    </span>
+                    <button
+                      type="button"
+                      className="w-shortcut-warn-btn"
+                      onClick={() => void ipc.settings.open({ section: "general", focus: "shortcuts" })}
+                    >
+                      Настройки
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </motion.section>
@@ -975,21 +1280,31 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
 
       {error && (
         <div className="w-error" role="alert">
-          {error}
+          <span>{error.message}</span>
+          {error.retry && (
+            <button type="button" className="w-error-retry" onClick={error.retry}>
+              Повторить
+            </button>
+          )}
         </div>
       )}
 
       <footer className="w-foot">
         {step === 0 ? (
           <>
-            <button type="button" className="w-btn w-btn-ghost" onClick={handleLater}>
+            <button type="button" className="w-btn w-btn-ghost" disabled={saving} onClick={() => void handleLater()}>
               Позже
             </button>
-            <button type="button" className="w-btn w-btn-primary" onClick={handleNext}>
-              Познакомиться
-            </button>
+            <div className="w-foot-right">
+              <button type="button" className="w-btn w-btn-ghost" disabled={saving} onClick={handleSkip}>
+                Пропустить
+              </button>
+              <button type="button" className="w-btn w-btn-primary" disabled={saving} onClick={handleNext}>
+                Дальше
+              </button>
+            </div>
           </>
-        ) : step < 6 ? (
+        ) : step === 1 ? (
           <>
             <button type="button" className="w-btn w-btn-ghost" disabled={saving} onClick={handleBack}>
               Назад
@@ -999,13 +1314,13 @@ export default function WelcomeApp({ initialStep = 0, qaMode = false, onQaSaved 
                 Пропустить
               </button>
               <button type="button" className="w-btn w-btn-primary" disabled={saving} onClick={handleNext}>
-                {saving ? "Сохраняю…" : step === 5 ? "Сохранить" : "Дальше"}
+                {saving ? "Сохраняю…" : "Сохранить"}
               </button>
             </div>
           </>
         ) : (
           <div className="w-foot-center">
-            <button type="button" className="w-btn w-btn-primary w-btn-wide" onClick={handleFinish}>
+            <button type="button" className="w-btn w-btn-primary w-btn-wide" onClick={() => void handleFinish()}>
               Готово
             </button>
           </div>

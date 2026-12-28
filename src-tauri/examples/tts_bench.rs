@@ -24,7 +24,11 @@ fn rms_pcm16(samples: &[i16]) -> f32 {
 }
 
 fn peak_pcm16(samples: &[i16]) -> i16 {
-    samples.iter().map(|s| s.saturating_abs()).max().unwrap_or(0)
+    samples
+        .iter()
+        .map(|s| s.saturating_abs())
+        .max()
+        .unwrap_or(0)
 }
 
 fn main() {
@@ -34,7 +38,10 @@ fn main() {
     let warm_t0 = Instant::now();
     edge::prewarm();
     std::thread::sleep(std::time::Duration::from_millis(750));
-    println!("[1] Warm pool pre-initialized ({:.0} ms budget)", warm_t0.elapsed().as_millis());
+    println!(
+        "[1] Warm pool pre-initialized ({:.0} ms budget)",
+        warm_t0.elapsed().as_millis()
+    );
 
     // 2. Test all 4 curated free Edge Neural HD voices live!
     let test_cases = [
@@ -84,8 +91,14 @@ fn main() {
             first_ms, total_ms, chunk_count, duration_s, samples.len(), rms, peak
         );
 
-        assert!(!samples.is_empty(), "Audio samples must be non-empty for {voice_id}");
-        assert!(rms > 0.01, "Audio waveform RMS too quiet ({rms}) for {voice_id}");
+        assert!(
+            !samples.is_empty(),
+            "Audio samples must be non-empty for {voice_id}"
+        );
+        assert!(
+            rms > 0.01,
+            "Audio waveform RMS too quiet ({rms}) for {voice_id}"
+        );
     }
 
     // 3. Measure Warm Pool streaming latency over 3 realistic conversational turns
@@ -134,7 +147,9 @@ fn main() {
     // 4. Verify 2-Tier RAM + Persistent Disk LRU Cache (< 10 ms!).
     println!("\n[3] 2-Tier RAM + Persistent Disk Cache Benchmark:");
     let engine = SpeechEngine::default();
-    let cached_sp = engine.get("edge:ru-RU-DmitryNeural", 1.1).expect("SpeechEngine::get");
+    let cached_sp = engine
+        .get("edge:ru-RU-DmitryNeural", 1.1)
+        .expect("SpeechEngine::get");
     let cached_phrase = "Сессия фокуса завершена. Отличная работа.";
     let _ = cached_sp.synthesize(cached_phrase).expect("populate cache");
 
@@ -164,7 +179,10 @@ fn main() {
         pcm_disk.len()
     );
     assert_eq!(pcm_ram.len(), pcm_disk.len());
-    assert!(disk_us < 15_000, "Disk cache should be <15 ms, got {disk_us} µs");
+    assert!(
+        disk_us < 15_000,
+        "Disk cache should be <15 ms, got {disk_us} µs"
+    );
 
     // 5. Verify Automatic Zero-Glitch Offline Fallback when Edge Voice fails before audio!
     println!("\n[4] Offline / Error Fallback Verification:");
@@ -178,10 +196,13 @@ fn main() {
     let t_fb = Instant::now();
     let mut fb_samples = Vec::new();
     bad_edge
-        .synthesize_stream("Проверка автономного режима.", &mut |pcm| {
-            fb_samples.extend_from_slice(pcm);
-            true
-        })
+        .synthesize_stream(
+            "Проверка автономного режима.",
+            &mut |pcm| {
+                fb_samples.extend_from_slice(pcm);
+                true
+            },
+        )
         .expect("Offline fallback should succeed seamlessly");
     let fb_rms = rms_pcm16(&fb_samples);
     println!(

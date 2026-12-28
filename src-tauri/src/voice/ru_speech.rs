@@ -70,10 +70,32 @@ const NAMES: &[(&str, &str)] = &[
 ];
 
 const LETTERS: &[(char, &str)] = &[
-    ('a', "эй"), ('b', "би"), ('c', "си"), ('d', "ди"), ('e', "и"), ('f', "эф"), ('g', "джи"), ('h', "эйч"),
-    ('i', "ай"), ('j', "джей"), ('k', "кей"), ('l', "эл"), ('m', "эм"), ('n', "эн"), ('o', "оу"), ('p', "пи"),
-    ('q', "кью"), ('r', "ар"), ('s', "эс"), ('t', "ти"), ('u', "ю"), ('v', "ви"), ('w', "дабл-ю"), ('x', "экс"),
-    ('y', "уай"), ('z', "зед"),
+    ('a', "эй"),
+    ('b', "би"),
+    ('c', "си"),
+    ('d', "ди"),
+    ('e', "и"),
+    ('f', "эф"),
+    ('g', "джи"),
+    ('h', "эйч"),
+    ('i', "ай"),
+    ('j', "джей"),
+    ('k', "кей"),
+    ('l', "эл"),
+    ('m', "эм"),
+    ('n', "эн"),
+    ('o', "оу"),
+    ('p', "пи"),
+    ('q', "кью"),
+    ('r', "ар"),
+    ('s', "эс"),
+    ('t', "ти"),
+    ('u', "ю"),
+    ('v', "ви"),
+    ('w', "дабл-ю"),
+    ('x', "экс"),
+    ('y', "уай"),
+    ('z', "зед"),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -84,12 +106,51 @@ enum Gender {
 }
 
 const UNITS: [&str; 20] = [
-    "ноль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать",
-    "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать",
+    "ноль",
+    "один",
+    "два",
+    "три",
+    "четыре",
+    "пять",
+    "шесть",
+    "семь",
+    "восемь",
+    "девять",
+    "десять",
+    "одиннадцать",
+    "двенадцать",
+    "тринадцать",
+    "четырнадцать",
+    "пятнадцать",
+    "шестнадцать",
+    "семнадцать",
+    "восемнадцать",
     "девятнадцать",
 ];
-const TENS: [&str; 10] = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"];
-const HUNDREDS: [&str; 10] = ["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"];
+const TENS: [&str; 10] = [
+    "",
+    "",
+    "двадцать",
+    "тридцать",
+    "сорок",
+    "пятьдесят",
+    "шестьдесят",
+    "семьдесят",
+    "восемьдесят",
+    "девяносто",
+];
+const HUNDREDS: [&str; 10] = [
+    "",
+    "сто",
+    "двести",
+    "триста",
+    "четыреста",
+    "пятьсот",
+    "шестьсот",
+    "семьсот",
+    "восемьсот",
+    "девятьсот",
+];
 
 /// 1 / 2–4 / 5+ form of a noun after a number.
 fn plural<'a>(n: u64, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
@@ -113,7 +174,11 @@ fn triad(n: u64, g: Gender, out: &mut Vec<String>) {
     if rest == 0 {
         return;
     }
-    let (t, u) = if rest < 20 { (0, rest) } else { (rest / 10, rest % 10) };
+    let (t, u) = if rest < 20 {
+        (0, rest)
+    } else {
+        (rest / 10, rest % 10)
+    };
     if t > 0 {
         out.push(TENS[t as usize].into());
     }
@@ -136,8 +201,16 @@ fn number_words(n: u64, g: Gender) -> String {
     }
     let mut out = Vec::new();
     let scales: [(u64, Gender, [&str; 3]); 3] = [
-        (1_000_000_000, Gender::Masc, ["миллиард", "миллиарда", "миллиардов"]),
-        (1_000_000, Gender::Masc, ["миллион", "миллиона", "миллионов"]),
+        (
+            1_000_000_000,
+            Gender::Masc,
+            ["миллиард", "миллиарда", "миллиардов"],
+        ),
+        (
+            1_000_000,
+            Gender::Masc,
+            ["миллион", "миллиона", "миллионов"],
+        ),
         (1_000, Gender::Fem, ["тысяча", "тысячи", "тысяч"]),
     ];
     let mut rest = n;
@@ -154,7 +227,14 @@ fn number_words(n: u64, g: Gender) -> String {
 }
 
 type UnitMatch = (&'static str, &'static str, &'static str, Gender, bool);
-type UnitEntry = (&'static [&'static str], &'static str, &'static str, &'static str, Gender, bool);
+type UnitEntry = (
+    &'static [&'static str],
+    &'static str,
+    &'static str,
+    &'static str,
+    Gender,
+    bool,
+);
 
 /// Unit or noun after a number: (forms 1/2–4/5+, gender), matched by prefix.
 fn unit_after(word: &str) -> Option<UnitMatch> {
@@ -162,23 +242,107 @@ fn unit_after(word: &str) -> Option<UnitMatch> {
     let w = w.trim_end_matches(['.', ',', '!', '?', ';', ':']);
     // (forms, gender, replace the word itself — abbreviations are expanded)
     let table: &[UnitEntry] = &[
-        (&["%"], "процент", "процента", "процентов", Gender::Masc, true),
-        (&["мб", "mb"], "мегабайт", "мегабайта", "мегабайт", Gender::Masc, true),
-        (&["гб", "gb"], "гигабайт", "гигабайта", "гигабайт", Gender::Masc, true),
-        (&["кб", "kb"], "килобайт", "килобайта", "килобайт", Gender::Masc, true),
-        (&["тб", "tb"], "терабайт", "терабайта", "терабайт", Gender::Masc, true),
-        (&["мс", "ms"], "миллисекунда", "миллисекунды", "миллисекунд", Gender::Fem, true),
-        (&["с", "сек", "s"], "секунда", "секунды", "секунд", Gender::Fem, true),
+        (
+            &["%"],
+            "процент",
+            "процента",
+            "процентов",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["мб", "mb"],
+            "мегабайт",
+            "мегабайта",
+            "мегабайт",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["гб", "gb"],
+            "гигабайт",
+            "гигабайта",
+            "гигабайт",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["кб", "kb"],
+            "килобайт",
+            "килобайта",
+            "килобайт",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["тб", "tb"],
+            "терабайт",
+            "терабайта",
+            "терабайт",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["мс", "ms"],
+            "миллисекунда",
+            "миллисекунды",
+            "миллисекунд",
+            Gender::Fem,
+            true,
+        ),
+        (
+            &["с", "сек", "s"],
+            "секунда",
+            "секунды",
+            "секунд",
+            Gender::Fem,
+            true,
+        ),
         (&["мин"], "минута", "минуты", "минут", Gender::Fem, true),
         (&["ч"], "час", "часа", "часов", Gender::Masc, true),
-        (&["°c", "°с", "°"], "градус", "градуса", "градусов", Gender::Masc, true),
-        (&["км"], "километр", "километра", "километров", Gender::Masc, true),
+        (
+            &["°c", "°с", "°"],
+            "градус",
+            "градуса",
+            "градусов",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["км"],
+            "километр",
+            "километра",
+            "километров",
+            Gender::Masc,
+            true,
+        ),
         (&["м"], "метр", "метра", "метров", Gender::Masc, true),
-        (&["кг"], "килограмм", "килограмма", "килограммов", Gender::Masc, true),
-        (&["₽", "руб"], "рубль", "рубля", "рублей", Gender::Masc, true),
+        (
+            &["кг"],
+            "килограмм",
+            "килограмма",
+            "килограммов",
+            Gender::Masc,
+            true,
+        ),
+        (
+            &["₽", "руб"],
+            "рубль",
+            "рубля",
+            "рублей",
+            Gender::Masc,
+            true,
+        ),
         (&["$"], "доллар", "доллара", "долларов", Gender::Masc, true),
         (&["€"], "евро", "евро", "евро", Gender::Neut, true),
-        (&["fps"], "кадр в секунду", "кадра в секунду", "кадров в секунду", Gender::Masc, true),
+        (
+            &["fps"],
+            "кадр в секунду",
+            "кадра в секунду",
+            "кадров в секунду",
+            Gender::Masc,
+            true,
+        ),
         (&["гц", "hz"], "герц", "герца", "герц", Gender::Masc, true),
     ];
     for (keys, one, few, many, g, replace) in table {
@@ -193,11 +357,44 @@ fn unit_after(word: &str) -> Option<UnitMatch> {
 fn noun_gender(word: &str) -> Gender {
     let w = word.to_lowercase();
     const FEM: &[&str] = &[
-        "минут", "секунд", "вкладк", "программ", "папк", "песн", "задач", "ссылк", "страниц", "недел", "штук",
-        "ошибк", "строк", "запис", "заметк", "фотограф", "картин", "игр", "книг", "серии", "сери", "версии", "верси",
-        "тысяч", "копи", "кнопк", "клавиш",
+        "минут",
+        "секунд",
+        "вкладк",
+        "программ",
+        "папк",
+        "песн",
+        "задач",
+        "ссылк",
+        "страниц",
+        "недел",
+        "штук",
+        "ошибк",
+        "строк",
+        "запис",
+        "заметк",
+        "фотограф",
+        "картин",
+        "игр",
+        "книг",
+        "серии",
+        "сери",
+        "версии",
+        "верси",
+        "тысяч",
+        "копи",
+        "кнопк",
+        "клавиш",
     ];
-    const NEUT: &[&str] = &["окн", "сообщени", "приложени", "уведомлени", "письм", "видео", "изображени", "мест"];
+    const NEUT: &[&str] = &[
+        "окн",
+        "сообщени",
+        "приложени",
+        "уведомлени",
+        "письм",
+        "видео",
+        "изображени",
+        "мест",
+    ];
     if FEM.iter().any(|f| w.starts_with(f)) {
         Gender::Fem
     } else if NEUT.iter().any(|f| w.starts_with(f)) {
@@ -208,21 +405,62 @@ fn noun_gender(word: &str) -> Gender {
 }
 
 fn is_latin_word(w: &str) -> bool {
-    !w.is_empty() && w.chars().all(|c| c.is_ascii_alphabetic() || c == '-') && w.chars().any(|c| c.is_ascii_alphabetic())
+    !w.is_empty()
+        && w.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+        && w.chars().any(|c| c.is_ascii_alphabetic())
 }
 
 /// Rough English → Russian letters for names not in the dictionary.
 fn transliterate(w: &str) -> String {
     let lower = w.to_lowercase();
     let pairs: &[(&str, &str)] = &[
-        ("sch", "ш"), ("tion", "шн"), ("sh", "ш"), ("ch", "ч"), ("th", "т"), ("ph", "ф"), ("ck", "к"), ("ee", "и"),
-        ("oo", "у"), ("ea", "и"), ("ou", "ау"), ("qu", "кв"), ("wh", "в"), ("kh", "х"), ("zh", "ж"), ("ya", "я"),
-        ("yu", "ю"), ("yo", "ё"),
+        ("sch", "ш"),
+        ("tion", "шн"),
+        ("sh", "ш"),
+        ("ch", "ч"),
+        ("th", "т"),
+        ("ph", "ф"),
+        ("ck", "к"),
+        ("ee", "и"),
+        ("oo", "у"),
+        ("ea", "и"),
+        ("ou", "ау"),
+        ("qu", "кв"),
+        ("wh", "в"),
+        ("kh", "х"),
+        ("zh", "ж"),
+        ("ya", "я"),
+        ("yu", "ю"),
+        ("yo", "ё"),
     ];
     let single = |c: char| match c {
-        'a' => "а", 'b' => "б", 'c' => "к", 'd' => "д", 'e' => "е", 'f' => "ф", 'g' => "г", 'h' => "х", 'i' => "и",
-        'j' => "дж", 'k' => "к", 'l' => "л", 'm' => "м", 'n' => "н", 'o' => "о", 'p' => "п", 'q' => "к", 'r' => "р",
-        's' => "с", 't' => "т", 'u' => "у", 'v' => "в", 'w' => "в", 'x' => "кс", 'y' => "и", 'z' => "з", '-' => "-",
+        'a' => "а",
+        'b' => "б",
+        'c' => "к",
+        'd' => "д",
+        'e' => "е",
+        'f' => "ф",
+        'g' => "г",
+        'h' => "х",
+        'i' => "и",
+        'j' => "дж",
+        'k' => "к",
+        'l' => "л",
+        'm' => "м",
+        'n' => "н",
+        'o' => "о",
+        'p' => "п",
+        'q' => "к",
+        'r' => "р",
+        's' => "с",
+        't' => "т",
+        'u' => "у",
+        'v' => "в",
+        'w' => "в",
+        'x' => "кс",
+        'y' => "и",
+        'z' => "з",
+        '-' => "-",
         _ => "",
     };
     let mut out = String::new();
@@ -250,7 +488,12 @@ fn transliterate(w: &str) -> String {
 
 fn spell_letters(w: &str) -> String {
     w.chars()
-        .filter_map(|c| LETTERS.iter().find(|(l, _)| *l == c.to_ascii_lowercase()).map(|(_, n)| *n))
+        .filter_map(|c| {
+            LETTERS
+                .iter()
+                .find(|(l, _)| *l == c.to_ascii_lowercase())
+                .map(|(_, n)| *n)
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -281,9 +524,15 @@ fn replace_names(text: &str) -> String {
     s
 }
 
-/// Text for the synthesizer: everything spelled the way it is said.
-pub fn normalize(text: &str) -> String {
-    let text = replace_names(text)
+fn normalize_impl(text: &str, transliterate_latin: bool) -> String {
+    let owned;
+    let source = if transliterate_latin {
+        owned = replace_names(text);
+        owned.as_str()
+    } else {
+        text
+    };
+    let text = source
         .replace('№', " номер ")
         .replace('&', " и ")
         .replace('+', " плюс ")
@@ -313,7 +562,10 @@ pub fn normalize(text: &str) -> String {
                     } else {
                         number_words(mm, Gender::Fem)
                     };
-                    out.push(format!("{lead}{} {minutes}{tail}", number_words(h, Gender::Masc)));
+                    out.push(format!(
+                        "{lead}{} {minutes}{tail}",
+                        number_words(h, Gender::Masc)
+                    ));
                     i += 1;
                     continue;
                 }
@@ -323,8 +575,15 @@ pub fn normalize(text: &str) -> String {
         if let Some((a, b)) = core_lead.split_once(['.', ',']) {
             if let (Ok(x), Ok(_)) = (a.parse::<u64>(), b.parse::<u64>()) {
                 if !b.is_empty() && b.len() <= 3 {
-                    let digits: Vec<String> = b.chars().map(|c| UNITS[c.to_digit(10).unwrap_or(0) as usize].to_string()).collect();
-                    out.push(format!("{lead}{} и {}{tail}", number_words(x, Gender::Fem), digits.join(" ")));
+                    let digits: Vec<String> = b
+                        .chars()
+                        .map(|c| UNITS[c.to_digit(10).unwrap_or(0) as usize].to_string())
+                        .collect();
+                    out.push(format!(
+                        "{lead}{} и {}{tail}",
+                        number_words(x, Gender::Fem),
+                        digits.join(" ")
+                    ));
                     i += 1;
                     continue;
                 }
@@ -335,18 +594,26 @@ pub fn normalize(text: &str) -> String {
             let next = tokens.get(i + 1).copied().unwrap_or("");
             if let Some((one, few, many, g, replace)) = unit_after(next) {
                 let ntail = &next[next.trim_end_matches(['.', ',', '!', '?', ';', ':']).len()..];
-                let noun = if replace { plural(n, one, few, many).to_string() } else { next.to_string() };
+                let noun = if replace {
+                    plural(n, one, few, many).to_string()
+                } else {
+                    next.to_string()
+                };
                 out.push(format!("{lead}{}{tail} {noun}{ntail}", number_words(n, g)));
                 i += 2;
                 continue;
             }
-            out.push(format!("{lead}{}{tail}", number_words(n, noun_gender(next))));
+            out.push(format!(
+                "{lead}{}{tail}",
+                number_words(n, noun_gender(next))
+            ));
             i += 1;
             continue;
         }
         // Latin: abbreviations letter by letter, other words transliterated.
-        if is_latin_word(core_lead) {
-            let said = if core_lead.len() <= 5 && core_lead.chars().all(|c| c.is_ascii_uppercase()) {
+        if transliterate_latin && is_latin_word(core_lead) {
+            let said = if core_lead.len() <= 5 && core_lead.chars().all(|c| c.is_ascii_uppercase())
+            {
                 spell_letters(core_lead)
             } else {
                 transliterate(core_lead)
@@ -361,6 +628,11 @@ pub fn normalize(text: &str) -> String {
     out.join(" ").replace(" ,", ",").replace(" .", ".")
 }
 
+/// Text for the synthesizer: everything spelled the way it is said.
+pub fn normalize(text: &str) -> String {
+    normalize_impl(text, true)
+}
+
 /// Normalize text with awareness of multilingual and English neural voices:
 /// - Russian-only voices (`ru-RU-*`, Piper, Supertonic, Windows): full Russian
 ///   normalization including Latin transliteration so no word is skipped.
@@ -372,9 +644,10 @@ pub fn normalize(text: &str) -> String {
 pub fn normalize_for_voice(text: &str, voice_id: &str) -> String {
     let has_cyrillic = text.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
     let is_multilingual = voice_id.contains("Multilingual");
-    let is_english_only = (voice_id.starts_with("en-") || voice_id.contains(":en-")) && !is_multilingual;
+    let is_english_only =
+        (voice_id.starts_with("en-") || voice_id.contains(":en-")) && !is_multilingual;
 
-    if is_english_only && !has_cyrillic {
+    if (is_english_only || is_multilingual) && !has_cyrillic {
         return text
             .replace(['*', '#', '_', '`', '|'], " ")
             .split_whitespace()
@@ -383,75 +656,8 @@ pub fn normalize_for_voice(text: &str, voice_id: &str) -> String {
     }
 
     if is_multilingual {
-        if !has_cyrillic {
-            return text
-                .replace(['*', '#', '_', '`', '|'], " ")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-        }
         // Mixed Russian + English: expand numbers/times/units in Russian, but keep Latin words intact!
-        let cleaned = text
-            .replace('№', " номер ")
-            .replace('&', " и ")
-            .replace('+', " плюс ")
-            .replace(['*', '#', '_', '`', '|'], " ")
-            .replace('~', " около ")
-            .replace(" / ", ", ")
-            .replace('%', " %");
-        let tokens: Vec<&str> = cleaned.split_whitespace().collect();
-        let mut out: Vec<String> = Vec::with_capacity(tokens.len());
-        let mut i = 0;
-        while i < tokens.len() {
-            let tok = tokens[i];
-            let core = tok.trim_end_matches(['.', ',', '!', '?', ';', ':', '…', ')', '»']);
-            let tail = &tok[core.len()..];
-            let core_lead = core.trim_start_matches(['(', '«']);
-            let lead = &core[..core.len() - core_lead.len()];
-
-            if let Some((h, m)) = core_lead.split_once(':') {
-                if let (Ok(h), Ok(mm)) = (h.parse::<u64>(), m.parse::<u64>()) {
-                    if h < 24 && m.len() == 2 && mm < 60 {
-                        let minutes = if mm == 0 {
-                            "ноль ноль".to_string()
-                        } else if mm < 10 {
-                            format!("ноль {}", number_words(mm, Gender::Fem))
-                        } else {
-                            number_words(mm, Gender::Fem)
-                        };
-                        out.push(format!("{lead}{} {minutes}{tail}", number_words(h, Gender::Masc)));
-                        i += 1;
-                        continue;
-                    }
-                }
-            }
-            if let Some((a, b)) = core_lead.split_once(['.', ',']) {
-                if let (Ok(x), Ok(_)) = (a.parse::<u64>(), b.parse::<u64>()) {
-                    if !b.is_empty() && b.len() <= 3 {
-                        let digits: Vec<String> = b.chars().map(|c| UNITS[c.to_digit(10).unwrap_or(0) as usize].to_string()).collect();
-                        out.push(format!("{lead}{} и {}{tail}", number_words(x, Gender::Fem), digits.join(" ")));
-                        i += 1;
-                        continue;
-                    }
-                }
-            }
-            if let Ok(n) = core_lead.parse::<u64>() {
-                let next = tokens.get(i + 1).copied().unwrap_or("");
-                if let Some((one, few, many, g, replace)) = unit_after(next) {
-                    let ntail = &next[next.trim_end_matches(['.', ',', '!', '?', ';', ':']).len()..];
-                    let noun = if replace { plural(n, one, few, many).to_string() } else { next.to_string() };
-                    out.push(format!("{lead}{}{tail} {noun}{ntail}", number_words(n, g)));
-                    i += 2;
-                    continue;
-                }
-                out.push(format!("{lead}{}{tail}", number_words(n, noun_gender(next))));
-                i += 1;
-                continue;
-            }
-            out.push(tok.to_string());
-            i += 1;
-        }
-        return out.join(" ").replace(" ,", ",").replace(" .", ".");
+        return normalize_impl(text, false);
     }
 
     normalize(text)
@@ -477,19 +683,34 @@ mod tests {
     fn numbers_in_words() {
         assert_eq!(number_words(0, Gender::Masc), "ноль");
         assert_eq!(number_words(21, Gender::Masc), "двадцать один");
-        assert_eq!(number_words(1_252, Gender::Masc), "одна тысяча двести пятьдесят два");
+        assert_eq!(
+            number_words(1_252, Gender::Masc),
+            "одна тысяча двести пятьдесят два"
+        );
         assert_eq!(number_words(2_000_001, Gender::Fem), "два миллиона одна");
         assert_eq!(number_words(512, Gender::Masc), "пятьсот двенадцать");
     }
 
     #[test]
     fn percent_and_units_agree() {
-        assert_eq!(normalize("Громкость 28%."), "Громкость двадцать восемь процентов.");
-        assert_eq!(normalize("Громкость 21 %"), "Громкость двадцать один процент");
-        assert_eq!(normalize("Скачал 3 файла по 125 МБ."), "Скачал три файла по сто двадцать пять мегабайт.");
+        assert_eq!(
+            normalize("Громкость 28%."),
+            "Громкость двадцать восемь процентов."
+        );
+        assert_eq!(
+            normalize("Громкость 21 %"),
+            "Громкость двадцать один процент"
+        );
+        assert_eq!(
+            normalize("Скачал 3 файла по 125 МБ."),
+            "Скачал три файла по сто двадцать пять мегабайт."
+        );
         assert_eq!(normalize("Осталась 1 минута"), "Осталась одна минута");
         assert_eq!(normalize("ещё 2 вкладки"), "ещё две вкладки");
-        assert_eq!(normalize("за 384 мс"), "за триста восемьдесят четыре миллисекунды");
+        assert_eq!(
+            normalize("за 384 мс"),
+            "за триста восемьдесят четыре миллисекунды"
+        );
     }
 
     #[test]
@@ -501,8 +722,14 @@ mod tests {
 
     #[test]
     fn names_and_latin() {
-        assert_eq!(normalize("Открыл VS Code и YouTube."), "Открыл Ви Эс Код и Ютуб.");
-        assert_eq!(normalize("Wi-Fi и Bluetooth включены"), "вай-фай и блютус включены");
+        assert_eq!(
+            normalize("Открыл VS Code и YouTube."),
+            "Открыл Ви Эс Код и Ютуб."
+        );
+        assert_eq!(
+            normalize("Wi-Fi и Bluetooth включены"),
+            "вай-фай и блютус включены"
+        );
         assert_eq!(normalize("порт USB"), "порт ю эс би");
         assert_eq!(normalize("Telegram, GitHub"), "Телеграм, Гитхаб");
         // Names inside other words stay.
@@ -518,13 +745,55 @@ mod tests {
 
     #[test]
     fn multilingual_and_english_preserve_latin_terms() {
-        let multi = normalize_for_voice("Открыл VS Code и GitHub за 250 мс.", "en-US-AndrewMultilingualNeural");
-        assert_eq!(multi, "Открыл VS Code и GitHub за двести пятьдесят миллисекунд.");
+        let multi = normalize_for_voice(
+            "Открыл VS Code и GitHub за 250 мс.",
+            "en-US-AndrewMultilingualNeural",
+        );
+        assert_eq!(
+            multi,
+            "Открыл VS Code и GitHub за двести пятьдесят миллисекунд."
+        );
 
         let eng = normalize_for_voice("System ready in 150 ms on GitHub.", "en-GB-RyanNeural");
         assert_eq!(eng, "System ready in 150 ms on GitHub.");
 
         let ru = normalize_for_voice("Открыл VS Code за 25 мс.", "ru-RU-DmitryNeural");
         assert_eq!(ru, "Открыл Ви Эс Код за двадцать пять миллисекунд.");
+    }
+
+    #[test]
+    fn multilingual_non_cyrillic_markdown_and_mixed_cyrillic_forms() {
+        let multi_md = normalize_for_voice(
+            "**Build** `#42` _ready_ | 3.5s",
+            "en-US-AndrewMultilingualNeural",
+        );
+        assert_eq!(multi_md, "Build 42 ready 3.5s");
+
+        let eng_md = normalize_for_voice("**Build** `#42` _ready_ | 3.5s", "en-GB-RyanNeural");
+        assert_eq!(eng_md, "Build 42 ready 3.5s");
+
+        let mixed_time = normalize_for_voice(
+            "Встреча в Zoom в 14:30 и 9:05.",
+            "en-US-AndrewMultilingualNeural",
+        );
+        assert_eq!(
+            mixed_time,
+            "Встреча в Zoom в четырнадцать тридцать и девять ноль пять."
+        );
+
+        let mixed_decimal = normalize_for_voice(
+            "Релиз Rust 3.5 и версия 1,25.",
+            "en-US-AndrewMultilingualNeural",
+        );
+        assert_eq!(
+            mixed_decimal,
+            "Релиз Rust три и пять и версия одна и два пять."
+        );
+
+        let eng_with_cyrillic = normalize_for_voice("Открыл VS Code за 25 мс.", "en-GB-RyanNeural");
+        assert_eq!(
+            eng_with_cyrillic,
+            "Открыл Ви Эс Код за двадцать пять миллисекунд."
+        );
     }
 }

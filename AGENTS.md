@@ -3,11 +3,15 @@
 ## Verify a change
 
 ```bash
-cd src-tauri && cargo test --lib      # Rust unit tests (voice gate, media grammar, agent, store…)
-cd src-tauri && cargo check           # the app itself, no warnings expected
-npx tsc --noEmit                      # TypeScript
-npx vitest run                        # frontend unit tests
-npx vite build                        # production frontend bundle (dist/ is git-ignored)
+cd src-tauri && cargo test --lib                  # Rust unit tests (voice gate, media grammar, agent, store…)
+cd src-tauri && cargo check                       # the app itself, no warnings expected
+npx tsc --noEmit                                  # TypeScript
+npx vitest run                                    # frontend unit tests
+npx vite build                                    # production frontend bundle (dist/ is git-ignored)
+cd cloud && npm ci && npm run typecheck           # Jarvis Cloud Worker types
+cd site && npm ci && npm run typecheck            # Landing Worker types
+cargo check --manifest-path installer/Cargo.toml  # Windows installer (Windows only)
+cargo test --manifest-path installer/Cargo.toml   # Windows installer unit tests (Windows only)
 ```
 
 Visual QA without the native app: `npx vite --port 1420`, then open
@@ -36,9 +40,10 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
 
 ## Gotchas
 
-* Line endings are mixed in the repo (`git ls-files --eol`): some files are CRLF
-  in the index (e.g. `platform/media.rs`, `SettingsApp.tsx`), most are LF. Keep
-  each file's own style — a Python text-mode write on Windows turns LF into CRLF.
+* Line endings are enforced as LF by `.gitattributes`, `.editorconfig`, and CI
+  (except `*.bat`, `*.cmd`, and `*.ps1`, which use CRLF). Check locally with
+  `git ls-files --eol | grep 'i/crlf'` (should return nothing outside Windows
+  scripts).
 * On 2026-11-21 files had gone missing inside `node_modules` and in
   `src-tauri/target/debug/build/*/out`. Symptoms: Vite «Cannot find module
   './lib/source-map-consumer'», `tsc` errors about `MotionStyle`, cargo
@@ -53,8 +58,6 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   still pointed at the old path, so a crate that had to rebuild (after a
   `windows` feature change) failed with «could not find native static library
   `WebView2LoaderStatic`». Fix: `cargo clean -p <crate>` (and `--release`).
-* Files written by the editor tool come out CRLF; most of the repo is LF
-  (`sed -i 's/\r$//' file` before committing a new file).
 
 ## Planner, mentor, Telegram
 
@@ -122,6 +125,10 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (`~/.tauri/jarvis-updater.password`).
   CI has both as repository secrets. Losing the key means installed copies can
   no longer be updated.
+* Before tagging, run `node scripts/verify-release-version.mjs` (or
+  `node scripts/verify-release-version.mjs --tag vX.Y.Z` to also check the tag
+  and `CHANGELOG.md` heading) — `.github/workflows/release.yml` runs the same
+  check in its `verify-version` pre-flight job.
 * `git tag vX.Y.Z && git push --tags` runs `.github/workflows/release.yml`:
   Windows + both macOS arches, then `latest.json` and the release notes from
   `CHANGELOG.md`.
@@ -163,7 +170,9 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   `jarvis-site`): `/download/{windows,mac-arm,mac-intel,portable}` redirect to
   the newest GitHub release asset and count downloads per day in D1;
   `/api/waitlist` stores Pro e-mails. `cd site && npm ci && npx wrangler dev`
-  (local D1: `npx wrangler d1 migrations apply jarvis-site --local`).
+  (local D1: `npx wrangler d1 migrations apply jarvis-site --local`);
+  `cd site && npm ci && npm run typecheck` checks the Worker types (and
+  refreshes `site/worker-configuration.d.ts`).
   Before the first deploy: `npx wrangler d1 create jarvis-site`, put the id
   into `site/wrangler.jsonc`, apply migrations with `--remote`.
 * Prices and the Paddle client token / price ids live in

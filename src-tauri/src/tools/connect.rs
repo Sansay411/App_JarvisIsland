@@ -124,7 +124,11 @@ pub fn confirmation_details(args: &Value) -> Option<String> {
         lines.push(note.clone());
     }
     if let Some(inputs) = args.get("inputs").and_then(Value::as_object) {
-        let non_secret_keys: Vec<&str> = entry.non_secret_fields().iter().map(|f| f.key.as_str()).collect();
+        let non_secret_keys: Vec<&str> = entry
+            .non_secret_fields()
+            .iter()
+            .map(|f| f.key.as_str())
+            .collect();
         for (k, v) in inputs {
             if non_secret_keys.contains(&k.as_str()) {
                 if let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) {
@@ -136,7 +140,10 @@ pub fn confirmation_details(args: &Value) -> Option<String> {
     let secrets = entry.secret_fields();
     if !secrets.is_empty() {
         let labels: Vec<&str> = secrets.iter().map(|f| f.label.as_str()).collect();
-        lines.push(format!("Ключ ({}) запрошу отдельно в защищённом окне.", labels.join(", ")));
+        lines.push(format!(
+            "Ключ ({}) запрошу отдельно в защищённом окне.",
+            labels.join(", ")
+        ));
     }
     Some(lines.join("\n"))
 }
@@ -176,7 +183,10 @@ async fn connect_find(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     } else {
         format!("Нашёл {} варианта, лучший — {top_name}", hits.len())
     };
-    Ok(ToolOutput::ok(summary, json!({ "query": query, "notFound": false, "candidates": candidates })))
+    Ok(ToolOutput::ok(
+        summary,
+        json!({ "query": query, "notFound": false, "candidates": candidates }),
+    ))
 }
 
 fn format_candidate(entry: &CatalogEntry, already_connected: bool) -> Value {
@@ -286,7 +296,10 @@ async fn connect_service(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 })
                 .collect(),
         };
-        match hub.request_secrets(payload, &ctx.cancel, SECRET_PROMPT_TIMEOUT).await {
+        match hub
+            .request_secrets(payload, &ctx.cancel, SECRET_PROMPT_TIMEOUT)
+            .await
+        {
             Ok(Some(values)) => values,
             Ok(None) => {
                 return Ok(ToolOutput::fail(
@@ -296,7 +309,10 @@ async fn connect_service(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             }
             Err(AppError::Timeout(_)) => {
                 return Ok(ToolOutput::fail(
-                    format!("Время ожидания ключа для {} истекло — попробуйте снова", entry.name),
+                    format!(
+                        "Время ожидания ключа для {} истекло — попробуйте снова",
+                        entry.name
+                    ),
                     json!({ "id": entry.id, "timedOut": true }),
                 ));
             }
@@ -306,7 +322,8 @@ async fn connect_service(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 
     // Keep track of raw secret values so we can guarantee none ever leak into output.
     let mut raw_secrets: Vec<String> = secret_inputs.values().cloned().collect();
-    let (config, secrets) = catalog::build_server_config(entry, &resolved_non_secret, &secret_inputs)?;
+    let (config, secrets) =
+        catalog::build_server_config(entry, &resolved_non_secret, &secret_inputs)?;
     raw_secrets.extend(secrets.env.values().cloned());
     raw_secrets.extend(secrets.headers.values().cloned());
 
@@ -326,22 +343,44 @@ async fn connect_service(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 
 fn failure_hint(entry: &CatalogEntry, err: &str) -> String {
     let low = err.to_lowercase();
-    if low.contains("401") || low.contains("403") || low.contains("unauthorized") || low.contains("forbidden") || low.contains("invalid_auth") || low.contains("token") {
+    if low.contains("401")
+        || low.contains("403")
+        || low.contains("unauthorized")
+        || low.contains("forbidden")
+        || low.contains("invalid_auth")
+        || low.contains("token")
+    {
         return "Проверьте токен и его права доступа, затем попробуйте подключить ещё раз или обновить ключ в Настройках → «Подключения».".into();
     }
-    if entry.needs.as_deref() == Some("node") && (low.contains("npx") || low.contains("node") || low.contains("не найден") || low.contains("not found")) {
+    if entry.needs.as_deref() == Some("node")
+        && (low.contains("npx")
+            || low.contains("node")
+            || low.contains("не найден")
+            || low.contains("not found"))
+    {
         return "Установите Node.js (nodejs.org) и повторите подключение.".into();
     }
-    if entry.needs.as_deref() == Some("uv") && (low.contains("uvx") || low.contains("uv") || low.contains("не найден") || low.contains("not found")) {
+    if entry.needs.as_deref() == Some("uv")
+        && (low.contains("uvx")
+            || low.contains("uv")
+            || low.contains("не найден")
+            || low.contains("not found"))
+    {
         return "Установите uv (docs.astral.sh/uv) и повторите подключение.".into();
     }
     if let Some(note) = &entry.note {
-        return format!("{note} Также можно проверить настройки сервера в Настройки → «Подключения».");
+        return format!(
+            "{note} Также можно проверить настройки сервера в Настройки → «Подключения»."
+        );
     }
     "Сервер добавлен в Настройки → «Подключения» — там можно посмотреть подробности и нажать «Проверить».".into()
 }
 
-fn format_connect_outcome(entry: &CatalogEntry, view: Option<&ServerView>, secret_values: &[String]) -> ToolOutput {
+fn format_connect_outcome(
+    entry: &CatalogEntry,
+    view: Option<&ServerView>,
+    secret_values: &[String],
+) -> ToolOutput {
     let Some(v) = view else {
         return ToolOutput::fail(
             format!("Сервер {} не найден после сохранения", entry.name),
@@ -378,9 +417,17 @@ fn format_connect_outcome(entry: &CatalogEntry, view: Option<&ServerView>, secre
         .collect();
     let count = tools.len();
     let summary = if count == 0 {
-        format!("{} подключён, но сервер не вернул список инструментов", entry.name)
+        format!(
+            "{} подключён, но сервер не вернул список инструментов",
+            entry.name
+        )
     } else {
-        format!("{} подключён — доступно {} {}", entry.name, count, plural_tools(count))
+        format!(
+            "{} подключён — доступно {} {}",
+            entry.name,
+            count,
+            plural_tools(count)
+        )
     };
     ToolOutput::ok(
         summary,
@@ -423,7 +470,13 @@ fn format_connections_list(views: &[ServerView]) -> ToolOutput {
         .iter()
         .map(|v| {
             let enabled_tools = v.tools.iter().filter(|t| t.enabled).count();
-            let tool_names: Vec<&str> = v.tools.iter().filter(|t| t.enabled).take(20).map(|t| t.title.as_str()).collect();
+            let tool_names: Vec<&str> = v
+                .tools
+                .iter()
+                .filter(|t| t.enabled)
+                .take(20)
+                .map(|t| t.title.as_str())
+                .collect();
             json!({
                 "id": v.config.id,
                 "name": v.config.name,
@@ -439,7 +492,11 @@ fn format_connections_list(views: &[ServerView]) -> ToolOutput {
         .collect();
     let names: Vec<&str> = views.iter().map(|v| v.config.name.as_str()).collect();
     ToolOutput::ok(
-        format!("Подключено сервисов: {} ({})", views.len(), names.join(", ")),
+        format!(
+            "Подключено сервисов: {} ({})",
+            views.len(),
+            names.join(", ")
+        ),
         json!({ "count": views.len(), "connections": items }),
     )
 }
@@ -484,7 +541,11 @@ mod tests {
                 id: entry.id.clone(),
                 name: entry.name.clone(),
                 enabled: true,
-                transport: TransportConfig::Stdio { command: "npx".into(), args: vec![], cwd: String::new() },
+                transport: TransportConfig::Stdio {
+                    command: "npx".into(),
+                    args: vec![],
+                    cwd: String::new(),
+                },
                 env_keys: vec!["NOTION_TOKEN".into()],
                 header_keys: vec![],
                 disabled_tools: vec![],
@@ -497,7 +558,10 @@ mod tests {
         let out = format_connect_outcome(entry, Some(&failed_view), std::slice::from_ref(&secret));
         assert!(!out.ok);
         let serialized = serde_json::to_string(&out).unwrap();
-        assert!(!serialized.contains(&secret), "secret leaked into failure output: {serialized}");
+        assert!(
+            !serialized.contains(&secret),
+            "secret leaked into failure output: {serialized}"
+        );
         assert!(serialized.contains("[скрыто]"));
 
         let ok_view = ServerView {
@@ -516,7 +580,10 @@ mod tests {
         let ok_out = format_connect_outcome(entry, Some(&ok_view), std::slice::from_ref(&secret));
         assert!(ok_out.ok);
         let ok_json = serde_json::to_string(&ok_out).unwrap();
-        assert!(!ok_json.contains(&secret), "secret leaked into ok output: {ok_json}");
+        assert!(
+            !ok_json.contains(&secret),
+            "secret leaked into ok output: {ok_json}"
+        );
 
         let list_out = format_connections_list(&[ok_view]);
         let list_json = serde_json::to_string(&list_out).unwrap();

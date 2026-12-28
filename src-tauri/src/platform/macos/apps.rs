@@ -40,31 +40,61 @@ fn localized_names(info: &plist::Value) -> Vec<String> {
 }
 
 fn parse_strings(bytes: &[u8]) -> Option<plist::Value> {
-    if let Ok(value) = plist::Value::from_reader(std::io::Cursor::new(bytes)) { return Some(value); }
+    if let Ok(value) = plist::Value::from_reader(std::io::Cursor::new(bytes)) {
+        return Some(value);
+    }
     let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let little = bytes[0] == 0xff;
-        if bytes.len() % 2 != 0 { return None; }
-        let words: Vec<_> = bytes[2..].chunks_exact(2).map(|p| {
-            if little { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) }
-        }).collect();
+        if bytes.len() % 2 != 0 {
+            return None;
+        }
+        let words: Vec<_> = bytes[2..]
+            .chunks_exact(2)
+            .map(|p| {
+                if little {
+                    u16::from_le_bytes([p[0], p[1]])
+                } else {
+                    u16::from_be_bytes([p[0], p[1]])
+                }
+            })
+            .collect();
         String::from_utf16(&words).ok()?
-    } else { std::str::from_utf8(bytes).ok()?.trim_start_matches('\u{feff}').to_owned() };
+    } else {
+        std::str::from_utf8(bytes)
+            .ok()?
+            .trim_start_matches('\u{feff}')
+            .to_owned()
+    };
     plist::Value::from_reader_ascii(std::io::Cursor::new(format!("{{{text}}}"))).ok()
 }
 
 fn locale_variants(locale: &str) -> Vec<String> {
-    let locale = locale.split(['.', '@']).next().unwrap_or("").replace('_', "-");
-    if locale.is_empty() || !locale.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    let locale = locale
+        .split(['.', '@'])
+        .next()
+        .unwrap_or("")
+        .replace('_', "-");
+    if locale.is_empty()
+        || !locale
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
         return vec![];
     }
     let mut names = vec![locale.clone(), locale.replace('-', "_")];
-    if let Some((base, _)) = locale.split_once('-') { names.push(base.into()); }
-    names.sort(); names.dedup(); names
+    if let Some((base, _)) = locale.split_once('-') {
+        names.push(base.into());
+    }
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn localization_names() -> Vec<String> {
     let mut names = vec!["Russian".into(), "English".into(), "Base".into()];
-    for locale in ["ru-RU", "en-US"] { names.extend(locale_variants(locale)); }
+    for locale in ["ru-RU", "en-US"] {
+        names.extend(locale_variants(locale));
+    }
     for key in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
             for locale in value.split(':') {
@@ -72,7 +102,9 @@ fn localization_names() -> Vec<String> {
             }
         }
     }
-    names.sort(); names.dedup(); names
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn bundle_aliases(path: &Path, locales: &[String]) -> Vec<String> {
@@ -81,14 +113,22 @@ fn bundle_aliases(path: &Path, locales: &[String]) -> Vec<String> {
     if let Ok(table) = plist::Value::from_file(resources.join("InfoPlist.loctable")) {
         if let Some(table) = table.as_dictionary() {
             for locale in locales {
-                if let Some(info) = table.get(locale) { names.extend(localized_names(info)); }
+                if let Some(info) = table.get(locale) {
+                    names.extend(localized_names(info));
+                }
             }
         }
     }
-    let files = locales.iter().map(|locale| resources.join(format!("{locale}.lproj/InfoPlist.strings")));
+    let files = locales
+        .iter()
+        .map(|locale| resources.join(format!("{locale}.lproj/InfoPlist.strings")));
     for file in files.into_iter().filter(|p| p.is_file()) {
-        let info = std::fs::read(&file).ok().and_then(|data| parse_strings(&data));
-        if let Some(info) = info { names.extend(localized_names(&info)); }
+        let info = std::fs::read(&file)
+            .ok()
+            .and_then(|data| parse_strings(&data));
+        if let Some(info) = info {
+            names.extend(localized_names(&info));
+        }
     }
     names.sort();
     names.dedup();
@@ -97,7 +137,10 @@ fn bundle_aliases(path: &Path, locales: &[String]) -> Vec<String> {
 
 fn alias_score(app: &AppEntry, aliases: &[String], query: &str) -> u32 {
     aliases.iter().fold(score(app, query), |best, name| {
-        let alias = AppEntry { name: name.clone(), ..app.clone() };
+        let alias = AppEntry {
+            name: name.clone(),
+            ..app.clone()
+        };
         best.max(score(&alias, query))
     })
 }
@@ -168,14 +211,27 @@ impl AppIndex {
     pub fn ensure_fresh(&self, max_age: Duration) -> AppResult<()> {
         let initialized = {
             let cache = self.cache.lock();
-            if cache.updated.is_some_and(|t| t.elapsed() < max_age) { return Ok(()); }
+            if cache.updated.is_some_and(|t| t.elapsed() < max_age) {
+                return Ok(());
+            }
             cache.updated.is_some()
         };
         let _refresh = if initialized {
-            let Some(guard) = self.refresh.try_lock() else { return Ok(()); };
+            let Some(guard) = self.refresh.try_lock() else {
+                return Ok(());
+            };
             guard
-        } else { self.refresh.lock() };
-        if self.cache.lock().updated.is_some_and(|t| t.elapsed() < max_age) { return Ok(()); }
+        } else {
+            self.refresh.lock()
+        };
+        if self
+            .cache
+            .lock()
+            .updated
+            .is_some_and(|t| t.elapsed() < max_age)
+        {
+            return Ok(());
+        }
         let mut entries = BTreeMap::new();
         let mut roots = vec![
             PathBuf::from("/System/Applications"),
@@ -187,12 +243,25 @@ impl AppIndex {
         for root in roots {
             scan(&root, 4, &mut entries);
         }
-        let mut cache = Cache { entries: entries.into_values().collect(), ..Default::default() };
+        let mut cache = Cache {
+            entries: entries.into_values().collect(),
+            ..Default::default()
+        };
         cache.entries.sort_by_key(|a| a.name.to_lowercase());
         let locales = localization_names();
-        cache.aliases = cache.entries.iter().map(|app| {
-            (app.id.clone(), app.exe.as_deref().map(|p| bundle_aliases(Path::new(p), &locales)).unwrap_or_default())
-        }).collect();
+        cache.aliases = cache
+            .entries
+            .iter()
+            .map(|app| {
+                (
+                    app.id.clone(),
+                    app.exe
+                        .as_deref()
+                        .map(|p| bundle_aliases(Path::new(p), &locales))
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
         cache.updated = Some(Instant::now());
         *self.cache.lock() = cache;
         Ok(())
@@ -207,10 +276,15 @@ impl AppIndex {
     pub fn search_scored(&self, query: &str, limit: usize) -> AppResult<Vec<(u32, AppEntry)>> {
         self.ensure_fresh(Duration::from_secs(600))?;
         let cache = self.cache.lock();
-        let mut found: Vec<_> = cache.entries
+        let mut found: Vec<_> = cache
+            .entries
             .iter()
             .filter_map(|a| {
-                let score = alias_score(a, cache.aliases.get(&a.id).map(Vec::as_slice).unwrap_or(&[]), query);
+                let score = alias_score(
+                    a,
+                    cache.aliases.get(&a.id).map(Vec::as_slice).unwrap_or(&[]),
+                    query,
+                );
                 (score > 0).then(|| (score, a.clone()))
             })
             .collect();
@@ -321,15 +395,35 @@ mod tests {
     #[test]
     fn parses_binary_and_utf16_and_text_strings_without_a_subprocess() {
         let text = r#"/* label */ "CFBundleDisplayName" = "Калькулятор";"#;
-        assert_eq!(localized_names(&parse_strings(text.as_bytes()).unwrap()), ["Калькулятор"]);
+        assert_eq!(
+            localized_names(&parse_strings(text.as_bytes()).unwrap()),
+            ["Калькулятор"]
+        );
         for little in [true, false] {
-            let mut bytes = if little { vec![0xff, 0xfe] } else { vec![0xfe, 0xff] };
-            for word in text.encode_utf16() { bytes.extend(if little { word.to_le_bytes() } else { word.to_be_bytes() }); }
-            assert_eq!(localized_names(&parse_strings(&bytes).unwrap()), ["Калькулятор"]);
+            let mut bytes = if little {
+                vec![0xff, 0xfe]
+            } else {
+                vec![0xfe, 0xff]
+            };
+            for word in text.encode_utf16() {
+                bytes.extend(if little {
+                    word.to_le_bytes()
+                } else {
+                    word.to_be_bytes()
+                });
+            }
+            assert_eq!(
+                localized_names(&parse_strings(&bytes).unwrap()),
+                ["Калькулятор"]
+            );
         }
         let value = parse_strings(text.as_bytes()).unwrap();
-        let mut binary = Vec::new(); value.to_writer_binary(&mut binary).unwrap();
-        assert_eq!(localized_names(&parse_strings(&binary).unwrap()), ["Калькулятор"]);
+        let mut binary = Vec::new();
+        value.to_writer_binary(&mut binary).unwrap();
+        assert_eq!(
+            localized_names(&parse_strings(&binary).unwrap()),
+            ["Калькулятор"]
+        );
         assert!(parse_strings(b"invalid strings").is_none());
         assert!(parse_strings(&[0xff, 0xfe, 0]).is_none());
         assert!(localized_names(&parse_strings(b"").unwrap()).is_empty());
@@ -347,7 +441,12 @@ mod tests {
         let info = plist::Value::from_reader_xml(std::io::Cursor::new(r#"<plist version="1.0"><dict><key>ru</key><dict><key>CFBundleDisplayName</key><string>Калькулятор</string><key>CFBundleName</key><string>Калькулятор</string></dict><key>en</key><dict><key>CFBundleName</key><string>Calculator</string></dict></dict></plist>"#)).unwrap();
         let aliases = localized_names(&info);
         assert_eq!(aliases.len(), 2);
-        let app = AppEntry { name:"Calculator".into(),id:"com.apple.calculator".into(),exe:None,kind:"desktop" };
+        let app = AppEntry {
+            name: "Calculator".into(),
+            id: "com.apple.calculator".into(),
+            exe: None,
+            kind: "desktop",
+        };
         assert_eq!(alias_score(&app, &aliases, "калькулятор"), 100);
         assert_eq!(alias_score(&app, &aliases, "calculator"), 100);
         assert_eq!(alias_score(&app, &aliases, "Кальк"), 80);

@@ -2,26 +2,30 @@
 // meter of what JARVIS hears after processing (with the room's noise floor)
 // and the guided «Проверить микрофон» test.
 
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
+import type { SaveMode } from "./autoSave";
 import { Group, Row, Segmented } from "./controls";
 import {
   clampGain,
   formatDb,
   formatGain,
+  type MicGainMode,
+  type MicMeter,
+  type MicMeterDisplay,
+  type MicTestPhase,
+  type MicTestResult,
   meterFraction,
+  type NoiseMode,
+  nextMeterDisplay,
   phasePrompt,
   snrWord,
   testProgress,
-  type MicGainMode,
-  type MicMeter,
-  type MicTestPhase,
-  type MicTestResult,
-  type NoiseMode,
 } from "./micLevels";
 
 export interface MicSettings {
@@ -63,22 +67,36 @@ function useDemoMeter(on: boolean, set: (m: MicMeter) => void) {
     const id = window.setInterval(() => {
       t += 0.05;
       const word = Math.max(0, Math.sin(t * 2.1)) * Math.abs(Math.sin(t * 9));
-      set({ db: -62 + word * 42, floorDb: -61, gainDb: 14, speech: word > 0.3, device: "Микрофон (демо)", error: null });
+      set({
+        db: -62 + word * 42,
+        floorDb: -61,
+        gainDb: 14,
+        speech: word > 0.3,
+        device: "Микрофон (демо)",
+        error: null,
+      });
     }, 50);
     return () => window.clearInterval(id);
   }, [on, set]);
 }
 
-export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (patch: Partial<MicSettings>) => void }) {
+export function MicCheck({
+  value,
+  onChange,
+}: {
+  value: MicSettings;
+  onChange: (patch: Partial<MicSettings>, mode?: SaveMode) => void;
+}) {
   const tauri = hasTauri();
   const reduced = useReducedMotion();
-  const [meter, setMeter] = useState<MicMeter | null>(null);
+  const [meter, setMeter] = useState<MicMeterDisplay | null>(null);
   const [phase, setPhase] = useState<MicTestPhase>("idle");
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<MicTestResult | null>(() =>
     !tauri && new URLSearchParams(window.location.search).get("mic") === "result" ? DEMO_RESULT : null,
   );
   const [error, setError] = useState<string | null>(null);
+  const { announce } = useLiveAnnouncer();
   const params = useMemo(() => micParams(value), [value]);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -111,9 +129,24 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
     }
   }, [tauri, params]);
 
+  const level = useMotionValue(0);
+  const floor = useMotionValue(0);
+  const levelSpring = useSpring(level, { stiffness: 420, damping: 34, mass: 0.6 });
+  const shownLevel = reduced ? level : levelSpring;
+  const floorLeft = useTransform(floor, (f) => `${f * 100}%`);
+
+  const handleMeter = useCallback(
+    (m: MicMeter) => {
+      level.set(meterFraction(m.db));
+      floor.set(meterFraction(m.floorDb));
+      setMeter((prev) => nextMeterDisplay(prev, m));
+    },
+    [level, floor],
+  );
+
   useEffect(() => {
     if (!tauri) return;
-    const offMeter = listen<MicMeter>("voice:mic-meter", (e) => setMeter(e.payload));
+    const offMeter = listen<MicMeter>("voice:mic-meter", (e) => handleMeter(e.payload));
     const offTest = listen<{ phase: MicTestPhase; progress: number }>("voice:mic-test", (e) => {
       if (e.payload.phase === "done" || e.payload.phase === "error") return;
       setPhase(e.payload.phase);
@@ -123,21 +156,38 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
       void offMeter.then((f) => f());
       void offTest.then((f) => f());
     };
-  }, [tauri]);
+  }, [tauri, handleMeter]);
 
-  useDemoMeter(!tauri, setMeter);
-
-  const level = useMotionValue(0);
-  const floor = useMotionValue(0);
-  const levelSpring = useSpring(level, { stiffness: 420, damping: 34, mass: 0.6 });
-  const shownLevel = reduced ? level : levelSpring;
-  const floorLeft = useTransform(floor, (f) => `${f * 100}%`);
-  useEffect(() => {
-    level.set(meterFraction(meter?.db ?? -90));
-    floor.set(meterFraction(meter?.floorDb ?? -90));
-  }, [meter, level, floor]);
+  useDemoMeter(!tauri, handleMeter);
 
   const running = phase === "silence" || phase === "speech" || phase === "analyzing";
+
+  useEffect(() => {
+    if (running) {
+      announce(phasePrompt(phase), "polite");
+    }
+  }, [running, phase, announce]);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
+
+  const meterError = meter?.error ?? null;
+  useEffect(() => {
+    if (meterError) {
+      announce(meterError, "assertive");
+    }
+  }, [meterError, announce]);
+
+  useEffect(() => {
+    if (!result || running) return;
+    const heard = result.sttAvailable
+      ? `Распознано: ${result.transcript || "ничего не разобрал"}`
+      : "Модель распознавания не скачана";
+    announce(`${result.advice} ${heard}`, "polite");
+  }, [result, running, announce]);
 
   const runTest = async () => {
     setResult(null);
@@ -146,7 +196,11 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
     setProgress(0);
     if (!tauri) {
       // Browser preview: walk the phases and show a sample result.
-      for (const [p, ms] of [["silence", 2000], ["speech", 4500], ["analyzing", 700]] as const) {
+      for (const [p, ms] of [
+        ["silence", 2000],
+        ["speech", 4500],
+        ["analyzing", 700],
+      ] as const) {
         setPhase(p);
         const start = performance.now();
         while (performance.now() - start < ms) {
@@ -183,7 +237,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             { id: "auto", label: "Авто" },
             { id: "manual", label: "Вручную" },
           ]}
-          onChange={(v) => onChange({ micGainMode: v })}
+          onChange={(v) => onChange({ micGainMode: v }, "immediate")}
         />
       </Row>
       <AnimatePresence initial={false}>
@@ -206,7 +260,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
                   step={1}
                   value={clampGain(value.micGainDb)}
                   aria-label="Усиление микрофона"
-                  onChange={(e) => onChange({ micGainDb: Number(e.target.value) })}
+                  onChange={(e) => onChange({ micGainDb: Number(e.target.value) }, "debounced")}
                 />
                 <span className="slider-readout mono">{formatGain(value.micGainDb)}</span>
               </div>
@@ -226,7 +280,7 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             { id: "auto", label: "Обычное" },
             { id: "strong", label: "Сильное" },
           ]}
-          onChange={(v) => onChange({ noiseSuppression: v })}
+          onChange={(v) => onChange({ noiseSuppression: v }, "immediate")}
         />
       </Row>
 
@@ -242,20 +296,31 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
             ) : (
               <>
                 <span>
-                  уровень <b>{formatDb(meter?.db ?? -90)}</b>
+                  уровень <b>{meter?.dbText ?? formatDb(-90)}</b>
                 </span>
                 <span>
-                  шум <b>{formatDb(meter?.floorDb ?? -90)}</b>
+                  шум <b>{meter?.floorText ?? formatDb(-90)}</b>
                 </span>
                 <span>
-                  усиление <b>{formatGain(meter?.gainDb ?? 0)}</b>
+                  усиление <b>{meter?.gainText ?? formatGain(0)}</b>
                 </span>
               </>
             )}
           </span>
         </div>
-        <div className={`mic-meter${meter?.speech ? " is-speech" : ""}`} role="meter" aria-label="Уровень микрофона после обработки" aria-valuemin={-75} aria-valuemax={-5} aria-valuenow={Math.round(meter?.db ?? -75)}>
-          <span className="mic-meter-target" style={{ left: `${meterFraction(-20) * 100}%` }} title="Где должна быть речь" />
+        <div
+          className={`mic-meter${meter?.speech ? " is-speech" : ""}`}
+          role="meter"
+          aria-label="Уровень микрофона после обработки"
+          aria-valuemin={-75}
+          aria-valuemax={-5}
+          aria-valuenow={meter?.ariaNow ?? -75}
+        >
+          <span
+            className="mic-meter-target"
+            style={{ left: `${meterFraction(-20) * 100}%` }}
+            title="Где должна быть речь"
+          />
           <motion.span className="mic-meter-fill" style={{ scaleX: shownLevel }} />
           <motion.span className="mic-meter-floor" style={{ left: floorLeft }} title="Шум комнаты">
             <i>шум</i>
@@ -283,7 +348,12 @@ export function MicCheck({ value, onChange }: { value: MicSettings; onChange: (p
               </motion.div>
             )}
             {!running && error && (
-              <motion.div key="err" className="mic-test-prompt mic-check-err" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
+              <motion.div
+                key="err"
+                className="mic-test-prompt mic-check-err"
+                initial={reduced ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+              >
                 {error}
               </motion.div>
             )}

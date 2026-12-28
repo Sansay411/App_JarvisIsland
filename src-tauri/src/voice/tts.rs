@@ -24,7 +24,9 @@ use sha2::{Digest, Sha256};
 #[cfg(windows)]
 use windows::core::HSTRING;
 #[cfg(windows)]
-use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechPunctuationSilence, SpeechSynthesizer};
+use windows::Media::SpeechSynthesis::{
+    SpeechAppendedSilence, SpeechPunctuationSilence, SpeechSynthesizer,
+};
 #[cfg(windows)]
 use windows::Storage::Streams::DataReader;
 
@@ -58,7 +60,11 @@ pub fn cache_key(voice_id: &str, rate_bits: u32, text: &str) -> String {
     hasher.update(rate_bits.to_le_bytes());
     hasher.update(b"\0");
     hasher.update(text.trim().as_bytes());
-    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// 2-tier (RAM LRU + persistent disk LRU) PCM16 24 kHz audio cache.
@@ -173,7 +179,11 @@ impl PcmCache {
     }
 
     /// Backward-compatible helper using default voice/rate key.
-    pub fn render(&self, text: &str, synth: impl FnOnce() -> AppResult<Vec<i16>>) -> AppResult<Vec<i16>> {
+    pub fn render(
+        &self,
+        text: &str,
+        synth: impl FnOnce() -> AppResult<Vec<i16>>,
+    ) -> AppResult<Vec<i16>> {
         self.render_keyed("default", 1.0f32.to_bits(), text, synth)
     }
 }
@@ -215,7 +225,9 @@ fn write_disk_pcm(dir: &Path, key: &str, pcm: &[i16]) -> std::io::Result<()> {
 }
 
 fn prune_disk_lru(dir: &Path, max_entries: usize) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = rd
         .flatten()
         .map(|e| e.path())
@@ -244,14 +256,19 @@ pub struct CachedSpeaker {
 
 impl CachedSpeaker {
     pub fn synthesize(&self, text: &str) -> AppResult<Vec<i16>> {
-        self.cache.render_keyed(&self.voice_id, self.rate_bits, text, || {
-            self.speaker.synthesize(text, super::audio::SPEAKER_RATE)
-        })
+        self.cache
+            .render_keyed(&self.voice_id, self.rate_bits, text, || {
+                self.speaker.synthesize(text, super::audio::SPEAKER_RATE)
+            })
     }
 
     /// Like `synthesize`, but streaming voices (`Edge`, `Eleven`) hand over
     /// audio chunks immediately as frames arrive; `sink` returns `false` to stop.
-    pub fn synthesize_stream(&self, text: &str, sink: &mut dyn FnMut(&[i16]) -> bool) -> AppResult<()> {
+    pub fn synthesize_stream(
+        &self,
+        text: &str,
+        sink: &mut dyn FnMut(&[i16]) -> bool,
+    ) -> AppResult<()> {
         if let Some(pcm) = self.cache.get(&self.voice_id, self.rate_bits, text) {
             sink(&pcm);
             return Ok(());
@@ -312,7 +329,9 @@ impl SpeechEngine {
         let (actual_id, speaker) = match Speaker::new(&effective, rate_clamped as f64) {
             Ok(sp) => (effective.clone(), sp),
             Err(e) => {
-                tracing::warn!("selected voice '{effective}' unavailable, falling back to local voice: {e}");
+                tracing::warn!(
+                    "selected voice '{effective}' unavailable, falling back to local voice: {e}"
+                );
                 let fallback_id = local_voice();
                 let sp = Speaker::new(&fallback_id, rate_clamped as f64)?;
                 (fallback_id, sp)
@@ -406,7 +425,10 @@ pub fn voices() -> AppResult<Vec<TtsVoice>> {
             });
         }
     }
-    for a in models::ASSETS.iter().filter(|a| a.kind == Kind::Tts && a.installed()) {
+    for a in models::ASSETS
+        .iter()
+        .filter(|a| a.kind == Kind::Tts && a.installed())
+    {
         if a.id.starts_with("supertonic") {
             for (sid, name) in SUPERTONIC_SPEAKERS {
                 out.push(TtsVoice {
@@ -423,7 +445,10 @@ pub fn voices() -> AppResult<Vec<TtsVoice>> {
             });
         }
     }
-    for v in super::sapi::voices().into_iter().filter(|v| v.russian() && !v.name.starts_with("Microsoft")) {
+    for v in super::sapi::voices()
+        .into_iter()
+        .filter(|v| v.russian() && !v.name.starts_with("Microsoft"))
+    {
         out.push(TtsVoice {
             id: format!("{}{}", super::sapi::PREFIX, v.id),
             name: format!("{} (SAPI)", v.name),
@@ -462,8 +487,16 @@ pub fn voice_for_model(configured: &str, compact_offline: bool) -> String {
     if configured == "local:auto" || compact_offline && configured.trim().is_empty() {
         return local_voice();
     }
-    let chosen = if configured.trim().is_empty() { default_voice() } else { configured.trim().to_string() };
-    if compact_offline && is_cloud_voice(&chosen) { local_voice() } else { chosen }
+    let chosen = if configured.trim().is_empty() {
+        default_voice()
+    } else {
+        configured.trim().to_string()
+    };
+    if compact_offline && is_cloud_voice(&chosen) {
+        local_voice()
+    } else {
+        chosen
+    }
 }
 
 /// Default voice when user hasn't picked one: ElevenLabs or Azure if explicitly
@@ -473,7 +506,11 @@ pub fn default_voice() -> String {
         return format!("{}{}", super::yandex::PREFIX, super::yandex::DEFAULT_VOICE);
     }
     if super::elevenlabs::configured() {
-        return format!("{}{}", super::elevenlabs::PREFIX, super::elevenlabs::DEFAULT_VOICE);
+        return format!(
+            "{}{}",
+            super::elevenlabs::PREFIX,
+            super::elevenlabs::DEFAULT_VOICE
+        );
     }
     if super::azure::configured() {
         return format!("{}{}", super::azure::PREFIX, super::azure::VOICES[0].0);
@@ -484,19 +521,39 @@ pub fn default_voice() -> String {
 pub enum Speaker {
     /// Free built-in Edge ReadAloud Neural HD streaming voice, with automatic
     /// local offline fallback (`NeuralVoice` → `WindowsSpeaker`) when offline.
-    Edge(super::edge::EdgeVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
+    Edge(
+        super::edge::EdgeVoice,
+        std::sync::OnceLock<Option<Box<Speaker>>>,
+        f64,
+    ),
     Neural(NeuralVoice),
     Windows(WindowsSpeaker),
     /// Microsoft Azure neural voice; local fallback when network fails.
-    Azure(super::azure::AzureVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
+    Azure(
+        super::azure::AzureVoice,
+        std::sync::OnceLock<Option<Box<Speaker>>>,
+        f64,
+    ),
     /// A SAPI 5 engine such as Silero.
     Sapi(super::sapi::SapiVoice),
     /// ElevenLabs, streamed; local fallback when network fails.
-    Eleven(super::elevenlabs::ElevenVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
+    Eleven(
+        super::elevenlabs::ElevenVoice,
+        std::sync::OnceLock<Option<Box<Speaker>>>,
+        f64,
+    ),
     /// Yandex SpeechKit, streamed; local fallback when network fails.
-    Yandex(super::yandex::YandexVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
+    Yandex(
+        super::yandex::YandexVoice,
+        std::sync::OnceLock<Option<Box<Speaker>>>,
+        f64,
+    ),
     /// Gemini TTS with the user's AI Studio key; local fallback on failure.
-    Gemini(super::gemini_tts::GeminiVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
+    Gemini(
+        super::gemini_tts::GeminiVoice,
+        std::sync::OnceLock<Option<Box<Speaker>>>,
+        f64,
+    ),
 }
 
 /// Best purely offline local voice (Supertonic → Piper → Windows OneCore).
@@ -532,7 +589,11 @@ impl Speaker {
             ));
         }
         if let Some(id) = voice.strip_prefix(super::gemini_tts::PREFIX) {
-            return Ok(Speaker::Gemini(super::gemini_tts::GeminiVoice::new(id)?, std::sync::OnceLock::new(), rate));
+            return Ok(Speaker::Gemini(
+                super::gemini_tts::GeminiVoice::new(id)?,
+                std::sync::OnceLock::new(),
+                rate,
+            ));
         }
         if let Some(id) = voice.strip_prefix(super::elevenlabs::PREFIX) {
             return Ok(Speaker::Eleven(
@@ -575,7 +636,10 @@ impl Speaker {
 
     /// Synthesise `text` to PCM16 mono at `out_rate` (`SPEAKER_RATE` for playback).
     pub fn synthesize(&self, text: &str, out_rate: u32) -> AppResult<Vec<i16>> {
-        if matches!(self, Speaker::Edge(..) | Speaker::Eleven(..) | Speaker::Yandex(..) | Speaker::Gemini(..)) {
+        if matches!(
+            self,
+            Speaker::Edge(..) | Speaker::Eleven(..) | Speaker::Yandex(..) | Speaker::Gemini(..)
+        ) {
             let mut all = Vec::new();
             self.synthesize_stream(text, &mut |pcm| {
                 all.extend_from_slice(pcm);
@@ -587,7 +651,10 @@ impl Speaker {
             let mono: Vec<f32> = all.iter().map(|s| *s as f32 / 32768.0).collect();
             let mut out = Vec::new();
             Resampler::new(24_000, out_rate).process(&mono, &mut out);
-            return Ok(out.iter().map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect());
+            return Ok(out
+                .iter()
+                .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+                .collect());
         }
         let text = super::ru_speech::normalize(text);
         let text = text.as_str();
@@ -596,32 +663,45 @@ impl Speaker {
             Speaker::Windows(w) => w.synthesize_raw(text)?,
             Speaker::Sapi(s) => (
                 super::sapi::RATE,
-                s.synthesize(text)?.iter().map(|v| *v as f32 / 32768.0).collect(),
+                s.synthesize(text)?
+                    .iter()
+                    .map(|v| *v as f32 / 32768.0)
+                    .collect(),
             ),
             Speaker::Azure(a, fallback, speed) => match a.synthesize(text) {
                 Ok(pcm) if out_rate == 24_000 => return Ok(pcm),
                 Ok(pcm) => (24_000, pcm.iter().map(|s| *s as f32 / 32768.0).collect()),
                 Err(e) => {
                     tracing::warn!("{e}; local voice speaks instead");
-                    let local = fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new));
+                    let local = fallback
+                        .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new));
                     return match local {
                         Some(s) => s.synthesize(text, out_rate),
                         None => Err(e),
                     };
                 }
             },
-            Speaker::Edge(..) | Speaker::Eleven(..) | Speaker::Yandex(..) | Speaker::Gemini(..) => unreachable!("handled above"),
+            Speaker::Edge(..) | Speaker::Eleven(..) | Speaker::Yandex(..) | Speaker::Gemini(..) => {
+                unreachable!("handled above")
+            }
         };
         let mono = trim_leading_silence(&mono, rate);
         let mut out = Vec::with_capacity(mono.len() * out_rate as usize / rate as usize + 8);
         Resampler::new(rate, out_rate).process(mono, &mut out);
-        Ok(out.iter().map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect())
+        Ok(out
+            .iter()
+            .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+            .collect())
     }
 
     /// Stream PCM16 mono at 24 kHz as frames arrive (`Edge` and `Eleven` stream
     /// directly; if network fails before any sound is emitted, falls back
     /// seamlessly to local offline `NeuralVoice` → `WindowsSpeaker`).
-    pub fn synthesize_stream(&self, text: &str, sink: &mut dyn FnMut(&[i16]) -> bool) -> AppResult<()> {
+    pub fn synthesize_stream(
+        &self,
+        text: &str,
+        sink: &mut dyn FnMut(&[i16]) -> bool,
+    ) -> AppResult<()> {
         match self {
             Speaker::Edge(edge, fallback, speed) => {
                 let normalized = super::ru_speech::normalize_for_voice(text, &edge.voice);
@@ -633,7 +713,9 @@ impl Speaker {
                 match res {
                     Err(err) if !started => {
                         tracing::warn!("Edge neural TTS unavailable ({err}); seamlessly using local offline voice");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
+                        match fallback
+                            .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new))
+                        {
                             Some(local) => {
                                 sink(&local.synthesize(text, 24_000)?);
                                 Ok(())
@@ -657,7 +739,9 @@ impl Speaker {
                         // test (2026-11-18), so the local voice — always there —
                         // speaks instead; ElevenLabs is not asked again for a while.
                         tracing::warn!("{err}; local voice speaks instead");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
+                        match fallback
+                            .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new))
+                        {
                             Some(s) => {
                                 sink(&s.synthesize(text, 24_000)?);
                                 Ok(())
@@ -678,7 +762,9 @@ impl Speaker {
                 match res {
                     Err(err) if !started => {
                         tracing::warn!("{err}; local voice speaks instead");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
+                        match fallback
+                            .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new))
+                        {
                             Some(s) => {
                                 sink(&s.synthesize(text, 24_000)?);
                                 Ok(())
@@ -699,7 +785,9 @@ impl Speaker {
                 match res {
                     Err(err) if !started => {
                         tracing::warn!("{err}; local voice speaks instead");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
+                        match fallback
+                            .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new))
+                        {
                             Some(s) => {
                                 sink(&s.synthesize(text, 24_000)?);
                                 Ok(())
@@ -749,11 +837,20 @@ impl WindowsSpeaker {
     pub fn new(voice_id: &str, rate: f64) -> AppResult<WindowsSpeaker> {
         crate::platform::com::ensure_mta();
         let synth = SpeechSynthesizer::new().map_err(platform)?;
-        let all: Vec<_> = SpeechSynthesizer::AllVoices().map_err(platform)?.into_iter().collect();
+        let all: Vec<_> = SpeechSynthesizer::AllVoices()
+            .map_err(platform)?
+            .into_iter()
+            .collect();
         let chosen = all
             .iter()
             .find(|v| !voice_id.is_empty() && v.Id().map(|id| id == voice_id).unwrap_or(false))
-            .or_else(|| all.iter().find(|v| v.Language().map(|l| l.to_string().eq_ignore_ascii_case("ru-RU")).unwrap_or(false)));
+            .or_else(|| {
+                all.iter().find(|v| {
+                    v.Language()
+                        .map(|l| l.to_string().eq_ignore_ascii_case("ru-RU"))
+                        .unwrap_or(false)
+                })
+            });
         let voice = match chosen {
             Some(v) => {
                 synth.SetVoice(v).map_err(platform)?;
@@ -765,7 +862,8 @@ impl WindowsSpeaker {
                 .unwrap_or_default(),
         };
         let opts = synth.Options().map_err(platform)?;
-        opts.SetSpeakingRate(rate.clamp(0.5, 2.0)).map_err(platform)?;
+        opts.SetSpeakingRate(rate.clamp(0.5, 2.0))
+            .map_err(platform)?;
         let _ = opts.SetAppendedSilence(SpeechAppendedSilence::Min);
         let _ = opts.SetPunctuationSilence(SpeechPunctuationSilence::Min);
         Ok(WindowsSpeaker { synth, voice })
@@ -779,8 +877,12 @@ impl WindowsSpeaker {
             .and_then(|op| op.join())
             .map_err(platform)?;
         let size = stream.Size().map_err(platform)? as u32;
-        let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).map_err(platform)?).map_err(platform)?;
-        reader.LoadAsync(size).and_then(|op| op.join()).map_err(platform)?;
+        let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).map_err(platform)?)
+            .map_err(platform)?;
+        reader
+            .LoadAsync(size)
+            .and_then(|op| op.join())
+            .map_err(platform)?;
         let mut wav = vec![0u8; size as usize];
         reader.ReadBytes(&mut wav).map_err(platform)?;
         parse_wav(&wav)
@@ -859,6 +961,9 @@ fn trim_leading_silence(s: &[f32], rate: u32) -> &[f32] {
     &s[first.saturating_sub(keep)..]
 }
 
+#[cfg(target_os = "macos")]
+pub use super::tts_macos::{windows_voices, WindowsSpeaker};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -872,10 +977,15 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(
                 cache
-                    .render_keyed("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "Слушаю вас, сэр.", || {
-                        calls.set(calls.get() + 1);
-                        Ok(vec![120, -240, 360])
-                    })
+                    .render_keyed(
+                        "edge:ru-RU-DmitryNeural",
+                        1.0f32.to_bits(),
+                        "Слушаю вас, сэр.",
+                        || {
+                            calls.set(calls.get() + 1);
+                            Ok(vec![120, -240, 360])
+                        }
+                    )
                     .unwrap(),
                 vec![120, -240, 360]
             );
@@ -885,12 +995,20 @@ mod tests {
         // Cold restart simulation: brand-new PcmCache pointing to same disk folder hits disk!
         let cold_cache = PcmCache::with_dir(Some(tmp.clone()));
         assert_eq!(
-            cold_cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "Слушаю вас, сэр."),
+            cold_cache.get(
+                "edge:ru-RU-DmitryNeural",
+                1.0f32.to_bits(),
+                "Слушаю вас, сэр."
+            ),
             Some(vec![120, -240, 360])
         );
         // Different voice or rate misses cleanly.
         assert_eq!(
-            cold_cache.get("edge:ru-RU-SvetlanaNeural", 1.0f32.to_bits(), "Слушаю вас, сэр."),
+            cold_cache.get(
+                "edge:ru-RU-SvetlanaNeural",
+                1.0f32.to_bits(),
+                "Слушаю вас, сэр."
+            ),
             None
         );
 
@@ -922,20 +1040,48 @@ mod tests {
     fn ram_lru_evicts_least_recently_used_past_64_entries() {
         let cache = PcmCache::memory_only();
         for i in 0..64 {
-            cache.put("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), &format!("phrase-{i}"), &[i as i16]);
+            cache.put(
+                "edge:ru-RU-DmitryNeural",
+                1.0f32.to_bits(),
+                &format!("phrase-{i}"),
+                &[i as i16],
+            );
         }
         // Touch phrase-0 so phrase-1 becomes LRU.
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"), Some(vec![0]));
-        cache.put("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-64", &[64]);
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"),
+            Some(vec![0])
+        );
+        cache.put(
+            "edge:ru-RU-DmitryNeural",
+            1.0f32.to_bits(),
+            "phrase-64",
+            &[64],
+        );
 
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"), Some(vec![0]));
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-1"), None);
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-64"), Some(vec![64]));
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"),
+            Some(vec![0])
+        );
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-1"),
+            None
+        );
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-64"),
+            Some(vec![64])
+        );
     }
 
     #[test]
     fn compact_offline_never_resolves_assistant_speech_to_a_cloud_voice() {
-        for cloud in ["edge:ru-RU-DmitryNeural", "yandex:alena", "gemini:Charon", "eleven:voice", "azure:ru-RU-DmitryNeural"] {
+        for cloud in [
+            "edge:ru-RU-DmitryNeural",
+            "yandex:alena",
+            "gemini:Charon",
+            "eleven:voice",
+            "azure:ru-RU-DmitryNeural",
+        ] {
             assert!(is_cloud_voice(cloud));
             assert_eq!(voice_for_model(cloud, true), local_voice());
             assert_eq!(voice_for_model(cloud, false), cloud);
@@ -999,6 +1145,3 @@ mod tests {
         assert_eq!(trim_leading_silence(&s, 16_000).len(), 480 + 100);
     }
 }
-
-#[cfg(target_os = "macos")]
-pub use super::tts_macos::{windows_voices, WindowsSpeaker};

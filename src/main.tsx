@@ -1,10 +1,12 @@
-import { StrictMode, lazy, Suspense } from "react";
-import { createRoot } from "react-dom/client";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { lazy, StrictMode, Suspense } from "react";
+import { createRoot } from "react-dom/client";
 import "@fontsource-variable/onest";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
+import { WindowErrorBoundary } from "./ui/WindowErrorBoundary";
 
 const label = getCurrentWebviewWindow().label;
 const root = createRoot(document.getElementById("root")!);
@@ -14,9 +16,12 @@ if (label === "areapick") {
   document.body.classList.add("areapick-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <AreaPick />
-      </Suspense>
+      <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="areapick" variant="compact">
+        <Suspense fallback={null}>
+          <AreaPick />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "overlay") {
@@ -24,9 +29,12 @@ if (label === "areapick") {
   document.body.classList.add("overlay-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Overlay />
-      </Suspense>
+      <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="overlay" variant="compact">
+        <Suspense fallback={null}>
+          <Overlay />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "reset") {
@@ -34,9 +42,12 @@ if (label === "areapick") {
   document.body.classList.add("reset-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Reset />
-      </Suspense>
+      <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="reset" variant="standard">
+        <Suspense fallback={null}>
+          <Reset />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "planner") {
@@ -44,9 +55,12 @@ if (label === "areapick") {
   document.body.classList.add("planner-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Planner />
-      </Suspense>
+      <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="planner" variant="standard">
+        <Suspense fallback={null}>
+          <Planner />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "welcome") {
@@ -54,9 +68,12 @@ if (label === "areapick") {
   document.body.classList.add("welcome-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Welcome />
-      </Suspense>
+      <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="welcome" variant="standard">
+        <Suspense fallback={null}>
+          <Welcome />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else if (label === "settings") {
@@ -64,22 +81,78 @@ if (label === "areapick") {
   document.body.classList.add("settings-window");
   root.render(
     <StrictMode>
-      <Suspense fallback={null}>
-        <Settings />
-      </Suspense>
+      <LiveAnnouncer />
+      <WindowErrorBoundary windowLabel="settings" variant="standard">
+        <Suspense fallback={null}>
+          <Settings />
+        </Suspense>
+      </WindowErrorBoundary>
     </StrictMode>,
   );
 } else {
   document.body.classList.add("island-window");
-  void Promise.all([import("./island/Island"), import("./store/system"), import("./store/agent"), import("./store/prefs"), import("./store/jobs"), import("./store/voice"), import("./store/files"), import("./store/reminders"), import("./store/stopwatch"), import("./store/emote"), import("./store/clips"), import("./store/mentor"), import("./store/agenda"), import("./store/mcpPrompt"), import("./store/area")]).then(
-    async ([{ Island }, system, agent, prefs, jobs, voice, files, reminders, stopwatch, emotes, clips, mentor, agenda, mcpPrompt, area]) => {
+  void Promise.all([
+    import("./island/Island"),
+    import("./store/system"),
+    import("./store/agent"),
+    import("./store/prefs"),
+    import("./store/jobs"),
+    import("./store/voice"),
+    import("./store/files"),
+    import("./store/reminders"),
+    import("./store/stopwatch"),
+    import("./store/emote"),
+    import("./store/clips"),
+    import("./store/mentor"),
+    import("./store/agenda"),
+    import("./store/mcpPrompt"),
+    import("./store/area"),
+    import("./store/shortcuts"),
+  ]).then(
+    async ([
+      { Island },
+      system,
+      agent,
+      prefs,
+      jobs,
+      voice,
+      files,
+      reminders,
+      stopwatch,
+      emotes,
+      clips,
+      mentor,
+      agenda,
+      mcpPrompt,
+      area,
+      shortcuts,
+    ]) => {
       root.render(
         <StrictMode>
-          <Island />
+          <LiveAnnouncer />
+          <WindowErrorBoundary windowLabel="island" variant="compact">
+            <Island />
+          </WindowErrorBoundary>
         </StrictMode>,
       );
       mentor.watchMoments(() => emotes.emote("star"));
-      await Promise.allSettled([prefs.startPrefsFeed(),jobs.startJobsFeed(),voice.startVoiceFeed(),system.startSystemFeeds(),agent.startAgentFeed(),files.startFilesFeed(),reminders.startRemindersFeed(),stopwatch.startStopwatchFeed(),emotes.startEmoteFeed(),clips.startClipsFeed(),mentor.startMentorFeed(),agenda.startAgendaFeed(),mcpPrompt.startMcpPromptFeed(),area.startAreaFeed()]);
+      await Promise.allSettled([
+        prefs.startPrefsFeed(),
+        jobs.startJobsFeed(),
+        voice.startVoiceFeed(),
+        system.startSystemFeeds(),
+        agent.startAgentFeed(),
+        files.startFilesFeed(),
+        reminders.startRemindersFeed(),
+        stopwatch.startStopwatchFeed(),
+        emotes.startEmoteFeed(),
+        clips.startClipsFeed(),
+        mentor.startMentorFeed(),
+        agenda.startAgendaFeed(),
+        mcpPrompt.startMcpPromptFeed(),
+        area.startAreaFeed(),
+        shortcuts.startShortcutsFeed(),
+      ]);
     },
   );
 }

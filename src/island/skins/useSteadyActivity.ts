@@ -1,7 +1,7 @@
 // Smooths the running tool into what the face shows: see `activityStep`.
 
 import { useEffect, useRef, useState } from "react";
-import { activityStep, type Activity } from "../../store/emote";
+import { type Activity, activityStep } from "../../store/emote";
 
 export function useSteadyActivity(activity: Activity | null | undefined): Activity | null {
   const [shown, setShown] = useState<Activity | null>(activity ?? null);

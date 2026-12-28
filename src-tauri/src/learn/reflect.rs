@@ -30,10 +30,12 @@ pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(15 * 60)).await;
         loop {
-            if let Some(since) = due(&app) { match run(&app, &since).await {
-                Ok(n) => tracing::info!(learned = n, "daily review done"),
-                Err(e) => tracing::info!("daily review skipped: {e}"),
-            } }
+            if let Some(since) = due(&app) {
+                match run(&app, &since).await {
+                    Ok(n) => tracing::info!(learned = n, "daily review done"),
+                    Err(e) => tracing::info!("daily review skipped: {e}"),
+                }
+            }
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });
@@ -46,10 +48,17 @@ fn due(app: &AppHandle) -> Option<String> {
     if !settings.agent.self_learning || !settings.privacy.store_history {
         return None;
     }
-    if app.try_state::<Arc<crate::agent::Agent>>().is_some_and(|a| a.is_busy()) {
+    if app
+        .try_state::<Arc<crate::agent::Agent>>()
+        .is_some_and(|a| a.is_busy())
+    {
         return None;
     }
-    let last = state.store.kv_get(KV_AT).and_then(|v| DateTime::parse_from_rfc3339(&v).ok()).map(|t| t.with_timezone(&Utc));
+    let last = state
+        .store
+        .kv_get(KV_AT)
+        .and_then(|v| DateTime::parse_from_rfc3339(&v).ok())
+        .map(|t| t.with_timezone(&Utc));
     let now = Utc::now();
     if last.is_some_and(|t| now - t < EVERY) {
         return None;
@@ -69,9 +78,14 @@ fn cut(text: &str, max: usize) -> String {
 /// Stored messages since `since`, oldest first.
 fn messages_since(store: &Store, since: &str) -> AppResult<Vec<ChatMessage>> {
     let mut out: Vec<ChatMessage> = store.with_conn(|c| {
-        let mut stmt = c.prepare("SELECT payload FROM messages WHERE created_at > ?1 ORDER BY id DESC LIMIT 400")?;
+        let mut stmt = c.prepare(
+            "SELECT payload FROM messages WHERE created_at > ?1 ORDER BY id DESC LIMIT 400",
+        )?;
         let rows = stmt.query_map(params![since], |r| r.get::<_, String>(0))?;
-        Ok(rows.filter_map(Result::ok).filter_map(|p| serde_json::from_str::<ChatMessage>(&p).ok()).collect())
+        Ok(rows
+            .filter_map(Result::ok)
+            .filter_map(|p| serde_json::from_str::<ChatMessage>(&p).ok())
+            .collect())
     })?;
     out.reverse();
     Ok(out)
@@ -101,8 +115,16 @@ pub(crate) fn transcript(msgs: &[ChatMessage]) -> (Vec<String>, usize) {
             Role::Tool => {
                 let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
                 let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(false);
-                let what = v.get("summary").or_else(|| v.get("error")).and_then(Value::as_str).unwrap_or("");
-                lines.push(format!("  = {}: {}", if ok { "ok" } else { "ошибка" }, cut(what, 100)));
+                let what = v
+                    .get("summary")
+                    .or_else(|| v.get("error"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                lines.push(format!(
+                    "  = {}: {}",
+                    if ok { "ok" } else { "ошибка" },
+                    cut(what, 100)
+                ));
             }
             _ => {}
         }
@@ -144,23 +166,59 @@ fn looks_secret(text: &str) -> bool {
         run = if c.is_ascii_digit() { run + 1 } else { 0 };
         run >= 12
     });
-    long_number || ["парол", "password", "token", "токен", "api key", "api-ключ", "cvv"].iter().any(|w| lower.contains(w))
+    long_number
+        || [
+            "парол",
+            "password",
+            "token",
+            "токен",
+            "api key",
+            "api-ключ",
+            "cvv",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
 }
 
 /// What the review answered, applied: (lessons saved, facts saved, forgotten).
 pub(crate) fn apply(store: &Store, reply: &str) -> (usize, usize, usize) {
-    let (Some(a), Some(b)) = (reply.find('{'), reply.rfind('}')) else { return (0, 0, 0) };
-    let Ok(v) = serde_json::from_str::<Value>(&reply[a..=b]) else { return (0, 0, 0) };
-    let text = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let (Some(a), Some(b)) = (reply.find('{'), reply.rfind('}')) else {
+        return (0, 0, 0);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&reply[a..=b]) else {
+        return (0, 0, 0);
+    };
+    let text = |x: &Value, k: &str| {
+        x.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
     let mut budget = MAX_ITEMS;
     let mut saved = 0;
-    for l in v.get("lessons").and_then(Value::as_array).into_iter().flatten() {
+    for l in v
+        .get("lessons")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if budget == 0 {
             break;
         }
-        let Some(kind) = Kind::parse(&text(l, "kind")) else { continue };
+        let Some(kind) = Kind::parse(&text(l, "kind")) else {
+            continue;
+        };
         let (key, value, note) = match kind {
-            Kind::Hearing | Kind::Alias => (text(l, "heard"), text(l, "meant"), if kind == Kind::Alias { text(l, "text") } else { String::new() }),
+            Kind::Hearing | Kind::Alias => (
+                text(l, "heard"),
+                text(l, "meant"),
+                if kind == Kind::Alias {
+                    text(l, "text")
+                } else {
+                    String::new()
+                },
+            ),
             _ => (String::new(), text(l, "text"), String::new()),
         };
         if looks_secret(&key) || looks_secret(&value) || looks_secret(&note) {
@@ -175,10 +233,26 @@ pub(crate) fn apply(store: &Store, reply: &str) -> (usize, usize, usize) {
     }
     let norm = super::norm;
     let mut facts = 0;
-    let known: Vec<String> = store.memories().unwrap_or_default().iter().map(|m| norm(&m.text)).collect();
-    for f in v.get("facts").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+    let known: Vec<String> = store
+        .memories()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| norm(&m.text))
+        .collect();
+    for f in v
+        .get("facts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         let f = f.trim();
-        if budget == 0 || f.is_empty() || f.chars().count() > 200 || looks_secret(f) || known.contains(&norm(f)) {
+        if budget == 0
+            || f.is_empty()
+            || f.chars().count() > 200
+            || looks_secret(f)
+            || known.contains(&norm(f))
+        {
             continue;
         }
         if store.add_memory(f).is_ok() {
@@ -187,7 +261,14 @@ pub(crate) fn apply(store: &Store, reply: &str) -> (usize, usize, usize) {
         }
     }
     let mut forgotten = 0;
-    for id in v.get("forget").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).take(5) {
+    for id in v
+        .get("forget")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_i64)
+        .take(5)
+    {
         if super::forget(store, id).unwrap_or(false) {
             forgotten += 1;
         }
@@ -215,9 +296,12 @@ pub async fn run(app: &AppHandle, since: &str) -> AppResult<usize> {
         ChatMessage::text(Role::User, prompt(&lines, &lessons, &memories)),
     ];
     let cancel = tokio_util::sync::CancellationToken::new();
-    let done = tokio::time::timeout(Duration::from_secs(90), client.complete(&msgs, &[], &cancel, Some(650), |_| {}))
-        .await
-        .map_err(|_| AppError::Timeout("модель не ответила за 90 с".into()))??;
+    let done = tokio::time::timeout(
+        Duration::from_secs(90),
+        client.complete(&msgs, &[], &cancel, Some(650), |_| {}),
+    )
+    .await
+    .map_err(|_| AppError::Timeout("модель не ответила за 90 с".into()))??;
     let (saved, facts, forgotten) = apply(&store, &done.message.joined_text());
     store.kv_set(KV_AT, &Utc::now().to_rfc3339())?;
     let changed = saved + facts + forgotten;
@@ -242,7 +326,12 @@ mod tests {
     #[test]
     fn transcript_is_short_lines_and_counts_requests() {
         let mut call = ChatMessage::text(Role::Assistant, "");
-        call.tool_calls.push(ToolCall { id: "1".into(), name: "app_launch".into(), arguments: r#"{"query":"телега"}"#.into(), extra: None });
+        call.tool_calls.push(ToolCall {
+            id: "1".into(),
+            name: "app_launch".into(),
+            arguments: r#"{"query":"телега"}"#.into(),
+            extra: None,
+        });
         let msgs = vec![
             ChatMessage::text(Role::User, "Открой телегу"),
             call,
@@ -272,7 +361,12 @@ mod tests {
         ],"facts":["живёт в Караганде","Работает дизайнером"],"forget":[999]}"#;
         let (saved, facts, forgotten) = apply(&store, reply);
         assert_eq!((saved, facts, forgotten), (2, 1, 0));
-        let mem: Vec<String> = store.memories().unwrap().into_iter().map(|m| m.text).collect();
+        let mem: Vec<String> = store
+            .memories()
+            .unwrap()
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
         assert_eq!(mem, vec!["Живёт в Караганде", "Работает дизайнером"]);
         assert_eq!(apply(&store, "не JSON"), (0, 0, 0));
     }

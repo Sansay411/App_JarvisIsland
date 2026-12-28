@@ -9,9 +9,11 @@ export const MODES = [
 ] as const;
 
 export const MODE_HINTS: Record<AssistantMode, string> = {
-  cloud: "Модель и помощь в распознавании через Jarvis Cloud. Озвучка через Microsoft Edge или на компьютере. Ключи не нужны.",
+  cloud:
+    "Модель и помощь в распознавании через Jarvis Cloud. Озвучка через Microsoft Edge или на компьютере. Ключи не нужны.",
   own: "Модель по вашему ключу. Распознавание и озвучка по умолчанию на компьютере. Облачные голосовые службы подключаются отдельно.",
-  local: "Модель, распознавание и озвучка на этом компьютере. Скачивание, поиск, обновления и подключённые сервисы по-прежнему требуют сети.",
+  local:
+    "Модель, распознавание и озвучка на этом компьютере. Скачивание, поиск, обновления и подключённые сервисы по-прежнему требуют сети.",
 };
 
 export const LOCAL_AUTO_VOICE = "local:auto";
@@ -27,7 +29,10 @@ export function apiOrigin(value: string): string {
 export function isLoopbackEndpoint(value: string): boolean {
   try {
     const url = new URL(value);
-    return /^(https?):$/.test(url.protocol) && (url.hostname === "localhost" || url.hostname === "[::1]" || /^127(?:\.\d+){3}$/.test(url.hostname));
+    return (
+      /^(https?):$/.test(url.protocol) &&
+      (url.hostname === "localhost" || url.hostname === "[::1]" || /^127(?:\.\d+){3}$/.test(url.hostname))
+    );
   } catch {
     return false;
   }
@@ -36,8 +41,7 @@ export function isLoopbackEndpoint(value: string): boolean {
 type Preset = { id: string; defaultModel: string };
 
 export function selectOfflineOllamaProvider(provider: Settings["provider"], model: string): Settings["provider"] {
-  const keepServer = provider.preset === "ollama"
-    && (!provider.baseUrl.trim() || isLoopbackEndpoint(provider.baseUrl));
+  const keepServer = provider.preset === "ollama" && (!provider.baseUrl.trim() || isLoopbackEndpoint(provider.baseUrl));
   return {
     ...provider,
     mode: "local",
@@ -55,7 +59,11 @@ export function presetsForMode<T extends Preset>(presets: readonly T[], mode?: A
   return [...presets];
 }
 
-export function chooseMode<T extends Pick<Settings, "provider" | "voice">>(current: T, mode: AssistantMode, presets: readonly Preset[]): T {
+export function chooseMode<T extends Pick<Settings, "provider" | "voice">>(
+  current: T,
+  mode: AssistantMode,
+  presets: readonly Preset[],
+): T {
   if (current.provider.mode === mode) return current;
   const preset = mode === "local" ? "ollama" : mode === "own" ? "gemini" : "jarvis-cloud";
   return {

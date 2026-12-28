@@ -475,7 +475,7 @@
   background: var(--skin-accent);
 }
 .eq-bars.tone-cobalt .eq-bar {
-  background: var(--cobalt-hi);
+  background: var(--bone-hi);
 }
 .eq-bars.is-playing .eq-bar {
   background: var(--text-1);
@@ -836,12 +836,6 @@
   color: var(--text-1);
 }
 
-.quick-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 /* ---------- WeekCalendar (Refs 2, 3, 4) ---------- */
 
 .week-cal {
@@ -856,21 +850,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 2px;
 }
 .week-head-left {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
+  flex: 1;
   min-width: 0;
 }
 .week-month-btn {
-  font-size: 13.5px;
+  min-width: 0;
+  min-height: var(--target-min);
+  font-size: 12.5px;
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text-1);
-  padding: 2px 4px;
+  padding: 2px 3px;
   border-radius: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .week-month-btn:hover {
@@ -878,11 +878,9 @@
   background: rgba(255, 255, 255, 0.06);
 }
 .week-planner-btn {
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: var(--r-xs);
-  display: grid;
-  place-items: center;
   color: var(--text-3);
   transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
@@ -893,23 +891,28 @@
 .week-strip {
   display: flex;
   align-items: center;
+  gap: 0;
+  flex: none;
+}
+.week-days {
+  display: flex;
+  align-items: center;
   gap: 1px;
 }
 .week-nav-btn {
-  width: 15px;
+  width: var(--target-min);
   height: 26px;
   border-radius: 5px;
-  display: grid;
-  place-items: center;
   color: var(--text-4);
-  transition: color var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .week-nav-btn:hover {
   color: var(--text-2);
+  background: rgba(255, 255, 255, 0.06);
 }
 .week-day {
   position: relative;
-  width: 26px;
+  width: var(--target-min);
   height: 33px;
   border-radius: 8px;
   display: flex;
@@ -982,7 +985,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   padding: 0 4px;
   border-radius: 6px;
   transition: background var(--dur-fast) var(--ease-out);
@@ -1065,54 +1068,53 @@
 /* ---------- Needt colored task ring checkboxes (Ref 6) ---------- */
 
 .task-ring {
+  position: relative;
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: 50%;
+  flex: none;
+  color: var(--on-bone);
+  --ring-color: var(--ring-blue);
+}
+.task-ring::before {
+  content: "";
+  position: absolute;
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 1.5px solid var(--ring-blue);
-  color: var(--on-bone);
-  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  border: 1.5px solid var(--ring-color);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
 }
-.task-ring:hover {
+.task-ring svg {
+  position: relative;
+  z-index: 1;
+}
+.task-ring:hover::before {
   transform: scale(1.08);
 }
 .task-ring.ring-blue {
-  border-color: var(--ring-blue);
+  --ring-color: var(--ring-blue);
 }
 .task-ring.ring-amber {
-  border-color: var(--ring-amber);
+  --ring-color: var(--ring-amber);
 }
 .task-ring.ring-coral {
-  border-color: var(--ring-coral);
+  --ring-color: var(--ring-coral);
 }
 .task-ring.ring-emerald {
-  border-color: var(--ring-emerald);
+  --ring-color: var(--ring-emerald);
 }
 .task-ring.ring-violet {
-  border-color: var(--ring-violet);
+  --ring-color: var(--ring-violet);
 }
-.task-ring.is-checked.ring-blue {
-  background: var(--ring-blue);
-}
-.task-ring.is-checked.ring-amber {
-  background: var(--ring-amber);
-}
-.task-ring.is-checked.ring-coral {
-  background: var(--ring-coral);
-}
-.task-ring.is-checked.ring-emerald {
-  background: var(--ring-emerald);
-}
-.task-ring.is-checked.ring-violet {
-  background: var(--ring-violet);
-}
-.task-ring.is-checked {
+.task-ring.is-checked::before {
   background: var(--text-2);
   border-color: var(--text-2);
 }
-.task-ring:hover:not(.is-checked) {
+.task-ring:hover:not(.is-checked)::before {
   border-color: var(--text-1);
 }
 
@@ -1209,7 +1211,12 @@
   align-items: center;
   gap: 14px;
   padding: 2px 18px 4px;
+  border-radius: 14px;
   cursor: pointer;
+}
+.focus-banner:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
 }
 .focus-banner-body {
   min-width: 0;
@@ -1283,7 +1290,7 @@
   color: var(--on-bone);
 }
 .focus-circle-btn.is-cobalt:hover {
-  background: var(--cobalt-hi);
+  background: var(--bone-hi);
 }
 
 /* Needt Expanded FocusDeck Bento */
@@ -1316,12 +1323,12 @@
   height: 28px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-xs);
   background: none;
   color: var(--text-1);
   font-size: 17px;
   font-weight: 620;
   letter-spacing: -0.01em;
-  outline: none;
 }
 .focus-hero-input::placeholder {
   color: rgba(236, 235, 230, 0.32);
@@ -1391,11 +1398,50 @@
   box-shadow: inset 0 0 0 1px rgba(236, 235, 230, 0.4);
 }
 /* ---- Focus dial ---- */
+.focus-dial-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.focus-dial-steppers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.focus-dial-step {
+  width: 24px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 600;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.focus-dial-step:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--text-1);
+}
+.focus-dial-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .focus-dial {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
+  border-radius: 50%;
+}
+.focus-dial.is-turnable:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
 }
 .focus-dial-svg {
   position: absolute;
@@ -1561,7 +1607,7 @@
 .focus-preset-pill.is-selected .focus-preset-label {
   color: var(--on-bone);
 }
-.task-ring.is-checked {
+.task-ring.is-checked::before {
   animation: task-check-pop 0.32s var(--ease-out) 1;
 }
 @keyframes task-check-pop {
@@ -1703,7 +1749,7 @@
   color: var(--on-bone);
 }
 .focus-pill-btn.is-cobalt:hover {
-  background: var(--cobalt-hi);
+  background: var(--bone-hi);
 }
 
 .focus-queue {
@@ -1761,10 +1807,10 @@
   height: 31px;
   flex: none;
   display: grid;
-  grid-template-columns: 15px minmax(0, 1fr) auto 20px;
+  grid-template-columns: var(--target-min) minmax(0, 1fr) auto var(--target-min);
   align-items: center;
-  gap: 9px;
-  padding: 0 6px;
+  gap: 5px;
+  padding: 0 2px;
   border-radius: 8px;
   transition: background var(--dur-fast) var(--ease-out);
 }
@@ -1796,20 +1842,21 @@
 }
 .focus-task-del {
   grid-column: 4;
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: 5px;
-  display: grid;
-  place-items: center;
   color: var(--text-3);
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.focus-task-row:hover .focus-task-del {
+.focus-task-row:hover .focus-task-del,
+.focus-task-row:focus-within .focus-task-del,
+.focus-task-del:focus-visible {
   opacity: 1;
 }
 .focus-task-del:hover {
   color: var(--danger);
+  background: transparent;
 }
 
 .focus-add-bar {
@@ -1827,28 +1874,47 @@
   background: var(--graphite-2);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
+.focus-add-bar:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .focus-color-pick {
-  width: 18px;
-  height: 18px;
+  position: relative;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--graphite-3);
-  border: 1.5px solid var(--ring-blue);
   color: var(--text-2);
   flex: none;
+  --ring-color: var(--ring-blue);
+}
+.focus-color-pick::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--graphite-3);
+  border: 1.5px solid var(--ring-color);
+}
+.focus-color-pick > * {
+  position: relative;
+  z-index: 1;
 }
 .focus-color-pick.ring-amber {
-  border-color: var(--ring-amber);
+  --ring-color: var(--ring-amber);
 }
 .focus-color-pick.ring-coral {
-  border-color: var(--ring-coral);
+  --ring-color: var(--ring-coral);
 }
 .focus-color-pick.ring-emerald {
-  border-color: var(--ring-emerald);
+  --ring-color: var(--ring-emerald);
 }
 .focus-color-pick.ring-violet {
-  border-color: var(--ring-violet);
+  --ring-color: var(--ring-violet);
 }
 .focus-add-bar input {
   flex: 1;
@@ -1886,7 +1952,8 @@
 .tray-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 .tray-title-group {
   display: flex;
@@ -1914,6 +1981,7 @@
 }
 .tray-quick-input {
   flex: 1;
+  min-width: 120px;
   height: 27px;
   display: flex;
   align-items: center;
@@ -1928,6 +1996,10 @@
   background: var(--graphite-2);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
+.tray-quick-input:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .tray-quick-input input {
   flex: 1;
   min-width: 0;
@@ -1935,22 +2007,79 @@
   background: transparent;
   color: var(--text-1);
   font-size: 11.5px;
+}
+.tray-quick-input input:focus-visible {
   outline: none;
 }
 .tray-quick-input input::placeholder {
   color: var(--text-3);
 }
-.tray-clear-btn {
+.tray-clear-btn,
+.tray-select-btn {
+  flex: none;
   height: 25px;
   padding: 0 9px;
   border-radius: var(--r-pill);
   color: var(--text-3);
   font-size: 11px;
+  white-space: nowrap;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.tray-clear-btn:hover {
+.tray-clear-btn:hover,
+.tray-select-btn:hover {
   background: var(--graphite-2);
   color: var(--text-1);
+}
+.tray-batch-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.tray-batch-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--bone);
+  color: #0b0b0c;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tray-batch-btn {
+  height: 21px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-1);
+  font-size: 11px;
+  font-weight: 560;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.tray-batch-btn.is-icon {
+  width: 21px;
+  padding: 0;
+  color: var(--text-2);
+}
+.tray-batch-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--bone);
+}
+.tray-batch-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .tray-empty {
@@ -2073,6 +2202,25 @@
   z-index: 3;
   pointer-events: none;
 }
+.shelf-tile-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--bone);
+  color: #0b0b0c;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  z-index: 4;
+  pointer-events: none;
+}
 .shelf-tile-glare {
   position: absolute;
   inset: 0;
@@ -2186,28 +2334,29 @@
   top: 5px;
   right: 5px;
   display: flex;
-  gap: 3px;
+  gap: 2px;
   opacity: 0;
   transform: translateY(-3px);
   transition: opacity 0.14s ease, transform 0.14s ease;
-  z-index: 2;
+  z-index: 5;
 }
-.shelf-tile:hover .shelf-tile-actions {
+.shelf-tile:hover .shelf-tile-actions,
+.shelf-tile.is-copied .shelf-tile-actions,
+.shelf-tile:focus-within .shelf-tile-actions {
   opacity: 1;
   transform: none;
 }
 .shelf-tile-actions button {
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: 999px;
-  display: grid;
-  place-items: center;
   border: 0;
-  background: rgba(14, 14, 16, 0.78);
+  background: rgba(14, 14, 16, 0.82);
   color: var(--bone);
   cursor: pointer;
 }
-.shelf-tile-actions button:hover { background: var(--bone); color: #0b0b0c; }
+.shelf-tile-actions button:hover:not(:disabled) { background: var(--bone); color: #0b0b0c; }
+.shelf-tile-actions button.is-copied { background: var(--bone); color: #0b0b0c; }
 .shelf-tile-actions button:disabled { opacity: 0.35; cursor: default; }
 .shelf-send {
   flex: 0 0 132px;
@@ -2261,6 +2410,30 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.streak-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.deck-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px 0 4px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.deck-back:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-1);
 }
 .streak-who {
   display: flex;
@@ -2460,6 +2633,10 @@
 .streak-connect:focus-within {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26);
 }
+.streak-connect:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .streak-at {
   font-size: 12.5px;
   color: var(--text-3);
@@ -2471,6 +2648,8 @@
   background: transparent;
   color: var(--text-1);
   font-size: 12.5px;
+}
+.streak-connect input:focus-visible {
   outline: none;
 }
 .streak-connect input::placeholder {
@@ -3117,7 +3296,7 @@
   transition: stroke-dashoffset 250ms linear;
 }
 .timer-ring-fill.is-cobalt {
-  stroke: var(--cobalt-hi);
+  stroke: var(--bone-hi);
 }
 .compact-timer.is-urgent,
 .clock-row.is-urgent .clock-digits {
@@ -3349,7 +3528,7 @@
 }
 .clip-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   min-height: 44px;
@@ -3357,8 +3536,16 @@
   border-radius: var(--r-md);
   transition: background var(--dur-fast) var(--ease-out);
 }
-.clip-row.is-image {
-  grid-template-columns: 60px minmax(0, 1fr) auto;
+.clip-main {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+.clip-row.is-image .clip-main {
+  grid-template-columns: 60px minmax(0, 1fr);
 }
 .clip-row.is-selected {
   background: var(--graphite-2);
@@ -3422,7 +3609,8 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 .clip-row.is-selected .clip-actions,
-.clip-row:hover .clip-actions {
+.clip-row:hover .clip-actions,
+.clip-row:focus-within .clip-actions {
   opacity: 1;
 }
 .clips-empty {
@@ -4725,24 +4913,24 @@
 .agenda-mark {
   flex: none;
   position: relative;
-  width: 15px;
-  height: 15px;
+  width: var(--target-min);
+  height: var(--target-min);
 }
 .agenda-mark::before {
   content: "";
   position: absolute;
-  left: 6px;
-  top: 1px;
-  bottom: 1px;
+  left: 10.5px;
+  top: 5.5px;
+  bottom: 5.5px;
   width: 3px;
   border-radius: 2px;
   background: var(--text-3);
 }
 .agenda-row.is-allday .agenda-mark::before {
-  left: 2px;
+  left: 6.5px;
   width: 11px;
-  top: 4px;
-  bottom: 4px;
+  top: 8.5px;
+  bottom: 8.5px;
   border-radius: 3px;
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
@@ -4777,18 +4965,29 @@ button.agenda-title:hover {
   color: var(--bone-hi);
 }
 .agenda-go {
+  position: relative;
   flex: none;
+  width: var(--target-min);
+  height: var(--target-min);
+  margin-right: -3px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-bone);
+}
+.agenda-go::before {
+  content: "";
+  position: absolute;
   width: 18px;
   height: 18px;
-  margin-right: -1px;
-  display: grid;
-  place-items: center;
   border-radius: 50%;
   background: var(--bone);
-  color: var(--on-bone);
   transition: transform var(--dur-fast) var(--ease-out);
 }
-.agenda-go:hover {
+.agenda-go svg {
+  position: relative;
+  z-index: 1;
+}
+.agenda-go:hover::before {
   transform: scale(1.1);
 }
 .agenda-row.is-next .agenda-go {
@@ -4967,21 +5166,49 @@ button.agenda-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-button.growth-week {
+.growth-week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 2px;
-  min-height: 42px;
-  max-height: 62px;
+}
+.growth-week-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+.growth-map-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 6px 0 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.growth-map-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-1);
+}
+.growth-week {
+  margin-top: 0;
+  min-height: 36px;
+  max-height: 50px;
   padding: 0;
   gap: 6px;
-  cursor: pointer;
   border-radius: 6px;
 }
-button.growth-week .growth-day i {
+.growth-week .growth-day i {
   width: 14px;
   border-radius: 4px 4px 2px 2px;
-}
-button.growth-week:hover .growth-day i {
-  filter: brightness(1.15);
 }
 .growth-day.is-today em {
   color: var(--text-1);

@@ -1,5 +1,5 @@
-import { Icon } from "../../ui/Icon";
 import { cancelJob, useRunningJobs } from "../../store/jobs";
+import { Icon } from "../../ui/Icon";
 
 /** Running background jobs with their latest output line. */
 export function JobsStrip() {

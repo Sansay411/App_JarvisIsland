@@ -15,7 +15,11 @@ fn resources(out: &Path, bin: &str, id: &str, description: &str, version: &str) 
     let manifest_path = out.join(format!("{bin}.manifest"));
     std::fs::write(&manifest_path, manifest).unwrap();
     let icon = std::fs::canonicalize("installer.ico").unwrap();
-    let esc = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "\\\\");
+    let esc = |p: &Path| {
+        p.to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .replace('\\', "\\\\")
+    };
     let rc = format!(
         r#"#pragma code_page(65001)
 #include <winver.h>
@@ -55,7 +59,9 @@ END
     );
     let rc_path = out.join(format!("{bin}.rc"));
     std::fs::write(&rc_path, rc).unwrap();
-    embed_resource::compile_for(&rc_path, [bin], embed_resource::NONE).manifest_required().unwrap();
+    embed_resource::compile_for(&rc_path, [bin], embed_resource::NONE)
+        .manifest_required()
+        .unwrap();
 }
 
 fn main() {
@@ -72,10 +78,23 @@ fn main() {
         }
         _ => std::fs::write(&out, []).unwrap(),
     }
-    let version = std::env::var("JARVIS_VERSION").unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap());
+    let version = std::env::var("JARVIS_VERSION")
+        .unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap());
     println!("cargo:rustc-env=JARVIS_VERSION={version}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        resources(&out_dir, "jarvis-setup", "Jarvis.Setup", "Установка Джарвиса", &version);
-        resources(&out_dir, "jarvis-uninstall", "Jarvis.Uninstall", "Удаление Джарвиса", &version);
+        resources(
+            &out_dir,
+            "jarvis-setup",
+            "Jarvis.Setup",
+            "Установка Джарвиса",
+            &version,
+        );
+        resources(
+            &out_dir,
+            "jarvis-uninstall",
+            "Jarvis.Uninstall",
+            "Удаление Джарвиса",
+            &version,
+        );
     }
 }

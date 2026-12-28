@@ -5,13 +5,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { hasTauri } from "../lib/workspace-ipc";
 
-export function TitleBar({
-  onClose,
-  allowMaximize = true,
-}: {
-  onClose?: () => void;
-  allowMaximize?: boolean;
-} = {}) {
+export function TitleBar({ onClose, allowMaximize = true }: { onClose?: () => void; allowMaximize?: boolean } = {}) {
   const withWin = (fn: (w: ReturnType<typeof getCurrentWindow>) => Promise<void>) => {
     if (!hasTauri()) return;
     try {
@@ -32,13 +26,23 @@ export function TitleBar({
   return (
     <div className="titlebar" data-tauri-drag-region>
       <div className="titlebar-buttons">
-        <button type="button" className="titlebar-btn" aria-label="Свернуть" onClick={() => withWin((w) => w.minimize())}>
+        <button
+          type="button"
+          className="titlebar-btn"
+          aria-label="Свернуть"
+          onClick={() => withWin((w) => w.minimize())}
+        >
           <svg viewBox="0 0 10 10" aria-hidden="true">
             <path d="M1.5 5h7" />
           </svg>
         </button>
         {allowMaximize && (
-          <button type="button" className="titlebar-btn" aria-label="Развернуть" onClick={() => withWin((w) => w.toggleMaximize())}>
+          <button
+            type="button"
+            className="titlebar-btn"
+            aria-label="Развернуть"
+            onClick={() => withWin((w) => w.toggleMaximize())}
+          >
             <svg viewBox="0 0 10 10" aria-hidden="true">
               <rect x="1.5" y="1.5" width="7" height="7" rx="1.5" />
             </svg>

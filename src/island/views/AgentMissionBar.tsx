@@ -1,11 +1,11 @@
 // Compact live executive strip rendered in PeekView whenever Jarvis is
 // actively executing tools or a multi-step `mission_plan` in the background.
 
-import { Icon } from "../../ui/Icon";
+import type { MissionPlanStep } from "../../lib/types";
 import { useAgent } from "../../store/agent";
 import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
-import type { MissionPlanStep } from "../../lib/types";
+import { Icon } from "../../ui/Icon";
 
 export function useMissionActive(): boolean {
   const activeTurn = useAgent((s) => s.activeTurn);
@@ -18,11 +18,9 @@ export function useMissionActive(): boolean {
 export function AgentMissionBar() {
   const activeTurn = useAgent((s) => s.activeTurn);
   const cancel = useAgent((s) => s.cancel);
-  const runningToolTitle = useAgent((s) => {
-    const it = s.items.findLast((i) => i.kind === "tool" && (i.status === "running" || i.status === "awaiting"));
-    return it?.kind === "tool" ? it.title : null;
-  });
-  const awaiting = useAgent((s) => s.items.some((i) => i.kind === "tool" && i.status === "awaiting"));
+  const runningToolTitle = useAgent((s) => s.runningTool?.title ?? null);
+  const awaitingToolTitle = useAgent((s) => s.awaitingToolTitle);
+  const awaiting = useAgent((s) => s.awaitingCount > 0);
 
   const hubSteps = useHub((s) => s.missionSteps);
   const agentSteps = useAgent((s) => (s as unknown as { planSteps?: MissionPlanStep[] }).planSteps);
@@ -32,15 +30,13 @@ export function AgentMissionBar() {
 
   const doneCount = steps.filter((s) => s.status === "done").length;
   const currentStep =
-    steps.find((s) => s.status === "running") ??
-    steps.find((s) => s.status === "pending") ??
-    steps[steps.length - 1];
+    steps.find((s) => s.status === "running") ?? steps.find((s) => s.status === "pending") ?? steps[steps.length - 1];
 
   const headline = awaiting
-    ? `Ждёт подтверждения: ${runningToolTitle ?? "действие"}`
+    ? `Ждёт подтверждения: ${awaitingToolTitle ?? runningToolTitle ?? "действие"}`
     : currentStep
       ? currentStep.title
-      : runningToolTitle ?? "Джарвис выполняет задачу…";
+      : (runningToolTitle ?? "Джарвис выполняет задачу…");
 
   return (
     <div className={`mission-strip${awaiting ? " is-awaiting" : ""}`}>

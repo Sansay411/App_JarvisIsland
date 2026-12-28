@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLOW_MAX_WIDTH, layoutFlow, type FlowNodeBox } from "./flowLayout";
+import { FLOW_MAX_WIDTH, type FlowNodeBox, layoutFlow } from "./flowLayout";
 
 function overlaps(a: FlowNodeBox, b: FlowNodeBox): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;

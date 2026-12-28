@@ -2,11 +2,12 @@
 // token or secret header. Values go straight to `mcp_secret_submit` and Windows
 // Credential Manager — never through the chat history or the model.
 
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Icon } from "../../ui/Icon";
-import { WsIcon } from "../../workspace/WorkspaceIcons";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { useMcpPrompt } from "../../store/mcpPrompt";
+import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
+import { WsIcon } from "../../workspace/WorkspaceIcons";
 
 export function SecretPromptView({ interactive }: { interactive: boolean }) {
   const prompt = useMcpPrompt((s) => s.prompt);
@@ -20,6 +21,13 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const rootRef = useRef<HTMLFormElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
+  const { announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
 
   useEffect(() => {
     setValues({});
@@ -64,7 +72,12 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
   };
 
   return (
-    <form ref={rootRef} className="view view-secret" onSubmit={onSubmit} aria-label={`Ключ доступа для ${prompt.serviceName}`}>
+    <form
+      ref={rootRef}
+      className="view view-secret"
+      onSubmit={onSubmit}
+      aria-label={`Ключ доступа для ${prompt.serviceName}`}
+    >
       <div className="brow secret-brow">
         <div className="secret-brow-left">
           <WsIcon name="shield" size={13} className="secret-shield" />

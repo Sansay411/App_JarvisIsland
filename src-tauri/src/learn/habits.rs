@@ -16,11 +16,17 @@ const KEEP_DAYS: i64 = 90;
 const WINDOW_DAYS: i64 = 45;
 
 fn s<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
 }
 
 fn num(args: &Value, key: &str) -> Option<f64> {
-    args.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    args.get(key).and_then(|v| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    })
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -35,7 +41,11 @@ fn cut(text: &str, max: usize) -> String {
 fn domain_word(args: &Value) -> Option<String> {
     let list: Vec<String> = match args.get("domain") {
         Some(Value::String(d)) => vec![d.clone()],
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
         _ => Vec::new(),
     };
     let words: Vec<&str> = list
@@ -72,12 +82,19 @@ fn home_label(base: &str, args: &Value) -> Option<String> {
         "HassVacuumStart" => "запускает пылесос",
         "HassVacuumReturnToBase" => "пылесос на базу",
         "HassFanSetSpeed" => "вентилятор",
-        b if b.starts_with("HassGet") || b.contains("Timer") || b.starts_with("HassList") || b.starts_with("HassShopping") => return None,
+        b if b.starts_with("HassGet")
+            || b.contains("Timer")
+            || b.starts_with("HassList")
+            || b.starts_with("HassShopping") =>
+        {
+            return None
+        }
         b if b.starts_with("Hass") => b,
         _ => return None,
     };
     // «Выключи всё на кухне» has no domain; «температура в спальне» needs none.
-    let kind = domain_word(args).or_else(|| matches!(base, "HassTurnOn" | "HassTurnOff").then(|| "всё".to_string()));
+    let kind = domain_word(args)
+        .or_else(|| matches!(base, "HassTurnOn" | "HassTurnOff").then(|| "всё".to_string()));
     let place = |p: String| kind.as_ref().map(|k| format!("{k} {p}")).unwrap_or(p);
     let what = s(args, "name")
         .map(|n| format!("«{n}»"))
@@ -93,14 +110,22 @@ fn home_label(base: &str, args: &Value) -> Option<String> {
         extra.push(c.to_string());
     }
     if let Some(t) = num(args, "temperature") {
-        extra.push(if t > 100.0 { format!("{t:.0}K") } else { format!("{t}°") });
+        extra.push(if t > 100.0 {
+            format!("{t:.0}K")
+        } else {
+            format!("{t}°")
+        });
     }
     for key in ["position", "volume_level", "percentage"] {
         if let Some(p) = num(args, key) {
             extra.push(format!("{p:.0}%"));
         }
     }
-    let label = [verb.to_string(), what, extra.join(" ")].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+    let label = [verb.to_string(), what, extra.join(" ")]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
     Some(cut(&label, 90))
 }
 
@@ -115,13 +140,22 @@ pub fn target_of(tool: &str, args: &Value) -> Option<String> {
         "app_launch" => format!("открывает {}", s(args, "query")?),
         "open_target" => {
             let t = s(args, "target")?;
-            let t = t.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.").trim_end_matches('/');
+            let t = t
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_start_matches("www.")
+                .trim_end_matches('/');
             format!("открывает {t}")
         }
-        "vscode_open" => format!("открывает проект {}", s(args, "path").or_else(|| s(args, "project"))?),
+        "vscode_open" => format!(
+            "открывает проект {}",
+            s(args, "path").or_else(|| s(args, "project"))?
+        ),
         "display_brightness" => format!("яркость {:.0}%", num(args, "percent")?),
         "system_volume" if action == "set" => format!("громкость {:.0}%", num(args, "percent")?),
-        "focus_session" if action == "start" => format!("фокус {:.0} мин", num(args, "minutes").unwrap_or(25.0)),
+        "focus_session" if action == "start" => {
+            format!("фокус {:.0} мин", num(args, "minutes").unwrap_or(25.0))
+        }
         "media_control" if action == "play" => "включает музыку".to_string(),
         _ => return None,
     };
@@ -130,13 +164,23 @@ pub fn target_of(tool: &str, args: &Value) -> Option<String> {
 
 /// Log a successful call that tells something about the user's routine.
 pub fn record(store: &Store, tool: &str, args: &Value, now: DateTime<Local>) {
-    let Some(target) = target_of(tool, args) else { return };
+    let Some(target) = target_of(tool, args) else {
+        return;
+    };
     let at = now.with_timezone(&Utc).to_rfc3339();
-    let cutoff = (now - Duration::days(KEEP_DAYS)).with_timezone(&Utc).to_rfc3339();
+    let cutoff = (now - Duration::days(KEEP_DAYS))
+        .with_timezone(&Utc)
+        .to_rfc3339();
     let res = store.with_conn(|c| {
         c.execute(
             "INSERT INTO usage_log(tool, target, hour, weekday, at) VALUES(?1, ?2, ?3, ?4, ?5)",
-            params![tool, target, now.hour(), now.weekday().num_days_from_monday(), at],
+            params![
+                tool,
+                target,
+                now.hour(),
+                now.weekday().num_days_from_monday(),
+                at
+            ],
         )?;
         c.execute("DELETE FROM usage_log WHERE at < ?1", params![cutoff])?;
         Ok(())
@@ -149,11 +193,15 @@ pub fn record(store: &Store, tool: &str, args: &Value, now: DateTime<Local>) {
 /// The habits line for the request context, or nothing while there is
 /// too little to say.
 pub fn summary(store: &Store, now: DateTime<Local>) -> Option<String> {
-    let since = (now - Duration::days(WINDOW_DAYS)).with_timezone(&Utc).to_rfc3339();
+    let since = (now - Duration::days(WINDOW_DAYS))
+        .with_timezone(&Utc)
+        .to_rfc3339();
     let rows: Vec<(String, u32)> = store
         .with_conn(|c| {
             let mut stmt = c.prepare("SELECT target, hour FROM usage_log WHERE at > ?1")?;
-            let rows = stmt.query_map(params![since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?;
+            let rows = stmt.query_map(params![since], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+            })?;
             Ok(rows.filter_map(Result::ok).collect())
         })
         .ok()?;
@@ -176,8 +224,11 @@ pub(crate) fn summarize(rows: &[(String, u32)], hour: u32) -> Option<String> {
         }
     }
     let top = |m: &HashMap<&str, u32>, min: u32, skip: &[&str], n: usize| -> Vec<(String, u32)> {
-        let mut v: Vec<(String, u32)> =
-            m.iter().filter(|(t, c)| **c >= min && !skip.contains(*t)).map(|(t, c)| (t.to_string(), *c)).collect();
+        let mut v: Vec<(String, u32)> = m
+            .iter()
+            .filter(|(t, c)| **c >= min && !skip.contains(*t))
+            .map(|(t, c)| (t.to_string(), *c))
+            .collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         v.truncate(n);
         v
@@ -188,7 +239,12 @@ pub(crate) fn summarize(rows: &[(String, u32)], hour: u32) -> Option<String> {
     if now_list.is_empty() && all_list.is_empty() {
         return None;
     }
-    let fmt = |v: &[(String, u32)]| v.iter().map(|(t, c)| format!("{t} ({c}×)")).collect::<Vec<_>>().join(", ");
+    let fmt = |v: &[(String, u32)]| {
+        v.iter()
+            .map(|(t, c)| format!("{t} ({c}×)"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let mut parts = Vec::new();
     if !now_list.is_empty() {
         parts.push(format!("around this hour usually {}", fmt(&now_list)));
@@ -196,7 +252,10 @@ pub(crate) fn summarize(rows: &[(String, u32)], hour: u32) -> Option<String> {
     if !all_list.is_empty() {
         parts.push(format!("most often overall {}", fmt(&all_list)));
     }
-    Some(format!("- The user's habits (last {WINDOW_DAYS} days; use them to resolve vague requests): {}\n", parts.join("; ")))
+    Some(format!(
+        "- The user's habits (last {WINDOW_DAYS} days; use them to resolve vague requests): {}\n",
+        parts.join("; ")
+    ))
 }
 
 #[cfg(test)]
@@ -207,16 +266,66 @@ mod tests {
     #[test]
     fn calls_become_readable_habits() {
         let ha = |base: &str| format!("mcp__home__intent__{base}");
-        assert_eq!(target_of(&ha("HassTurnOn"), &json!({"name": "Люстра", "domain": ["light"]})).as_deref(), Some("включает «Люстра»"));
-        assert_eq!(target_of(&ha("HassTurnOff"), &json!({"area": "Кухня", "domain": ["light"]})).as_deref(), Some("выключает свет в «Кухня»"));
-        assert_eq!(target_of(&ha("HassLightSet"), &json!({"name": "Ночник", "brightness": 30})).as_deref(), Some("свет «Ночник» 30%"));
-        assert_eq!(target_of(&ha("HassClimateSetTemperature"), &json!({"area": "Спальня", "temperature": 22})).as_deref(), Some("температура в «Спальня» 22°"));
-        assert_eq!(target_of(&ha("HassTurnOff"), &json!({"domain": "light"})).as_deref(), Some("выключает весь свет"));
-        assert_eq!(target_of(&ha("HassGetState"), &json!({"name": "Люстра"})), None);
-        assert_eq!(target_of("app_launch", &json!({"query": "Telegram"})).as_deref(), Some("открывает Telegram"));
-        assert_eq!(target_of("open_target", &json!({"target": "https://www.youtube.com/"})).as_deref(), Some("открывает youtube.com"));
-        assert_eq!(target_of("system_volume", &json!({"action": "set", "percent": 30})).as_deref(), Some("громкость 30%"));
-        assert_eq!(target_of("system_volume", &json!({"action": "change", "delta": 10})), None);
+        assert_eq!(
+            target_of(
+                &ha("HassTurnOn"),
+                &json!({"name": "Люстра", "domain": ["light"]})
+            )
+            .as_deref(),
+            Some("включает «Люстра»")
+        );
+        assert_eq!(
+            target_of(
+                &ha("HassTurnOff"),
+                &json!({"area": "Кухня", "domain": ["light"]})
+            )
+            .as_deref(),
+            Some("выключает свет в «Кухня»")
+        );
+        assert_eq!(
+            target_of(
+                &ha("HassLightSet"),
+                &json!({"name": "Ночник", "brightness": 30})
+            )
+            .as_deref(),
+            Some("свет «Ночник» 30%")
+        );
+        assert_eq!(
+            target_of(
+                &ha("HassClimateSetTemperature"),
+                &json!({"area": "Спальня", "temperature": 22})
+            )
+            .as_deref(),
+            Some("температура в «Спальня» 22°")
+        );
+        assert_eq!(
+            target_of(&ha("HassTurnOff"), &json!({"domain": "light"})).as_deref(),
+            Some("выключает весь свет")
+        );
+        assert_eq!(
+            target_of(&ha("HassGetState"), &json!({"name": "Люстра"})),
+            None
+        );
+        assert_eq!(
+            target_of("app_launch", &json!({"query": "Telegram"})).as_deref(),
+            Some("открывает Telegram")
+        );
+        assert_eq!(
+            target_of(
+                "open_target",
+                &json!({"target": "https://www.youtube.com/"})
+            )
+            .as_deref(),
+            Some("открывает youtube.com")
+        );
+        assert_eq!(
+            target_of("system_volume", &json!({"action": "set", "percent": 30})).as_deref(),
+            Some("громкость 30%")
+        );
+        assert_eq!(
+            target_of("system_volume", &json!({"action": "change", "delta": 10})),
+            None
+        );
         assert_eq!(target_of("file_read", &json!({"path": "x"})), None);
     }
 
@@ -234,8 +343,16 @@ mod tests {
         }
         rows.push(("открывает Steam".to_string(), 23));
         let line = summarize(&rows, 23).unwrap();
-        assert!(line.contains("around this hour usually включает «Ночник» (6×), выключает весь свет (3×)"), "{line}");
-        assert!(line.contains("most often overall открывает Telegram (7×)"), "{line}");
+        assert!(
+            line.contains(
+                "around this hour usually включает «Ночник» (6×), выключает весь свет (3×)"
+            ),
+            "{line}"
+        );
+        assert!(
+            line.contains("most often overall открывает Telegram (7×)"),
+            "{line}"
+        );
         assert!(!line.contains("Steam"));
         assert_eq!(summarize(&rows[..2], 23), None);
     }

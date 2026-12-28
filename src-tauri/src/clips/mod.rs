@@ -69,24 +69,45 @@ pub fn prepare(snap: &Snapshot, source: &str, cfg: &ClipboardSettings) -> Prepar
 }
 
 fn picture(snap: &Snapshot, source: &str) -> Prepared {
-    let pixels = snap.png.as_deref().and_then(image::png_to_rgba).or_else(|| snap.dib.as_deref().and_then(image::dib_to_rgba));
+    let pixels = snap
+        .png
+        .as_deref()
+        .and_then(image::png_to_rgba)
+        .or_else(|| snap.dib.as_deref().and_then(image::dib_to_rgba));
     let Some(pixels) = pixels else {
         return Prepared::Skip("unreadable picture");
     };
     // Kept as a clean PNG whatever the program offered.
-    match (image::rgba_to_png(&pixels), image::thumbnail_data_url(&pixels, THUMB_W, THUMB_H)) {
-        (Some(png), Some(thumb)) => Prepared::Keep(NewClip::image(png, &image::pixel_hash(&pixels), pixels.width, pixels.height, thumb, source)),
+    match (
+        image::rgba_to_png(&pixels),
+        image::thumbnail_data_url(&pixels, THUMB_W, THUMB_H),
+    ) {
+        (Some(png), Some(thumb)) => Prepared::Keep(NewClip::image(
+            png,
+            &image::pixel_hash(&pixels),
+            pixels.width,
+            pixels.height,
+            thumb,
+            source,
+        )),
         _ => Prepared::Skip("unreadable picture"),
     }
 }
 
 fn limits(cfg: &ClipboardSettings) -> ClipLimits {
-    ClipLimits { max_items: cfg.max_items.clamp(10, 1000), keep_days: cfg.keep_days.min(3650), max_image_bytes: IMAGE_BUDGET }
+    ClipLimits {
+        max_items: cfg.max_items.clamp(10, 1000),
+        keep_days: cfg.keep_days.min(3650),
+        max_image_bytes: IMAGE_BUDGET,
+    }
 }
 
 /// `chrome.exe` → `chrome`.
 fn program_name(exe: &str) -> String {
-    Path::new(exe).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| exe.to_string())
+    Path::new(exe)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| exe.to_string())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,7 +125,10 @@ pub struct Clips {
 
 impl Clips {
     pub fn new(app: AppHandle) -> Arc<Clips> {
-        Arc::new(Clips { app, serial: Mutex::new(()) })
+        Arc::new(Clips {
+            app,
+            serial: Mutex::new(()),
+        })
     }
 
     fn store(&self) -> Arc<Store> {
@@ -146,7 +170,11 @@ impl Clips {
             Ok(snap) => snap,
             Err(e) => return tracing::debug!("clipboard history: {e}"),
         };
-        let source = snap.owner_pid.and_then(process::process_name).map(|exe| program_name(&exe)).unwrap_or_default();
+        let source = snap
+            .owner_pid
+            .and_then(process::process_name)
+            .map(|exe| program_name(&exe))
+            .unwrap_or_default();
         match prepare(&snap, &source, &cfg) {
             Prepared::Skip(why) => tracing::debug!(why, "copy not recorded"),
             Prepared::Keep(clip) => match self.store().clip_add(&clip, limits(&cfg)) {
@@ -158,7 +186,10 @@ impl Clips {
 
     pub fn status(&self) -> Status {
         let s = self.store().settings();
-        Status { enabled: s.clipboard.enabled, shortcut: s.shortcuts.clipboard }
+        Status {
+            enabled: s.clipboard.enabled,
+            shortcut: s.shortcuts.clipboard,
+        }
     }
 
     pub fn set_enabled(&self, enabled: bool) -> AppResult<()> {
@@ -175,7 +206,9 @@ impl Clips {
     }
 
     pub fn get(&self, id: i64) -> AppResult<ClipContent> {
-        self.store().clip_get(id)?.ok_or_else(|| AppError::not_found("Этой записи уже нет в истории буфера"))
+        self.store()
+            .clip_get(id)?
+            .ok_or_else(|| AppError::not_found("Этой записи уже нет в истории буфера"))
     }
 
     pub fn set_pinned(&self, id: i64, pinned: bool) -> AppResult<()> {
@@ -205,10 +238,17 @@ impl Clips {
         let body = item.body.clone().unwrap_or_default();
         match item.clip.kind {
             ClipKind::Text => clipboard::write_text(&body)?,
-            ClipKind::Files => clipboard::write_files(&body.lines().map(String::from).collect::<Vec<_>>())?,
+            ClipKind::Files => {
+                clipboard::write_files(&body.lines().map(String::from).collect::<Vec<_>>())?
+            }
             ClipKind::Image => {
-                let png = item.image.as_deref().ok_or_else(|| AppError::internal("У записи нет картинки"))?;
-                let pixels = image::png_to_rgba(png).ok_or_else(|| AppError::internal("Не удалось прочитать картинку из истории"))?;
+                let png = item
+                    .image
+                    .as_deref()
+                    .ok_or_else(|| AppError::internal("У записи нет картинки"))?;
+                let pixels = image::png_to_rgba(png).ok_or_else(|| {
+                    AppError::internal("Не удалось прочитать картинку из истории")
+                })?;
                 clipboard::write_image(png, &image::rgba_to_dib24(&pixels))?;
             }
         }
@@ -219,7 +259,9 @@ impl Clips {
             ClipKind::Image => back.png.is_some() || back.dib.is_some(),
         };
         if !took {
-            return Err(AppError::platform("Буфер обмена не принял запись — возможно, его держит другая программа"));
+            return Err(AppError::platform(
+                "Буфер обмена не принял запись — возможно, его держит другая программа",
+            ));
         }
         let _ = self.store().clip_touch(id);
         self.changed();
@@ -247,7 +289,9 @@ impl Clips {
                 break w;
             }
             if Instant::now() >= deadline {
-                return Err(AppError::platform("Не вижу окна, куда вставить. Запись уже в буфере — нажмите Ctrl+V."));
+                return Err(AppError::platform(
+                    "Не вижу окна, куда вставить. Запись уже в буфере — нажмите Ctrl+V.",
+                ));
             }
             std::thread::sleep(Duration::from_millis(20));
         };
@@ -268,7 +312,10 @@ mod tests {
     }
 
     fn text(t: &str) -> Snapshot {
-        Snapshot { text: Some(t.into()), ..Default::default() }
+        Snapshot {
+            text: Some(t.into()),
+            ..Default::default()
+        }
     }
 
     fn kept(p: Prepared) -> NewClip {
@@ -295,61 +342,123 @@ mod tests {
 
     #[test]
     fn a_copy_marked_private_by_its_program_is_skipped() {
-        let snap = Snapshot { private: true, text: Some("hunter2".into()), ..Default::default() };
+        let snap = Snapshot {
+            private: true,
+            text: Some("hunter2".into()),
+            ..Default::default()
+        };
         assert_eq!(skipped(prepare(&snap, "KeePassXC", &cfg())), "private");
     }
 
     #[test]
     fn copies_from_listed_programs_are_skipped() {
-        assert_eq!(skipped(prepare(&text("anything"), "Bitwarden", &cfg())), "ignored app");
-        let mine = ClipboardSettings { ignored_apps: vec!["telegram".into()], ..cfg() };
-        assert_eq!(skipped(prepare(&text("anything"), "Telegram", &mine)), "ignored app");
-        assert!(matches!(prepare(&text("anything"), "Bitwarden", &mine), Prepared::Keep(_)), "only the user's own list applies");
+        assert_eq!(
+            skipped(prepare(&text("anything"), "Bitwarden", &cfg())),
+            "ignored app"
+        );
+        let mine = ClipboardSettings {
+            ignored_apps: vec!["telegram".into()],
+            ..cfg()
+        };
+        assert_eq!(
+            skipped(prepare(&text("anything"), "Telegram", &mine)),
+            "ignored app"
+        );
+        assert!(
+            matches!(
+                prepare(&text("anything"), "Bitwarden", &mine),
+                Prepared::Keep(_)
+            ),
+            "only the user's own list applies"
+        );
     }
 
     #[test]
     fn secrets_are_skipped_unless_the_user_turned_that_off() {
         let token = text("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
         assert_eq!(skipped(prepare(&token, "Code", &cfg())), "secret");
-        let off = ClipboardSettings { skip_secrets: false, ..cfg() };
+        let off = ClipboardSettings {
+            skip_secrets: false,
+            ..cfg()
+        };
         assert!(matches!(prepare(&token, "Code", &off), Prepared::Keep(_)));
     }
 
     #[test]
     fn blank_and_oversized_text_is_skipped() {
         assert_eq!(skipped(prepare(&text("  \n "), "Code", &cfg())), "empty");
-        assert_eq!(skipped(prepare(&Snapshot::default(), "Code", &cfg())), "empty");
-        assert_eq!(skipped(prepare(&text(&"я".repeat(MAX_TEXT_CHARS + 1)), "Code", &cfg())), "too long");
+        assert_eq!(
+            skipped(prepare(&Snapshot::default(), "Code", &cfg())),
+            "empty"
+        );
+        assert_eq!(
+            skipped(prepare(
+                &text(&"я".repeat(MAX_TEXT_CHARS + 1)),
+                "Code",
+                &cfg()
+            )),
+            "too long"
+        );
     }
 
     #[test]
     fn copied_files_are_kept_as_a_list() {
-        let snap = Snapshot { files: vec!["C:\\a\\один.txt".into(), "C:\\a\\два.txt".into()], ..Default::default() };
+        let snap = Snapshot {
+            files: vec!["C:\\a\\один.txt".into(), "C:\\a\\два.txt".into()],
+            ..Default::default()
+        };
         let clip = kept(prepare(&snap, "Explorer", &cfg()));
         assert_eq!(clip.kind, ClipKind::Files);
         assert_eq!(clip.size, 2);
     }
 
     fn picture() -> image::Rgba {
-        image::Rgba { width: 3, height: 2, pixels: (0..6u8).flat_map(|i| [i * 30, 200 - i * 20, i * 5, 255]).collect() }
+        image::Rgba {
+            width: 3,
+            height: 2,
+            pixels: (0..6u8)
+                .flat_map(|i| [i * 30, 200 - i * 20, i * 5, 255])
+                .collect(),
+        }
     }
 
     #[test]
     fn a_picture_copied_as_png_and_as_dib_is_the_same_entry() {
         let img = picture();
-        let as_png = Snapshot { png: image::rgba_to_png(&img), ..Default::default() };
-        let as_dib = Snapshot { dib: Some(image::rgba_to_dib24(&img)), ..Default::default() };
-        let (a, b) = (kept(prepare(&as_png, "Snip", &cfg())), kept(prepare(&as_dib, "Paint", &cfg())));
+        let as_png = Snapshot {
+            png: image::rgba_to_png(&img),
+            ..Default::default()
+        };
+        let as_dib = Snapshot {
+            dib: Some(image::rgba_to_dib24(&img)),
+            ..Default::default()
+        };
+        let (a, b) = (
+            kept(prepare(&as_png, "Snip", &cfg())),
+            kept(prepare(&as_dib, "Paint", &cfg())),
+        );
         assert_eq!(a.kind, ClipKind::Image);
         assert_eq!(a.hash, b.hash);
         assert_eq!((a.width, a.height), (Some(3), Some(2)));
-        assert!(a.thumb.as_deref().is_some_and(|t| t.starts_with("data:image/png;base64,")));
-        assert_eq!(image::png_to_rgba(a.image.as_deref().unwrap()).unwrap(), img);
+        assert!(a
+            .thumb
+            .as_deref()
+            .is_some_and(|t| t.starts_with("data:image/png;base64,")));
+        assert_eq!(
+            image::png_to_rgba(a.image.as_deref().unwrap()).unwrap(),
+            img
+        );
     }
 
     #[test]
     fn a_picture_that_cannot_be_read_is_skipped() {
-        let broken = Snapshot { dib: Some(vec![1, 2, 3]), ..Default::default() };
-        assert_eq!(skipped(prepare(&broken, "Paint", &cfg())), "unreadable picture");
+        let broken = Snapshot {
+            dib: Some(vec![1, 2, 3]),
+            ..Default::default()
+        };
+        assert_eq!(
+            skipped(prepare(&broken, "Paint", &cfg())),
+            "unreadable picture"
+        );
     }
 }

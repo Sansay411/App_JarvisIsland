@@ -16,7 +16,20 @@ export function shoulderFor(h: number): number {
   return Math.min(SHOULDER, Math.max(4, h * 0.55));
 }
 
-export type IslandMode = "compact" | "peek" | "workspace" | "voice" | "drop" | "files" | "notice" | "clips" | "weather" | "hello" | "event" | "moment" | "secret";
+export type IslandMode =
+  | "compact"
+  | "peek"
+  | "workspace"
+  | "voice"
+  | "drop"
+  | "files"
+  | "notice"
+  | "clips"
+  | "weather"
+  | "hello"
+  | "event"
+  | "moment"
+  | "secret";
 export type PeekDeck = "nook" | "focus" | "growth" | "tray" | "activity" | "sound";
 
 export interface Dims {
@@ -38,14 +51,19 @@ export interface NotchGeometry {
 export const NOTCH_WINGS = 192;
 
 export function notchLayout(geometry?: NotchGeometry | null) {
-  const valid = geometry && [geometry.notch_width, geometry.notch_height, geometry.menu_bar_height]
-    .every((n) => Number.isFinite(n) && n >= 0);
+  const valid =
+    geometry &&
+    [geometry.notch_width, geometry.notch_height, geometry.menu_bar_height].every((n) => Number.isFinite(n) && n >= 0);
   const hasNotch = Boolean(valid && geometry.has_notch && geometry.notch_width > 0 && geometry.notch_height > 0);
   return {
     hasNotch,
     exclusion: hasNotch ? geometry!.notch_width : 0,
     top: hasNotch ? geometry!.notch_height : 0,
-    compactHeight: hasNotch ? geometry!.notch_height : valid && geometry.menu_bar_height > 0 ? geometry.menu_bar_height : null,
+    compactHeight: hasNotch
+      ? geometry!.notch_height
+      : valid && geometry.menu_bar_height > 0
+        ? geometry.menu_bar_height
+        : null,
   };
 }
 
@@ -122,7 +140,7 @@ function baseDimsFor(mode: IslandMode, ctx: DimsContext): Dims {
         case "activity":
           return { w: W, h: 214 + extraH };
         case "sound":
-          return { w: W, h: 248 + extraH };
+          return { w: W, h: 262 + extraH };
         case "nook":
         default:
           return { w: W, h: 214 + extraH };

@@ -9,7 +9,6 @@
 use std::time::Duration;
 
 use windows::core::{BSTR, PCWSTR};
-use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
     GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness, PHYSICAL_MONITOR,
@@ -20,6 +19,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
     RPC_C_IMP_LEVEL_IMPERSONATE,
 };
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WBEM_INFINITE,
@@ -94,9 +94,14 @@ fn prop(obj: &IWbemClassObject, name: &str) -> AppResult<VARIANT> {
 
 fn wmi_panels(svc: &IWbemServices) -> AppResult<Vec<DisplayBrightness>> {
     let mut out = Vec::new();
-    for obj in query(svc, "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness WHERE Active=TRUE")? {
+    for obj in query(
+        svc,
+        "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness WHERE Active=TRUE",
+    )? {
         let instance = prop(&obj, "InstanceName")?.to_string();
-        let level = u32::try_from(&prop(&obj, "CurrentBrightness")?).ok().map(|v| v.min(100) as u8);
+        let level = u32::try_from(&prop(&obj, "CurrentBrightness")?)
+            .ok()
+            .map(|v| v.min(100) as u8);
         out.push(DisplayBrightness {
             id: format!("wmi:{instance}"),
             name: "Встроенный дисплей".into(),
@@ -121,7 +126,12 @@ fn wmi_set(svc: &IWbemServices, instance: Option<&str>, percent: u8) -> AppResul
         let class = class.ok_or_else(|| AppError::unsupported("WMI-класс яркости недоступен"))?;
         let mut in_sig: Option<IWbemClassObject> = None;
         let method = super::wide("WmiSetBrightness");
-        class.GetMethod(PCWSTR(method.as_ptr()), 0, &mut in_sig, std::ptr::null_mut())?;
+        class.GetMethod(
+            PCWSTR(method.as_ptr()),
+            0,
+            &mut in_sig,
+            std::ptr::null_mut(),
+        )?;
         let in_params = in_sig
             .ok_or_else(|| AppError::unsupported("Метод WmiSetBrightness недоступен"))?
             .SpawnInstance(0)?;
@@ -131,9 +141,14 @@ fn wmi_set(svc: &IWbemServices, instance: Option<&str>, percent: u8) -> AppResul
         in_params.Put(PCWSTR(timeout.as_ptr()), 0, &VARIANT::from(0i32), 0)?;
         in_params.Put(PCWSTR(brightness.as_ptr()), 0, &VARIANT::from(percent), 0)?;
 
-        let targets = query(svc, "SELECT __PATH, InstanceName FROM WmiMonitorBrightnessMethods WHERE Active=TRUE")?;
+        let targets = query(
+            svc,
+            "SELECT __PATH, InstanceName FROM WmiMonitorBrightnessMethods WHERE Active=TRUE",
+        )?;
         if targets.is_empty() {
-            return Err(AppError::unsupported("Встроенный дисплей не поддерживает управление яркостью"));
+            return Err(AppError::unsupported(
+                "Встроенный дисплей не поддерживает управление яркостью",
+            ));
         }
         for t in targets {
             let name = prop(&t, "InstanceName")?.to_string();
@@ -164,7 +179,12 @@ struct Physical {
 }
 
 fn physical_monitors() -> Vec<Physical> {
-    unsafe extern "system" fn cb(hmon: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> windows::core::BOOL {
+    unsafe extern "system" fn cb(
+        hmon: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        data: LPARAM,
+    ) -> windows::core::BOOL {
         let list = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
         list.push(hmon);
         true.into()
@@ -185,7 +205,11 @@ fn physical_monitors() -> Vec<Physical> {
                 continue;
             }
             for (index, handle) in mons.into_iter().enumerate() {
-                out.push(Physical { handle, hmon: hmon.0 as isize, index });
+                out.push(Physical {
+                    handle,
+                    hmon: hmon.0 as isize,
+                    index,
+                });
             }
         }
     }
@@ -203,7 +227,8 @@ fn release(list: Vec<Physical>) {
 
 fn ddc_read(p: &Physical) -> Option<(u32, u32, u32)> {
     let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);
-    let ok = unsafe { GetMonitorBrightness(p.handle.hPhysicalMonitor, &mut min, &mut cur, &mut max) };
+    let ok =
+        unsafe { GetMonitorBrightness(p.handle.hPhysicalMonitor, &mut min, &mut cur, &mut max) };
     (ok != 0 && max > min).then_some((min, cur, max))
 }
 
@@ -216,7 +241,11 @@ fn ddc_entries(list: &[Physical]) -> Vec<DisplayBrightness> {
             let desc = from_wide(&desc_buf);
             Some(DisplayBrightness {
                 id: format!("ddc:{}#{}", p.hmon, p.index),
-                name: if desc.is_empty() { "Внешний монитор".into() } else { desc },
+                name: if desc.is_empty() {
+                    "Внешний монитор".into()
+                } else {
+                    desc
+                },
                 kind: "external",
                 brightness: Some(pct),
                 supported: true,
@@ -252,7 +281,9 @@ pub fn set(percent: u8, target: Option<&str>) -> AppResult<Vec<DisplayBrightness
 
     let want_wmi = target.is_none_or(|t| t.starts_with("wmi:"));
     if want_wmi {
-        match wmi().and_then(|svc| wmi_set(&svc, target.and_then(|t| t.strip_prefix("wmi:")), percent)) {
+        match wmi()
+            .and_then(|svc| wmi_set(&svc, target.and_then(|t| t.strip_prefix("wmi:")), percent))
+        {
             Ok(()) => touched += 1,
             Err(e) => errors.push(e.to_string()),
         }

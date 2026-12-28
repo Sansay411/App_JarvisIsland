@@ -19,7 +19,7 @@
 - **Windows 10/11 x64:** [скачай `.exe`](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe). Стабильная версия на момент обновления README — **0.12.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0).
 - **macOS и portable:** открой [Assets последнего релиза](https://github.com/Sansay411/App_JarvisIsland/releases/latest). Для macOS выбирай DMG `aarch64` (Apple Silicon) или `x64` (Intel); для Windows без установки — `jarvis-portable.exe` с WebView2. Возможности интеграции зависят от платформы.
 
-Текущий Windows-установщик не подписан сертификатом издателя. Скачивай его из официального релиза и сверяй хеш. Это не то же самое, что подпись пакета автообновления.
+Текущий Windows-установщик не подписан сертификатом издателя. Скачивай его из официального релиза, сверяй хеш или проверяй происхождение сборки командой `gh attestation verify FILE --owner Sansay411`. Это не то же самое, что подпись пакета автообновления.
 
 ## Локально или онлайн
 
@@ -49,6 +49,7 @@ npm run tauri dev
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 * Signed are only Windows builds made by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners from a version tag. Every release is approved by hand.
+* Build provenance attestations (SLSA) are generated for every release asset by [release.yml](.github/workflows/release.yml). Verify any downloaded file with `gh attestation verify FILE --owner Sansay411`.
 * Committers and reviewers: [Sansay411](https://github.com/Sansay411)
 * Approvers: [Sansay411](https://github.com/Sansay411)
 * Privacy policy: [PRIVACY.md](PRIVACY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.

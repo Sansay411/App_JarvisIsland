@@ -81,7 +81,10 @@ where
     if let Some(monitor) = window.current_monitor() {
         let (m, s) = (monitor.position(), monitor.size());
         let w = window.outer_size();
-        window.set_outer_position(tao::dpi::PhysicalPosition::new(m.x + (s.width as i32 - w.width as i32) / 2, m.y + (s.height as i32 - w.height as i32) / 2));
+        window.set_outer_position(tao::dpi::PhysicalPosition::new(
+            m.x + (s.width as i32 - w.width as i32) / 2,
+            m.y + (s.height as i32 - w.height as i32) / 2,
+        ));
     }
     #[cfg(windows)]
     {
@@ -100,7 +103,10 @@ where
     // profile («resource busy»); a fresh folder next to it always works.
     let assets = std::sync::Arc::new(assets);
     let spare = webview_data.with_extension(std::process::id().to_string());
-    let [mut first, mut second] = [WebContext::new(Some(webview_data)), WebContext::new(Some(spare))];
+    let [mut first, mut second] = [
+        WebContext::new(Some(webview_data)),
+        WebContext::new(Some(spare)),
+    ];
     let build = |context: &mut WebContext| {
         let (assets, ipc) = (assets.clone(), proxy.clone());
         WebViewBuilder::new_with_web_context(context)
@@ -119,7 +125,9 @@ where
             })
             .build(&window)
     };
-    let webview = build(&mut first).or_else(|_| build(&mut second)).expect("webview");
+    let webview = build(&mut first)
+        .or_else(|_| build(&mut second))
+        .expect("webview");
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -149,7 +157,10 @@ where
                     }
                 }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => *control_flow = ControlFlow::Exit,
             _ => {}
         }
     })
@@ -158,10 +169,18 @@ where
 #[cfg(windows)]
 fn round_corners(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DWM_WINDOW_CORNER_PREFERENCE,
+    };
     let pref = DWMWCP_ROUND;
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as _), DWMWA_WINDOW_CORNER_PREFERENCE, (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast(), std::mem::size_of_val(&pref) as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as _),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            std::mem::size_of_val(&pref) as u32,
+        );
     }
 }
 
@@ -172,7 +191,14 @@ pub fn open_url(url: &str) {
         use windows::core::{w, HSTRING};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(url),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
     }
     #[cfg(not(windows))]
     let _ = url;
@@ -186,10 +212,23 @@ pub fn install_dir() -> Option<PathBuf> {
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
     let mut buf = [0u16; 1024];
     let mut size = (buf.len() * 2) as u32;
-    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\jarvis\\Jarvis"), None, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) }.is_ok();
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\jarvis\\Jarvis"),
+            None,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    }
+    .is_ok();
     if ok {
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        return Some(PathBuf::from(String::from_utf16_lossy(&buf[..end]).trim_matches('"')));
+        return Some(PathBuf::from(
+            String::from_utf16_lossy(&buf[..end]).trim_matches('"'),
+        ));
     }
     Some(known_folder(&windows::Win32::UI::Shell::FOLDERID_LocalAppData)?.join("Jarvis"))
 }
@@ -228,11 +267,15 @@ pub fn desktop_dir() -> Option<PathBuf> {
 
 /// Total size of a folder, without following links or junctions.
 pub fn dir_size(path: &Path) -> u64 {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return meta.len();
     }
-    std::fs::read_dir(path).map(|it| it.flatten().map(|e| dir_size(&e.path())).sum()).unwrap_or(0)
+    std::fs::read_dir(path)
+        .map(|it| it.flatten().map(|e| dir_size(&e.path())).sum())
+        .unwrap_or(0)
 }
 
 /// Where the uninstall window runs from: a copy outside the install folder,

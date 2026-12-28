@@ -118,10 +118,7 @@ describe("normalizeCard", () => {
         { text: "Быстро", kind: "pro" },
         { text: "Дороже", kind: "con" },
       ]);
-      expect(compare.columns[1]!.items).toEqual([
-        { text: "Просто" },
-        { text: "Дешевле", kind: "pro" },
-      ]);
+      expect(compare.columns[1]!.items).toEqual([{ text: "Просто" }, { text: "Дешевле", kind: "pro" }]);
     }
 
     const quiz = card!.blocks[7]!;
@@ -189,16 +186,37 @@ describe("normalizeCard", () => {
         { headers: ["", "A"], rows: [{ "": "x", a: 1 }] },
         { nodes: ["Запрос", "Ответ"] },
         { question: "2 + 2?", options: ["3", "4"], answer: "4" },
-        { type: "chart", series: [{ name: "S", data: [{ x: "Пн", y: 1 }, { x: "Вт", y: 2 }] }] },
+        {
+          type: "chart",
+          series: [
+            {
+              name: "S",
+              data: [
+                { x: "Пн", y: 1 },
+                { x: "Вт", y: 2 },
+              ],
+            },
+          ],
+        },
       ]),
     });
     expect(card).not.toBeNull();
     const kinds = card!.blocks.map((b) => b.kind);
     expect(kinds).toEqual(["text", "bars", "callout", "kv", "table", "flow", "quiz", "line"]);
     const [, bars, callout, kv, table, flow, quiz, line] = card!.blocks;
-    expect(bars).toMatchObject({ items: [{ label: "Январь", value: 10 }, { label: "Февраль", value: 12 }] });
+    expect(bars).toMatchObject({
+      items: [
+        { label: "Январь", value: 10 },
+        { label: "Февраль", value: 12 },
+      ],
+    });
     expect(callout).toMatchObject({ tone: "warning" });
-    expect(kv).toMatchObject({ items: [{ key: "Порт", value: "443" }, { key: "Протокол", value: "HTTPS" }] });
+    expect(kv).toMatchObject({
+      items: [
+        { key: "Порт", value: "443" },
+        { key: "Протокол", value: "HTTPS" },
+      ],
+    });
     expect(table).toMatchObject({ headers: ["", "A"], rows: [["x", "1"]] });
     // Nodes without arrows read as a chain.
     expect(flow).toMatchObject({ edges: [{ from: "Запрос", to: "Ответ" }] });

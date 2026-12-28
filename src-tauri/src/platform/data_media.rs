@@ -73,7 +73,9 @@ pub fn cached() -> MediaState {
 
 /// Something plays right now.
 pub fn is_playing() -> bool {
-    LAST.lock().as_ref().is_some_and(|m| m.available && m.status == "playing")
+    LAST.lock()
+        .as_ref()
+        .is_some_and(|m| m.available && m.status == "playing")
 }
 
 /// A player is open (playing or paused), so «дальше» and «назад» are about it.

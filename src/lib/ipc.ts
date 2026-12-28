@@ -4,28 +4,31 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Section as SettingsSection } from "../settings/settingsNavigation";
 import type {
   ActivityHeatmap,
-  GithubState,
   AppErrorPayload,
   ArtworkEvent,
   AudioState,
   BtDevice,
   DisplayBrightness,
   FocusState,
+  GithubState,
   IslandCommand,
   MediaAction,
   MediaControlOutcome,
   MediaState,
   PointerEvent,
   PresenceEvent,
-  RoutineItem,
-  RoutineSaveInput,
+  SettingsNavigatePayload,
   ShapeRect,
   ShelfItem,
+  ShortcutAction,
+  ShortcutProbeResult,
+  ShortcutProblem,
+  ShortcutSettings,
   TaskColor,
   TaskItem,
-  TtsBenchResult,
   TtsSpeakOptions,
   TtsSpeakOutcome,
   TtsStatePayload,
@@ -45,17 +48,53 @@ export function errorMessage(e: unknown): string {
   return String(e);
 }
 
+export function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 const noopAsync = async (): Promise<void> => {};
 
 export const ipc = {
+  openUrl: async (url: string): Promise<void> => {
+    const trimmed = url.trim();
+    if (!isSafeHttpUrl(trimmed)) return;
+    if (isTauri()) {
+      await invoke<void>("open_url", { url: trimmed });
+    } else if (typeof window !== "undefined") {
+      window.open(trimmed, "_blank", "noopener,noreferrer");
+    }
+  },
   island: {
     setShape: (shape: ShapeRect) => (isTauri() ? invoke<void>("island_set_shape", { shape }) : noopAsync()),
     beginInput: () => (isTauri() ? invoke<void>("island_begin_input") : noopAsync()),
     endInput: (restore: boolean) => (isTauri() ? invoke<void>("island_end_input", { restore }) : noopAsync()),
-    setHidden: (hidden: boolean) => (isTauri() ? invoke<void>("island_set_hidden", { hidden }) : noopAsync()),
   },
   settings: {
-    open: () => (isTauri() ? invoke<void>("settings_open") : noopAsync()),
+    open: (target?: SettingsSection | { section?: SettingsSection | string; focus?: string }) => {
+      const section = typeof target === "string" ? target : (target?.section ?? null);
+      const focus = typeof target === "string" ? null : (target?.focus ?? null);
+      return isTauri() ? invoke<void>("settings_open", { section, focus }) : noopAsync();
+    },
+  },
+  shortcuts: {
+    problems: () =>
+      isTauri() ? invoke<ShortcutProblem[]>("shortcut_problems") : Promise.resolve<ShortcutProblem[]>([]),
+    pause: () => (isTauri() ? invoke<void>("shortcut_pause") : noopAsync()),
+    resume: () => (isTauri() ? invoke<void>("shortcut_resume") : noopAsync()),
+    probe: (action: ShortcutAction, shortcut: string, all: ShortcutSettings) =>
+      isTauri()
+        ? invoke<ShortcutProbeResult>("shortcut_probe", { action, shortcut, all })
+        : Promise.resolve<ShortcutProbeResult>({
+            ok: true,
+            normalized: shortcut.trim(),
+            status: shortcut.trim() ? "ok" : "empty",
+            message: null,
+          }),
   },
   audio: {
     get: () => invoke<AudioState>("audio_get"),
@@ -87,7 +126,6 @@ export const ipc = {
       }),
     stop: () => invoke<void>("tts_stop"),
     status: () => invoke<TtsStatePayload>("tts_status"),
-    benchmark: (voice?: string | null) => invoke<TtsBenchResult>("tts_benchmark", { voice: voice ?? null }),
   },
   bluetooth: {
     devices: () => (isTauri() ? invoke<BtDevice[]>("bluetooth_devices") : Promise.resolve<BtDevice[]>([])),
@@ -133,28 +171,18 @@ export const ipc = {
     activityGet: () => invoke<ActivityHeatmap>("hub_activity_get"),
     githubGet: (force = false) => invoke<GithubState>("hub_github_get", { force }),
     githubSetLogin: (login: string) => invoke<GithubState>("hub_github_set_login", { login }),
-
-    routinesList: () => invoke<RoutineItem[]>("hub_routines_list"),
-    routineSave: (input: RoutineSaveInput) =>
-      invoke<RoutineItem>("hub_routine_save", {
-        id: input.id ?? null,
-        title: input.title,
-        subtitle: input.subtitle,
-        icon: input.icon,
-        prompt: input.prompt,
-        autonomy: input.autonomy,
-      }),
-    routineRemove: (id: string) => invoke<void>("hub_routine_remove", { id }),
-    routineRun: (id: string) => invoke<{ turnId: string; conversationId: string }>("hub_routine_run", { id }),
-
-    setFullControl: (enabled: boolean) => invoke<boolean>("agent_set_full_control", { enabled }),
   },
 };
 
 type EventMap = {
   "island:pointer": PointerEvent;
   "island:presence": PresenceEvent;
-  "island:file-drop": { type: "enter" | "over" | "leave" | "drop"; paths: string[]; x?: number | null; y?: number | null };
+  "island:file-drop": {
+    type: "enter" | "over" | "leave" | "drop";
+    paths: string[];
+    x?: number | null;
+    y?: number | null;
+  };
   "island:context": { topCovered: boolean };
   "island:blur": null;
   "island:command": IslandCommand;
@@ -168,8 +196,9 @@ type EventMap = {
   "hub:tasks": TaskItem[];
   "hub:focus": FocusState;
   "hub:shelf": ShelfItem[];
-  "hub:routines": RoutineItem[];
   "settings:changed": unknown;
+  "settings:navigate": SettingsNavigatePayload;
+  "shortcuts:problems": ShortcutProblem[];
 };
 
 export function on<K extends keyof EventMap>(event: K, handler: (payload: EventMap[K]) => void): Promise<UnlistenFn> {

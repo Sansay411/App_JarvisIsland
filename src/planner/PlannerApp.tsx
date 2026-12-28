@@ -6,17 +6,33 @@
 // C to create, Esc to close.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
-import { isTauri } from "../lib/ipc";
-import { CATEGORIES, hexOf, startPlannerFeed, usePlanner, type CalEvent } from "../store/planner";
-import { addDays, addMinutes, isoDate, minutesOfDay, periodTitle, sameDay, startOfDay, viewRange, type ViewKind } from "./dates";
-import { PIcon } from "./icons";
+import { ipc, isTauri } from "../lib/ipc";
+import { CATEGORIES, type CalEvent, hexOf, startPlannerFeed, usePlanner } from "../store/planner";
+import { Icon } from "../ui/Icon";
+import { WindowTitleBar } from "../ui/WindowTitleBar";
+import {
+  addDays,
+  addMinutes,
+  isoDate,
+  minutesOfDay,
+  periodTitle,
+  sameDay,
+  startOfDay,
+  type ViewKind,
+  viewRange,
+} from "./dates";
+import { MentorPanel } from "./MentorPanel";
 import { MiniMonth } from "./MiniMonth";
 import { MonthView } from "./MonthView";
-import { EventCard, EventEditor, QuickCreate, lastCategory, type EditorInit } from "./Popovers";
-import { TimeGrid, useNow, type Draft } from "./TimeGrid";
-import { MentorPanel } from "./MentorPanel";
+import { type EditorInit, EventCard, EventEditor, lastCategory, QuickCreate } from "./Popovers";
+import {
+  initialMentorOpen,
+  MENTOR_COLLAPSE_WIDTH,
+  NARROW_LAYOUT_WIDTH,
+  plannerShortcutAction,
+  viewForNarrowTransition,
+} from "./shortcuts";
+import { type Draft, TimeGrid, useNow } from "./TimeGrid";
 import "./planner.css";
 
 const VIEWS: Array<{ id: ViewKind; label: string; key: string }> = [
@@ -53,24 +69,61 @@ export default function PlannerApp() {
   const st = usePlanner.getState;
   const now = useNow(frozen);
 
-  const [sidebar, setSidebar] = useState(true);
+  const [isBelow1200, setIsBelow1200] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < MENTOR_COLLAPSE_WIDTH : false,
+  );
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < NARROW_LAYOUT_WIDTH : false,
+  );
+  const [sidebar, setSidebar] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= NARROW_LAYOUT_WIDTH : true,
+  );
+  const desktopSidebarRef = useRef(true);
+  const autoFourDayRef = useRef(false);
   const [mentor, setMentorState] = useState(() => {
     try {
-      return localStorage.getItem("jarvis.planner.mentor") !== "0";
+      const width = typeof window !== "undefined" ? window.innerWidth : MENTOR_COLLAPSE_WIDTH;
+      return initialMentorOpen(localStorage.getItem("jarvis.planner.mentor"), width);
     } catch {
-      return true;
+      return false;
     }
   });
-  const setMentor = (fn: (v: boolean) => boolean) =>
-    setMentorState((v) => {
-      const next = fn(v);
-      try {
-        localStorage.setItem("jarvis.planner.mentor", next ? "1" : "0");
-      } catch {
-        /* session only */
-      }
+  const setMentor = useCallback(
+    (fn: (v: boolean) => boolean) =>
+      setMentorState((v) => {
+        const next = fn(v);
+        try {
+          localStorage.setItem("jarvis.planner.mentor", next ? "1" : "0");
+        } catch {
+          /* session only */
+        }
+        return next;
+      }),
+    [],
+  );
+  const selectManualView = useCallback(
+    (next: ViewKind) => {
+      autoFourDayRef.current = false;
+      st().setView(next);
+    },
+    [st],
+  );
+  const toggleSidebar = useCallback(() => {
+    setSidebar((v) => {
+      const next = !v;
+      if (!isNarrow) desktopSidebarRef.current = next;
+      if (isNarrow && next) setMentorState(false);
       return next;
     });
+  }, [isNarrow]);
+  const toggleMentor = useCallback(() => {
+    setMentor((v) => {
+      const next = !v;
+      if (isNarrow && next) setSidebar(false);
+      return next;
+    });
+  }, [isNarrow, setMentor]);
+  const closeMentor = useCallback(() => setMentor(() => false), [setMentor]);
   const [viewMenu, setViewMenu] = useState(false);
   const [planAsk, setPlanAsk] = useState(false);
   const [wishes, setWishes] = useState("");
@@ -81,9 +134,12 @@ export default function PlannerApp() {
 
   const visible = useMemo(() => events.filter((e) => !hidden.includes(e.category)), [events, hidden]);
   const { start, days } = viewRange(view, anchor);
-  const dayList = useMemo(() => (view === "month" ? [] : Array.from({ length: days }, (_, i) => addDays(start, i))), [view, start.getTime(), days]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dayList = useMemo(
+    () => (view === "month" ? [] : Array.from({ length: days }, (_, i) => addDays(start, i))),
+    [view, start.getTime(), days],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedId = pop?.kind === "event" ? pop.id : null;
-  const selected = selectedId ? events.find((e) => e.id === selectedId) ?? null : null;
+  const selected = selectedId ? (events.find((e) => e.id === selectedId) ?? null) : null;
 
   const quickCreateAt = useCallback(
     (day: Date, anchorRect: DOMRect) => {
@@ -96,207 +152,328 @@ export default function PlannerApp() {
     [now],
   );
 
-  // Google Calendar's keyboard shortcuts.
+  // Responsive breakpoints:
+  // - < 1200px: auto-close an open Mentor drawer on narrow transitions
+  // - < 960px: collapse sidebar into an overlay drawer and switch week -> 4day without persisting
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq1200 = window.matchMedia(`(max-width: ${MENTOR_COLLAPSE_WIDTH - 1}px)`);
+    const mq960 = window.matchMedia(`(max-width: ${NARROW_LAYOUT_WIDTH - 1}px)`);
+
+    const on1200 = (matches: boolean) => {
+      setIsBelow1200(matches);
+      if (matches) setMentorState(false);
+    };
+    const on960 = (matches: boolean) => {
+      setIsNarrow(matches);
+      setSidebar(matches ? false : desktopSidebarRef.current);
+      const { nextView, autoFourDay } = viewForNarrowTransition(matches, st().view, autoFourDayRef.current);
+      autoFourDayRef.current = autoFourDay;
+      if (nextView) st().setView(nextView, { persist: false });
+    };
+
+    // Apply initial narrow fallback on mount if already < 960px.
+    if (mq960.matches && st().view === "week") {
+      autoFourDayRef.current = true;
+      st().setView("4day", { persist: false });
+    }
+
+    const handle1200 = (e: MediaQueryListEvent) => on1200(e.matches);
+    const handle960 = (e: MediaQueryListEvent) => on960(e.matches);
+    mq1200.addEventListener("change", handle1200);
+    mq960.addEventListener("change", handle960);
+    return () => {
+      mq1200.removeEventListener("change", handle1200);
+      mq960.removeEventListener("change", handle960);
+    };
+  }, [st]);
+
+  // Google Calendar's keyboard shortcuts (physical e.code for RU/EN layout parity) + Escape for drawers.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape") {
+        if (pop || editor) return;
+        if (viewMenu) {
+          e.preventDefault();
+          setViewMenu(false);
+          return;
+        }
+        if (planAsk) {
+          e.preventDefault();
+          setPlanAsk(false);
+          return;
+        }
+        if (mentor) {
+          e.preventDefault();
+          closeMentor();
+          return;
+        }
+        if (isNarrow && sidebar) {
+          e.preventDefault();
+          setSidebar(false);
+          return;
+        }
+        return;
+      }
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
       if (pop || editor) return;
-      const k = e.key.toLowerCase();
-      const map: Record<string, () => void> = {
-        t: () => st().goToday(),
-        "е": () => st().goToday(),
-        d: () => st().setView("day"),
-        w: () => st().setView("week"),
-        m: () => st().setView("month"),
-        x: () => st().setView("4day"),
-        j: () => st().stepBy(1),
-        n: () => st().stepBy(1),
-        k: () => st().stepBy(-1),
-        p: () => st().stepBy(-1),
-        arrowright: () => st().stepBy(1),
-        arrowleft: () => st().stepBy(-1),
-        c: () =>
-          quickCreateAt(
-            dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor,
-            createRef.current?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2 - 200, 120, 0, 0),
-          ),
-      };
-      const fn = map[k];
-      if (fn) {
-        e.preventDefault();
-        fn();
+      const action = plannerShortcutAction(e.code);
+      if (!action) return;
+      e.preventDefault();
+      if (action.type === "today") st().goToday();
+      else if (action.type === "view") selectManualView(action.view);
+      else if (action.type === "step") st().stepBy(action.dir);
+      else if (action.type === "create") {
+        quickCreateAt(
+          dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor,
+          createRef.current?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2 - 200, 120, 0, 0),
+        );
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pop, editor, view, anchor, now, dayList, quickCreateAt, st]);
+  }, [
+    pop,
+    editor,
+    viewMenu,
+    planAsk,
+    mentor,
+    isNarrow,
+    sidebar,
+    view,
+    anchor,
+    now,
+    dayList,
+    quickCreateAt,
+    selectManualView,
+    closeMentor,
+    st,
+  ]);
 
   const onMove = (ev: CalEvent, s: Date, e: Date, allDay: boolean) => {
-    const fmt = (d: Date) => (allDay ? isoDate(d) : `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
+    const fmt = (d: Date) =>
+      allDay
+        ? isoDate(d)
+        : `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     void st().update(ev.id, { start: fmt(s), end: fmt(e), allDay }, { undoLabel: "Мероприятие перенесено" });
   };
 
-  const planDate = view === "month" ? (sameDay(startOfDay(anchor), startOfDay(now)) ? now : anchor) : dayList.find((d) => sameDay(d, now)) ?? dayList[0] ?? anchor;
-
-  const win = (fn: (w: ReturnType<typeof getCurrentWindow>) => Promise<void>) => {
-    if (isTauri()) void fn(getCurrentWindow());
-  };
+  const planDate =
+    view === "month"
+      ? sameDay(startOfDay(anchor), startOfDay(now))
+        ? now
+        : anchor
+      : (dayList.find((d) => sameDay(d, now)) ?? dayList[0] ?? anchor);
+  const theme = !isTauri() && new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
 
   return (
-    <div className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}`}>
-      <header className="pl-header" data-tauri-drag-region>
-        <div className="pl-header-left">
-          <button type="button" className="pl-icon-btn" aria-label="Главное меню" title="Главное меню" onClick={() => setSidebar((v) => !v)}>
-            <PIcon name="menu" />
+    <div
+      className={`planner${sidebar ? "" : " no-sidebar"}${mentor ? " with-mentor" : ""}${isBelow1200 ? " is-compact" : ""}${isNarrow ? " is-narrow" : ""}`}
+      data-theme={theme}
+    >
+      <WindowTitleBar
+        className="pl-header"
+        leftClassName="pl-header-left"
+        title="Календарь"
+        leading={
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Главное меню"
+            aria-expanded={sidebar}
+            title="Главное меню"
+            onClick={toggleSidebar}
+          >
+            <Icon name="menu" size={20} />
           </button>
-          <div className="pl-brand" data-tauri-drag-region>
-            <span className="pl-brand-mark" aria-hidden="true">
-              <i />
-              <i />
-            </span>
-            <span className="pl-brand-name" data-tauri-drag-region>
-              Календарь
-            </span>
-          </div>
-        </div>
-        <button type="button" className="pl-today" onClick={() => st().goToday()} title={now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}>
+        }
+        actions={
+          <>
+            <div className="pl-plan-wrap">
+              <button
+                type="button"
+                className={`pl-plan-btn${suggesting ? " is-busy" : ""}`}
+                onClick={() => setPlanAsk((v) => !v)}
+                disabled={suggesting}
+                aria-expanded={planAsk}
+                title="Джарвис спланирует свободное время дня под ваши дела и цели"
+              >
+                <Icon name="spark" size={18} />
+                {suggesting ? "Планирую…" : "Спланировать день"}
+              </button>
+              {planAsk && (
+                <>
+                  <div className="pl-menu-layer" onPointerDown={() => setPlanAsk(false)} />
+                  <form
+                    className="pl-menu pl-plan-ask"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setPlanAsk(false);
+                      void st().suggest(planDate, wishes);
+                    }}
+                  >
+                    <label htmlFor="pl-wishes">Что важно в этот день?</label>
+                    <textarea
+                      id="pl-wishes"
+                      autoFocus
+                      rows={3}
+                      value={wishes}
+                      placeholder="Например: закончить отчёт до обеда, вечером зал, в 19:00 ужин с друзьями"
+                      onChange={(e) => setWishes(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          e.currentTarget.form?.requestSubmit();
+                        }
+                        if (e.key === "Escape") setPlanAsk(false);
+                      }}
+                    />
+                    <div className="pl-plan-ask-row">
+                      <span>Можно оставить пустым: Джарвис возьмёт задачи и цели.</span>
+                      <button type="submit" className="pl-plan-go">
+                        Спланировать
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </div>
+            {sync?.connected && (
+              <button
+                type="button"
+                className={`pl-icon-btn${sync.syncing ? " is-spinning" : ""}`}
+                aria-label="Синхронизировать"
+                title={`Google: ${ago(sync.lastSync, now)}`}
+                onClick={() => void st().syncNow()}
+              >
+                <Icon name="sync" size={20} />
+              </button>
+            )}
+            <div className="pl-view-switch">
+              <button
+                type="button"
+                className="pl-view-btn"
+                aria-haspopup="menu"
+                aria-expanded={viewMenu}
+                onClick={() => setViewMenu((v) => !v)}
+              >
+                {VIEWS.find((v) => v.id === view)?.label}
+                <Icon name="chevronDown" size={18} />
+              </button>
+              {viewMenu && (
+                <>
+                  <div className="pl-menu-layer" onPointerDown={() => setViewMenu(false)} />
+                  <div className="pl-menu" role="menu">
+                    {VIEWS.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={view === v.id}
+                        className={`pl-menu-item${view === v.id ? " is-on" : ""}`}
+                        onClick={() => {
+                          selectManualView(v.id);
+                          setViewMenu(false);
+                        }}
+                      >
+                        <span>{v.label}</span>
+                        <kbd>{v.key}</kbd>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`}
+              aria-label="Наставник"
+              aria-expanded={mentor}
+              title="Наставник Джарвиса"
+              onClick={toggleMentor}
+            >
+              <span className="pl-eyes" aria-hidden="true">
+                <i />
+                <i />
+              </span>
+            </button>
+          </>
+        }
+      >
+        <button
+          type="button"
+          className="pl-today"
+          onClick={() => st().goToday()}
+          title={now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}
+        >
           Сегодня
         </button>
         <div className="pl-arrows">
-          <button type="button" className="pl-icon-btn" aria-label="Назад" title="Назад (K)" onClick={() => st().stepBy(-1)}>
-            <PIcon name="left" />
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Назад"
+            title="Назад (K)"
+            onClick={() => st().stepBy(-1)}
+          >
+            <Icon name="chevronLeft" size={20} />
           </button>
-          <button type="button" className="pl-icon-btn" aria-label="Вперёд" title="Вперёд (J)" onClick={() => st().stepBy(1)}>
-            <PIcon name="right" />
+          <button
+            type="button"
+            className="pl-icon-btn"
+            aria-label="Вперёд"
+            title="Вперёд (J)"
+            onClick={() => st().stepBy(1)}
+          >
+            <Icon name="chevron" size={20} />
           </button>
         </div>
         <h1 className="pl-period" data-tauri-drag-region>
           {periodTitle(view, anchor)}
         </h1>
-        <div className="pl-header-gap" data-tauri-drag-region />
-        <div className="pl-plan-wrap">
-          <button
-            type="button"
-            className={`pl-plan-btn${suggesting ? " is-busy" : ""}`}
-            onClick={() => setPlanAsk((v) => !v)}
-            disabled={suggesting}
-            aria-expanded={planAsk}
-            title="Джарвис спланирует свободное время дня под ваши дела и цели"
-          >
-            <PIcon name="spark" size={18} />
-            {suggesting ? "Планирую…" : "Спланировать день"}
-          </button>
-          {planAsk && (
-            <>
-              <div className="pl-menu-layer" onPointerDown={() => setPlanAsk(false)} />
-              <form
-                className="pl-menu pl-plan-ask"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setPlanAsk(false);
-                  void st().suggest(planDate, wishes);
-                }}
-              >
-                <label htmlFor="pl-wishes">Что важно в этот день?</label>
-                <textarea
-                  id="pl-wishes"
-                  autoFocus
-                  rows={3}
-                  value={wishes}
-                  placeholder="Например: закончить отчёт до обеда, вечером зал, в 19:00 ужин с друзьями"
-                  onChange={(e) => setWishes(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                    if (e.key === "Escape") setPlanAsk(false);
-                  }}
-                />
-                <div className="pl-plan-ask-row">
-                  <span>Можно оставить пустым: Джарвис возьмёт задачи и цели.</span>
-                  <button type="submit" className="pl-plan-go">
-                    Спланировать
-                  </button>
-                </div>
-              </form>
-            </>
-          )}
-        </div>
-        {sync?.connected && (
-          <button type="button" className={`pl-icon-btn${sync.syncing ? " is-spinning" : ""}`} aria-label="Синхронизировать" title={`Google: ${ago(sync.lastSync, now)}`} onClick={() => void st().syncNow()}>
-            <PIcon name="sync" />
-          </button>
-        )}
-        <div className="pl-view-switch">
-          <button type="button" className="pl-view-btn" aria-haspopup="menu" aria-expanded={viewMenu} onClick={() => setViewMenu((v) => !v)}>
-            {VIEWS.find((v) => v.id === view)?.label}
-            <PIcon name="down" size={18} />
-          </button>
-          {viewMenu && (
-            <>
-              <div className="pl-menu-layer" onPointerDown={() => setViewMenu(false)} />
-              <div className="pl-menu" role="menu">
-                {VIEWS.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={view === v.id}
-                    className={`pl-menu-item${view === v.id ? " is-on" : ""}`}
-                    onClick={() => {
-                      st().setView(v.id);
-                      setViewMenu(false);
-                    }}
-                  >
-                    <span>{v.label}</span>
-                    <kbd>{v.key}</kbd>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-        <button type="button" className={`pl-icon-btn pl-mentor-toggle${mentor ? " is-on" : ""}`} aria-label="Наставник" title="Наставник Джарвиса" onClick={() => setMentor((v) => !v)}>
-          <span className="pl-eyes" aria-hidden="true">
-            <i />
-            <i />
-          </span>
-        </button>
-        <div className="pl-win">
-          <button type="button" className="pl-win-btn" aria-label="Свернуть" onClick={() => win((w) => w.minimize())}>
-            <PIcon name="minimize" size={16} />
-          </button>
-          <button type="button" className="pl-win-btn" aria-label="Развернуть" onClick={() => win((w) => w.toggleMaximize())}>
-            <PIcon name="maximize" size={14} />
-          </button>
-          <button type="button" className="pl-win-btn is-close" aria-label="Закрыть" onClick={() => win((w) => w.close())}>
-            <PIcon name="close" size={16} />
-          </button>
-        </div>
-      </header>
+      </WindowTitleBar>
 
       <div className="pl-main">
+        {isNarrow && sidebar && (
+          <div className="pl-drawer-backdrop" aria-hidden="true" onPointerDown={() => setSidebar(false)} />
+        )}
         {sidebar && (
           <aside className="pl-side">
             <button
               ref={createRef}
               type="button"
               className="pl-create"
-              onClick={(e) => quickCreateAt(dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor, e.currentTarget.getBoundingClientRect())}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (isNarrow) setSidebar(false);
+                quickCreateAt(dayList.some((d) => sameDay(d, now)) || view === "month" ? now : anchor, rect);
+              }}
             >
-              <PIcon name="plus" size={24} />
+              <Icon name="plus" size={22} />
               <span>Создать</span>
             </button>
-            <MiniMonth anchor={anchor} now={now} rangeStart={start} rangeDays={days} onPick={(d) => st().setAnchor(d)} />
+            <MiniMonth
+              anchor={anchor}
+              now={now}
+              rangeStart={start}
+              rangeDays={days}
+              onPick={(d) => st().setAnchor(d)}
+            />
             <div className="pl-cals">
-              <button type="button" className="pl-cals-head" onClick={() => setCalsOpen((v) => !v)} aria-expanded={calsOpen}>
+              <button
+                type="button"
+                className="pl-cals-head"
+                onClick={() => setCalsOpen((v) => !v)}
+                aria-expanded={calsOpen}
+              >
                 <span>Мои календари</span>
-                <PIcon name={calsOpen ? "down" : "right"} size={18} />
+                <Icon name={calsOpen ? "chevronDown" : "chevron"} size={18} />
               </button>
               {calsOpen &&
-                CATEGORIES.filter((c) => c.id !== "google" || sync?.connected || events.some((e) => e.category === "google")).map((c) => {
+                CATEGORIES.filter(
+                  (c) => c.id !== "google" || sync?.connected || events.some((e) => e.category === "google"),
+                ).map((c) => {
                   const on = !hidden.includes(c.id);
                   return (
                     <label key={c.id} className="pl-cal">
@@ -317,15 +494,17 @@ export default function PlannerApp() {
             <div className="pl-google">
               {sync?.connected ? (
                 <>
-                  <PIcon name="google" size={18} />
+                  <Icon name="google" size={18} />
                   <div className="pl-google-text">
                     <b>{sync.account || "Google Календарь"}</b>
-                    <span className={sync.error ? "is-error" : ""}>{sync.error ?? (sync.syncing ? "синхронизация…" : ago(sync.lastSync, now))}</span>
+                    <span className={sync.error ? "is-error" : ""}>
+                      {sync.error ?? (sync.syncing ? "синхронизация…" : ago(sync.lastSync, now))}
+                    </span>
                   </div>
                 </>
               ) : (
-                <button type="button" className="pl-google-connect" onClick={() => isTauri() && void invoke("settings_open")}>
-                  <PIcon name="google" size={18} />
+                <button type="button" className="pl-google-connect" onClick={() => void ipc.settings.open("calendar")}>
+                  <Icon name="google" size={18} />
                   <span>Подключить Google Календарь</span>
                 </button>
               )}
@@ -336,7 +515,7 @@ export default function PlannerApp() {
         <section className="pl-surface">
           {(suggestions.length > 0 || suggesting) && (
             <div className="pl-suggest-bar">
-              <PIcon name="spark" size={18} />
+              <Icon name="spark" size={18} />
               <span>
                 {suggesting
                   ? "Джарвис ищет свободное время и составляет план…"
@@ -364,10 +543,14 @@ export default function PlannerApp() {
               selectedId={selectedId}
               onCreate={(draft, a) => setPop({ kind: "create", draft, anchor: a })}
               onOpen={(e, a) => setPop({ kind: "event", id: e.id, anchor: a })}
+              onEdit={(e) => {
+                setPop(null);
+                setEditor({ ev: e });
+              }}
               onMove={onMove}
               onDay={(d) => {
                 st().setAnchor(d);
-                st().setView("day");
+                selectManualView("day");
               }}
               onTask={(t) => void st().toggleTask(t.id)}
             />
@@ -391,7 +574,7 @@ export default function PlannerApp() {
               onMove={onMove}
               onDay={(d) => {
                 st().setAnchor(d);
-                st().setView("day");
+                selectManualView("day");
               }}
               onTask={(t) => void st().toggleTask(t.id)}
               onAccept={(s) => void st().accept(s)}
@@ -399,7 +582,12 @@ export default function PlannerApp() {
           )}
         </section>
 
-        {mentor && <MentorPanel now={now} />}
+        {mentor && (
+          <>
+            <div className="pl-drawer-backdrop" aria-hidden="true" onPointerDown={closeMentor} />
+            <MentorPanel now={now} onClose={closeMentor} />
+          </>
+        )}
       </div>
 
       {pop?.kind === "create" && (
@@ -442,8 +630,13 @@ export default function PlannerApp() {
               {toast.undo.label}
             </button>
           )}
-          <button type="button" className="pl-toast-x" aria-label="Закрыть" onClick={() => usePlanner.setState({ toast: null })}>
-            <PIcon name="close" size={16} />
+          <button
+            type="button"
+            className="pl-toast-x"
+            aria-label="Закрыть"
+            onClick={() => usePlanner.setState({ toast: null })}
+          >
+            <Icon name="close" size={16} />
           </button>
         </div>
       )}

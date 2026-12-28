@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatNextDue, scheduledJobs, type Reminder } from "./reminders";
+import { formatNextDue, type Reminder, scheduledJobs } from "./reminders";
 
 const base = (over: Partial<Reminder>): Reminder => ({
   id: 1,
@@ -18,7 +18,13 @@ describe("reminders helpers", () => {
       base({ id: 1, kind: "reminder", repeatLabel: "по будням в 09:00" }),
       base({ id: 2, kind: "action", text: "разовое", dueAt: "2026-11-24T10:00:00Z" }),
       base({ id: 3, kind: "action", text: "позже", dueAt: "2026-11-25T08:00:00Z", repeatLabel: "каждый день в 08:00" }),
-      base({ id: 4, kind: "action", text: "раньше", dueAt: "2026-11-24T18:00:00Z", repeatLabel: "каждый день в 18:00" }),
+      base({
+        id: 4,
+        kind: "action",
+        text: "раньше",
+        dueAt: "2026-11-24T18:00:00Z",
+        repeatLabel: "каждый день в 18:00",
+      }),
       base({ id: 5, kind: "action", text: "завершено", done: true, repeatLabel: "каждый день в 07:00" }),
     ];
     expect(scheduledJobs(list).map((r) => r.id)).toEqual([4, 3]);

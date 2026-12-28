@@ -2,9 +2,22 @@
 // (pointer, drag, voice, workspace) so every transition has one owner.
 
 import { create } from "zustand";
-import { ipc } from "../lib/ipc";
 import type { IslandMode, PeekDeck } from "../island/geometry";
 import { deckDirection } from "../island/motion";
+import { ipc } from "../lib/ipc";
+
+export type TopLevelDeck = "nook" | "focus" | "growth" | "tray";
+
+export const TOP_DECK_LABELS: Record<TopLevelDeck, string> = {
+  nook: "Обзор",
+  focus: "Фокус",
+  growth: "Рост",
+  tray: "Полка",
+};
+
+export function isTopLevelDeck(deck: PeekDeck): deck is TopLevelDeck {
+  return deck === "nook" || deck === "focus" || deck === "growth" || deck === "tray";
+}
 
 export interface DroppedFile {
   path: string;
@@ -29,6 +42,8 @@ interface IslandStore {
   topCovered: boolean;
   /** Active deck inside PeekView (`Обзор` · `Фокус` · `Полка` · `Стрик`). */
   peekDeck: PeekDeck;
+  /** Most recently visited top-level tab (used by sub-deck back navigation and swipes). */
+  lastTopDeck: TopLevelDeck;
   /** Side the last deck change came from (+1 right, -1 left) for the slide. */
   deckDir: 1 | -1 | 0;
   /** «Рост» shows a card to answer right on the island (a taller deck). */
@@ -71,6 +86,7 @@ export const useIsland = create<IslandStore>((set) => ({
   visible: true,
   topCovered: false,
   peekDeck: "nook",
+  lastTopDeck: "nook",
   deckDir: 0,
   growthCard: false,
   focusBannerDismissed: false,
@@ -91,11 +107,18 @@ export const useIsland = create<IslandStore>((set) => ({
       return pinned ? { pinned } : { pinned, hovered: false, focusBannerDismissed: false };
     }),
   setDeck: (peekDeck) =>
-    set((s) =>
-      s.peekDeck === peekDeck
-        ? { focusBannerDismissed: true, forceFocusBanner: false }
-        : { peekDeck, deckDir: deckDirection(s.peekDeck, peekDeck), focusBannerDismissed: true, forceFocusBanner: false },
-    ),
+    set((s) => {
+      const lastTopDeck = isTopLevelDeck(peekDeck) ? peekDeck : isTopLevelDeck(s.peekDeck) ? s.peekDeck : s.lastTopDeck;
+      return s.peekDeck === peekDeck
+        ? { lastTopDeck, focusBannerDismissed: true, forceFocusBanner: false }
+        : {
+            peekDeck,
+            lastTopDeck,
+            deckDir: deckDirection(s.peekDeck, peekDeck),
+            focusBannerDismissed: true,
+            forceFocusBanner: false,
+          };
+    }),
   addAttachments: (files) =>
     set((s) => {
       const known = new Set(s.pendingAttachments.map((f) => f.path));
@@ -157,4 +180,32 @@ export function resolveMode(
   // Pinned: the opened island stays, whatever the pointer does.
   if (s.hovered || s.inputFocused || s.pinned) return "peek";
   return "compact";
+}
+
+export interface OverlayFlags {
+  secretPrompt?: boolean;
+  filesOpen?: boolean;
+  weatherCard?: boolean;
+  alerting?: boolean;
+  eventCard?: boolean;
+  helloCard?: boolean;
+  updateCard?: boolean;
+  shortcutConflictCard?: boolean;
+  greetCard?: boolean;
+  momentCard?: boolean;
+  inputFocused?: boolean;
+}
+
+export function resolveOverlayMode(base: IslandMode, flags: OverlayFlags): IslandMode {
+  if (base === "drop") return "drop";
+  if (flags.secretPrompt) return "secret";
+  if (flags.filesOpen) return "files";
+  if (flags.weatherCard && base !== "workspace") return "weather";
+  if (base === "voice") return "voice";
+  if (flags.alerting) return "notice";
+  if (flags.eventCard && (base === "compact" || base === "peek")) return "event";
+  if (flags.updateCard && (base === "compact" || (base === "peek" && !flags.inputFocused))) return "hello";
+  if ((flags.helloCard || flags.shortcutConflictCard || flags.greetCard) && base === "compact") return "hello";
+  if (flags.momentCard && base === "compact") return "moment";
+  return base;
 }

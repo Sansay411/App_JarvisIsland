@@ -18,17 +18,19 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use windows::core::{GUID, PCWSTR};
 use windows::Devices::Bluetooth::Advertisement::{
-    BluetoothLEAdvertisementReceivedEventArgs, BluetoothLEAdvertisementWatcher, BluetoothLEScanningMode,
+    BluetoothLEAdvertisementReceivedEventArgs, BluetoothLEAdvertisementWatcher,
+    BluetoothLEScanningMode,
 };
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_DevNode_PropertyW, CM_Get_Device_ID_ListW, CM_Get_Device_ID_List_SizeW, CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_ENUMERATOR,
-    CM_GETIDLIST_FILTER_PRESENT, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
+    CM_Get_DevNode_PropertyW, CM_Get_Device_ID_ListW, CM_Get_Device_ID_List_SizeW,
+    CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT,
+    CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
 };
 use windows::Win32::Devices::Properties::{
-    DEVPROPTYPE, DEVPROP_TYPE_BOOLEAN, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING, DEVPROP_TYPE_STRING_LIST, DEVPROP_TYPE_UINT16,
-    DEVPROP_TYPE_UINT32,
+    DEVPROPTYPE, DEVPROP_TYPE_BOOLEAN, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING,
+    DEVPROP_TYPE_STRING_LIST, DEVPROP_TYPE_UINT16, DEVPROP_TYPE_UINT32,
 };
 use windows::Win32::Foundation::DEVPROPKEY;
 
@@ -41,12 +43,27 @@ const KEY_VID: DEVPROPKEY = DEVPROPKEY { fmtid: BT, pid: 7 };
 const KEY_PID: DEVPROPKEY = DEVPROPKEY { fmtid: BT, pid: 8 };
 const KEY_CLASS: DEVPROPKEY = DEVPROPKEY { fmtid: BT, pid: 10 };
 /// The battery level Settings shows (`DEVPKEY_Bluetooth_Battery`), a byte.
-const KEY_BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
+const KEY_BATTERY: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5),
+    pid: 2,
+};
 /// Whether the device is connected now (the flag Settings reads), a boolean.
-const KEY_CONNECTED: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 15 };
-const KEY_CONTAINER: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c), pid: 2 };
-const KEY_FRIENDLY_NAME: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
-const KEY_CATEGORY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x78c34fc8_104a_4aca_9ea4_524d52996e57), pid: 90 };
+const KEY_CONNECTED: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29),
+    pid: 15,
+};
+const KEY_CONTAINER: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c),
+    pid: 2,
+};
+const KEY_FRIENDLY_NAME: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+    pid: 14,
+};
+const KEY_CATEGORY: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x78c34fc8_104a_4aca_9ea4_524d52996e57),
+    pid: 90,
+};
 
 /// Present device instance ids of one enumerator (`BTHENUM`, `BTHLE`).
 fn instance_ids(enumerator: &str) -> Vec<String> {
@@ -55,12 +72,20 @@ fn instance_ids(enumerator: &str) -> Vec<String> {
     // The list can grow between the two calls: retry a few times.
     for _ in 0..3 {
         let mut len = 0u32;
-        if unsafe { CM_Get_Device_ID_List_SizeW(&mut len, PCWSTR(filter.as_ptr()), flags) } != CR_SUCCESS || len == 0 {
+        if unsafe { CM_Get_Device_ID_List_SizeW(&mut len, PCWSTR(filter.as_ptr()), flags) }
+            != CR_SUCCESS
+            || len == 0
+        {
             return Vec::new();
         }
         let mut buf = vec![0u16; len as usize];
-        if unsafe { CM_Get_Device_ID_ListW(PCWSTR(filter.as_ptr()), &mut buf, flags) } == CR_SUCCESS {
-            return buf.split(|&c| c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
+        if unsafe { CM_Get_Device_ID_ListW(PCWSTR(filter.as_ptr()), &mut buf, flags) } == CR_SUCCESS
+        {
+            return buf
+                .split(|&c| c == 0)
+                .filter(|s| !s.is_empty())
+                .map(String::from_utf16_lossy)
+                .collect();
         }
     }
     Vec::new()
@@ -69,7 +94,9 @@ fn instance_ids(enumerator: &str) -> Vec<String> {
 fn devnode(id: &str) -> Option<u32> {
     let id = wide(id);
     let mut inst = 0u32;
-    (unsafe { CM_Locate_DevNodeW(&mut inst, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) } == CR_SUCCESS).then_some(inst)
+    (unsafe { CM_Locate_DevNodeW(&mut inst, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) }
+        == CR_SUCCESS)
+        .then_some(inst)
 }
 
 fn property(inst: u32, key: &DEVPROPKEY) -> Option<(DEVPROPTYPE, Vec<u8>)> {
@@ -80,53 +107,74 @@ fn property(inst: u32, key: &DEVPROPKEY) -> Option<(DEVPROPTYPE, Vec<u8>)> {
         return None;
     }
     let mut buf = vec![0u8; size as usize];
-    (unsafe { CM_Get_DevNode_PropertyW(inst, key, &mut kind, Some(buf.as_mut_ptr()), &mut size, 0) } == CR_SUCCESS).then_some((kind, buf))
+    (unsafe {
+        CM_Get_DevNode_PropertyW(inst, key, &mut kind, Some(buf.as_mut_ptr()), &mut size, 0)
+    } == CR_SUCCESS)
+        .then_some((kind, buf))
 }
 
 fn prop_u8(inst: u32, key: &DEVPROPKEY) -> Option<u8> {
-    property(inst, key).and_then(|(t, b)| (t == DEVPROP_TYPE_BYTE).then(|| b.first().copied()).flatten())
+    property(inst, key).and_then(|(t, b)| {
+        (t == DEVPROP_TYPE_BYTE)
+            .then(|| b.first().copied())
+            .flatten()
+    })
 }
 
 fn prop_u16(inst: u32, key: &DEVPROPKEY) -> Option<u16> {
-    property(inst, key).and_then(|(t, b)| (t == DEVPROP_TYPE_UINT16 && b.len() >= 2).then(|| u16::from_le_bytes([b[0], b[1]])))
+    property(inst, key).and_then(|(t, b)| {
+        (t == DEVPROP_TYPE_UINT16 && b.len() >= 2).then(|| u16::from_le_bytes([b[0], b[1]]))
+    })
 }
 
 fn prop_u32(inst: u32, key: &DEVPROPKEY) -> Option<u32> {
-    property(inst, key).and_then(|(t, b)| (t == DEVPROP_TYPE_UINT32 && b.len() >= 4).then(|| u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+    property(inst, key).and_then(|(t, b)| {
+        (t == DEVPROP_TYPE_UINT32 && b.len() >= 4)
+            .then(|| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    })
 }
 
 fn prop_bool(inst: u32, key: &DEVPROPKEY) -> Option<bool> {
     // DEVPROP_BOOLEAN: 0xFF true, 0 false.
-    property(inst, key).and_then(|(t, b)| (t == DEVPROP_TYPE_BOOLEAN).then(|| b.first().is_some_and(|&v| v != 0)))
+    property(inst, key)
+        .and_then(|(t, b)| (t == DEVPROP_TYPE_BOOLEAN).then(|| b.first().is_some_and(|&v| v != 0)))
 }
 
 fn utf16(b: &[u8]) -> Vec<u16> {
-    b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+    b.chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect()
 }
 
 fn prop_string(inst: u32, key: &DEVPROPKEY) -> Option<String> {
-    property(inst, key).and_then(|(t, b)| (t == DEVPROP_TYPE_STRING).then(|| from_wide(&utf16(&b)))).filter(|s| !s.is_empty())
+    property(inst, key)
+        .and_then(|(t, b)| (t == DEVPROP_TYPE_STRING).then(|| from_wide(&utf16(&b))))
+        .filter(|s| !s.is_empty())
 }
 
 fn prop_strings(inst: u32, key: &DEVPROPKEY) -> Vec<String> {
     match property(inst, key) {
-        Some((t, b)) if t == DEVPROP_TYPE_STRING_LIST => {
-            utf16(&b).split(|&c| c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
-        }
+        Some((t, b)) if t == DEVPROP_TYPE_STRING_LIST => utf16(&b)
+            .split(|&c| c == 0)
+            .filter(|s| !s.is_empty())
+            .map(String::from_utf16_lossy)
+            .collect(),
         _ => Vec::new(),
     }
 }
 
 fn prop_guid(inst: u32, key: &DEVPROPKEY) -> Option<String> {
-    property(inst, key).and_then(|(t, b)| (t == DEVPROP_TYPE_GUID && b.len() == 16).then(|| {
-        let g = GUID::from_values(
-            u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            u16::from_le_bytes([b[4], b[5]]),
-            u16::from_le_bytes([b[6], b[7]]),
-            [b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]],
-        );
-        format!("{g:?}").to_lowercase()
-    }))
+    property(inst, key).and_then(|(t, b)| {
+        (t == DEVPROP_TYPE_GUID && b.len() == 16).then(|| {
+            let g = GUID::from_values(
+                u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                u16::from_le_bytes([b[4], b[5]]),
+                u16::from_le_bytes([b[6], b[7]]),
+                [b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]],
+            );
+            format!("{g:?}").to_lowercase()
+        })
+    })
 }
 
 /// The device node of a paired device (as opposed to one of its services).
@@ -151,9 +199,14 @@ struct Group {
 /// Blocking (CfgMgr32 reads, a few milliseconds).
 pub fn devices() -> AppResult<Vec<BtDevice>> {
     let mut groups: BTreeMap<String, Group> = BTreeMap::new();
-    for id in instance_ids("BTHENUM").into_iter().chain(instance_ids("BTHLE")) {
+    for id in instance_ids("BTHENUM")
+        .into_iter()
+        .chain(instance_ids("BTHLE"))
+    {
         let Some(inst) = devnode(&id) else { continue };
-        let Some(container) = prop_guid(inst, &KEY_CONTAINER) else { continue };
+        let Some(container) = prop_guid(inst, &KEY_CONTAINER) else {
+            continue;
+        };
         let g = groups.entry(container).or_default();
         if g.battery.is_none() {
             g.battery = prop_u8(inst, &KEY_BATTERY).filter(|b| *b <= 100);
@@ -175,7 +228,9 @@ pub fn devices() -> AppResult<Vec<BtDevice>> {
             g.pid = prop_u16(inst, &KEY_PID).unwrap_or(0);
         }
         if g.category.is_none() {
-            g.category = prop_strings(inst, &KEY_CATEGORY).iter().find_map(|c| kind_from_category(c));
+            g.category = prop_strings(inst, &KEY_CATEGORY)
+                .iter()
+                .find_map(|c| kind_from_category(c));
         }
     }
     Ok(groups
@@ -242,7 +297,10 @@ impl PodsWatch {
         let Some(model) = model else { return };
         match self.start(model) {
             Ok(w) => {
-                tracing::info!(model = format!("{model:#06x}"), "bluetooth: listening for the headphones' own battery adverts");
+                tracing::info!(
+                    model = format!("{model:#06x}"),
+                    "bluetooth: listening for the headphones' own battery adverts"
+                );
                 *cur = Some((model, w));
             }
             Err(e) => tracing::info!("bluetooth: LE scan unavailable: {e}"),
@@ -253,38 +311,53 @@ impl PodsWatch {
         let watcher = BluetoothLEAdvertisementWatcher::new()?;
         watcher.SetScanningMode(BluetoothLEScanningMode::Passive)?;
         let heard = self.heard.clone();
-        watcher.Received(&TypedEventHandler::new(move |_, args: windows::core::Ref<BluetoothLEAdvertisementReceivedEventArgs>| {
-            let Some(args) = args.as_ref() else { return Ok(()) };
-            let rssi = args.RawSignalStrengthInDBm()?;
-            if rssi < MIN_RSSI {
-                return Ok(());
-            }
-            let list = args.Advertisement()?.ManufacturerData()?;
-            for i in 0..list.Size()? {
-                let m = list.GetAt(i)?;
-                if m.CompanyId()? != APPLE {
-                    continue;
+        watcher.Received(&TypedEventHandler::new(
+            move |_, args: windows::core::Ref<BluetoothLEAdvertisementReceivedEventArgs>| {
+                let Some(args) = args.as_ref() else {
+                    return Ok(());
+                };
+                let rssi = args.RawSignalStrengthInDBm()?;
+                if rssi < MIN_RSSI {
+                    return Ok(());
                 }
-                let buf = m.Data()?;
-                let mut bytes = vec![0u8; buf.Length()? as usize];
-                DataReader::FromBuffer(&buf)?.ReadBytes(&mut bytes)?;
-                let Some(advert) = decode_proximity(&bytes).filter(|a| a.model == model) else { continue };
-                let mut h = heard.lock();
-                // The strongest recent advert is the user's own pair.
-                let keep = h.is_some_and(|old| old.at.elapsed() < Duration::from_secs(8) && old.rssi > rssi + 6);
-                if !keep {
-                    *h = Some(Heard { at: Instant::now(), rssi, advert });
+                let list = args.Advertisement()?.ManufacturerData()?;
+                for i in 0..list.Size()? {
+                    let m = list.GetAt(i)?;
+                    if m.CompanyId()? != APPLE {
+                        continue;
+                    }
+                    let buf = m.Data()?;
+                    let mut bytes = vec![0u8; buf.Length()? as usize];
+                    DataReader::FromBuffer(&buf)?.ReadBytes(&mut bytes)?;
+                    let Some(advert) = decode_proximity(&bytes).filter(|a| a.model == model) else {
+                        continue;
+                    };
+                    let mut h = heard.lock();
+                    // The strongest recent advert is the user's own pair.
+                    let keep = h.is_some_and(|old| {
+                        old.at.elapsed() < Duration::from_secs(8) && old.rssi > rssi + 6
+                    });
+                    if !keep {
+                        *h = Some(Heard {
+                            at: Instant::now(),
+                            rssi,
+                            advert,
+                        });
+                    }
                 }
-            }
-            Ok(())
-        }))?;
+                Ok(())
+            },
+        ))?;
         watcher.Start()?;
         Ok(watcher)
     }
 
     /// Buds and case from a fresh advert of the watched model.
     pub fn latest(&self) -> Option<Proximity> {
-        self.heard.lock().filter(|h| h.at.elapsed() < FRESH_FOR).map(|h| h.advert)
+        self.heard
+            .lock()
+            .filter(|h| h.at.elapsed() < FRESH_FOR)
+            .map(|h| h.advert)
     }
 }
 
@@ -302,8 +375,13 @@ mod live {
         }
         let pods = super::PodsWatch::default();
         // `JARVIS_BT_MODEL=2024` listens for that model even when not connected.
-        let forced = std::env::var("JARVIS_BT_MODEL").ok().and_then(|m| u16::from_str_radix(m.trim_start_matches("0x"), 16).ok());
-        let model = forced.or(devices.iter().find(|d| d.connected && d.vid == super::APPLE && d.model.is_some()).map(|d| d.pid));
+        let forced = std::env::var("JARVIS_BT_MODEL")
+            .ok()
+            .and_then(|m| u16::from_str_radix(m.trim_start_matches("0x"), 16).ok());
+        let model = forced.or(devices
+            .iter()
+            .find(|d| d.connected && d.vid == super::APPLE && d.model.is_some())
+            .map(|d| d.pid));
         pods.watch(model);
         for _ in 0..20 {
             std::thread::sleep(std::time::Duration::from_secs(1));

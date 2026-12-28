@@ -54,7 +54,11 @@ pub enum GainMode {
 impl GainMode {
     pub fn from_settings(mode: &str, manual_db: f32) -> Self {
         if mode.eq_ignore_ascii_case("manual") {
-            let db = if manual_db.is_finite() { manual_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB) } else { 0.0 };
+            let db = if manual_db.is_finite() {
+                manual_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB)
+            } else {
+                0.0
+            };
             GainMode::Manual(db)
         } else {
             GainMode::Auto
@@ -321,7 +325,12 @@ impl Decimator3 {
         for (t, r) in taps.iter_mut().zip(raw.iter()) {
             *t = (r / sum) as f32;
         }
-        Decimator3 { taps, hist: [0.0; DECIM_TAPS * 2], idx: 0, phase: 0 }
+        Decimator3 {
+            taps,
+            hist: [0.0; DECIM_TAPS * 2],
+            idx: 0,
+            phase: 0,
+        }
     }
 
     fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
@@ -449,7 +458,8 @@ impl Agc {
         if echo_active {
             self.onset_frames = 0;
             if raw_db < self.raw_floor_db && raw_db > -115.0 {
-                self.raw_floor_db = (self.raw_floor_db + (raw_db - self.raw_floor_db) * 0.10).clamp(-95.0, -25.0);
+                self.raw_floor_db =
+                    (self.raw_floor_db + (raw_db - self.raw_floor_db) * 0.10).clamp(-95.0, -25.0);
             }
             if let GainMode::Manual(db) = mode {
                 self.gain_db = db.clamp(MIN_GAIN_DB, MAX_GAIN_DB);
@@ -475,7 +485,9 @@ impl Agc {
                         // RNNoise's sweet spot: allow strong SNR above room
                         // noise (with minimal neural support or clean speech
                         // energy) to kick-start convergence.
-                        (vad >= 0.20 && raw_snr >= 7.0) || (vad >= 0.03 && raw_snr >= 12.0) || raw_snr >= 15.0
+                        (vad >= 0.20 && raw_snr >= 7.0)
+                            || (vad >= 0.03 && raw_snr >= 12.0)
+                            || raw_snr >= 15.0
                     }
                 }
                 None => raw_snr >= 9.0 && raw_db > -72.0,
@@ -499,14 +511,20 @@ impl Agc {
                 if speech_active {
                     self.learned_speech_frames = self.learned_speech_frames.saturating_add(1);
                     let power = db_to_lin(2.0 * raw_db);
-                    let rate = if self.learned_speech_frames <= FIRST_SPEECH_FRAMES { SPEECH_POWER_RATE_FIRST } else { SPEECH_POWER_RATE };
+                    let rate = if self.learned_speech_frames <= FIRST_SPEECH_FRAMES {
+                        SPEECH_POWER_RATE_FIRST
+                    } else {
+                        SPEECH_POWER_RATE
+                    };
                     self.speech_power += (power - self.speech_power) * rate;
-                    let desired = (TARGET_RMS_DB - self.speech_level_db()).clamp(MIN_GAIN_DB, MAX_GAIN_DB);
+                    let desired =
+                        (TARGET_RMS_DB - self.speech_level_db()).clamp(MIN_GAIN_DB, MAX_GAIN_DB);
                     // Fast attack (a loud voice is turned down within
                     // ~100 ms), smooth release (~200 ms on top of the
                     // level average) so the boost never pumps.
                     let alpha = if desired < self.gain_db { 0.10 } else { 0.05 };
-                    self.gain_db = (self.gain_db + (desired - self.gain_db) * alpha).clamp(MIN_GAIN_DB, MAX_GAIN_DB);
+                    self.gain_db = (self.gain_db + (desired - self.gain_db) * alpha)
+                        .clamp(MIN_GAIN_DB, MAX_GAIN_DB);
                 }
             }
         }
@@ -521,11 +539,17 @@ impl Agc {
                 } else {
                     0.005
                 };
-                self.raw_floor_db = (self.raw_floor_db + (raw_db - self.raw_floor_db) * a).clamp(-95.0, -25.0);
+                self.raw_floor_db =
+                    (self.raw_floor_db + (raw_db - self.raw_floor_db) * a).clamp(-95.0, -25.0);
             }
             if post_db > -115.0 {
-                let a = if post_db < self.post_floor_db { 0.15 } else { 0.018 };
-                self.post_floor_db = (self.post_floor_db + (post_db - self.post_floor_db) * a).clamp(-95.0, -20.0);
+                let a = if post_db < self.post_floor_db {
+                    0.15
+                } else {
+                    0.018
+                };
+                self.post_floor_db =
+                    (self.post_floor_db + (post_db - self.post_floor_db) * a).clamp(-95.0, -20.0);
             }
         }
 
@@ -594,11 +618,16 @@ impl Conditioner {
     pub fn new(in_rate: u32, cfg: ConditionerConfig, initial_gain_db: f32) -> Self {
         let start_gain = match cfg.gain {
             GainMode::Manual(db) => db.clamp(MIN_GAIN_DB, MAX_GAIN_DB),
-            GainMode::Auto if initial_gain_db.is_finite() => initial_gain_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB),
+            GainMode::Auto if initial_gain_db.is_finite() => {
+                initial_gain_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB)
+            }
             GainMode::Auto => 0.0,
         };
         let in_resampler = (in_rate != WORK_RATE).then(|| Resampler::new(in_rate, WORK_RATE));
-        let telemetry = FrameTelemetry { gain_db: start_gain, ..FrameTelemetry::default() };
+        let telemetry = FrameTelemetry {
+            gain_db: start_gain,
+            ..FrameTelemetry::default()
+        };
         Conditioner {
             cfg,
             in_resampler,
@@ -736,7 +765,9 @@ impl Conditioner {
 
         let (post_rms, speech_prob, speech_active) = match self.cfg.noise {
             NoiseSuppression::Off => {
-                let active = self.agc.update(self.cfg.gain, raw_db, dry_db, dry_db, None, echo_active);
+                let active =
+                    self.agc
+                        .update(self.cfg.gain, raw_db, dry_db, dry_db, None, echo_active);
                 self.decim_vad.process(&dry, vad_out);
                 (dry_rms, 0.0, active)
             }
@@ -753,7 +784,14 @@ impl Conditioner {
                     *w = soft_limit(o / 32_768.0);
                 }
                 let wet_rms = rms_of(&wet);
-                let active = self.agc.update(self.cfg.gain, raw_db, dry_db, rms_to_db(wet_rms), Some(prob), echo_active);
+                let active = self.agc.update(
+                    self.cfg.gain,
+                    raw_db,
+                    dry_db,
+                    rms_to_db(wet_rms),
+                    Some(prob),
+                    echo_active,
+                );
                 self.decim_vad.process(&wet, vad_out);
 
                 if self.cfg.noise == NoiseSuppression::Auto {
@@ -761,7 +799,9 @@ impl Conditioner {
                     let d = 1.0 - w;
                     let mut mixed = wet;
                     if self.has_prev_dry {
-                        for (m, (&we, &dr)) in mixed.iter_mut().zip(wet.iter().zip(self.prev_dry.iter())) {
+                        for (m, (&we, &dr)) in
+                            mixed.iter_mut().zip(wet.iter().zip(self.prev_dry.iter()))
+                        {
                             *m = soft_limit(w * we + d * dr);
                         }
                     }
@@ -893,15 +933,29 @@ fn round1(v: f32) -> f32 {
 
 fn fmt_signed_db(db: f32) -> String {
     let r = db.round() as i32;
-    if r >= 0 { format!("+{r} дБ") } else { format!("{r} дБ") }
+    if r >= 0 {
+        format!("+{r} дБ")
+    } else {
+        format!("{r} дБ")
+    }
 }
 
 /// Evaluate the captured silence + speech phases of the guided microphone test
 /// and produce numeric metrics plus clear Russian advice.
 pub fn evaluate_mic_test(input: &MicTestInput) -> MicTestResult {
-    let mut sil_raw: Vec<f32> = input.silence_raw_dbs.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut sil_raw: Vec<f32> = input
+        .silence_raw_dbs
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
     sil_raw.sort_by(|a, b| a.total_cmp(b));
-    let mut sil_post: Vec<f32> = input.silence_post_dbs.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut sil_post: Vec<f32> = input
+        .silence_post_dbs
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
     sil_post.sort_by(|a, b| a.total_cmp(b));
 
     let noise_floor_db = percentile(&sil_raw, 0.50).clamp(-95.0, 0.0);
@@ -909,12 +963,26 @@ pub fn evaluate_mic_test(input: &MicTestInput) -> MicTestResult {
 
     // Measure active speech from the loudest frames above room noise (top ~25%
     // of the 4 s speaking window corresponds to ~1 s of spoken vowels/words).
-    let mut sp_raw: Vec<f32> = input.speech_raw_dbs.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut sp_raw: Vec<f32> = input
+        .speech_raw_dbs
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
     sp_raw.sort_by(|a, b| a.total_cmp(b));
-    let mut sp_post: Vec<f32> = input.speech_post_dbs.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut sp_post: Vec<f32> = input
+        .speech_post_dbs
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
     sp_post.sort_by(|a, b| a.total_cmp(b));
 
-    let active_raw: Vec<f32> = sp_raw.iter().copied().filter(|&db| db >= noise_floor_db + 4.0).collect();
+    let active_raw: Vec<f32> = sp_raw
+        .iter()
+        .copied()
+        .filter(|&db| db >= noise_floor_db + 4.0)
+        .collect();
     let speech_level_db = if active_raw.len() >= 10 {
         percentile(&active_raw, 0.70)
     } else {
@@ -922,7 +990,11 @@ pub fn evaluate_mic_test(input: &MicTestInput) -> MicTestResult {
     }
     .clamp(-95.0, 0.0);
 
-    let active_post: Vec<f32> = sp_post.iter().copied().filter(|&db| db >= post_floor_db + 4.0).collect();
+    let active_post: Vec<f32> = sp_post
+        .iter()
+        .copied()
+        .filter(|&db| db >= post_floor_db + 4.0)
+        .collect();
     let post_speech_db = if active_post.len() >= 10 {
         percentile(&active_post, 0.70)
     } else {
@@ -985,7 +1057,8 @@ pub fn evaluate_mic_test(input: &MicTestInput) -> MicTestResult {
     } else if input.raw_peak >= 0.98 || speech_level_db > -8.0 {
         (
             "warn",
-            "Микрофон слишком громкий — немного убавьте чувствительность или отодвиньте его.".to_string(),
+            "Микрофон слишком громкий — немного убавьте чувствительность или отодвиньте его."
+                .to_string(),
         )
     } else if speech_level_db < -32.0 {
         match input.config.gain {
@@ -1106,10 +1179,13 @@ mod tests {
     /// hiss-like, 0.98 = fan-like), at `rms_db`.
     fn colored_noise(len: usize, rms_db: f32, pole: f32, seed: u32) -> Vec<f32> {
         let mut lp = 0.0f32;
-        let mut out: Vec<f32> = white_noise(len, 0.0, seed).into_iter().map(|w| {
-            lp = pole * lp + (1.0 - pole) * w;
-            lp
-        }).collect();
+        let mut out: Vec<f32> = white_noise(len, 0.0, seed)
+            .into_iter()
+            .map(|w| {
+                lp = pole * lp + (1.0 - pole) * w;
+                lp
+            })
+            .collect();
         let scale = db_to_lin(rms_db) / rms_of(&out).max(1e-9);
         for s in &mut out {
             *s *= scale;
@@ -1148,7 +1224,10 @@ mod tests {
         hp.reset();
         hp.process_in_place(&mut voice);
         let out_v_db = rms_to_db(rms_of(&voice[n / 2..]));
-        assert!((in_v_db - out_v_db).abs() < 0.3, "voice attenuated: in={in_v_db:.2} out={out_v_db:.2}");
+        assert!(
+            (in_v_db - out_v_db).abs() < 0.3,
+            "voice attenuated: in={in_v_db:.2} out={out_v_db:.2}"
+        );
     }
 
     #[test]
@@ -1237,8 +1316,14 @@ mod tests {
         }
         let peak_vad = vad_out.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
         let peak_stt = stt_out.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-        assert!(peak_vad < 1.0 && peak_stt < 1.0, "clipped: vad={peak_vad} stt={peak_stt}");
-        assert!(cond.gain_db() < gain_after_speech - 5.0, "AGC did not back off on loud speech");
+        assert!(
+            peak_vad < 1.0 && peak_stt < 1.0,
+            "clipped: vad={peak_vad} stt={peak_stt}"
+        );
+        assert!(
+            cond.gain_db() < gain_after_speech - 5.0,
+            "AGC did not back off on loud speech"
+        );
     }
 
     #[test]
@@ -1264,8 +1349,15 @@ mod tests {
             for c in signal.chunks(480) {
                 cond.process(c, false, &mut v, &mut st);
             }
-            println!("AGC: words at {active_db} dBFS with pauses -> gain {:.1} dB (ideal {want})", cond.gain_db());
-            assert!((cond.gain_db() - want).abs() <= 3.0, "gain {} for words at {active_db}", cond.gain_db());
+            println!(
+                "AGC: words at {active_db} dBFS with pauses -> gain {:.1} dB (ideal {want})",
+                cond.gain_db()
+            );
+            assert!(
+                (cond.gain_db() - want).abs() <= 3.0,
+                "gain {} for words at {active_db}",
+                cond.gain_db()
+            );
         }
     }
 
@@ -1288,10 +1380,17 @@ mod tests {
     #[test]
     fn denoiser_framing_keeps_exact_sample_counts_across_rates_and_modes() {
         // 48 kHz -> 16 kHz: 48000 samples (1.0 s) must yield exact 16000 samples
-        for mode in [NoiseSuppression::Off, NoiseSuppression::Auto, NoiseSuppression::Strong] {
+        for mode in [
+            NoiseSuppression::Off,
+            NoiseSuppression::Auto,
+            NoiseSuppression::Strong,
+        ] {
             let mut cond = Conditioner::new(
                 48_000,
-                ConditionerConfig { gain: GainMode::Auto, noise: mode },
+                ConditionerConfig {
+                    gain: GainMode::Auto,
+                    noise: mode,
+                },
                 0.0,
             );
             let input = speech_like(48_000, 1.0, -24.0);
@@ -1317,7 +1416,11 @@ mod tests {
         for c in input44.chunks(441) {
             cond44.process(c, false, &mut vad44, &mut stt44);
         }
-        assert!((vad44.len() as i64 - 16_000).abs() <= 160, "44.1k->16k len={}", vad44.len());
+        assert!(
+            (vad44.len() as i64 - 16_000).abs() <= 160,
+            "44.1k->16k len={}",
+            vad44.len()
+        );
         assert_eq!(vad44.len(), stt44.len());
 
         // 16 kHz -> 48 kHz -> 16 kHz: 1.0 s within one frame
@@ -1328,7 +1431,11 @@ mod tests {
         for c in input16.chunks(512) {
             cond16.process(c, false, &mut vad16, &mut stt16);
         }
-        assert!((vad16.len() as i64 - 16_000).abs() <= 160, "16k->16k len={}", vad16.len());
+        assert!(
+            (vad16.len() as i64 - 16_000).abs() <= 160,
+            "16k->16k len={}",
+            vad16.len()
+        );
         assert_eq!(vad16.len(), stt16.len());
     }
 
@@ -1336,7 +1443,9 @@ mod tests {
     fn rnnoise_suppresses_stationary_hiss_and_echo_freezes_agc() {
         // Mic hiss (pink-ish) and broadband white noise at -45 dBFS, +15 dB
         // gain: -30 dBFS enters RNNoise.
-        for (name, pole, settle_s, min_db) in [("hiss", 0.9f32, 1usize, 25.0f32), ("white", 0.0, 2, 15.0)] {
+        for (name, pole, settle_s, min_db) in
+            [("hiss", 0.9f32, 1usize, 25.0f32), ("white", 0.0, 2, 15.0)]
+        {
             let mut cond = Conditioner::new(48_000, ConditionerConfig::default(), 15.0);
             let (mut vad_out, mut stt_out) = (Vec::new(), Vec::new());
             let noise = colored_noise(48_000 * (settle_s + 1), -45.0, pole, 555);
@@ -1345,9 +1454,19 @@ mod tests {
             }
             let tail = &vad_out[16_000 * settle_s..];
             let reduced = (-45.0 + 15.0) - rms_to_db(rms_of(tail));
-            println!("{name}: suppressed by {reduced:.1} dB after {settle_s} s; stt mix by {:.1} dB", (-30.0) - rms_to_db(rms_of(&stt_out[16_000 * settle_s..])));
-            assert!(reduced >= min_db, "{name}: RNNoise only took {reduced:.1} dB off");
-            assert!(cond.gain_db() == 15.0, "{name}: AGC moved on noise: {}", cond.gain_db());
+            println!(
+                "{name}: suppressed by {reduced:.1} dB after {settle_s} s; stt mix by {:.1} dB",
+                (-30.0) - rms_to_db(rms_of(&stt_out[16_000 * settle_s..]))
+            );
+            assert!(
+                reduced >= min_db,
+                "{name}: RNNoise only took {reduced:.1} dB off"
+            );
+            assert!(
+                cond.gain_db() == 15.0,
+                "{name}: AGC moved on noise: {}",
+                cond.gain_db()
+            );
         }
 
         // Echo active: even loud speech-like audio must NOT move AGC gain
@@ -1363,7 +1482,16 @@ mod tests {
 
     /// Index of the strongest sample.
     fn peak_at(x: &[f32]) -> usize {
-        x.iter().enumerate().fold((0, 0.0f32), |(bi, bv), (i, &v)| if v.abs() > bv { (i, v.abs()) } else { (bi, bv) }).0
+        x.iter()
+            .enumerate()
+            .fold((0, 0.0f32), |(bi, bv), (i, &v)| {
+                if v.abs() > bv {
+                    (i, v.abs())
+                } else {
+                    (bi, bv)
+                }
+            })
+            .0
     }
 
     #[test]
@@ -1372,14 +1500,28 @@ mod tests {
         let mut click = vec![0.0f32; 48_000];
         click[24_000] = 0.5;
         // Off: high-pass + decimator only.
-        let mut off = Conditioner::new(48_000, ConditionerConfig { gain: GainMode::Manual(0.0), noise: NoiseSuppression::Off }, 0.0);
+        let mut off = Conditioner::new(
+            48_000,
+            ConditionerConfig {
+                gain: GainMode::Manual(0.0),
+                noise: NoiseSuppression::Off,
+            },
+            0.0,
+        );
         let (mut v_off, mut s_off) = (Vec::new(), Vec::new());
         for c in click.chunks(441) {
             off.process(c, false, &mut v_off, &mut s_off);
         }
         let lag_off = peak_at(&v_off) as f32 / 16.0 - 500.0;
         // Auto with a dry-only mix: the dry path is delayed like RNNoise.
-        let mut auto = Conditioner::new(48_000, ConditionerConfig { gain: GainMode::Manual(0.0), noise: NoiseSuppression::Auto }, 0.0);
+        let mut auto = Conditioner::new(
+            48_000,
+            ConditionerConfig {
+                gain: GainMode::Manual(0.0),
+                noise: NoiseSuppression::Auto,
+            },
+            0.0,
+        );
         auto.set_auto_wet_mix(0.0);
         let (mut v_auto, mut s_auto) = (Vec::new(), Vec::new());
         for c in click.chunks(441) {
@@ -1387,26 +1529,51 @@ mod tests {
         }
         let lag_dry = peak_at(&s_auto) as f32 / 16.0 - 500.0;
         println!("latency: off {lag_off:.2} ms, denoised path {lag_dry:.2} ms (plus up to 10 ms of framing)");
-        assert!((0.0..=2.0).contains(&lag_off), "off-mode latency {lag_off} ms");
-        assert!((lag_dry - lag_off - 10.0).abs() < 0.1, "dry delay {lag_dry} ms is not one RNNoise frame");
-        assert!(lag_dry + 10.0 <= 21.0, "worst-case latency {} ms", lag_dry + 10.0);
+        assert!(
+            (0.0..=2.0).contains(&lag_off),
+            "off-mode latency {lag_off} ms"
+        );
+        assert!(
+            (lag_dry - lag_off - 10.0).abs() < 0.1,
+            "dry delay {lag_dry} ms is not one RNNoise frame"
+        );
+        assert!(
+            lag_dry + 10.0 <= 21.0,
+            "worst-case latency {} ms",
+            lag_dry + 10.0
+        );
 
         // RNNoise's own output lags its input by the same frame: the wet
         // stream lines up with the delayed dry one (best match at lag 0).
         let speech = speech_like(48_000, 2.0, -20.0);
-        let mut strong = Conditioner::new(48_000, ConditionerConfig { gain: GainMode::Manual(0.0), noise: NoiseSuppression::Auto }, 0.0);
+        let mut strong = Conditioner::new(
+            48_000,
+            ConditionerConfig {
+                gain: GainMode::Manual(0.0),
+                noise: NoiseSuppression::Auto,
+            },
+            0.0,
+        );
         strong.set_auto_wet_mix(0.0);
         let (mut wet, mut dry) = (Vec::new(), Vec::new());
         for c in speech.chunks(480) {
             strong.process(c, false, &mut wet, &mut dry);
         }
         let corr = |lag: isize| -> f32 {
-            let (a, b) = (&wet[8_000..30_000], &dry[(8_000 + lag) as usize..(30_000 + lag) as usize]);
+            let (a, b) = (
+                &wet[8_000..30_000],
+                &dry[(8_000 + lag) as usize..(30_000 + lag) as usize],
+            );
             let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
             dot / (rms_of(a) * rms_of(b) * a.len() as f32).max(1e-9)
         };
-        let best = (-200isize..=200).max_by(|&x, &y| corr(x).total_cmp(&corr(y))).unwrap();
-        println!("wet/dry best alignment at lag {best} samples (corr {:.3})", corr(best));
+        let best = (-200isize..=200)
+            .max_by(|&x, &y| corr(x).total_cmp(&corr(y)))
+            .unwrap();
+        println!(
+            "wet/dry best alignment at lag {best} samples (corr {:.3})",
+            corr(best)
+        );
         assert!(best.abs() <= 2, "wet and dry are {best} samples apart");
     }
 
@@ -1414,7 +1581,9 @@ mod tests {
     fn decimator_rejects_what_would_alias_into_speech() {
         let tone = |hz: f32| -> f32 {
             let mut d = Decimator3::new();
-            let input: Vec<f32> = (0..48_000).map(|i| 0.5 * (2.0 * std::f32::consts::PI * hz * i as f32 / 48_000.0).sin()).collect();
+            let input: Vec<f32> = (0..48_000)
+                .map(|i| 0.5 * (2.0 * std::f32::consts::PI * hz * i as f32 / 48_000.0).sin())
+                .collect();
             let mut out = Vec::new();
             d.process(&input, &mut out);
             assert_eq!(out.len(), 16_000);
@@ -1475,7 +1644,11 @@ mod tests {
         });
         assert_eq!(quiet.severity, "ok");
         assert!(quiet.wake_detected);
-        assert!(quiet.advice.contains("Микрофон тихий") && quiet.advice.contains("+22 дБ"), "{}", quiet.advice);
+        assert!(
+            quiet.advice.contains("Микрофон тихий") && quiet.advice.contains("+22 дБ"),
+            "{}",
+            quiet.advice
+        );
 
         // Noisy room
         let noisy = evaluate_mic_test(&MicTestInput {
@@ -1485,13 +1658,20 @@ mod tests {
             speech_raw_dbs: vec![-31.0; 100],
             speech_post_dbs: vec![-22.0; 100],
             raw_peak: 0.12,
-            config: ConditionerConfig { gain: GainMode::Auto, noise: NoiseSuppression::Auto },
+            config: ConditionerConfig {
+                gain: GainMode::Auto,
+                noise: NoiseSuppression::Auto,
+            },
             agc_gain_db: 11.0,
             transcript: "погода".into(),
             stt_available: true,
         });
         assert_eq!(noisy.severity, "warn");
-        assert!(noisy.advice.contains("сильное шумоподавление"), "{}", noisy.advice);
+        assert!(
+            noisy.advice.contains("сильное шумоподавление"),
+            "{}",
+            noisy.advice
+        );
 
         // Muted mic
         let muted = evaluate_mic_test(&MicTestInput {
@@ -1573,7 +1753,11 @@ mod live {
     }
 
     /// `Some(cfg)`: conditioned; `None`: the old path.
-    fn run(mic: &[f32], cfg: Option<(ConditionerConfig, f32)>, rec: &Recognizer) -> (Vec<String>, f32) {
+    fn run(
+        mic: &[f32],
+        cfg: Option<(ConditionerConfig, f32)>,
+        rec: &Recognizer,
+    ) -> (Vec<String>, f32) {
         let mut vad = Vad::new(&crate::voice::models::asset("silero-vad").unwrap().path()).unwrap();
         let mut texts = Vec::new();
         let mut cond = cfg.map(|(c, wet)| {
@@ -1582,7 +1766,8 @@ mod live {
             k
         });
         let mut rs = Resampler::new(48_000, 16_000);
-        let (mut v, mut s, mut pend_v, mut pend_s) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut v, mut s, mut pend_v, mut pend_s) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for block in mic.chunks(480) {
             v.clear();
             s.clear();
@@ -1599,7 +1784,11 @@ mod live {
                 let cs: Vec<f32> = pend_s.drain(..512).collect();
                 for e in vad.push_pair(&cv, &cs) {
                     if let VadEvent::Ended(pcm) = e {
-                        let pcm = if cond.is_some() { peak_normalize(&pcm) } else { pcm };
+                        let pcm = if cond.is_some() {
+                            peak_normalize(&pcm)
+                        } else {
+                            pcm
+                        };
                         texts.push(rec.transcribe(&pcm).map(|t| t.text).unwrap_or_default());
                     }
                 }
@@ -1612,7 +1801,10 @@ mod live {
         let heard: Vec<String> = texts.iter().flat_map(|t| words(t)).collect();
         let want: Vec<String> = PHRASES.iter().flat_map(|p| words(p)).collect();
         let hit = want.iter().filter(|w| heard.contains(w)).count();
-        let names = texts.iter().filter(|t| crate::voice::wake::addressed(t).is_some()).count();
+        let names = texts
+            .iter()
+            .filter(|t| crate::voice::wake::addressed(t).is_some())
+            .count();
         (hit as f32 / want.len() as f32, names)
     }
 
@@ -1623,11 +1815,29 @@ mod live {
         let names_wanted = PHRASES.iter().filter(|p| p.starts_with("Джарвис")).count();
         let paths: [(&str, Option<(ConditionerConfig, f32)>); 6] = [
             ("old path", None),
-            ("off", Some((ConditionerConfig { gain: GainMode::Auto, noise: NoiseSuppression::Off }, 0.0))),
+            (
+                "off",
+                Some((
+                    ConditionerConfig {
+                        gain: GainMode::Auto,
+                        noise: NoiseSuppression::Off,
+                    },
+                    0.0,
+                )),
+            ),
             ("auto wet 0.35", Some((ConditionerConfig::default(), 0.35))),
             ("auto wet 0.50", Some((ConditionerConfig::default(), 0.50))),
             ("auto wet 0.65", Some((ConditionerConfig::default(), 0.65))),
-            ("strong", Some((ConditionerConfig { gain: GainMode::Auto, noise: NoiseSuppression::Strong }, 1.0))),
+            (
+                "strong",
+                Some((
+                    ConditionerConfig {
+                        gain: GainMode::Auto,
+                        noise: NoiseSuppression::Strong,
+                    },
+                    1.0,
+                )),
+            ),
         ];
         // (recall sum, names, runs) per path over the noisy conditions.
         let mut totals = [(0.0f32, 0usize, 0usize); 6];
@@ -1647,9 +1857,18 @@ mod live {
                 clean.extend(out.iter().map(|s| s * k));
                 clean.extend(std::iter::repeat_n(0.0, 72_000));
             }
-            for (label, atten, noise_db) in [("clean -20 dBFS", 0.0f32, -90.0f32), ("-25 dB, room -62", 25.0, -62.0), ("-25 dB, room -55", 25.0, -55.0), ("-25 dB, room -50", 25.0, -50.0)] {
+            for (label, atten, noise_db) in [
+                ("clean -20 dBFS", 0.0f32, -90.0f32),
+                ("-25 dB, room -62", 25.0, -62.0),
+                ("-25 dB, room -55", 25.0, -55.0),
+                ("-25 dB, room -50", 25.0, -50.0),
+            ] {
                 let room = noise(clean.len(), noise_db, 7);
-                let mic: Vec<f32> = clean.iter().zip(&room).map(|(s, n)| s * db_to_lin(-atten) + n).collect();
+                let mic: Vec<f32> = clean
+                    .iter()
+                    .zip(&room)
+                    .map(|(s, n)| s * db_to_lin(-atten) + n)
+                    .collect();
                 for (i, (mode, cfg)) in paths.iter().enumerate() {
                     let (texts, gain) = run(&mic, *cfg, &rec);
                     let (r, n) = recall(&texts);
@@ -1665,7 +1884,11 @@ mod live {
         println!("--- quiet (-25 dB) and noisy, all voices and rooms ---");
         for (i, (mode, _)) in paths.iter().enumerate() {
             let (r, n, runs) = totals[i];
-            println!("{mode:<13} | recall {:>5.1}% | names {n}/{}", r / runs.max(1) as f32 * 100.0, runs * names_wanted);
+            println!(
+                "{mode:<13} | recall {:>5.1}% | names {n}/{}",
+                r / runs.max(1) as f32 * 100.0,
+                runs * names_wanted
+            );
         }
     }
 }

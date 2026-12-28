@@ -3,34 +3,57 @@
 // user was working in — the island never takes that window's focus unless the
 // search box needs the keyboard.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Icon } from "../../ui/Icon";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  ago,
+  type Clip,
+  clearClips,
+  closeClips,
+  moveSelection,
+  pasteClip,
+  pinClip,
+  removeClip,
+  selectRow,
+  setQuery,
+  setRecording,
+  useClips,
+} from "../../store/clips";
 import { useIsland } from "../../store/island";
-import { ago, clearClips, closeClips, moveSelection, pasteClip, pinClip, removeClip, selectRow, setQuery, setRecording, useClips, type Clip } from "../../store/clips";
+import { Icon } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 
-function Row({ clip, index }: { clip: Clip; index: number }) {
+function Row({ clip, index, rowId }: { clip: Clip; index: number; rowId: string }) {
   const selected = useClips((s) => s.selected === index);
   const image = clip.kind === "image";
   const meta = [clip.source, ago(clip.usedAt)].filter(Boolean).join(" · ");
   return (
     <div
-      role="option"
+      id={rowId}
+      role="row"
       aria-selected={selected}
       data-index={index}
       className={`clip-row${selected ? " is-selected" : ""}${image ? " is-image" : ""}`}
       onMouseMove={() => selectRow(index)}
-      onClick={() => void pasteClip(clip.id)}
     >
-      <div className="clip-glyph">{image && clip.thumb ? <img src={clip.thumb} alt="" /> : <Icon name={clip.kind === "files" ? "file" : "clipboard"} size={15} />}</div>
-      <div className="clip-text">
-        <span className="clip-preview">{clip.preview}</span>
-        <span className="clip-meta">
-          {clip.pinned && <Icon name="pin" size={10} className="clip-pin-mark" />}
-          {meta}
-        </span>
+      <div role="gridcell" className="clip-main" onClick={() => void pasteClip(clip.id)}>
+        <div className="clip-glyph">
+          {image && clip.thumb ? (
+            <img src={clip.thumb} alt="" />
+          ) : (
+            <Icon name={clip.kind === "files" ? "file" : "clipboard"} size={15} />
+          )}
+        </div>
+        <div className="clip-text">
+          <span className="clip-preview">{clip.preview}</span>
+          <span className="clip-meta">
+            {clip.pinned && <Icon name="pin" size={10} className="clip-pin-mark" />}
+            {meta}
+          </span>
+        </div>
       </div>
-      <div className="clip-actions">
+      <div role="gridcell" className="clip-actions">
         <button
+          type="button"
           className="icon-btn"
           aria-label={clip.pinned ? "Открепить" : "Закрепить"}
           title={clip.pinned ? "Открепить" : "Закрепить: не удалится сам"}
@@ -42,6 +65,7 @@ function Row({ clip, index }: { clip: Clip; index: number }) {
           <Icon name="pin" size={14} />
         </button>
         <button
+          type="button"
           className="icon-btn"
           aria-label="Удалить"
           title="Удалить из истории"
@@ -71,6 +95,20 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
   const listRef = useRef<HTMLDivElement>(null);
   const sureTimer = useRef<number | undefined>(undefined);
   const [sure, setSure] = useState(false);
+  const { announce } = useLiveAnnouncer();
+  const prevEnabled = useRef(enabled);
+
+  useEffect(() => {
+    if (error) {
+      announce(error, "assertive");
+    }
+  }, [error, announce]);
+
+  useEffect(() => {
+    if (prevEnabled.current === enabled) return;
+    prevEnabled.current = enabled;
+    announce(enabled ? "Запись буфера обмена возобновлена" : "Запись буфера обмена на паузе", "polite");
+  }, [enabled, announce]);
 
   // Report the natural height so the island shape fits the panel.
   useLayoutEffect(() => {
@@ -112,6 +150,10 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }, [selected, items]);
 
+  const listId = useId();
+  const activeClip = items[selected];
+  const activeRowId = activeClip ? `${listId}-row-${activeClip.id}` : undefined;
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -120,6 +162,7 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
       e.preventDefault();
       moveSelection(-1);
     } else if (e.key === "Enter") {
+      if (e.target instanceof HTMLButtonElement) return;
       const { items: list, selected: at } = useClips.getState();
       if (list[at]) {
         e.preventDefault();
@@ -152,6 +195,7 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
           <span className="brow-name">Буфер обмена</span>
           <div className="brow-actions">
             <button
+              type="button"
               className="icon-btn"
               aria-label={enabled ? "Поставить запись на паузу" : "Продолжить запись"}
               title={enabled ? "Пауза: новое копирование не сохраняется" : "Продолжить запись"}
@@ -159,21 +203,48 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
             >
               <Icon name={enabled ? "pause" : "play"} size={14} />
             </button>
-            <button className="icon-btn" aria-label="Закрыть" onClick={closeClips}>
+            <button type="button" className="icon-btn" aria-label="Закрыть" onClick={closeClips}>
               <Icon name="close" size={14} />
             </button>
           </div>
         </div>
         <label className="clips-search" onMouseDown={wake}>
           <Icon name="search" size={15} />
-          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по буферу" spellCheck={false} autoComplete="off" aria-label="Поиск по буферу" />
+          <input
+            ref={inputRef}
+            role="combobox"
+            aria-expanded={items.length > 0}
+            aria-autocomplete="list"
+            aria-controls={items.length > 0 ? listId : undefined}
+            aria-activedescendant={activeRowId}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Поиск по буферу"
+            spellCheck={false}
+            autoComplete="off"
+            aria-label="Поиск по буферу"
+          />
         </label>
         {!enabled && <div className="clips-note">Запись на паузе: новое не сохраняется. Старое можно вставлять.</div>}
-        <div ref={listRef} className="clips-list" role="listbox" aria-label="История буфера обмена">
+        <div
+          ref={listRef}
+          id={listId}
+          className="clips-list"
+          role={items.length > 0 ? "grid" : undefined}
+          aria-label={items.length > 0 ? "История буфера обмена" : undefined}
+        >
           {items.map((c, i) => (
-            <Row key={c.id} clip={c} index={i} />
+            <Row key={c.id} clip={c} index={i} rowId={`${listId}-row-${c.id}`} />
           ))}
-          {loaded && items.length === 0 && <p className="clips-empty">{query ? "Ничего не нашлось." : enabled ? "Пока пусто. Скопируйте что-нибудь — оно появится здесь." : "Пока пусто."}</p>}
+          {loaded && items.length === 0 && (
+            <p className="clips-empty">
+              {query
+                ? "Ничего не нашлось."
+                : enabled
+                  ? "Пока пусто. Скопируйте что-нибудь — оно появится здесь."
+                  : "Пока пусто."}
+            </p>
+          )}
         </div>
         {error && <div className="clips-note is-error">{error}</div>}
         <div className="clips-foot">

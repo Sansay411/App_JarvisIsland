@@ -31,7 +31,10 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
 use super::audio::{AudioIo, MicChunk};
-use super::{conditioner, models, vad, LevelEvent, TranscriptEvent, VoiceManager, VoiceState, EVT_LEVEL, EVT_TRANSCRIPT};
+use super::{
+    conditioner, models, vad, LevelEvent, TranscriptEvent, VoiceManager, VoiceState, EVT_LEVEL,
+    EVT_TRANSCRIPT,
+};
 use crate::agent::Agent;
 use crate::ai::types::ToolSpec;
 use crate::error::{AppError, AppResult};
@@ -43,9 +46,18 @@ pub const DEFAULT_MODEL: &str = "gemini-4-live";
 pub const FALLBACK_MODEL: &str = "gemini-3.1-flash-live-preview";
 pub const MODELS: &[(&str, &str)] = &[
     ("gemini-4-live", "Gemini 4 Live"),
-    ("gemini-3.8-live", "Gemini 3.8 Live — умнее, первый звук ≈0,6 с"),
-    ("gemini-3.1-flash-live-preview", "Gemini 3.1 Flash Live — быстрее и дешевле"),
-    ("gemini-2.5-flash-native-audio-latest", "Gemini 2.5 Native Audio — прошлое поколение"),
+    (
+        "gemini-3.8-live",
+        "Gemini 3.8 Live — умнее, первый звук ≈0,6 с",
+    ),
+    (
+        "gemini-3.1-flash-live-preview",
+        "Gemini 3.1 Flash Live — быстрее и дешевле",
+    ),
+    (
+        "gemini-2.5-flash-native-audio-latest",
+        "Gemini 2.5 Native Audio — прошлое поколение",
+    ),
 ];
 const URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 /// The call ends after this long with nobody speaking.
@@ -95,7 +107,11 @@ impl AudioGate {
         if pcm.iter().all(|&sample| sample == 0) {
             return if self.tail > 0 {
                 self.tail -= 1;
-                if self.tail == 0 { MicAction::End } else { MicAction::Wait }
+                if self.tail == 0 {
+                    MicAction::End
+                } else {
+                    MicAction::Wait
+                }
             } else {
                 MicAction::Wait
             };
@@ -150,7 +166,10 @@ impl SpeechDetector {
                 }
                 detector.detected()
             }
-            Self::Level => chunk.raw_db > chunk.raw_floor_db + 9.0 && chunk.vad.iter().any(|&sample| sample != 0.0),
+            Self::Level => {
+                chunk.raw_db > chunk.raw_floor_db + 9.0
+                    && chunk.vad.iter().any(|&sample| sample != 0.0)
+            }
         }
     }
 }
@@ -212,7 +231,13 @@ fn declared_tool(decls: &[Value], name: &str) -> bool {
     decls.iter().any(|decl| decl["name"].as_str() == Some(name))
 }
 
-pub fn setup_message(model: &str, voice: &str, instructions: &str, decls: Vec<Value>, resume: Option<&str>) -> Value {
+pub fn setup_message(
+    model: &str,
+    voice: &str,
+    instructions: &str,
+    decls: Vec<Value>,
+    resume: Option<&str>,
+) -> Value {
     let mut setup = json!({
         "model": format!("models/{model}"),
         "generationConfig": {
@@ -265,34 +290,67 @@ pub fn parse(v: &Value) -> Vec<LiveEvent> {
         out.push(LiveEvent::SetupComplete);
     }
     if let Some(e) = v.get("error") {
-        out.push(LiveEvent::Error(e.get("message").and_then(Value::as_str).unwrap_or("ошибка").chars().take(200).collect()));
+        out.push(LiveEvent::Error(
+            e.get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("ошибка")
+                .chars()
+                .take(200)
+                .collect(),
+        ));
     }
     if let Some(sc) = v.get("serverContent") {
         if sc.get("interrupted").and_then(Value::as_bool) == Some(true) {
             out.push(LiveEvent::Interrupted);
         }
-        if let Some(t) = sc.pointer("/inputTranscription/text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        if let Some(t) = sc
+            .pointer("/inputTranscription/text")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+        {
             out.push(LiveEvent::InputText(t.to_string()));
         }
-        for p in sc.pointer("/modelTurn/parts").and_then(Value::as_array).into_iter().flatten() {
-            let Some(data) = p.pointer("/inlineData/data").and_then(Value::as_str) else { continue };
+        for p in sc
+            .pointer("/modelTurn/parts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(data) = p.pointer("/inlineData/data").and_then(Value::as_str) else {
+                continue;
+            };
             if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) {
-                out.push(LiveEvent::Audio(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()));
+                out.push(LiveEvent::Audio(
+                    bytes
+                        .chunks_exact(2)
+                        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                        .collect(),
+                ));
             }
         }
-        if let Some(t) = sc.pointer("/outputTranscription/text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        if let Some(t) = sc
+            .pointer("/outputTranscription/text")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+        {
             out.push(LiveEvent::OutputText(t.to_string()));
         }
         if sc.get("turnComplete").and_then(Value::as_bool) == Some(true) {
             out.push(LiveEvent::TurnComplete);
         }
     }
-    if let Some(calls) = v.pointer("/toolCall/functionCalls").and_then(Value::as_array) {
+    if let Some(calls) = v
+        .pointer("/toolCall/functionCalls")
+        .and_then(Value::as_array)
+    {
         let calls: Vec<(String, String, Value)> = calls
             .iter()
             .filter_map(|c| {
                 Some((
-                    c.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    c.get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
                     c.get("name").and_then(Value::as_str)?.to_string(),
                     c.get("args").cloned().unwrap_or_else(|| json!({})),
                 ))
@@ -302,12 +360,23 @@ pub fn parse(v: &Value) -> Vec<LiveEvent> {
             out.push(LiveEvent::ToolCalls(calls));
         }
     }
-    if let Some(ids) = v.pointer("/toolCallCancellation/ids").and_then(Value::as_array) {
-        out.push(LiveEvent::ToolCancelled(ids.iter().filter_map(|i| i.as_str().map(str::to_string)).collect()));
+    if let Some(ids) = v
+        .pointer("/toolCallCancellation/ids")
+        .and_then(Value::as_array)
+    {
+        out.push(LiveEvent::ToolCancelled(
+            ids.iter()
+                .filter_map(|i| i.as_str().map(str::to_string))
+                .collect(),
+        ));
     }
     if let Some(u) = v.get("sessionResumptionUpdate") {
         if u.get("resumable").and_then(Value::as_bool) != Some(false) {
-            if let Some(h) = u.get("newHandle").and_then(Value::as_str).filter(|h| !h.is_empty()) {
+            if let Some(h) = u
+                .get("newHandle")
+                .and_then(Value::as_str)
+                .filter(|h| !h.is_empty())
+            {
                 out.push(LiveEvent::Resumable(h.to_string()));
             }
         }
@@ -315,13 +384,17 @@ pub fn parse(v: &Value) -> Vec<LiveEvent> {
     if v.get("goAway").is_some() {
         out.push(LiveEvent::GoAway);
     }
-    if let Some(usage) = v.get("usageMetadata").and_then(|m| serde_json::from_value(m.clone()).ok()) {
+    if let Some(usage) = v
+        .get("usageMetadata")
+        .and_then(|m| serde_json::from_value(m.clone()).ok())
+    {
         out.push(LiveEvent::Usage(usage));
     }
     out
 }
 
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn send_ws(
     sink: &mut (impl Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin),
@@ -349,7 +422,16 @@ fn ws_text(msg: Message) -> Option<String> {
 
 fn live_error(reason: &str) -> AppError {
     let detail = reason.to_ascii_lowercase();
-    if ["quota", "resource_exhausted", "resource exhausted", "429", "rate limit"].iter().any(|s| detail.contains(s)) {
+    if [
+        "quota",
+        "resource_exhausted",
+        "resource exhausted",
+        "429",
+        "rate limit",
+    ]
+    .iter()
+    .any(|s| detail.contains(s))
+    {
         return AppError::RateLimited(0);
     }
     AppError::Provider(format!("Gemini Live: {reason}"))
@@ -357,8 +439,14 @@ fn live_error(reason: &str) -> AppError {
 
 /// Connect and finish the setup handshake; `Err` keeps the reason readable.
 async fn open(key: &str, setup: &Value, cancel: &CancellationToken) -> AppResult<Ws> {
-    let mut req = URL.into_client_request().map_err(|e| AppError::internal(e.to_string()))?;
-    req.headers_mut().insert("x-goog-api-key", key.parse().map_err(|_| AppError::invalid("Некорректный ключ Gemini"))?);
+    let mut req = URL
+        .into_client_request()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    req.headers_mut().insert(
+        "x-goog-api-key",
+        key.parse()
+            .map_err(|_| AppError::invalid("Некорректный ключ Gemini"))?,
+    );
     let (mut ws, _) = tokio::select! {
         _ = cancel.cancelled() => return Err(AppError::Cancelled),
         r = tokio::time::timeout(Duration::from_secs(12), tokio_tungstenite::connect_async(req)) => r
@@ -371,7 +459,13 @@ async fn open(key: &str, setup: &Value, cancel: &CancellationToken) -> AppResult
                 _ => AppError::Network(format!("Не удалось подключиться к Gemini Live: {e}")),
             })?,
     };
-    send_ws(&mut ws, Message::Text(setup.to_string().into()), cancel, WRITE_TIMEOUT).await?;
+    send_ws(
+        &mut ws,
+        Message::Text(setup.to_string().into()),
+        cancel,
+        WRITE_TIMEOUT,
+    )
+    .await?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -389,7 +483,9 @@ async fn open(key: &str, setup: &Value, cancel: &CancellationToken) -> AppResult
             }
             Some(Ok(m)) => {
                 let Some(t) = ws_text(m) else { continue };
-                let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&t) else {
+                    continue;
+                };
                 for ev in parse(&v) {
                     match ev {
                         LiveEvent::SetupComplete => return Ok(ws),
@@ -464,18 +560,46 @@ impl VoiceManager {
         let settings = st.store.settings();
         let memories = st.store.memories().unwrap_or_default();
         let brain_on = crate::brain::root(&settings).is_some();
-        let extra = if brain_on { crate::brain::prompt_block(&settings) } else { String::new() };
+        let extra = if brain_on {
+            crate::brain::prompt_block(&settings)
+        } else {
+            String::new()
+        };
         let instructions = crate::agent::prompt::live_prompt(&settings, &memories, &extra);
         let decls = declarations(&self.app.state::<Arc<Agent>>().tool_specs(), brain_on);
-        let voice = if cfg.live_voice.trim().is_empty() { "Charon".to_string() } else { cfg.live_voice.trim().to_string() };
-        let mut model = if cfg.live_model.trim().is_empty() { DEFAULT_MODEL.to_string() } else { cfg.live_model.trim().to_string() };
+        let voice = if cfg.live_voice.trim().is_empty() {
+            "Charon".to_string()
+        } else {
+            cfg.live_voice.trim().to_string()
+        };
+        let mut model = if cfg.live_model.trim().is_empty() {
+            DEFAULT_MODEL.to_string()
+        } else {
+            cfg.live_model.trim().to_string()
+        };
 
-        let mut ws = match open(&key, &setup_message(&model, &voice, &instructions, decls.clone(), None), &cancel).await {
-            Err(e @ (AppError::Cancelled | AppError::Timeout(_) | AppError::Network(_) | AppError::RateLimited(_))) => return Err(e),
+        let mut ws = match open(
+            &key,
+            &setup_message(&model, &voice, &instructions, decls.clone(), None),
+            &cancel,
+        )
+        .await
+        {
+            Err(
+                e @ (AppError::Cancelled
+                | AppError::Timeout(_)
+                | AppError::Network(_)
+                | AppError::RateLimited(_)),
+            ) => return Err(e),
             Err(e) if model != FALLBACK_MODEL && !e.to_string().contains("ключ") => {
                 tracing::warn!(%model, "Gemini Live model refused, trying {FALLBACK_MODEL}: {e}");
                 model = FALLBACK_MODEL.to_string();
-                open(&key, &setup_message(&model, &voice, &instructions, decls.clone(), None), &cancel).await?
+                open(
+                    &key,
+                    &setup_message(&model, &voice, &instructions, decls.clone(), None),
+                    &cancel,
+                )
+                .await?
             }
             r => r?,
         };
@@ -486,19 +610,37 @@ impl VoiceManager {
         let gains = self.mic_gains();
         let input = cfg.input_device;
         let output = cfg.output_device;
-        let opening = tokio::task::spawn_blocking(move || AudioIo::start(&input, &output, cond_cfg, gains));
+        let opening =
+            tokio::task::spawn_blocking(move || AudioIo::start(&input, &output, cond_cfg, gains));
         let (audio, mut mic) = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(AppError::Cancelled),
             result = opening => result.map_err(|e| AppError::internal(e.to_string()))??,
         };
         self.set_mic_audio(&audio);
-        self.set_state(VoiceState::Listening, None, Some((&audio.input_device, &audio.output_device)));
+        self.set_state(
+            VoiceState::Listening,
+            None,
+            Some((&audio.input_device, &audio.output_device)),
+        );
         audio.play_pcm16(&AudioIo::chime());
 
         if let Some(text) = seed.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            send_ws(&mut ws, Message::Text(text_message(text).to_string().into()), &cancel, WRITE_TIMEOUT).await?;
-            let _ = self.app.emit(EVT_TRANSCRIPT, TranscriptEvent { role: "user", text: text.to_string(), is_final: true });
+            send_ws(
+                &mut ws,
+                Message::Text(text_message(text).to_string().into()),
+                &cancel,
+                WRITE_TIMEOUT,
+            )
+            .await?;
+            let _ = self.app.emit(
+                EVT_TRANSCRIPT,
+                TranscriptEvent {
+                    role: "user",
+                    text: text.to_string(),
+                    is_final: true,
+                },
+            );
             self.app.state::<Arc<Agent>>().record_voice("user", text);
             self.set_state(VoiceState::Thinking, None, None);
         }
@@ -703,10 +845,22 @@ impl VoiceManager {
             let _ = send_ws(&mut sink, Message::Close(None), &cancel, CLOSE_TIMEOUT).await;
             drop((sink, stream));
             match reason {
-                Err(AppError::Network(e)) if reconnects < MAX_RECONNECTS && !cancel.is_cancelled() => {
+                Err(AppError::Network(e))
+                    if reconnects < MAX_RECONNECTS && !cancel.is_cancelled() =>
+                {
                     reconnects += 1;
-                    tracing::info!(reconnects, resumable = handle.is_some(), "Gemini Live reconnecting: {e}");
-                    let setup = setup_message(&model, &voice, &instructions, decls.clone(), handle.as_deref());
+                    tracing::info!(
+                        reconnects,
+                        resumable = handle.is_some(),
+                        "Gemini Live reconnecting: {e}"
+                    );
+                    let setup = setup_message(
+                        &model,
+                        &voice,
+                        &instructions,
+                        decls.clone(),
+                        handle.as_deref(),
+                    );
                     match open(&key, &setup, &cancel).await {
                         Ok(next) => {
                             ws = next;
@@ -748,10 +902,13 @@ mod tests {
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
         let (started, writing) = tokio::sync::oneshot::channel();
-        let mut sink = Box::pin(futures_util::sink::unfold(Some(started), |started, _: Message| async move {
-            let _ = started.unwrap().send(());
-            std::future::pending::<Result<_, tokio_tungstenite::tungstenite::Error>>().await
-        }));
+        let mut sink = Box::pin(futures_util::sink::unfold(
+            Some(started),
+            |started, _: Message| async move {
+                let _ = started.unwrap().send(());
+                std::future::pending::<Result<_, tokio_tungstenite::tungstenite::Error>>().await
+            },
+        ));
         let (result, ()) = tokio::time::timeout(Duration::from_secs(1), async {
             tokio::join!(
                 send_ws(&mut sink, Message::Close(None), &cancel, WRITE_TIMEOUT),
@@ -760,7 +917,9 @@ mod tests {
                     stop.cancel();
                 },
             )
-        }).await.expect("cancellation must not wait for the write deadline");
+        })
+        .await
+        .expect("cancellation must not wait for the write deadline");
         assert!(matches!(result, Err(AppError::Cancelled)));
     }
 
@@ -769,13 +928,23 @@ mod tests {
         let mut sink = Box::pin(futures_util::sink::unfold((), |(), _: Message| {
             std::future::pending::<Result<(), tokio_tungstenite::tungstenite::Error>>()
         }));
-        let result = send_ws(&mut sink, Message::Close(None), &CancellationToken::new(), Duration::ZERO).await;
+        let result = send_ws(
+            &mut sink,
+            Message::Close(None),
+            &CancellationToken::new(),
+            Duration::ZERO,
+        )
+        .await;
         assert!(matches!(result, Err(AppError::Network(_))));
     }
 
     #[test]
     fn quota_errors_do_not_retry_with_another_live_model() {
-        for reason in ["RESOURCE_EXHAUSTED", "You exceeded your current quota", "HTTP 429"] {
+        for reason in [
+            "RESOURCE_EXHAUSTED",
+            "You exceeded your current quota",
+            "HTTP 429",
+        ] {
             assert!(matches!(live_error(reason), AppError::RateLimited(_)));
         }
         assert!(matches!(live_error("model invalid"), AppError::Provider(_)));
@@ -787,12 +956,18 @@ mod tests {
         for i in 0..12 {
             assert_eq!(gate.push(false, vec![i]), MicAction::Wait);
         }
-        assert_eq!(gate.push(true, vec![12]), MicAction::Audio((4..=12).collect()));
+        assert_eq!(
+            gate.push(true, vec![12]),
+            MicAction::Audio((4..=12).collect())
+        );
         for _ in 1..TAIL_CHUNKS {
             assert_eq!(gate.push(false, vec![2]), MicAction::Audio(vec![2]));
         }
         assert_eq!(gate.push(false, vec![3]), MicAction::End);
-        assert_eq!(audio_stream_end(), json!({"realtimeInput": {"audioStreamEnd": true}}));
+        assert_eq!(
+            audio_stream_end(),
+            json!({"realtimeInput": {"audioStreamEnd": true}})
+        );
         assert_eq!(gate.push(false, vec![4]), MicAction::Wait);
         assert_eq!(gate.push(true, vec![1]), MicAction::Audio(vec![3, 4, 1]));
     }
@@ -801,20 +976,34 @@ mod tests {
     fn echo_muted_audio_does_not_refresh_or_stream_the_gate() {
         let mut gate = AudioGate::default();
         let mut chunk = MicChunk {
-            vad: vec![0.0; 512], stt: None, raw_db: -22.0, gain_db: 0.0, raw_floor_db: -60.0, learned: false,
+            vad: vec![0.0; 512],
+            stt: None,
+            raw_db: -22.0,
+            gain_db: 0.0,
+            raw_floor_db: -60.0,
+            learned: false,
         };
         let mut detector = SpeechDetector::Level;
-        assert!(!detector.speech(&chunk), "raw echo level must not count as speech");
+        assert!(
+            !detector.speech(&chunk),
+            "raw echo level must not count as speech"
+        );
         assert_eq!(gate.push(true, chunk.stt_pcm16()), MicAction::Wait);
         chunk.vad.fill(0.2);
         assert!(detector.speech(&chunk));
-        assert_eq!(gate.push(true, chunk.stt_pcm16()), MicAction::Audio(chunk.stt_pcm16()));
+        assert_eq!(
+            gate.push(true, chunk.stt_pcm16()),
+            MicAction::Audio(chunk.stt_pcm16())
+        );
         for _ in 1..TAIL_CHUNKS {
             assert_eq!(gate.push(true, vec![0]), MicAction::Wait);
         }
         assert_eq!(gate.push(true, vec![0]), MicAction::End);
         assert_eq!(gate.push(true, vec![0]), MicAction::Wait);
-        assert_eq!(gate.push(true, chunk.stt_pcm16()), MicAction::Audio(chunk.stt_pcm16()));
+        assert_eq!(
+            gate.push(true, chunk.stt_pcm16()),
+            MicAction::Audio(chunk.stt_pcm16())
+        );
     }
 
     #[test]
@@ -827,22 +1016,46 @@ mod tests {
             "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 12}, {"modality": "AUDIO", "tokenCount": 68}],
             "responseTokensDetails": [{"modality": "AUDIO", "tokenCount": 30}]
         }}));
-        let [LiveEvent::Usage(usage)] = events.as_slice() else { panic!("missing usage") };
+        let [LiveEvent::Usage(usage)] = events.as_slice() else {
+            panic!("missing usage")
+        };
         assert_eq!(usage.total_token_count, 115);
-        assert_eq!(usage.prompt_tokens_details[1], ModalityTokens { modality: "AUDIO".into(), token_count: 68 });
+        assert_eq!(
+            usage.prompt_tokens_details[1],
+            ModalityTokens {
+                modality: "AUDIO".into(),
+                token_count: 68
+            }
+        );
         assert_eq!(usage.response_tokens_details[0].token_count, 30);
     }
 
     #[test]
     fn setup_carries_model_voice_tools_and_resumption() {
         let specs = vec![
-            ToolSpec { name: "system_volume".into(), description: "vol".into(), parameters: json!({"$schema": "x", "type": "object", "properties": {}, "required": []}) },
-            ToolSpec { name: "shell_run".into(), description: "sh".into(), parameters: json!({"type": "object"}) },
-            ToolSpec { name: "brain_search".into(), description: "b".into(), parameters: json!({"type": "object"}) },
+            ToolSpec {
+                name: "system_volume".into(),
+                description: "vol".into(),
+                parameters: json!({"$schema": "x", "type": "object", "properties": {}, "required": []}),
+            },
+            ToolSpec {
+                name: "shell_run".into(),
+                description: "sh".into(),
+                parameters: json!({"type": "object"}),
+            },
+            ToolSpec {
+                name: "brain_search".into(),
+                description: "b".into(),
+                parameters: json!({"type": "object"}),
+            },
         ];
         let d = declarations(&specs, false);
         let names: Vec<&str> = d.iter().filter_map(|x| x["name"].as_str()).collect();
-        assert_eq!(names, ["system_volume", DELEGATE], "only the live set, notes off");
+        assert_eq!(
+            names,
+            ["system_volume", DELEGATE],
+            "only the live set, notes off"
+        );
         assert!(declared_tool(&d, "system_volume"));
         assert!(declared_tool(&d, DELEGATE));
         assert!(!declared_tool(&d, "shell_run"));
@@ -855,7 +1068,11 @@ mod tests {
 
         let s = setup_message("gemini-3.8-live", "Charon", "hi", d.clone(), None);
         assert_eq!(s["setup"]["model"], "models/gemini-3.8-live");
-        assert_eq!(s["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Charon");
+        assert_eq!(
+            s["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]
+                ["voiceName"],
+            "Charon"
+        );
         assert_eq!(s["setup"]["sessionResumption"], json!({}));
         let r = setup_message("m", "v", "i", d, Some("h1"));
         assert_eq!(r["setup"]["sessionResumption"]["handle"], "h1");
@@ -880,29 +1097,65 @@ mod tests {
                 LiveEvent::TurnComplete
             ]
         );
-        assert_eq!(parse(&json!({"setupComplete": {}})), vec![LiveEvent::SetupComplete]);
-        assert_eq!(parse(&json!({"serverContent": {"interrupted": true}})), vec![LiveEvent::Interrupted]);
         assert_eq!(
-            parse(&json!({"toolCall": {"functionCalls": [{"id": "c1", "name": "weather", "args": {"place": "Алматы"}}]}})),
-            vec![LiveEvent::ToolCalls(vec![("c1".into(), "weather".into(), json!({"place": "Алматы"}))])]
+            parse(&json!({"setupComplete": {}})),
+            vec![LiveEvent::SetupComplete]
         );
-        assert_eq!(parse(&json!({"sessionResumptionUpdate": {"newHandle": "h", "resumable": true}})), vec![LiveEvent::Resumable("h".into())]);
-        assert!(parse(&json!({"sessionResumptionUpdate": {"newHandle": "h", "resumable": false}})).is_empty());
-        assert_eq!(parse(&json!({"goAway": {"timeLeft": "10s"}})), vec![LiveEvent::GoAway]);
-        assert_eq!(parse(&json!({"toolCallCancellation": {"ids": ["c1"]}})), vec![LiveEvent::ToolCancelled(vec!["c1".into()])]);
+        assert_eq!(
+            parse(&json!({"serverContent": {"interrupted": true}})),
+            vec![LiveEvent::Interrupted]
+        );
+        assert_eq!(
+            parse(
+                &json!({"toolCall": {"functionCalls": [{"id": "c1", "name": "weather", "args": {"place": "Алматы"}}]}})
+            ),
+            vec![LiveEvent::ToolCalls(vec![(
+                "c1".into(),
+                "weather".into(),
+                json!({"place": "Алматы"})
+            )])]
+        );
+        assert_eq!(
+            parse(&json!({"sessionResumptionUpdate": {"newHandle": "h", "resumable": true}})),
+            vec![LiveEvent::Resumable("h".into())]
+        );
+        assert!(
+            parse(&json!({"sessionResumptionUpdate": {"newHandle": "h", "resumable": false}}))
+                .is_empty()
+        );
+        assert_eq!(
+            parse(&json!({"goAway": {"timeLeft": "10s"}})),
+            vec![LiveEvent::GoAway]
+        );
+        assert_eq!(
+            parse(&json!({"toolCallCancellation": {"ids": ["c1"]}})),
+            vec![LiveEvent::ToolCancelled(vec!["c1".into()])]
+        );
     }
 
     #[test]
     fn messages_out() {
         let a = audio_message(&[1, -1]);
-        assert_eq!(a["realtimeInput"]["audio"]["mimeType"], "audio/pcm;rate=16000");
-        assert_eq!(base64::engine::general_purpose::STANDARD.decode(a["realtimeInput"]["audio"]["data"].as_str().unwrap()).unwrap(), vec![1, 0, 255, 255]);
+        assert_eq!(
+            a["realtimeInput"]["audio"]["mimeType"],
+            "audio/pcm;rate=16000"
+        );
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(a["realtimeInput"]["audio"]["data"].as_str().unwrap())
+                .unwrap(),
+            vec![1, 0, 255, 255]
+        );
         assert_eq!(text_message("x")["realtimeInput"]["text"], "x");
         let r = tool_response("c1", DELEGATE, json!({"ok": true}));
         let response = &r["toolResponse"]["functionResponses"][0];
         assert_eq!(response["scheduling"], "WHEN_IDLE");
         assert_eq!(response["response"], json!({"output": {"ok": true}}));
-        assert!(tool_response("c2", "weather", json!(1))["toolResponse"]["functionResponses"][0].get("scheduling").is_none());
+        assert!(
+            tool_response("c2", "weather", json!(1))["toolResponse"]["functionResponses"][0]
+                .get("scheduling")
+                .is_none()
+        );
         let mut s = Said::default();
         s.push(" При");
         s.push("вет,  мир ");
@@ -924,10 +1177,20 @@ mod tests {
         }];
         let cancel = CancellationToken::new();
         let t0 = Instant::now();
-        let setup = setup_message(DEFAULT_MODEL, "Charon", "Ты Джарвис. Отвечай по-русски кратко. Погоду узнавай функцией weather.", declarations(&specs, false), None);
+        let setup = setup_message(
+            DEFAULT_MODEL,
+            "Charon",
+            "Ты Джарвис. Отвечай по-русски кратко. Погоду узнавай функцией weather.",
+            declarations(&specs, false),
+            None,
+        );
         let mut ws = open(&key, &setup, &cancel).await.expect("setup");
         println!("setup {:?}", t0.elapsed());
-        ws.send(Message::Text(text_message("Какая погода в Алматы?").to_string().into())).await.unwrap();
+        ws.send(Message::Text(
+            text_message("Какая погода в Алматы?").to_string().into(),
+        ))
+        .await
+        .unwrap();
         let (mut audio, mut called, mut said) = (0usize, false, String::new());
         let t1 = Instant::now();
         let mut first = None;
@@ -941,7 +1204,17 @@ mod tests {
                         called = true;
                         for (id, name, args) in calls {
                             println!("call {name} {args}");
-                            ws.send(Message::Text(tool_response(&id, &name, json!({"ok": true, "summary": "Солнечно, плюс пять"})).to_string().into())).await.unwrap();
+                            ws.send(Message::Text(
+                                tool_response(
+                                    &id,
+                                    &name,
+                                    json!({"ok": true, "summary": "Солнечно, плюс пять"}),
+                                )
+                                .to_string()
+                                .into(),
+                            ))
+                            .await
+                            .unwrap();
                         }
                     }
                     LiveEvent::Audio(p) => {
@@ -957,13 +1230,20 @@ mod tests {
                 break;
             }
         }
-        println!("first audio {:?}, {:.1} s of speech: {said}", first, audio as f64 / 24000.0);
+        println!(
+            "first audio {:?}, {:.1} s of speech: {said}",
+            first,
+            audio as f64 / 24000.0
+        );
         assert!(called, "the weather function was called");
         assert!(audio > 12000, "spoke back");
     }
 
     fn integration_key() -> String {
-        std::env::var("API_KEY").ok().or_else(crate::ai::gemini::key).expect("Gemini API_KEY or key in Credential Manager")
+        std::env::var("API_KEY")
+            .ok()
+            .or_else(crate::ai::gemini::key)
+            .expect("Gemini API_KEY or key in Credential Manager")
     }
 
     #[tokio::test]
@@ -971,14 +1251,34 @@ mod tests {
     async fn gemini_live_real_resume() {
         let key = integration_key();
         let cancel = CancellationToken::new();
-        let setup = |handle| setup_message(DEFAULT_MODEL, "Charon", "Respond briefly in English.", vec![], handle);
-        let mut ws = open(&key, &setup(None), &cancel).await.expect("initial setup");
-        ws.send(Message::Text(text_message("For this conversation, my imaginary pet is a papaya. Acknowledge briefly.").to_string().into())).await.unwrap();
+        let setup = |handle| {
+            setup_message(
+                DEFAULT_MODEL,
+                "Charon",
+                "Respond briefly in English.",
+                vec![],
+                handle,
+            )
+        };
+        let mut ws = open(&key, &setup(None), &cancel)
+            .await
+            .expect("initial setup");
+        ws.send(Message::Text(
+            text_message(
+                "For this conversation, my imaginary pet is a papaya. Acknowledge briefly.",
+            )
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
         let handle = tokio::time::timeout(Duration::from_secs(35), async {
             let mut handle = None;
             let mut completed = false;
             while let Some(Ok(message)) = ws.next().await {
-                if let Some(value) = ws_text(message).and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
+                if let Some(value) =
+                    ws_text(message).and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                {
                     for event in parse(&value) {
                         match event {
                             LiveEvent::Resumable(next) => handle = Some(next),
@@ -992,16 +1292,27 @@ mod tests {
                 }
             }
             None
-        }).await.expect("turn and resumption update did not arrive").expect("no resumption handle");
+        })
+        .await
+        .expect("turn and resumption update did not arrive")
+        .expect("no resumption handle");
         drop(ws);
 
-        let mut ws = open(&key, &setup(Some(&handle)), &cancel).await.expect("resumed setup");
-        ws.send(Message::Text(text_message("What is my imaginary pet?").to_string().into())).await.unwrap();
+        let mut ws = open(&key, &setup(Some(&handle)), &cancel)
+            .await
+            .expect("resumed setup");
+        ws.send(Message::Text(
+            text_message("What is my imaginary pet?").to_string().into(),
+        ))
+        .await
+        .unwrap();
         let (transcript, audio) = tokio::time::timeout(Duration::from_secs(30), async {
             let mut transcript = String::new();
             let mut audio = 0;
             while let Some(Ok(message)) = ws.next().await {
-                if let Some(value) = ws_text(message).and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
+                if let Some(value) =
+                    ws_text(message).and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                {
                     for event in parse(&value) {
                         match event {
                             LiveEvent::OutputText(text) => transcript.push_str(&text),
@@ -1013,8 +1324,13 @@ mod tests {
                 }
             }
             (transcript, audio)
-        }).await.expect("resumed turn timed out");
-        assert!(transcript.to_lowercase().contains("papaya"), "resumed turn lost previous context: {transcript}");
+        })
+        .await
+        .expect("resumed turn timed out");
+        assert!(
+            transcript.to_lowercase().contains("papaya"),
+            "resumed turn lost previous context: {transcript}"
+        );
         assert!(audio > 0, "resumed turn lacked audio");
         println!("reconnect retained the previous turn with compression configured and returned {audio} PCM samples");
     }

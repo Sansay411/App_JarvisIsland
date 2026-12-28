@@ -23,8 +23,14 @@ pub const VOICES: &[(&str, &str)] = &[
 ];
 
 pub fn credentials() -> Option<(String, String)> {
-    let key = secrets::get(secrets::AZURE_SPEECH_KEY).ok().flatten().filter(|k| !k.trim().is_empty())?;
-    let region = secrets::get(secrets::AZURE_SPEECH_REGION).ok().flatten().filter(|r| !r.trim().is_empty())?;
+    let key = secrets::get(secrets::AZURE_SPEECH_KEY)
+        .ok()
+        .flatten()
+        .filter(|k| !k.trim().is_empty())?;
+    let region = secrets::get(secrets::AZURE_SPEECH_REGION)
+        .ok()
+        .flatten()
+        .filter(|r| !r.trim().is_empty())?;
     Some((key.trim().to_string(), region.trim().to_lowercase()))
 }
 
@@ -33,7 +39,11 @@ pub fn configured() -> bool {
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 pub struct AzureVoice {
@@ -47,9 +57,13 @@ pub struct AzureVoice {
 
 impl AzureVoice {
     pub fn new(voice: &str, rate: f64) -> AppResult<AzureVoice> {
-        let (key, region) = credentials().ok_or_else(|| AppError::invalid("Для голоса Microsoft нужен ключ Azure Speech — Настройки → Голос"))?;
+        let (key, region) = credentials().ok_or_else(|| {
+            AppError::invalid("Для голоса Microsoft нужен ключ Azure Speech — Настройки → Голос")
+        })?;
         if !region.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(AppError::invalid("Регион Azure — латиница без пробелов, например westeurope"));
+            return Err(AppError::invalid(
+                "Регион Azure — латиница без пробелов, например westeurope",
+            ));
         }
         let http = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(4))
@@ -58,7 +72,13 @@ impl AzureVoice {
             .build()
             .map_err(|e| AppError::internal(e.to_string()))?;
         let pct = ((rate.clamp(0.5, 2.0) - 1.0) * 100.0).round() as i32;
-        let v = AzureVoice { voice: voice.to_string(), key, region, rate: format!("{pct:+}%"), http };
+        let v = AzureVoice {
+            voice: voice.to_string(),
+            key,
+            region,
+            rate: format!("{pct:+}%"),
+            http,
+        };
         v.warm();
         Ok(v)
     }
@@ -66,10 +86,16 @@ impl AzureVoice {
     /// Open the TLS connection ahead of the first phrase (the voices list
     /// endpoint is cheap and counts no characters).
     fn warm(&self) {
-        let url = format!("https://{}.tts.speech.microsoft.com/cognitiveservices/voices/list", self.region);
+        let url = format!(
+            "https://{}.tts.speech.microsoft.com/cognitiveservices/voices/list",
+            self.region
+        );
         let (http, key) = (self.http.clone(), self.key.clone());
         std::thread::spawn(move || {
-            let _ = http.get(url).header("Ocp-Apim-Subscription-Key", key).send();
+            let _ = http
+                .get(url)
+                .header("Ocp-Apim-Subscription-Key", key)
+                .send();
         });
     }
 
@@ -81,7 +107,10 @@ impl AzureVoice {
             self.rate,
             escape(text)
         );
-        let url = format!("https://{}.tts.speech.microsoft.com/cognitiveservices/v1", self.region);
+        let url = format!(
+            "https://{}.tts.speech.microsoft.com/cognitiveservices/v1",
+            self.region
+        );
         let res = self
             .http
             .post(url)
@@ -100,7 +129,12 @@ impl AzureVoice {
                 c => format!("Голос Microsoft: ошибка {c}"),
             }));
         }
-        let bytes = res.bytes().map_err(|e| AppError::platform(format!("Голос Microsoft: {e}")))?;
-        Ok(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+        let bytes = res
+            .bytes()
+            .map_err(|e| AppError::platform(format!("Голос Microsoft: {e}")))?;
+        Ok(bytes
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect())
     }
 }

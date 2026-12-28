@@ -32,7 +32,11 @@ pub const DEFAULT_VOICE: &str = "rQOBu7YxCDxGiFdTm28w";
 const API: &str = "https://api.elevenlabs.io";
 
 pub fn key() -> Option<String> {
-    secrets::get(secrets::ELEVENLABS_KEY).ok().flatten().map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
+    secrets::get(secrets::ELEVENLABS_KEY)
+        .ok()
+        .flatten()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
 }
 
 pub fn configured() -> bool {
@@ -40,7 +44,8 @@ pub fn configured() -> bool {
 }
 
 /// Until when ElevenLabs is not asked (out of credits, bad key, rate limit).
-static REFUSED_UNTIL: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
+static REFUSED_UNTIL: parking_lot::Mutex<Option<std::time::Instant>> =
+    parking_lot::Mutex::new(None);
 
 fn client(timeout: Duration) -> AppResult<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
@@ -64,7 +69,12 @@ pub fn voices() -> Vec<(String, String)> {
     }
     let Some(key) = key() else { return vec![] };
     let fetched = (|| -> Option<Vec<(String, String)>> {
-        let res = client(Duration::from_secs(5)).ok()?.get(format!("{API}/v1/voices")).header("xi-api-key", key).send().ok()?;
+        let res = client(Duration::from_secs(5))
+            .ok()?
+            .get(format!("{API}/v1/voices"))
+            .header("xi-api-key", key)
+            .send()
+            .ok()?;
         let body: serde_json::Value = res.error_for_status().ok()?.json().ok()?;
         let mut out: Vec<(String, String)> = body["voices"]
             .as_array()?
@@ -101,12 +111,24 @@ pub struct ElevenVoice {
 
 impl ElevenVoice {
     pub fn new(voice: &str, rate: f64) -> AppResult<ElevenVoice> {
-        let key = key().ok_or_else(|| AppError::invalid("Для голоса ElevenLabs нужен ключ — Настройки → Голос"))?;
+        let key = key().ok_or_else(|| {
+            AppError::invalid("Для голоса ElevenLabs нужен ключ — Настройки → Голос")
+        })?;
         if !voice.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Err(AppError::invalid("Неверный голос ElevenLabs"));
         }
-        let name = voices().into_iter().find(|(id, _)| id == voice).map(|(_, n)| n).unwrap_or_else(|| voice.to_string());
-        let v = ElevenVoice { voice: voice.to_string(), name, key, speed: rate.clamp(0.7, 1.2), http: client(Duration::from_secs(15))? };
+        let name = voices()
+            .into_iter()
+            .find(|(id, _)| id == voice)
+            .map(|(_, n)| n)
+            .unwrap_or_else(|| voice.to_string());
+        let v = ElevenVoice {
+            voice: voice.to_string(),
+            name,
+            key,
+            speed: rate.clamp(0.7, 1.2),
+            http: client(Duration::from_secs(15))?,
+        };
         v.warm();
         Ok(v)
     }
@@ -115,7 +137,10 @@ impl ElevenVoice {
     fn warm(&self) {
         let (http, key) = (self.http.clone(), self.key.clone());
         std::thread::spawn(move || {
-            let _ = http.get(format!("{API}/v1/models")).header("xi-api-key", key).send();
+            let _ = http
+                .get(format!("{API}/v1/models"))
+                .header("xi-api-key", key)
+                .send();
         });
     }
 
@@ -128,7 +153,9 @@ impl ElevenVoice {
         // (5.8 s to the first sound, seen 2026-11-18).
         if let Some(until) = *REFUSED_UNTIL.lock() {
             if std::time::Instant::now() < until {
-                return Err(AppError::platform("ElevenLabs отказал недавно — говорю локальным голосом"));
+                return Err(AppError::platform(
+                    "ElevenLabs отказал недавно — говорю локальным голосом",
+                ));
             }
         }
         let body = serde_json::json!({
@@ -139,7 +166,10 @@ impl ElevenVoice {
         });
         let res = self
             .http
-            .post(format!("{API}/v1/text-to-speech/{}/stream?output_format=pcm_24000", self.voice))
+            .post(format!(
+                "{API}/v1/text-to-speech/{}/stream?output_format=pcm_24000",
+                self.voice
+            ))
             .header("xi-api-key", &self.key)
             .json(&body)
             .send()
@@ -159,7 +189,9 @@ impl ElevenVoice {
                 *REFUSED_UNTIL.lock() = Some(std::time::Instant::now() + p);
             }
             return Err(AppError::platform(match status.as_u16() {
-                401 if detail.contains("quota") => "Кредиты ElevenLabs закончились — говорю локальным голосом".to_string(),
+                401 if detail.contains("quota") => {
+                    "Кредиты ElevenLabs закончились — говорю локальным голосом".to_string()
+                }
                 401 => "Ключ ElevenLabs не подошёл".to_string(),
                 429 => "ElevenLabs: слишком много запросов — говорю локальным голосом".to_string(),
                 c => format!("Голос ElevenLabs: ошибка {c}"),
@@ -170,7 +202,9 @@ impl ElevenVoice {
         let mut carry: Option<u8> = None;
         let mut samples = Vec::with_capacity(2400);
         loop {
-            let n = reader.read(&mut buf).map_err(|e| AppError::platform(format!("Голос ElevenLabs: {e}")))?;
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| AppError::platform(format!("Голос ElevenLabs: {e}")))?;
             if n == 0 {
                 break;
             }

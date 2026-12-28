@@ -12,15 +12,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-env:
-  # Signs the update packages; the public half is in tauri.conf.json.
-  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+  contents: read
 
 jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify release versions (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/verify-release-version.mjs --tag "${GITHUB_REF_NAME}"
+
+      - name: Verify release versions (manifests only)
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        run: node scripts/verify-release-version.mjs
+
   windows:
+    needs: [verify-version]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +70,10 @@ jobs:
           if (-not (Test-Path installer/target/release/jarvis-uninstall.exe)) { throw "jarvis-uninstall.exe was not built" }
 
       - run: npm run tauri build
+        env:
+          # Signs the update packages; the public half is in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Build the setup window around the NSIS package
         shell: pwsh
@@ -84,6 +101,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: [verify-version]
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -120,6 +138,10 @@ jobs:
       - run: npm ci
 
       - run: npm run tauri build -- --target ${{ matrix.target }} --bundles app,dmg
+        env:
+          # Signs the update packages; the public half is in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Collect files
         run: |
@@ -141,6 +163,10 @@ jobs:
     needs: [windows, macos]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
 
@@ -177,8 +203,14 @@ jobs:
           # Checksums for people and for antivirus false-positive reports.
           sha256sum * > SHA256SUMS.txt
           { echo; echo '<details><summary>SHA-256</summary>'; echo; echo '```'; cat SHA256SUMS.txt; echo '```'; echo '</details>'; } >> ../release-notes.md
+          { echo; echo '**Verify build provenance:** `gh attestation verify FILE --owner Sansay411`'; } >> ../release-notes.md
           { echo; echo "**Code signing policy:** free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). Details: [README](https://github.com/${GITHUB_REPOSITORY}#code-signing-policy) · [Privacy](https://github.com/${GITHUB_REPOSITORY}/blob/main/PRIVACY.md)"; } >> ../release-notes.md
           ls -la
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/*
 
       - uses: softprops/action-gh-release@v2
         with:

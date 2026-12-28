@@ -1,0 +1,105 @@
+.async-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  background: rgba(255, 107, 90, 0.08);
+  border: 1px solid rgba(255, 107, 90, 0.28);
+  color: var(--text-1, #f2f2f0);
+}
+
+.async-error.is-compact {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.async-error-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.async-error-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--danger, #ff6b5a);
+}
+
+.async-error-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.async-error-title {
+  font-size: var(--fs-13, 13px);
+  font-weight: 560;
+  color: var(--text-1, #f2f2f0);
+}
+
+.async-error-detail {
+  font-size: var(--fs-12, 12px);
+  color: var(--text-2, #a4a4aa);
+  overflow-wrap: anywhere;
+}
+
+.async-error-retry {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-sm, 9px);
+  font-size: var(--fs-12, 12px);
+  font-weight: 560;
+  color: var(--text-1, #f2f2f0);
+  background: var(--graphite-3, #202026);
+  box-shadow: inset 0 0 0 1px var(--line-strong, rgba(255, 255, 255, 0.12));
+  transition: background var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+
+.async-error-retry:hover {
+  background: var(--graphite-4, #2a2a31);
+}
+
+/* Light-surface overrides for Planner and light-mode Reset */
+.planner .async-error,
+.reset:not(.is-dark) .async-error {
+  background: rgba(234, 67, 53, 0.08);
+  border-color: rgba(234, 67, 53, 0.28);
+  color: var(--pl-ink, var(--ink, #1f1f1f));
+}
+
+.planner .async-error-icon,
+.reset:not(.is-dark) .async-error-icon {
+  color: var(--pl-red, var(--bad, #c2362b));
+}
+
+.planner .async-error-title,
+.reset:not(.is-dark) .async-error-title {
+  color: var(--pl-ink, var(--ink, #1f1f1f));
+}
+
+.planner .async-error-detail,
+.reset:not(.is-dark) .async-error-detail {
+  color: var(--pl-ink-2, var(--ink-2, #444746));
+}
+
+.planner .async-error-retry,
+.reset:not(.is-dark) .async-error-retry {
+  color: var(--pl-ink, var(--ink, #1f1f1f));
+  background: var(--pl-sheet, #ffffff);
+  box-shadow: inset 0 0 0 1px var(--pl-line, rgba(22, 22, 26, 0.16));
+}
+
+.planner .async-error-retry:hover,
+.reset:not(.is-dark) .async-error-retry:hover {
+  background: var(--pl-hover, rgba(22, 22, 26, 0.06));
+}

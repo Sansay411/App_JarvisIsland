@@ -13,11 +13,13 @@ use std::time::{Duration, Instant};
 use parking_lot::RwLock;
 use windows::core::{Interface, GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
+};
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellLinkW, SHGetKnownFolderItem,
-    SHGetKnownFolderPath, ShellExecuteW, ShellLink, KF_FLAG_DEFAULT, SIGDN, SIGDN_NORMALDISPLAY,
-    SIGDN_PARENTRELATIVEPARSING,
+    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellLinkW,
+    SHGetKnownFolderItem, SHGetKnownFolderPath, ShellExecuteW, ShellLink, KF_FLAG_DEFAULT, SIGDN,
+    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -72,7 +74,11 @@ fn resolve_known_folder(id: &str) -> Option<String> {
     let rest = id.strip_prefix('{')?;
     let (guid, tail) = rest.split_once('}')?;
     let guid = GUID::try_from(guid).ok()?;
-    let base = unsafe { SHGetKnownFolderPath(&guid, KF_FLAG_DEFAULT, None).ok().map(take_pwstr)? };
+    let base = unsafe {
+        SHGetKnownFolderPath(&guid, KF_FLAG_DEFAULT, None)
+            .ok()
+            .map(take_pwstr)?
+    };
     Some(format!("{base}{tail}"))
 }
 
@@ -80,7 +86,8 @@ fn resolve_lnk(path: &Path) -> Option<String> {
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let file: IPersistFile = link.cast().ok()?;
-        file.Load(&HSTRING::from(path.as_os_str()), STGM_READ).ok()?;
+        file.Load(&HSTRING::from(path.as_os_str()), STGM_READ)
+            .ok()?;
         let mut buf = [0u16; 1024];
         let mut fd = WIN32_FIND_DATAW::default();
         link.GetPath(&mut buf, &mut fd, 0).ok()?;
@@ -101,7 +108,9 @@ fn start_menu_dirs() -> Vec<PathBuf> {
 }
 
 fn scan_shortcuts(dir: &Path, depth: usize, out: &mut HashMap<String, String>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -110,7 +119,8 @@ fn scan_shortcuts(dir: &Path, depth: usize, out: &mut HashMap<String, String>) {
             }
         } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
             if let (Some(stem), Some(target)) = (p.file_stem(), resolve_lnk(&p)) {
-                out.entry(stem.to_string_lossy().to_lowercase()).or_insert(target);
+                out.entry(stem.to_string_lossy().to_lowercase())
+                    .or_insert(target);
             }
         }
     }
@@ -140,7 +150,12 @@ fn build() -> AppResult<Vec<AppEntry>> {
         }
         .filter(|p| p.to_lowercase().ends_with(".exe"))
         .or_else(|| lnk_targets.get(&name.to_lowercase()).cloned());
-        out.push(AppEntry { name, id, exe, kind: if packaged { "packaged" } else { "desktop" } });
+        out.push(AppEntry {
+            name,
+            id,
+            exe,
+            kind: if packaged { "packaged" } else { "desktop" },
+        });
     }
     out.sort_by_key(|a| a.name.to_lowercase());
     Ok(out)
@@ -188,7 +203,9 @@ fn score(app: &AppEntry, query: &str) -> u32 {
         return 60;
     }
     let initials: String = name.split(' ').filter_map(|w| w.chars().next()).collect();
-    if initials.len() >= 2 && (initials == q.replace(' ', "") || initials.starts_with(&q.replace(' ', ""))) {
+    if initials.len() >= 2
+        && (initials == q.replace(' ', "") || initials.starts_with(&q.replace(' ', "")))
+    {
         return 55;
     }
     0
@@ -200,7 +217,11 @@ impl AppIndex {
         if stale {
             let started = Instant::now();
             let entries = build()?;
-            tracing::info!(count = entries.len(), ms = started.elapsed().as_millis() as u64, "app index built");
+            tracing::info!(
+                count = entries.len(),
+                ms = started.elapsed().as_millis() as u64,
+                "app index built"
+            );
             *self.entries.write() = entries;
             *self.built_at.write() = Some(Instant::now());
         }
@@ -208,7 +229,11 @@ impl AppIndex {
     }
 
     pub fn search(&self, query: &str, limit: usize) -> AppResult<Vec<AppEntry>> {
-        Ok(self.search_scored(query, limit)?.into_iter().map(|(_, a)| a).collect())
+        Ok(self
+            .search_scored(query, limit)?
+            .into_iter()
+            .map(|(_, a)| a)
+            .collect())
     }
 
     /// Search returning relevance scores (100 = exact name match).
@@ -235,7 +260,12 @@ impl AppIndex {
 
     pub fn by_id(&self, id: &str) -> AppResult<Option<AppEntry>> {
         self.ensure_fresh(Duration::from_secs(600))?;
-        Ok(self.entries.read().iter().find(|a| a.id.eq_ignore_ascii_case(id)).cloned())
+        Ok(self
+            .entries
+            .read()
+            .iter()
+            .find(|a| a.id.eq_ignore_ascii_case(id))
+            .cloned())
     }
 }
 
@@ -250,20 +280,31 @@ pub fn shell_open(target: &str, args: Option<&str>, cwd: Option<&str>) -> AppRes
             None,
             &HSTRING::from("open"),
             &target_w,
-            args_w.as_ref().map(|a| PCWSTR(a.as_ptr())).unwrap_or(PCWSTR::null()),
-            cwd_w.as_ref().map(|c| PCWSTR(c.as_ptr())).unwrap_or(PCWSTR::null()),
+            args_w
+                .as_ref()
+                .map(|a| PCWSTR(a.as_ptr()))
+                .unwrap_or(PCWSTR::null()),
+            cwd_w
+                .as_ref()
+                .map(|c| PCWSTR(c.as_ptr()))
+                .unwrap_or(PCWSTR::null()),
             SW_SHOWNORMAL,
         )
     };
     // ShellExecute returns a value > 32 on success.
     if res.0 as isize <= 32 {
-        return Err(AppError::platform(format!("Windows не смогла открыть «{target}» (код {})", res.0 as isize)));
+        return Err(AppError::platform(format!(
+            "Windows не смогла открыть «{target}» (код {})",
+            res.0 as isize
+        )));
     }
     Ok(())
 }
 
 fn exe_name(path: &str) -> Option<String> {
-    Path::new(path).file_name().map(|n| n.to_string_lossy().to_lowercase())
+    Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
 }
 
 /// Launch an app and wait (up to `timeout`) for one of its windows to appear
@@ -286,23 +327,43 @@ pub fn launch(app: &AppEntry, timeout: Duration) -> AppResult<LaunchOutcome> {
         // single-instance apps that just re-activate an existing window).
         if let Some(fg) = windows.iter().find(|w| w.foreground) {
             if matches_app(fg) && (exe.is_some() || !before.contains(&fg.hwnd)) {
-                return Ok(LaunchOutcome { app: app.clone(), verified: true, window: Some(fg.clone()), note: None });
+                return Ok(LaunchOutcome {
+                    app: app.clone(),
+                    verified: true,
+                    window: Some(fg.clone()),
+                    note: None,
+                });
             }
         }
-        if let Some(new) = windows.iter().find(|w| !before.contains(&w.hwnd) && matches_app(w)) {
-            return Ok(LaunchOutcome { app: app.clone(), verified: true, window: Some(new.clone()), note: None });
+        if let Some(new) = windows
+            .iter()
+            .find(|w| !before.contains(&w.hwnd) && matches_app(w))
+        {
+            return Ok(LaunchOutcome {
+                app: app.clone(),
+                verified: true,
+                window: Some(new.clone()),
+                note: None,
+            });
         }
     }
     Ok(LaunchOutcome {
         app: app.clone(),
         verified: false,
         window: None,
-        note: Some("Команда запуска принята, но окно приложения не появилось за отведённое время".into()),
+        note: Some(
+            "Команда запуска принята, но окно приложения не появилось за отведённое время".into(),
+        ),
     })
 }
 
 /// Windows of a running app (by executable name), if any.
 pub fn running_windows(app: &AppEntry) -> Vec<WindowInfo> {
-    let Some(exe) = app.exe.as_deref().and_then(exe_name) else { return Vec::new() };
-    winmgr::list_windows().into_iter().filter(|w| w.process.to_lowercase() == exe).collect()
+    let Some(exe) = app.exe.as_deref().and_then(exe_name) else {
+        return Vec::new();
+    };
+    winmgr::list_windows()
+        .into_iter()
+        .filter(|w| w.process.to_lowercase() == exe)
+        .collect()
 }

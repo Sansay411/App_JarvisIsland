@@ -28,7 +28,16 @@ pub async fn hub_task_add(
     notes: Option<String>,
 ) -> AppResult<TaskItem> {
     let hub = hub.inner().clone();
-    platform::blocking(move || hub.task_add_with_notes(title, notes.unwrap_or_default(), scheduled_date, scheduled_time, color)).await
+    platform::blocking(move || {
+        hub.task_add_with_notes(
+            title,
+            notes.unwrap_or_default(),
+            scheduled_date,
+            scheduled_time,
+            color,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -89,7 +98,10 @@ pub async fn hub_shelf_list(hub: State<'_, Arc<Hub>>) -> AppResult<Vec<ShelfItem
 }
 
 #[tauri::command]
-pub async fn hub_shelf_add_files(hub: State<'_, Arc<Hub>>, paths: Vec<String>) -> AppResult<Vec<ShelfItem>> {
+pub async fn hub_shelf_add_files(
+    hub: State<'_, Arc<Hub>>,
+    paths: Vec<String>,
+) -> AppResult<Vec<ShelfItem>> {
     let h = hub.inner().clone();
     platform::blocking(move || h.shelf_add_files(paths)).await
 }
@@ -109,19 +121,27 @@ pub async fn hub_shelf_remove(hub: State<'_, Arc<Hub>>, id: String) -> AppResult
 /// Thumbnail for a shelf tile (data URL), loaded lazily by the tile.
 #[tauri::command]
 pub async fn hub_shelf_thumbnail(path: String) -> AppResult<Option<String>> {
-    platform::blocking(move || Ok(crate::filekit::shelf_thumbnail(std::path::Path::new(&path)))).await
+    platform::blocking(move || Ok(crate::filekit::shelf_thumbnail(std::path::Path::new(&path))))
+        .await
 }
 
 /// Drags shelf files out of the island (native shell drag on the UI thread).
 /// Resolves when the drop happened or was cancelled; `true` = accepted.
 #[tauri::command]
-pub async fn hub_shelf_drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> AppResult<bool> {
+pub async fn hub_shelf_drag_out(
+    window: tauri::WebviewWindow,
+    paths: Vec<String>,
+) -> AppResult<bool> {
     let paths = platform::blocking(move || {
         platform::dragout::validate_drag_paths(&paths)?;
         Ok(paths)
-    }).await?;
+    })
+    .await?;
     #[cfg(windows)]
-    let hwnd = window.hwnd().map_err(|e| crate::error::AppError::platform(e.to_string()))?.0 as isize;
+    let hwnd = window
+        .hwnd()
+        .map_err(|e| crate::error::AppError::platform(e.to_string()))?
+        .0 as isize;
     #[cfg(target_os = "macos")]
     let hwnd = 0isize;
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -131,7 +151,8 @@ pub async fn hub_shelf_drag_out(window: tauri::WebviewWindow, paths: Vec<String>
             let _ = tx.send(platform::dragout::drag_files_out(hwnd, &paths));
         })
         .map_err(|e| crate::error::AppError::platform(e.to_string()))?;
-    rx.await.map_err(|_| crate::error::AppError::internal("Перетаскивание не завершилось"))?
+    rx.await
+        .map_err(|_| crate::error::AppError::internal("Перетаскивание не завершилось"))?
 }
 
 #[tauri::command]
@@ -151,13 +172,19 @@ pub async fn hub_activity_get(hub: State<'_, Arc<Hub>>) -> AppResult<ActivityHea
 // ---------- GitHub contribution calendar («Стрик») ----------
 
 #[tauri::command]
-pub async fn hub_github_get(state: State<'_, AppState>, force: Option<bool>) -> AppResult<crate::github::GithubState> {
+pub async fn hub_github_get(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> AppResult<crate::github::GithubState> {
     let store = state.store.clone();
     platform::blocking(move || crate::github::state(&store, force.unwrap_or(false))).await
 }
 
 #[tauri::command]
-pub async fn hub_github_set_login(state: State<'_, AppState>, login: String) -> AppResult<crate::github::GithubState> {
+pub async fn hub_github_set_login(
+    state: State<'_, AppState>,
+    login: String,
+) -> AppResult<crate::github::GithubState> {
     let store = state.store.clone();
     platform::blocking(move || crate::github::set_login(&store, &login)).await
 }
@@ -188,14 +215,17 @@ pub async fn hub_routine_save(
     autonomy: Option<bool>,
 ) -> AppResult<RoutineItem> {
     let hub = hub.inner().clone();
-    platform::blocking(move || hub.routine_save(
-        id,
-        title,
-        subtitle.unwrap_or_default(),
-        icon.unwrap_or_else(|| "zap".into()),
-        prompt,
-        autonomy.unwrap_or(false),
-    )).await
+    platform::blocking(move || {
+        hub.routine_save(
+            id,
+            title,
+            subtitle.unwrap_or_default(),
+            icon.unwrap_or_else(|| "zap".into()),
+            prompt,
+            autonomy.unwrap_or(false),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -217,11 +247,7 @@ pub async fn hub_routine_run(
     state.island.set_user_hidden(false);
     crate::shortcuts::emit_command(&app, "open-workspace");
     let agent = agent.inner().clone();
-    platform::blocking(move || {
-        if routine.autonomy {
-            agent.send_routine(routine.prompt, true)
-        } else {
-            agent.send_external(routine.prompt)
-        }
-    }).await
+    let display = routine.display_text.unwrap_or(routine.title);
+    platform::blocking(move || agent.send_routine(routine.prompt, routine.autonomy, Some(display)))
+        .await
 }

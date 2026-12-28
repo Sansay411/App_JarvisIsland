@@ -27,7 +27,11 @@ pub struct Recognizer {
 }
 
 fn need(p: Option<PathBuf>, what: &str) -> AppResult<String> {
-    let p = p.ok_or_else(|| AppError::Storage(format!("В папке модели распознавания нет файла {what} — скачайте модель заново")))?;
+    let p = p.ok_or_else(|| {
+        AppError::Storage(format!(
+            "В папке модели распознавания нет файла {what} — скачайте модель заново"
+        ))
+    })?;
     native_path(&p)
 }
 
@@ -41,19 +45,27 @@ impl Recognizer {
             decoder: Some(need(find_file(dir, "decoder", ".onnx"), "decoder")?),
             joiner: Some(need(find_file(dir, "joiner", ".onnx"), "joiner")?),
         };
-        cfg.model_config.tokens = Some(need(Some(dir.join("tokens.txt")).filter(|p| p.is_file()), "tokens.txt")?);
+        cfg.model_config.tokens = Some(need(
+            Some(dir.join("tokens.txt")).filter(|p| p.is_file()),
+            "tokens.txt",
+        )?);
         cfg.model_config.model_type = Some("nemo_transducer".into());
         // GigaAM's feature extractor uses 64 mel bins; the sherpa default of
         // 80 is for other NeMo transducers.
         cfg.feat_config.feature_dim = 64;
-        let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        let logical = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
         cfg.model_config.num_threads = (logical / 2).clamp(2, 6) as i32;
         cfg.model_config.provider = Some("cpu".into());
         cfg.decoding_method = Some("greedy_search".into());
         let rec = OfflineRecognizer::create(&cfg)
             .ok_or_else(|| AppError::platform("Не удалось загрузить модель распознавания речи"))?;
         tracing::info!(ms = t.elapsed().as_millis() as u64, threads = cfg.model_config.num_threads, model = %dir.display(), "speech recogniser loaded");
-        Ok(Recognizer { dir: dir.to_path_buf(), rec })
+        Ok(Recognizer {
+            dir: dir.to_path_buf(),
+            rec,
+        })
     }
 
     /// Load the best installed model from the models folder.
@@ -73,7 +85,10 @@ impl Recognizer {
         stream.accept_waveform(rate, pcm);
         self.rec.decode(&stream);
         let text = stream.get_result().map(|r| r.text).unwrap_or_default();
-        Ok(Transcript { text: text.trim().to_string(), ms: t.elapsed().as_millis() as u64 })
+        Ok(Transcript {
+            text: text.trim().to_string(),
+            ms: t.elapsed().as_millis() as u64,
+        })
     }
 }
 
@@ -96,7 +111,24 @@ fn is_filler(word: &str) -> bool {
     }
     matches!(
         collapsed.as_str(),
-        "а" | "э" | "м" | "эм" | "хм" | "мх" | "угу" | "ага" | "мгм" | "ох" | "ах" | "m" | "hm" | "h" | "uh" | "um" | "ah" | "eh" | "oh"
+        "а" | "э"
+            | "м"
+            | "эм"
+            | "хм"
+            | "мх"
+            | "угу"
+            | "ага"
+            | "мгм"
+            | "ох"
+            | "ах"
+            | "m"
+            | "hm"
+            | "h"
+            | "uh"
+            | "um"
+            | "ah"
+            | "eh"
+            | "oh"
     )
 }
 

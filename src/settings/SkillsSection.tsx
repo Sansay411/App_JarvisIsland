@@ -1,14 +1,15 @@
 // Settings -> «Навыки»: saved how-to playbooks, inline Markdown editor,
 // install-from-URL preview & confirmation, and the «Учиться новым навыкам» switch.
 
-import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../lib/ipc";
+import { tone } from "../lib/tone";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Icon } from "../ui/Icon";
-import { Group, Row, Switch } from "./controls";
+import { ConfirmButton, Group, Row, Switch } from "./controls";
 import type { Settings } from "./SettingsApp";
 import {
   buildSamplePreview,
@@ -19,12 +20,12 @@ import {
   looksLikeSkillUrl,
   MAX_BODY_BYTES,
   SAMPLE_SKILLS,
-  SOURCE_LABEL,
-  utf8ByteLength,
   type SkillDetail,
   type SkillInstallPreview,
   type SkillSource,
   type SkillSummary,
+  SOURCE_LABEL,
+  utf8ByteLength,
 } from "./skillsModel";
 
 type Tone = "ok" | "error" | "info";
@@ -80,7 +81,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
 
   // Install-from-URL state
   const [installUrl, setInstallUrl] = useState("");
@@ -89,9 +89,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   const [installBusy, setInstallBusy] = useState(false);
 
   const reduced = draft.reduceMotion;
-  const collapseTransition = reduced
-    ? { duration: 0 }
-    : { type: "spring" as const, stiffness: 420, damping: 38 };
+  const collapseTransition = reduced ? { duration: 0 } : { type: "spring" as const, stiffness: 420, damping: 38 };
 
   const refresh = useCallback(() => {
     if (!hasTauri()) {
@@ -120,10 +118,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   const openSkill = async (slug: string) => {
     if (editor?.slug === slug) {
       setEditor(null);
-      setConfirmDeleteSlug(null);
       return;
     }
-    setConfirmDeleteSlug(null);
     if (!hasTauri()) {
       const found = fallbackDetails[slug];
       if (found) setEditor(editorFromDetail(found));
@@ -174,7 +170,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
           (name
             .toLowerCase()
             .replace(/[^a-z0-9а-яё]+/gi, "-")
-            .replace(/^-|-$/g, "") || `skill-${Date.now()}`);
+            .replace(/^-|-$/g, "") ||
+            `skill-${Date.now()}`);
         const prev = fallbackDetails[slug];
         const detail: SkillDetail = {
           slug,
@@ -223,7 +220,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
   };
 
   const deleteSkill = async (s: SkillSummary) => {
-    setConfirmDeleteSlug(null);
     if (!hasTauri()) {
       setSkills((prev) => (prev ?? []).filter((x) => x.slug !== s.slug));
       setFallbackDetails((prev) => {
@@ -314,14 +310,21 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
     <div className="skill-editor">
       {isNew && <div className="skill-editor-head">Новый навык</div>}
       <Row label="Название" hint="Короткое имя — по нему Джарвис узнаёт навык.">
-        <input
-          value={state.name}
-          maxLength={120}
-          placeholder="Например, Выгрузка отчёта за неделю"
-          onChange={(e) => setEditor({ ...state, name: e.target.value })}
-        />
+        {({ id, hintId }) => (
+          <input
+            id={id}
+            aria-describedby={hintId}
+            value={state.name}
+            maxLength={120}
+            placeholder="Например, Выгрузка отчёта за неделю"
+            onChange={(e) => setEditor({ ...state, name: e.target.value })}
+          />
+        )}
       </Row>
-      <Row label="Когда применять" hint="Кратко опишите ситуацию, при которой нужен этот навык.">
+      <Row
+        label="Когда применять"
+        hint={`Кратко ${tone(vy, "опишите", "опиши")} ситуацию, при которой нужен этот навык.`}
+      >
         <input
           value={state.description}
           maxLength={400}
@@ -338,9 +341,12 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
             {formatBytesKb(bodyBytes)} / 16 КБ
           </span>
         </div>
-        <div className="row-hint">Цель, шаги по порядку, нужные инструменты и важные нюансы.</div>
+        <div className="row-hint" id={`skill-body-hint-${state.slug ?? "new"}`}>
+          Цель, шаги по порядку, нужные инструменты и важные нюансы.
+        </div>
         <textarea
           id={`skill-body-${state.slug ?? "new"}`}
+          aria-describedby={`skill-body-hint-${state.slug ?? "new"}`}
           className="mono skill-md-textarea"
           rows={10}
           spellCheck={false}
@@ -350,7 +356,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
       </div>
       {state.source === "installed" && state.sourceUrl && (
         <p className="note skill-source-note">
-          Источник: <span className="mono">{state.sourceUrl}</span>. Установленный навык работает только как текстовая инструкция и не даёт новых прав.
+          Источник: <span className="mono">{state.sourceUrl}</span>. Установленный навык работает только как текстовая
+          инструкция и не даёт новых прав.
         </p>
       )}
       <div className="skill-editor-actions">
@@ -376,7 +383,7 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
       <Group title="Обучение">
         <Row
           label="Учиться новым навыкам"
-          hint="После сложной многошаговой задачи Джарвис коротко предложит сохранить способ как навык. Без вашего согласия ничего не сохраняется."
+          hint={`После сложной многошаговой задачи Джарвис коротко предложит сохранить способ как навык. Без ${tone(vy, "вашего", "твоего")} согласия ничего не сохраняется.`}
         >
           <Switch
             label="Учиться новым навыкам"
@@ -401,7 +408,6 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
             type="button"
             className="btn"
             onClick={() => {
-              setConfirmDeleteSlug(null);
               setEditor((cur) => (cur && cur.slug === null ? null : emptyEditor()));
             }}
           >
@@ -426,7 +432,12 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
         {skills.length === 0 ? (
           <p className="empty">
-            Пока ни одного навыка. {vy ? "Скажите" : "Скажи"} «запомни, как ты это сделал» после задачи — или установите готовый по ссылке ниже.
+            Пока ни одного навыка.{" "}
+            {tone(
+              vy,
+              "Скажите «запомни, как вы это сделали» после задачи — или установите готовый по ссылке ниже.",
+              "Скажи «запомни, как ты это сделал» после задачи — или установи готовый по ссылке ниже.",
+            )}
           </p>
         ) : visible.length === 0 ? (
           <p className="empty">По запросу «{query}» ничего не нашлось.</p>
@@ -434,13 +445,9 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
           <ul className="skills-list">
             {visible.map((s) => {
               const isOpen = editor?.slug === s.slug;
-              const isConfirmingDelete = confirmDeleteSlug === s.slug;
               const last = formatLastUsed(s.lastUsed);
               return (
-                <li
-                  key={s.slug}
-                  className={`skill-item${s.enabled ? "" : " is-disabled"}${isOpen ? " is-open" : ""}`}
-                >
+                <li key={s.slug} className={`skill-item${s.enabled ? "" : " is-disabled"}${isOpen ? " is-open" : ""}`}>
                   <div className="skill-row">
                     <button
                       type="button"
@@ -460,43 +467,20 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
                     </button>
 
                     <div className="skill-controls">
-                      {isConfirmingDelete ? (
-                        <div className="skill-confirm-del">
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            onClick={() => void deleteSkill(s)}
-                          >
-                            Удалить?
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => setConfirmDeleteSlug(null)}
-                          >
-                            Отмена
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="btn"
-                            disabled={loadingSlug === s.slug}
-                            onClick={() => void openSkill(s.slug)}
-                          >
-                            {loadingSlug === s.slug ? "…" : isOpen ? "Свернуть" : "Открыть"}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            aria-label={`Удалить навык ${s.name}`}
-                            onClick={() => setConfirmDeleteSlug(s.slug)}
-                          >
-                            Удалить
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={loadingSlug === s.slug}
+                        onClick={() => void openSkill(s.slug)}
+                      >
+                        {loadingSlug === s.slug ? "…" : isOpen ? "Свернуть" : "Открыть"}
+                      </button>
+                      <ConfirmButton
+                        label="Удалить"
+                        confirmLabel="Удалить?"
+                        ariaLabel={`Удалить навык ${s.name}`}
+                        onConfirm={() => deleteSkill(s)}
+                      />
                       <Switch
                         label={`Навык ${s.name}`}
                         checked={s.enabled}
@@ -527,7 +511,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
       <Group title="Установить по ссылке">
         <p className="note skill-install-note">
-          Поддерживаются прямые ссылки на <code>SKILL.md</code> и ссылки GitHub на файл, папку или репозиторий. Сначала откроется предпросмотр. Установленные навыки — только текстовые инструкции, новых разрешений они не дают.
+          Поддерживаются прямые ссылки на <code>SKILL.md</code> и ссылки GitHub на файл, папку или репозиторий. Сначала
+          откроется предпросмотр. Установленные навыки — только текстовые инструкции, новых разрешений они не дают.
         </p>
         <div className="skill-install-bar">
           <input
@@ -578,7 +563,8 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
                 {preview.exists && (
                   <div className="callout skill-preview-warn">
-                    Навык с идентификатором <span className="mono">{preview.slug}</span> уже существует и будет обновлён.
+                    Навык с идентификатором <span className="mono">{preview.slug}</span> уже существует и будет
+                    обновлён.
                   </div>
                 )}
 
@@ -586,15 +572,11 @@ export function SkillsSection({ draft, set, notify, vy }: Props) {
 
                 <div className="skill-preview-foot">
                   <span className="skill-preview-safe">
-                    Проверьте шаги перед установкой. Навык не отменяет правила безопасности и подтверждения.
+                    {tone(vy, "Проверьте", "Проверь")} шаги перед установкой. Навык не отменяет правила безопасности и
+                    подтверждения.
                   </span>
                   <div className="skill-preview-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={installBusy}
-                      onClick={() => setPreview(null)}
-                    >
+                    <button type="button" className="btn" disabled={installBusy} onClick={() => setPreview(null)}>
                       Отмена
                     </button>
                     <button

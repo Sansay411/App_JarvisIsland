@@ -3,18 +3,32 @@
 // tasks and reminders in one list by time. A block opens in the planner;
 // one on now or next starts focus right here.
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../ui/Icon";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "../../lib/ipc";
+import { durationLabel, parseLocal } from "../../planner/dates";
+import { type AgendaRow, dayRows, eventsOn, focusable, inLabel, useAgenda } from "../../store/agenda";
+import { emote } from "../../store/emote";
 import { localDateIso, useHub } from "../../store/hub";
 import { reminderCancel, reminderDone, useReminders } from "../../store/reminders";
 import { useTick } from "../../store/stopwatch";
-import { dayRows, eventsOn, focusable, inLabel, useAgenda, type AgendaRow } from "../../store/agenda";
-import { durationLabel, parseLocal } from "../../planner/dates";
-import { emote } from "../../store/emote";
+import { Icon } from "../../ui/Icon";
+import { Tab, TabList, TabPanel, Tabs } from "../../ui/Tabs";
 
-const MONTHS_SHORT = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const MONTHS_SHORT = [
+  "Январь",
+  "Февраль",
+  "Март",
+  "Апрель",
+  "Май",
+  "Июнь",
+  "Июль",
+  "Август",
+  "Сентябрь",
+  "Октябрь",
+  "Ноябрь",
+  "Декабрь",
+];
 const WEEKDAYS_SHORT = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
 
 function startOfIsoWeek(base: Date, weekOffset: number): Date {
@@ -36,13 +50,14 @@ function EventRow({ row, now }: { row: Extract<AgendaRow, { kind: "event" }>; no
   const end = parseLocal(e.end).getTime();
   const live = row.state === "now";
   const toStart = Math.ceil((start - t) / 60_000);
-  const label = row.state === "allday"
-    ? "весь день"
-    : live
-      ? `ещё ${durationLabel(Math.max(1, Math.ceil((end - t) / 60_000)))}`
-      : row.state === "next" && toStart <= 180
-        ? inLabel(toStart)
-        : row.time;
+  const label =
+    row.state === "allday"
+      ? "весь день"
+      : live
+        ? `ещё ${durationLabel(Math.max(1, Math.ceil((end - t) / 60_000)))}`
+        : row.state === "next" && toStart <= 180
+          ? inLabel(toStart)
+          : row.time;
   const canFocus = (live || row.state === "next") && focusable(e) && !focusActive && !e.done;
   const progress = live ? Math.min(100, Math.max(0, ((t - start) / Math.max(1, end - start)) * 100)) : 0;
   return (
@@ -64,7 +79,7 @@ function EventRow({ row, now }: { row: Extract<AgendaRow, { kind: "event" }>; no
       {canFocus && (
         <button
           type="button"
-          className="agenda-go"
+          className="hit-target agenda-go"
           aria-label="Начать фокус"
           title={live ? "Фокус до конца блока" : "Фокус на весь блок"}
           onClick={() => {
@@ -117,7 +132,10 @@ export function WeekCalendar() {
 
   // Today opens on what is on now (or next) when the morning pushed it out of sight.
   const listRef = useRef<HTMLDivElement>(null);
-  const anchor = selectedIso === todayIso ? rows.find((r) => r.kind === "event" && (r.state === "now" || r.state === "next"))?.key ?? null : null;
+  const anchor =
+    selectedIso === todayIso
+      ? (rows.find((r) => r.kind === "event" && (r.state === "now" || r.state === "next"))?.key ?? null)
+      : null;
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -131,124 +149,131 @@ export function WeekCalendar() {
   }, [anchor, selectedIso]);
 
   return (
-    <div className="week-cal">
-      <div className="week-cal-head">
-        <div className="week-head-left">
-          <button
-            type="button"
-            className="week-month-btn"
-            title="Вернуться к сегодня"
-            onClick={() => {
-              setWeekOffset(0);
-              setSelectedIso(todayIso);
-            }}
-          >
-            {monthLabel}
-          </button>
-          <button
-            type="button"
-            className="week-planner-btn"
-            aria-label="Открыть планировщик"
-            title="Открыть планировщик"
-            onClick={() => {
-              if (isTauri()) void invoke("planner_open", { date: selectedIso });
-              else window.open("/qa/planner.html?plan=1", "_blank");
-            }}
-          >
-            <Icon name="calendar" size={12} />
-          </button>
-        </div>
-
-        <div className="week-strip" role="tablist" aria-label="Дни недели">
-          <button
-            type="button"
-            className="week-nav-btn"
-            aria-label="Предыдущая неделя"
-            onClick={() => setWeekOffset((w) => w - 1)}
-          >
-            <Icon name="chevronLeft" size={11} />
-          </button>
-
-          {weekDays.map((d) => {
-            const selected = d.iso === selectedIso;
-            return (
-              <button
-                key={d.iso}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                className={`week-day${selected ? " is-selected" : ""}${d.isToday ? " is-today" : ""}`}
-                onClick={() => setSelectedIso(d.iso)}
-              >
-                <span className="week-dow">{d.dow}</span>
-                <span className="week-num">{d.dayNum}</span>
-                {d.hasItems && <span className="week-dot" aria-hidden="true" />}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            className="week-nav-btn"
-            aria-label="Следующая неделя"
-            onClick={() => setWeekOffset((w) => w + 1)}
-          >
-            <Icon name="chevron" size={11} />
-          </button>
-        </div>
-      </div>
-
-      <div ref={listRef} className="week-agenda scroll">
-        {rows.length === 0 ? (
-          <div className="week-empty">
-            <Icon name="calendar" size={14} />
-            <span>{selectedIso === todayIso ? "Сегодня свободно" : "На этот день ничего нет"}</span>
+    <Tabs value={selectedIso} onValueChange={setSelectedIso}>
+      <div className="week-cal">
+        <div className="week-cal-head">
+          <div className="week-head-left">
+            <button
+              type="button"
+              className="week-month-btn"
+              title="Вернуться к сегодня"
+              onClick={() => {
+                setWeekOffset(0);
+                setSelectedIso(todayIso);
+              }}
+            >
+              {monthLabel}
+            </button>
+            <button
+              type="button"
+              className="icon-btn week-planner-btn"
+              aria-label="Открыть планировщик"
+              title="Открыть планировщик"
+              onClick={() => {
+                if (isTauri()) void invoke("planner_open", { date: selectedIso });
+                else window.open("/qa/planner.html?plan=1", "_blank");
+              }}
+            >
+              <Icon name="calendar" size={12} />
+            </button>
           </div>
-        ) : (
-          rows.map((row) =>
-            row.kind === "event" ? (
-              <EventRow key={row.key} row={row} now={now} />
-            ) : row.kind === "task" ? (
-              <div key={row.key} className={`agenda-row${row.task.completed ? " is-done" : ""}`}>
-                <button
-                  type="button"
-                  className={`task-ring ring-${row.task.color || "blue"}${row.task.completed ? " is-checked" : ""}`}
-                  aria-label={row.task.completed ? "Вернуть задачу" : "Отметить выполненной"}
-                  onClick={() => void taskToggle(row.task.id)}
-                >
-                  {row.task.completed && <Icon name="check" size={10} />}
-                </button>
-                <span className="agenda-title" title={row.task.title}>
-                  {row.task.title}
-                </span>
-                {row.time && <span className="agenda-time">{row.time}</span>}
-              </div>
-            ) : (
-              <div key={row.key} className="agenda-row">
-                <button
-                  type="button"
-                  className="task-ring ring-amber"
-                  aria-label={row.reminder.repeatLabel ? "Отменить серию напоминаний" : "Завершить напоминание"}
-                  title={row.reminder.repeatLabel ? `Отменить серию (${row.reminder.repeatLabel})` : "Завершить напоминание"}
-                  onClick={() => void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))}
-                >
-                  <Icon name={row.reminder.repeatLabel ? "close" : "check"} size={10} />
-                </button>
-                <span className="agenda-title" title={row.reminder.text}>
-                  {row.reminder.text || "Напоминание"}
-                </span>
-                {row.reminder.repeatLabel && (
-                  <span className="agenda-repeat" title={`${row.reminder.repeatLabel} · след. ${row.time}`}>
-                    <Icon name="restart" size={10} />
-                    <span>{row.reminder.repeatLabel}</span>
+
+          <div className="week-strip">
+            <button
+              type="button"
+              className="icon-btn week-nav-btn"
+              aria-label="Предыдущая неделя"
+              onClick={() => setWeekOffset((w) => w - 1)}
+            >
+              <Icon name="chevronLeft" size={11} />
+            </button>
+
+            <TabList values={weekDays.map((d) => d.iso)} className="week-days" aria-label="Дни недели">
+              {weekDays.map((d) => {
+                const selected = d.iso === selectedIso;
+                return (
+                  <Tab
+                    key={d.iso}
+                    value={d.iso}
+                    className={`week-day${selected ? " is-selected" : ""}${d.isToday ? " is-today" : ""}`}
+                  >
+                    <span className="week-dow">{d.dow}</span>
+                    <span className="week-num">{d.dayNum}</span>
+                    {d.hasItems && <span className="week-dot" aria-hidden="true" />}
+                  </Tab>
+                );
+              })}
+            </TabList>
+
+            <button
+              type="button"
+              className="icon-btn week-nav-btn"
+              aria-label="Следующая неделя"
+              onClick={() => setWeekOffset((w) => w + 1)}
+            >
+              <Icon name="chevron" size={11} />
+            </button>
+          </div>
+        </div>
+
+        <TabPanel ref={listRef} className="week-agenda scroll">
+          {rows.length === 0 ? (
+            <div className="week-empty">
+              <Icon name="calendar" size={14} />
+              <span>{selectedIso === todayIso ? "Сегодня свободно" : "На этот день ничего нет"}</span>
+            </div>
+          ) : (
+            rows.map((row) =>
+              row.kind === "event" ? (
+                <EventRow key={row.key} row={row} now={now} />
+              ) : row.kind === "task" ? (
+                <div key={row.key} className={`agenda-row${row.task.completed ? " is-done" : ""}`}>
+                  <button
+                    type="button"
+                    className={`hit-target task-ring ring-${row.task.color || "blue"}${row.task.completed ? " is-checked" : ""}`}
+                    aria-label={row.task.completed ? "Вернуть задачу" : "Отметить выполненной"}
+                    onClick={() => void taskToggle(row.task.id)}
+                  >
+                    {row.task.completed && <Icon name="check" size={10} />}
+                  </button>
+                  <span className="agenda-title" title={row.task.title}>
+                    {row.task.title}
                   </span>
-                )}
-                <span className="agenda-time">{row.time}</span>
-              </div>
-            ),
-          )
-        )}
+                  {row.time && <span className="agenda-time">{row.time}</span>}
+                </div>
+              ) : (
+                <div key={row.key} className="agenda-row">
+                  <button
+                    type="button"
+                    className="hit-target task-ring ring-amber"
+                    aria-label={row.reminder.repeatLabel ? "Отменить серию напоминаний" : "Завершить напоминание"}
+                    title={
+                      row.reminder.repeatLabel
+                        ? `Отменить серию (${row.reminder.repeatLabel})`
+                        : "Завершить напоминание"
+                    }
+                    onClick={() =>
+                      void (row.reminder.repeatLabel ? reminderCancel(row.reminder.id) : reminderDone(row.reminder.id))
+                    }
+                  >
+                    <Icon name={row.reminder.repeatLabel ? "close" : "check"} size={10} />
+                  </button>
+                  <span className="agenda-title" title={row.reminder.text}>
+                    {row.reminder.text || "Напоминание"}
+                  </span>
+                  {row.reminder.repeatLabel && (
+                    <span className="agenda-repeat" title={`${row.reminder.repeatLabel} · след. ${row.time}`}>
+                      <Icon name="restart" size={10} />
+                      <span>{row.reminder.repeatLabel}</span>
+                    </span>
+                  )}
+                  <span className="agenda-time">{row.time}</span>
+                </div>
+              ),
+            )
+          )}
+        </TabPanel>
       </div>
-    </div>
+    </Tabs>
   );
 }

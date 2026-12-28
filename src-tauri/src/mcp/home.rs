@@ -45,13 +45,20 @@ impl Entity {
     }
 
     fn attr(&self, key: &str) -> Option<&str> {
-        self.attrs.get(key).map(String::as_str).map(str::trim).filter(|v| !v.is_empty() && *v != "None")
+        self.attrs
+            .get(key)
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && *v != "None")
     }
 
     /// Opening it lets someone in or floods something: always confirmed.
     fn sensitive(&self) -> bool {
-        matches!(self.domain.as_str(), "lock" | "alarm_control_panel" | "valve")
-            || (self.domain == "cover" && matches!(self.attr("device_class"), Some("garage" | "gate" | "door")))
+        matches!(
+            self.domain.as_str(),
+            "lock" | "alarm_control_panel" | "valve"
+        ) || (self.domain == "cover"
+            && matches!(self.attr("device_class"), Some("garage" | "gate" | "door")))
     }
 }
 
@@ -116,13 +123,20 @@ fn unquote(raw: &str) -> String {
         return t[1..t.len() - 1].replace("''", "'");
     }
     if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
-        return t[1..t.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\");
+        return t[1..t.len() - 1]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\");
     }
     t.to_string()
 }
 
 fn list_of(raw: &str) -> Vec<String> {
-    unquote(raw).split(", ").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+    unquote(raw)
+        .split(", ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 #[derive(Default)]
@@ -156,7 +170,9 @@ pub fn parse_live_context(text: &str) -> Vec<Entity> {
                 continue;
             }
         }
-        let (Some(ii), Some(cur)) = (item_indent, items.last_mut()) else { continue };
+        let (Some(ii), Some(cur)) = (item_indent, items.last_mut()) else {
+            continue;
+        };
         let key_indent = ii + 2;
         if indent == key_indent {
             if let Some((k, v)) = split_kv(t) {
@@ -176,7 +192,11 @@ pub fn parse_live_context(text: &str) -> Vec<Entity> {
             }
         }
         if indent > key_indent {
-            let target = if cur.last_attr { cur.attrs.last_mut() } else { cur.fields.last_mut() };
+            let target = if cur.last_attr {
+                cur.attrs.last_mut()
+            } else {
+                cur.fields.last_mut()
+            };
             if let Some((_, v)) = target {
                 v.push(' ');
                 v.push_str(t.trim());
@@ -186,7 +206,12 @@ pub fn parse_live_context(text: &str) -> Vec<Entity> {
     items
         .into_iter()
         .filter_map(|raw| {
-            let get = |k: &str| raw.fields.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+            let get = |k: &str| {
+                raw.fields
+                    .iter()
+                    .find(|(key, _)| key == k)
+                    .map(|(_, v)| v.as_str())
+            };
             let names = list_of(get("names").or_else(|| get("name"))?);
             let domain = unquote(get("domain")?);
             if names.is_empty() || domain.is_empty() {
@@ -197,7 +222,11 @@ pub fn parse_live_context(text: &str) -> Vec<Entity> {
                 domain,
                 state: get("state").map(unquote),
                 areas: get("areas").map(list_of).unwrap_or_default(),
-                attrs: raw.attrs.iter().map(|(k, v)| (k.clone(), unquote(v))).collect(),
+                attrs: raw
+                    .attrs
+                    .iter()
+                    .map(|(k, v)| (k.clone(), unquote(v)))
+                    .collect(),
             })
         })
         .collect()
@@ -228,7 +257,13 @@ fn domain_rank(domain: &str) -> u8 {
 
 fn entity_label(e: &Entity) -> String {
     let mut s = e.name().to_string();
-    let aliases: Vec<String> = e.names.iter().skip(1).take(2).map(|a| format!("«{a}»")).collect();
+    let aliases: Vec<String> = e
+        .names
+        .iter()
+        .skip(1)
+        .take(2)
+        .map(|a| format!("«{a}»"))
+        .collect();
     if !aliases.is_empty() {
         s.push_str(&format!(" (также {})", aliases.join(", ")));
     }
@@ -247,7 +282,11 @@ fn entity_label(e: &Entity) -> String {
 pub fn map_block(snap: &Snapshot) -> String {
     let mut rooms: Vec<(String, Vec<String>, Vec<&Entity>)> = Vec::new();
     let mut ordered: Vec<&Entity> = snap.entities.iter().collect();
-    ordered.sort_by(|a, b| domain_rank(&a.domain).cmp(&domain_rank(&b.domain)).then_with(|| a.name().cmp(b.name())));
+    ordered.sort_by(|a, b| {
+        domain_rank(&a.domain)
+            .cmp(&domain_rank(&b.domain))
+            .then_with(|| a.name().cmp(b.name()))
+    });
     for e in ordered {
         let room = e.areas.first().cloned().unwrap_or_default();
         match rooms.iter_mut().find(|(r, ..)| *r == room) {
@@ -268,7 +307,14 @@ pub fn map_block(snap: &Snapshot) -> String {
         } else if aliases.is_empty() {
             room
         } else {
-            format!("{room} (также {})", aliases.iter().map(|a| format!("«{a}»")).collect::<Vec<_>>().join(", "))
+            format!(
+                "{room} (также {})",
+                aliases
+                    .iter()
+                    .map(|a| format!("«{a}»"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         };
         let mut line = format!("\n- {title}: ");
         let mut first = true;
@@ -289,7 +335,9 @@ pub fn map_block(snap: &Snapshot) -> String {
         }
     }
     if omitted > 0 {
-        out.push_str(&format!("\n- …и ещё {omitted} (найдёшь через GetLiveContext)"));
+        out.push_str(&format!(
+            "\n- …и ещё {omitted} (найдёшь через GetLiveContext)"
+        ));
     }
     out
 }
@@ -301,15 +349,20 @@ fn pct(e: &Entity, key: &str) -> String {
 /// What is on, open or playing now, for the request context; nothing when
 /// the snapshot is stale or has no states.
 pub fn now_block(snap: &Snapshot, now: DateTime<Utc>) -> Option<String> {
-    let at = DateTime::parse_from_rfc3339(&snap.at).ok()?.with_timezone(&Utc);
+    let at = DateTime::parse_from_rfc3339(&snap.at)
+        .ok()?
+        .with_timezone(&Utc);
     let age = (now - at).num_minutes().max(0);
     if age > STALE_MIN || snap.entities.iter().all(|e| e.state.is_none()) {
         return None;
     }
-    let (mut on, mut open, mut climate, mut media, mut locks, mut sensors) = (vec![], vec![], vec![], vec![], vec![], vec![]);
+    let (mut on, mut open, mut climate, mut media, mut locks, mut sensors) =
+        (vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut unavailable = 0;
     for e in &snap.entities {
-        let Some(st) = e.state.as_deref() else { continue };
+        let Some(st) = e.state.as_deref() else {
+            continue;
+        };
         let name = e.name();
         if matches!(st, "unavailable" | "unknown") {
             if domain_rank(&e.domain) < 20 {
@@ -322,26 +375,51 @@ pub fn now_block(snap: &Snapshot, now: DateTime<Utc>) -> Option<String> {
             "fan" if st == "on" => on.push(format!("{name}{}", pct(e, "percentage"))),
             "switch" | "input_boolean" | "humidifier" if st == "on" => on.push(name.to_string()),
             "vacuum" if matches!(st, "cleaning" | "returning") => on.push(format!("{name} ({st})")),
-            "cover" if matches!(st, "open" | "opening") => open.push(format!("{name}{}", pct(e, "current_position"))),
+            "cover" if matches!(st, "open" | "opening") => {
+                open.push(format!("{name}{}", pct(e, "current_position")))
+            }
             "climate" if st != "off" => {
-                let target = e.attr("temperature").map(|t| format!(" → {t}°")).unwrap_or_default();
-                let current = e.attr("current_temperature").map(|t| format!(" (сейчас {t}°)")).unwrap_or_default();
+                let target = e
+                    .attr("temperature")
+                    .map(|t| format!(" → {t}°"))
+                    .unwrap_or_default();
+                let current = e
+                    .attr("current_temperature")
+                    .map(|t| format!(" (сейчас {t}°)"))
+                    .unwrap_or_default();
                 climate.push(format!("{name} {st}{target}{current}"));
             }
             "media_player" if !matches!(st, "off" | "standby" | "idle") => {
-                let title = e.attr("media_title").map(|t| format!(" «{t}»")).unwrap_or_default();
+                let title = e
+                    .attr("media_title")
+                    .map(|t| format!(" «{t}»"))
+                    .unwrap_or_default();
                 media.push(format!("{name} {st}{title}"));
             }
             "lock" if st != "locked" => locks.push(format!("{name} {st}")),
             "alarm_control_panel" => locks.push(format!("{name} {st}")),
-            "sensor" if matches!(e.attr("device_class"), Some("temperature" | "humidity")) && sensors.len() < 6 => {
-                sensors.push(format!("{name} {st}{}", e.attr("unit_of_measurement").map(|u| format!(" {u}")).unwrap_or_default()));
+            "sensor"
+                if matches!(e.attr("device_class"), Some("temperature" | "humidity"))
+                    && sensors.len() < 6 =>
+            {
+                sensors.push(format!(
+                    "{name} {st}{}",
+                    e.attr("unit_of_measurement")
+                        .map(|u| format!(" {u}"))
+                        .unwrap_or_default()
+                ));
             }
             _ => {}
         }
     }
     let mut parts = Vec::new();
-    for (label, list) in [("on", on), ("open", open), ("climate", climate), ("playing", media), ("locks/alarm", locks)] {
+    for (label, list) in [
+        ("on", on),
+        ("open", open),
+        ("climate", climate),
+        ("playing", media),
+        ("locks/alarm", locks),
+    ] {
         if !list.is_empty() {
             parts.push(format!("{label} — {}", list.join(", ")));
         }
@@ -355,7 +433,11 @@ pub fn now_block(snap: &Snapshot, now: DateTime<Utc>) -> Option<String> {
     if unavailable > 0 {
         parts.push(format!("unavailable devices: {unavailable}"));
     }
-    let ago = if age == 0 { "just now".to_string() } else { format!("{age} min ago") };
+    let ago = if age == 0 {
+        "just now".to_string()
+    } else {
+        format!("{age} min ago")
+    };
     let mut line = format!("- Home now (Home Assistant, {ago}): {}\n", parts.join("; "));
     if line.len() > NOW_BUDGET {
         let mut cut = NOW_BUDGET;
@@ -387,35 +469,73 @@ Smart home — you run the user's home through Home Assistant (the mcp__…Hass*
 fn strings(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.to_lowercase()],
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_lowercase).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_lowercase)
+            .collect(),
         _ => Vec::new(),
     }
 }
 
 /// Words that mean a lock, a door or an alarm (when the snapshot can't say).
-const SENSITIVE_WORDS: &[&str] = &["замок", "замк", "двер", "ворот", "гараж", "сигнализ", "охран", "калитк", "кран", "lock", "door", "gate", "garage", "alarm", "valve"];
+const SENSITIVE_WORDS: &[&str] = &[
+    "замок",
+    "замк",
+    "двер",
+    "ворот",
+    "гараж",
+    "сигнализ",
+    "охран",
+    "калитк",
+    "кран",
+    "lock",
+    "door",
+    "gate",
+    "garage",
+    "alarm",
+    "valve",
+];
 
 pub fn find_entity<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a Entity> {
     let n = norm(name);
-    snap.entities.iter().find(|e| e.names.iter().any(|x| norm(x) == n))
+    snap.entities
+        .iter()
+        .find(|e| e.names.iter().any(|x| norm(x) == n))
 }
 
 fn in_area<'a>(snap: &'a Snapshot, area: &str) -> impl Iterator<Item = &'a Entity> + 'a {
     let a = norm(area);
-    snap.entities.iter().filter(move |e| e.areas.iter().any(|x| norm(x) == a))
+    snap.entities
+        .iter()
+        .filter(move |e| e.areas.iter().any(|x| norm(x) == a))
 }
 
 /// Does the call reach a lock, an alarm, a valve or a garage door?
 fn sensitive_target(args: &Value, snap: Option<&Snapshot>) -> bool {
     let domains = strings(args.get("domain"));
-    if domains.iter().any(|d| matches!(d.as_str(), "lock" | "alarm_control_panel" | "valve")) {
+    if domains
+        .iter()
+        .any(|d| matches!(d.as_str(), "lock" | "alarm_control_panel" | "valve"))
+    {
         return true;
     }
-    if strings(args.get("device_class")).iter().any(|d| matches!(d.as_str(), "garage" | "gate" | "door")) {
+    if strings(args.get("device_class"))
+        .iter()
+        .any(|d| matches!(d.as_str(), "garage" | "gate" | "door"))
+    {
         return true;
     }
-    let name = args.get("name").and_then(Value::as_str).unwrap_or("").trim();
-    let area = args.get("area").and_then(Value::as_str).unwrap_or("").trim();
+    let name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let area = args
+        .get("area")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if let Some(snap) = snap {
         if !name.is_empty() {
             if let Some(e) = find_entity(snap, name) {
@@ -450,13 +570,43 @@ const READ_ONLY: &[&str] = &[
 
 /// Action domains safe to call without asking (lights, sockets, media…).
 const SAFE_ACTIONS: &[&str] = &[
-    "light", "switch", "fan", "media_player", "climate", "humidifier", "input_boolean", "scene", "vacuum", "water_heater", "remote", "input_number", "input_select",
-    "select", "number",
+    "light",
+    "switch",
+    "fan",
+    "media_player",
+    "climate",
+    "humidifier",
+    "input_boolean",
+    "scene",
+    "vacuum",
+    "water_heater",
+    "remote",
+    "input_number",
+    "input_select",
+    "select",
+    "number",
 ];
 /// Action domains that restart, unlock, notify people or change the system.
 const DANGEROUS_ACTIONS: &[&str] = &[
-    "homeassistant", "hassio", "lock", "alarm_control_panel", "valve", "backup", "recorder", "update", "notify", "persistent_notification", "system_log", "zha",
-    "zwave_js", "mqtt", "shell_command", "rest_command", "python_script", "automation", "script",
+    "homeassistant",
+    "hassio",
+    "lock",
+    "alarm_control_panel",
+    "valve",
+    "backup",
+    "recorder",
+    "update",
+    "notify",
+    "persistent_notification",
+    "system_log",
+    "zha",
+    "zwave_js",
+    "mqtt",
+    "shell_command",
+    "rest_command",
+    "python_script",
+    "automation",
+    "script",
 ];
 
 /// The risk of one Home Assistant tool call, or `None` for tools this
@@ -474,28 +624,46 @@ pub fn risk(base: &str, args: &Value, snap: Option<&Snapshot>) -> Option<Risk> {
             Some(Value::Array(a)) => !a.is_empty(),
             _ => false,
         };
-        let targeted = ["name", "area", "floor", "domain", "device_class"].iter().any(|k| has(k));
+        let targeted = ["name", "area", "floor", "domain", "device_class"]
+            .iter()
+            .any(|k| has(k));
         if matches!(base, "HassTurnOn" | "HassTurnOff") && !targeted {
             return Some(Risk::Moderate);
         }
         return Some(Risk::Low);
     }
     if base == "call_action" {
-        let action = args.get("action").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+        let action = args
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
         let domain = action.split('.').next().unwrap_or("");
-        let entity_domains: Vec<String> = strings(args.get("target").and_then(|t| t.get("entity_id")))
-            .iter()
-            .filter_map(|id| id.split('.').next().map(str::to_string))
-            .collect();
-        if DANGEROUS_ACTIONS.contains(&domain) || entity_domains.iter().any(|d| DANGEROUS_ACTIONS.contains(&d.as_str())) {
+        let entity_domains: Vec<String> =
+            strings(args.get("target").and_then(|t| t.get("entity_id")))
+                .iter()
+                .filter_map(|id| id.split('.').next().map(str::to_string))
+                .collect();
+        if DANGEROUS_ACTIONS.contains(&domain)
+            || entity_domains
+                .iter()
+                .any(|d| DANGEROUS_ACTIONS.contains(&d.as_str()))
+        {
             return Some(Risk::High);
         }
         if domain == "cover" {
             let ids = strings(args.get("target").and_then(|t| t.get("entity_id")));
-            let garage = ids.iter().any(|id| SENSITIVE_WORDS.iter().any(|w| id.contains(w)));
+            let garage = ids
+                .iter()
+                .any(|id| SENSITIVE_WORDS.iter().any(|w| id.contains(w)));
             return Some(if garage { Risk::High } else { Risk::Low });
         }
-        return Some(if SAFE_ACTIONS.contains(&domain) { Risk::Low } else { Risk::Moderate });
+        return Some(if SAFE_ACTIONS.contains(&domain) {
+            Risk::Low
+        } else {
+            Risk::Moderate
+        });
     }
     None
 }
@@ -523,7 +691,12 @@ mod tests {
 - names: Ворота\n  domain: cover\n  state: closed\n  areas: Двор\n  attributes:\n    device_class: gate\n";
 
     fn snap() -> Snapshot {
-        Snapshot { server: "ha".into(), server_name: "Home Assistant".into(), at: Utc::now().to_rfc3339(), entities: parse_live_context(LIVE) }
+        Snapshot {
+            server: "ha".into(),
+            server_name: "Home Assistant".into(),
+            at: Utc::now().to_rfc3339(),
+            entities: parse_live_context(LIVE),
+        }
     }
 
     #[test]
@@ -533,20 +706,35 @@ mod tests {
         assert_eq!(e[0].names, vec!["Люстра", "Большой свет"]);
         assert_eq!(e[0].state.as_deref(), Some("on"));
         assert_eq!(e[0].areas, vec!["Гостиная", "Зал"]);
-        assert_eq!(e[0].attrs.get("brightness_pct").map(String::as_str), Some("70"));
+        assert_eq!(
+            e[0].attrs.get("brightness_pct").map(String::as_str),
+            Some("70")
+        );
         assert_eq!(e[2].state.as_deref(), Some("unlocked"));
-        assert_eq!(e[4].attrs.get("unit_of_measurement").map(String::as_str), Some("°C"));
+        assert_eq!(
+            e[4].attrs.get("unit_of_measurement").map(String::as_str),
+            Some("°C")
+        );
         // A quoted name that wrapped onto the next line.
-        assert_eq!(e[5].name(), "Очень длинное имя: розетка у дивана с подсветкой и зарядкой");
+        assert_eq!(
+            e[5].name(),
+            "Очень длинное имя: розетка у дивана с подсветкой и зарядкой"
+        );
         assert!(e[5].areas.is_empty());
-        assert_eq!(result_text(r#"{"success": true, "result": "Live Context: x"}"#).as_deref(), Some("Live Context: x"));
+        assert_eq!(
+            result_text(r#"{"success": true, "result": "Live Context: x"}"#).as_deref(),
+            Some("Live Context: x")
+        );
         assert_eq!(result_text(r#"{"error": "no entities"}"#), None);
     }
 
     #[test]
     fn the_map_lists_rooms_with_exact_names_and_no_states() {
         let map = map_block(&snap());
-        assert!(map.contains("- Гостиная (также «Зал»): Люстра (также «Большой свет») [light]"), "{map}");
+        assert!(
+            map.contains("- Гостиная (также «Зал»): Люстра (также «Большой свет») [light]"),
+            "{map}"
+        );
         assert!(map.contains("Ворота [cover: gate]"), "{map}");
         assert!(map.contains("- Без комнаты: Очень длинное имя"), "{map}");
         assert!(!map.contains("unlocked") && !map.contains("70"), "{map}");
@@ -557,11 +745,23 @@ mod tests {
         let s = snap();
         let now = now_block(&s, Utc::now()).unwrap();
         assert!(now.contains("on — Люстра 70%"), "{now}");
-        assert!(now.contains("climate — Кондиционер спальни cool → 22° (сейчас 24.5°)"), "{now}");
-        assert!(now.contains("locks/alarm — Входная дверь unlocked"), "{now}");
-        assert!(now.contains("sensors — Температура спальни 23.4 °C"), "{now}");
+        assert!(
+            now.contains("climate — Кондиционер спальни cool → 22° (сейчас 24.5°)"),
+            "{now}"
+        );
+        assert!(
+            now.contains("locks/alarm — Входная дверь unlocked"),
+            "{now}"
+        );
+        assert!(
+            now.contains("sensors — Температура спальни 23.4 °C"),
+            "{now}"
+        );
         assert!(!now.contains("Ночник"), "{now}");
-        assert_eq!(now_block(&s, Utc::now() + chrono::Duration::minutes(45)), None);
+        assert_eq!(
+            now_block(&s, Utc::now() + chrono::Duration::minutes(45)),
+            None
+        );
     }
 
     #[test]
@@ -569,22 +769,64 @@ mod tests {
         let s = snap();
         let r = |base: &str, args: Value| risk(base, &args, Some(&s));
         assert_eq!(r("HassTurnOn", json!({"name": "Люстра"})), Some(Risk::Low));
-        assert_eq!(r("HassLightSet", json!({"area": "Спальня", "brightness": 30})), Some(Risk::Low));
-        assert_eq!(r("HassTurnOff", json!({"domain": ["light"]})), Some(Risk::Low));
-        assert_eq!(r("HassTurnOff", json!({"name": "Входная дверь"})), Some(Risk::High));
+        assert_eq!(
+            r("HassLightSet", json!({"area": "Спальня", "brightness": 30})),
+            Some(Risk::Low)
+        );
+        assert_eq!(
+            r("HassTurnOff", json!({"domain": ["light"]})),
+            Some(Risk::Low)
+        );
+        assert_eq!(
+            r("HassTurnOff", json!({"name": "Входная дверь"})),
+            Some(Risk::High)
+        );
         assert_eq!(r("HassTurnOn", json!({"name": "Ворота"})), Some(Risk::High));
-        assert_eq!(r("HassTurnOff", json!({"area": "Прихожая"})), Some(Risk::High));
-        assert_eq!(r("HassTurnOff", json!({"area": "Спальня"})), Some(Risk::Low));
-        assert_eq!(r("HassTurnOff", json!({"domain": "lock"})), Some(Risk::High));
+        assert_eq!(
+            r("HassTurnOff", json!({"area": "Прихожая"})),
+            Some(Risk::High)
+        );
+        assert_eq!(
+            r("HassTurnOff", json!({"area": "Спальня"})),
+            Some(Risk::Low)
+        );
+        assert_eq!(
+            r("HassTurnOff", json!({"domain": "lock"})),
+            Some(Risk::High)
+        );
         assert_eq!(r("GetLiveContext", json!({})), Some(Risk::Low));
-        assert_eq!(r("call_action", json!({"action": "light.turn_on", "target": {"area_id": "kitchen"}})), Some(Risk::Low));
-        assert_eq!(r("call_action", json!({"action": "homeassistant.restart"})), Some(Risk::High));
-        assert_eq!(r("call_action", json!({"action": "switch.turn_off", "target": {"entity_id": "lock.front"}})), Some(Risk::High));
-        assert_eq!(r("call_action", json!({"action": "input_text.set_value"})), Some(Risk::Moderate));
+        assert_eq!(
+            r(
+                "call_action",
+                json!({"action": "light.turn_on", "target": {"area_id": "kitchen"}})
+            ),
+            Some(Risk::Low)
+        );
+        assert_eq!(
+            r("call_action", json!({"action": "homeassistant.restart"})),
+            Some(Risk::High)
+        );
+        assert_eq!(
+            r(
+                "call_action",
+                json!({"action": "switch.turn_off", "target": {"entity_id": "lock.front"}})
+            ),
+            Some(Risk::High)
+        );
+        assert_eq!(
+            r("call_action", json!({"action": "input_text.set_value"})),
+            Some(Risk::Moderate)
+        );
         assert_eq!(r("some_script", json!({})), None);
         // Without a snapshot the words decide.
-        assert_eq!(risk("HassTurnOff", &json!({"name": "Замок на двери"}), None), Some(Risk::High));
-        assert_eq!(risk("HassTurnOn", &json!({"name": "Свет"}), None), Some(Risk::Low));
+        assert_eq!(
+            risk("HassTurnOff", &json!({"name": "Замок на двери"}), None),
+            Some(Risk::High)
+        );
+        assert_eq!(
+            risk("HassTurnOn", &json!({"name": "Свет"}), None),
+            Some(Risk::Low)
+        );
         assert_eq!(risk("HassTurnOff", &json!({}), None), Some(Risk::Moderate));
     }
 
@@ -592,7 +834,11 @@ mod tests {
     fn tool_names_and_alias_targets() {
         assert_eq!(base("intent__HassTurnOn"), "HassTurnOn");
         assert_eq!(base("HassTurnOn"), "HassTurnOn");
-        assert!(is_home_tool("GetLiveContext") && is_control("HassLightSet") && !is_control("HassGetState"));
+        assert!(
+            is_home_tool("GetLiveContext")
+                && is_control("HassLightSet")
+                && !is_control("HassGetState")
+        );
         let s = snap();
         assert_eq!(alias_key(&s, "большой свет"), Some("name"));
         assert_eq!(alias_key(&s, "Зал"), Some("area"));

@@ -15,7 +15,12 @@ pub fn validate_drag_paths(paths: &[String]) -> AppResult<()> {
     if paths.is_empty() {
         return Err(AppError::invalid("Нет файлов для перетаскивания"));
     }
-    if let Some(p) = paths.iter().find(|p| matches!(shelf_metadata(Path::new(p.as_str())), ShelfProbe::Probed(None))) {
+    if let Some(p) = paths.iter().find(|p| {
+        matches!(
+            shelf_metadata(Path::new(p.as_str())),
+            ShelfProbe::Probed(None)
+        )
+    }) {
         return Err(AppError::not_found(format!("Файл не найден: {p}")));
     }
     Ok(())
@@ -29,7 +34,8 @@ pub fn drag_files_out(hwnd: windows::Win32::Foundation::HWND, paths: &[String]) 
     use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_NONE};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        BHID_DataObject, IShellItemArray, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHParseDisplayName,
+        BHID_DataObject, IShellItemArray, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
+        SHParseDisplayName,
     };
 
     let mut pidls: Vec<*mut ITEMIDLIST> = Vec::with_capacity(paths.len());
@@ -41,7 +47,8 @@ pub fn drag_files_out(hwnd: windows::Win32::Foundation::HWND, paths: &[String]) 
                 .map_err(|e| AppError::internal(format!("Путь не разобран: {e}")))?;
             pidls.push(pidl);
         }
-        let consts: Vec<*const ITEMIDLIST> = pidls.iter().map(|p| *p as *const ITEMIDLIST).collect();
+        let consts: Vec<*const ITEMIDLIST> =
+            pidls.iter().map(|p| *p as *const ITEMIDLIST).collect();
         let array: IShellItemArray = unsafe { SHCreateShellItemArrayFromIDLists(&consts) }
             .map_err(|e| AppError::internal(format!("Нет набора файлов: {e}")))?;
         let data: IDataObject = unsafe { array.BindToHandler(None, &BHID_DataObject) }

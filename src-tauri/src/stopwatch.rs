@@ -26,7 +26,11 @@ pub struct Status {
 
 impl Status {
     pub fn elapsed_ms(&self) -> u64 {
-        self.accumulated_ms + self.started_at.map(|s| (Utc::now() - s).num_milliseconds().max(0) as u64).unwrap_or(0)
+        self.accumulated_ms
+            + self
+                .started_at
+                .map(|s| (Utc::now() - s).num_milliseconds().max(0) as u64)
+                .unwrap_or(0)
     }
 }
 
@@ -37,7 +41,10 @@ pub struct Stopwatch {
 
 impl Stopwatch {
     pub fn new(app: AppHandle) -> Self {
-        Stopwatch { app, state: Mutex::new(Status::default()) }
+        Stopwatch {
+            app,
+            state: Mutex::new(Status::default()),
+        }
     }
 
     pub fn status(&self) -> Status {

@@ -1,11 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SKIN, SKINS, normalizeSkin, skinCssVars, skinMeta } from "./types";
+import { DEFAULT_SKIN, normalizeSkin, SKINS, skinCssVars, skinMeta } from "./types";
 
 describe("skins", () => {
   it("defaults to amber and exposes every skin with Russian labels", () => {
     expect(DEFAULT_SKIN).toBe("amber");
-    expect(SKINS.map((s) => s.id)).toEqual(["amber", "pixel", "silk", "mochi", "synapse", "eclipse", "mercury", "plasma"]);
-    expect(SKINS.map((s) => s.label)).toEqual(["Янтарь", "Пиксель", "Шёлк", "Моти", "Синапс", "Затмение", "Ртуть", "Плазма"]);
+    expect(SKINS.map((s) => s.id)).toEqual([
+      "amber",
+      "pixel",
+      "silk",
+      "mochi",
+      "synapse",
+      "eclipse",
+      "mercury",
+      "plasma",
+    ]);
+    expect(SKINS.map((s) => s.label)).toEqual([
+      "Янтарь",
+      "Пиксель",
+      "Шёлк",
+      "Моти",
+      "Синапс",
+      "Затмение",
+      "Ртуть",
+      "Плазма",
+    ]);
     expect(SKINS.every((s) => s.desc.trim().length > 0)).toBe(true);
   });
 

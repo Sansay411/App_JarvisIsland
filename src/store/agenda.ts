@@ -4,20 +4,21 @@
 // a block starts. Editing stays in the planner window; the island reads,
 // reminds and starts focus.
 
-import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { isTauri } from "../lib/ipc";
 import type { TaskItem } from "../lib/types";
 import { addDays, isoDate, parseLocal } from "../planner/dates";
 import type { CalEvent } from "./planner";
-import { localTime, type Reminder } from "./reminders";
 import { usePrefs } from "./prefs";
+import { localTime, type Reminder } from "./reminders";
 
 export type { CalEvent };
 
 /** Blocks a focus session fits: work, study and projects. */
-export const focusable = (e: Pick<CalEvent, "category">) => e.category === "work" || e.category === "study" || e.category === "project";
+export const focusable = (e: Pick<CalEvent, "category">) =>
+  e.category === "work" || e.category === "study" || e.category === "project";
 
 export const CATEGORY_LABEL: Record<string, string> = {
   work: "Работа",
@@ -74,19 +75,32 @@ export function upcoming(events: CalEvent[], now: Date, lead: number): Upcoming 
     if (end <= t || s - t > lead * 60_000 || t - s > 2 * 60_000 || s >= bestStart) continue;
     bestStart = s;
     const started = s <= t;
-    best = { event: e, minutes: started ? 0 : Math.ceil((s - t) / 60_000), started, focusMin: clampFocus((end - Math.max(s, t)) / 60_000) };
+    best = {
+      event: e,
+      minutes: started ? 0 : Math.ceil((s - t) / 60_000),
+      started,
+      focusMin: clampFocus((end - Math.max(s, t)) / 60_000),
+    };
   }
   return best;
 }
 
 /** A block for the focus deck: the one on now (focus to its end) or one
  *  starting within a quarter of an hour (focus for its whole length). */
-export function focusBlock(events: CalEvent[], now: Date): { event: CalEvent; focusMin: number; started: boolean } | null {
+export function focusBlock(
+  events: CalEvent[],
+  now: Date,
+): { event: CalEvent; focusMin: number; started: boolean } | null {
   const { current, next } = nowAndNext(events, now);
   const t = now.getTime();
-  if (current && focusable(current)) return { event: current, focusMin: clampFocus((parseLocal(current.end).getTime() - t) / 60_000), started: true };
+  if (current && focusable(current))
+    return { event: current, focusMin: clampFocus((parseLocal(current.end).getTime() - t) / 60_000), started: true };
   if (next && focusable(next) && parseLocal(next.start).getTime() - t <= 15 * 60_000) {
-    return { event: next, focusMin: clampFocus((parseLocal(next.end).getTime() - parseLocal(next.start).getTime()) / 60_000), started: false };
+    return {
+      event: next,
+      focusMin: clampFocus((parseLocal(next.end).getTime() - parseLocal(next.start).getTime()) / 60_000),
+      started: false,
+    };
   }
   return null;
 }
@@ -100,19 +114,37 @@ export type AgendaRow =
 
 /** One day on the island: all-day events, then events, timed tasks and
  *  reminders by time, then tasks without a time, done tasks last. */
-export function dayRows(events: CalEvent[], tasks: TaskItem[], reminders: Reminder[], iso: string, now: Date): AgendaRow[] {
+export function dayRows(
+  events: CalEvent[],
+  tasks: TaskItem[],
+  reminders: Reminder[],
+  iso: string,
+  now: Date,
+): AgendaRow[] {
   const today = isoDate(now);
   const t = now.getTime();
   const { current, next } = iso === today ? nowAndNext(events, now) : { current: null, next: null };
   const rows: Array<{ sort: string; row: AgendaRow }> = [];
   for (const e of eventsOn(events, iso)) {
     const time = e.allDay ? null : e.start.slice(11, 16);
-    const state: EventState = e.allDay ? "allday" : e === current ? "now" : e === next ? "next" : parseLocal(e.end).getTime() <= t ? "past" : "later";
+    const state: EventState = e.allDay
+      ? "allday"
+      : e === current
+        ? "now"
+        : e === next
+          ? "next"
+          : parseLocal(e.end).getTime() <= t
+            ? "past"
+            : "later";
     rows.push({ sort: e.allDay ? "0" : `1${time}`, row: { kind: "event", key: `e-${e.id}`, event: e, time, state } });
   }
   for (const task of tasks) {
     const on = task.scheduledDate ? task.scheduledDate === iso : iso === today && !task.completed;
-    if (on) rows.push({ sort: task.completed ? "9" : task.scheduledTime ? `1${task.scheduledTime}` : "5", row: { kind: "task", key: `t-${task.id}`, task, time: task.scheduledTime } });
+    if (on)
+      rows.push({
+        sort: task.completed ? "9" : task.scheduledTime ? `1${task.scheduledTime}` : "5",
+        row: { kind: "task", key: `t-${task.id}`, task, time: task.scheduledTime },
+      });
   }
   for (const r of reminders) {
     if (r.done || r.kind !== "reminder" || isoDate(new Date(r.dueAt)) !== iso) continue;
@@ -159,7 +191,8 @@ function keep(key: string) {
   }
 }
 
-const keyOf = (u: Upcoming, phase: "soon" | "now" = u.started ? "now" : "soon") => `${u.event.id}@${u.event.start}#${phase}`;
+const keyOf = (u: Upcoming, phase: "soon" | "now" = u.started ? "now" : "soon") =>
+  `${u.event.id}@${u.event.start}#${phase}`;
 
 /** Mark a reminder as shown (QA: a count-down without the card). */
 export function remember(u: Upcoming) {
@@ -189,7 +222,10 @@ export const useAgenda = create<AgendaStore>((set, get) => ({
     if (!isTauri()) return;
     const today = new Date();
     try {
-      const events = await invoke<CalEvent[]>("planner_events", { from: isoDate(addDays(today, -7)), to: isoDate(addDays(today, 29)) });
+      const events = await invoke<CalEvent[]>("planner_events", {
+        from: isoDate(addDays(today, -7)),
+        to: isoDate(addDays(today, 29)),
+      });
       set({ events });
       get().tick();
     } catch {

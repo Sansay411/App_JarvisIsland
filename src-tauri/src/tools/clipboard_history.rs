@@ -30,7 +30,9 @@ fn kind_name(kind: ClipKind) -> &'static str {
 }
 
 fn entry(c: &Clip) -> Value {
-    let used = DateTime::parse_from_rfc3339(&c.used_at).map(|d| d.with_timezone(&Utc)).ok();
+    let used = DateTime::parse_from_rfc3339(&c.used_at)
+        .map(|d| d.with_timezone(&Utc))
+        .ok();
     json!({
         "id": c.id,
         "kind": kind_name(c.kind),
@@ -44,14 +46,20 @@ fn entry(c: &Clip) -> Value {
 }
 
 fn id_arg(args: &Value) -> AppResult<i64> {
-    args.get("id").and_then(Value::as_i64).ok_or_else(|| AppError::invalid("Нужен id записи — сначала запросите список (action: list)"))
+    args.get("id").and_then(Value::as_i64).ok_or_else(|| {
+        AppError::invalid("Нужен id записи — сначала запросите список (action: list)")
+    })
 }
 
 async fn clipboard_history(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let clips = Arc::clone(ctx.app.state::<Arc<Clips>>().inner());
     match str_arg(&args, "action") {
         "" | "list" => {
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, 30) as u32;
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(10)
+                .clamp(1, 30) as u32;
             let query = str_arg(&args, "query").to_string();
             let items = clips.list(&query, limit)?;
             let summary = match (items.len(), query.is_empty()) {
@@ -59,17 +67,24 @@ async fn clipboard_history(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 (0, false) => format!("В истории буфера нет записей со словом «{query}»"),
                 (n, _) => format!("Записей из истории буфера: {n}"),
             };
-            Ok(ToolOutput::ok(summary, json!({ "items": items.iter().map(entry).collect::<Vec<_>>() })))
+            Ok(ToolOutput::ok(
+                summary,
+                json!({ "items": items.iter().map(entry).collect::<Vec<_>>() }),
+            ))
         }
         "get" => {
             let item = clips.get(id_arg(&args)?)?;
-            let mut out = ToolOutput::ok("Прочитал запись из истории буфера", json!({ "item": entry(&item.clip) }));
+            let mut out = ToolOutput::ok(
+                "Прочитал запись из истории буфера",
+                json!({ "item": entry(&item.clip) }),
+            );
             match item.clip.kind {
                 ClipKind::Image => {
                     let url = match item.image.as_deref() {
-                        Some(png) if png.len() <= MAX_IMAGE_BYTES => {
-                            Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
-                        }
+                        Some(png) if png.len() <= MAX_IMAGE_BYTES => Some(format!(
+                            "data:image/png;base64,{}",
+                            base64::engine::general_purpose::STANDARD.encode(png)
+                        )),
                         _ => item.clip.thumb.clone(),
                     };
                     out.images.extend(url);
@@ -86,14 +101,22 @@ async fn clipboard_history(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         "copy" => {
             let id = id_arg(&args)?;
             crate::platform::blocking(move || clips.copy(id).map(|_| ())).await?;
-            Ok(ToolOutput::ok("Положил запись из истории в буфер обмена", json!({ "id": id })))
+            Ok(ToolOutput::ok(
+                "Положил запись из истории в буфер обмена",
+                json!({ "id": id }),
+            ))
         }
         "paste" => {
             let id = id_arg(&args)?;
             let target = clips.paste(id).await?;
-            Ok(ToolOutput::ok(format!("Вставил запись из истории в «{target}»"), json!({ "id": id, "target": target })))
+            Ok(ToolOutput::ok(
+                format!("Вставил запись из истории в «{target}»"),
+                json!({ "id": id, "target": target }),
+            ))
         }
-        other => Err(AppError::invalid(format!("Неизвестное действие «{other}»: нужно list, get, copy или paste"))),
+        other => Err(AppError::invalid(format!(
+            "Неизвестное действие «{other}»: нужно list, get, copy или paste"
+        ))),
     }
 }
 
