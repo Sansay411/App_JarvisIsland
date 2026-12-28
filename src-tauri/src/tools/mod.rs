@@ -9,6 +9,7 @@ mod brain;
 mod browser;
 mod clipboard_history;
 pub mod connect;
+pub mod control;
 mod dev;
 pub mod executive;
 mod explain;
@@ -330,6 +331,7 @@ fn builtin_tools() -> Vec<Tool> {
         .chain(brain::tools())
         .chain(learn::tools())
         .chain(screen::tools())
+        .chain(control::tools())
         .chain(dev::tools())
         .chain(browser::tools())
         .chain(web::tools())

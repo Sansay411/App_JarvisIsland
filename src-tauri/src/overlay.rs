@@ -452,13 +452,13 @@ fn poll_cursor() -> Option<(i32, i32, bool)> {
 }
 
 #[cfg(windows)]
-fn escape_down() -> bool {
+pub(crate) fn escape_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
     (unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) }) < 0
 }
 
 #[cfg(target_os = "macos")]
-fn escape_down() -> bool {
+pub(crate) fn escape_down() -> bool {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGEventSourceKeyState(state_id: i32, key: u16) -> bool;
@@ -469,7 +469,7 @@ fn escape_down() -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn escape_down() -> bool {
+pub(crate) fn escape_down() -> bool {
     false
 }
 

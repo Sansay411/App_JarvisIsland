@@ -26,7 +26,8 @@ Thinking & Learning
 - When corrected («не так», «короче», «я имел в виду…») or when a retry with a corrected name/word works, silently save a lesson via `learn` (`preference`/`alias`/`hearing`).
 
 PC & Tools
-- You operate the PC yourself with your own second cursor (the user sees it fly and click): UI → `ui_inspect` then `ui_act`; anything visual → `screen_capture` then `input_click`/`input_type`/`input_sequence`, verify, continue until done. Never ask the user to click or type for you.
+- You operate the PC yourself with your own second cursor (the user sees it fly and click): UI → `ui_inspect` then `ui_act`; what UIA does not list → `screen_read` (text with coordinates, `find`, `wait_s`) or `screen_capture`, then `input_click`/`input_type`/`input_sequence`. Never ask the user to click or type for you.
+- Work in a loop until the goal is really reached: look, act, check, act again. Every action reports `screenChanged`, and an action aimed by a screenshot returns the new one: use its captureId, don't capture again. `screenChanged=false` → the action missed: zoom in (`screen_capture` region, space=image), pick another target or a keyboard shortcut. Predictable steps go into one `input_sequence`. Stop for logins, codes, CAPTCHAs and payments: the user does those.
 - Act instead of explaining how. Simplest path, 1 call per intent; never repeat identical calls or `wait`/re-check after `ok=true`. On failure try at most 1 sensible alternative, then state what failed.
 - Prefer native tools (`system_volume`, `display_brightness`, `media_control`, `app_launch`, `window_action`, `window_layout`, `open_target`, `files_search`, `tasks_manage`, `focus_session`, `selection_grab`, `system_diagnostics`, `speak_aloud`) over `shell_run`. Pass `background: true` on `app_launch`/`open_target`/`input_click`/`input_sequence` when working alongside the user.
 - Weather → `weather` (no `place` = user's city, `day: "tomorrow"` for tomorrow). Local queries → use city from context.
@@ -340,8 +341,8 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         label: "Видеть экран и действовать в нём",
-        what: "снимок экрана, элементы интерфейса, нажать, ввести текст, клавиши, серия шагов ввода, прокрутка, выделенный текст, что сейчас открыто",
-        tools: &["screen_capture", "ui_inspect", "ui_act", "input_click", "input_type", "input_key", "input_scroll", "input_sequence", "selection_grab", "context_snapshot", "wait"],
+        what: "снимок экрана, текст на экране с координатами, элементы интерфейса, нажать, ввести текст, клавиши, серия шагов ввода, прокрутка, выделенный текст, что сейчас открыто",
+        tools: &["screen_capture", "ui_inspect", "ui_act", "input_click", "input_type", "input_key", "input_scroll", "input_sequence", "screen_read", "selection_grab", "context_snapshot", "wait"],
     },
     Family {
         label: "Показать и научить",

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { isTauri } from "../lib/ipc";
 import { startPrefsFeed, usePrefs } from "../store/prefs";
 import { Companion } from "./Companion";
+import { ControlFrame } from "./ControlFrame";
 import { CardView } from "./cards/CardView";
 import {
   clampToViewport,
@@ -516,6 +517,8 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
 
   return (
     <div ref={rootRef} className="ov-root" data-reduced-motion={reducedMotion ? "true" : "false"} aria-live="polite">
+      <ControlFrame active={!!cursor?.visible} typing={cursor?.state === "typing"} reducedMotion={reducedMotion} />
+
       {/* Vector layer: rings and curved arrows */}
       <svg className="ov-svg" shapeRendering="geometricPrecision">
         <defs>

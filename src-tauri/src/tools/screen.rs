@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{handler, low, object, parse, str_arg, Risk, Tool, ToolCtx, ToolOutput};
+use super::{control, handler, low, object, parse, str_arg, Risk, Tool, ToolCtx, ToolOutput};
 use crate::error::{AppError, AppResult};
 use crate::platform::display::{self, Rect};
 use crate::platform::{self, capture, input, uia, winmgr};
@@ -73,6 +73,16 @@ impl CaptureMapping {
 /// Recent capture transforms: newest first.
 static CAPTURES: Mutex<VecDeque<CaptureMapping>> = Mutex::new(VecDeque::new());
 static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(1);
+
+/// Remember how a picture shown to the model maps back to the screen.
+pub fn remember_capture(enc: &capture::EncodedCapture) -> CaptureMapping {
+    let id = NEXT_CAPTURE.fetch_add(1, Ordering::Relaxed);
+    let mapping = CaptureMapping::from_encoded(id, enc);
+    let mut caps = CAPTURES.lock();
+    caps.push_front(mapping);
+    caps.truncate(8);
+    mapping
+}
 
 /// Words that make a click/keystroke externally visible or destructive.
 const SENSITIVE: &[&str] = &[
@@ -284,7 +294,7 @@ pub struct PointObservation {
     pub window: Option<winmgr::WindowInfo>,
 }
 
-fn screen_allowed(ctx: &ToolCtx) -> AppResult<()> {
+pub(crate) fn screen_allowed(ctx: &ToolCtx) -> AppResult<()> {
     if ctx.state().store.settings().privacy.allow_screen {
         Ok(())
     } else {
@@ -301,6 +311,10 @@ struct CaptureArgs {
     hwnd: Option<i64>,
     query: Option<String>,
     region: Option<Rect>,
+    /// "image": `region` is in pixels of an earlier screenshot (zoom in).
+    #[serde(default)]
+    space: Option<String>,
+    capture_id: Option<u64>,
     explanation_question: Option<String>,
 }
 
@@ -362,7 +376,19 @@ fn capture_target(a: CaptureArgs, island: isize) -> AppResult<capture::EncodedCa
 
 async fn screen_capture(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     screen_allowed(&ctx)?;
-    let a: CaptureArgs = parse(args)?;
+    let mut a: CaptureArgs = parse(args)?;
+    if a.space.as_deref() == Some("image") {
+        if let Some(r) = a.region {
+            a.region = Some(to_screen_rect(
+                r.x as f64,
+                r.y as f64,
+                r.width as f64,
+                r.height as f64,
+                "image",
+                a.capture_id,
+            )?);
+        }
+    }
     let island = ctx.state().island.hwnd();
     let enc = if let Some(question) = a.explanation_question.as_deref().map(str::trim) {
         if question.is_empty() {
@@ -395,12 +421,7 @@ async fn screen_capture(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     } else {
         platform::blocking(move || capture_target(a, island)).await?
     };
-    let id = NEXT_CAPTURE.fetch_add(1, Ordering::Relaxed);
-    {
-        let mut caps = CAPTURES.lock();
-        caps.push_front(CaptureMapping::from_encoded(id, &enc));
-        caps.truncate(8);
-    }
+    let id = remember_capture(&enc).id;
     let mut out = ToolOutput::ok(
         format!(
             "Снимок {}×{} ({} мс)",
@@ -484,8 +505,15 @@ pub fn click_point(a: &Value) -> Option<(i32, i32)> {
     to_screen(x, y, space, a.get("capture_id").and_then(Value::as_u64)).ok()
 }
 
-/// Screen points targeted by pointer steps (`click`, `double_click`, `right_click`, `drag`)
-/// inside an `input_sequence` call, in step order (`drag` yields origin then destination).
+/// Sequence steps that press a mouse button at one point.
+fn is_click_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "click" | "double_click" | "triple_click" | "right_click" | "middle_click" | "long_press"
+    )
+}
+
+/// Screen points targeted by pointer steps (every click kind and `drag`) inside an `input_sequence` call, in step order (`drag` yields origin then destination).
 pub fn sequence_pointer_points(a: &Value) -> Vec<Option<(i32, i32)>> {
     let Some(steps) = a.get("steps").and_then(Value::as_array) else {
         return Vec::new();
@@ -500,7 +528,7 @@ pub fn sequence_pointer_points(a: &Value) -> Vec<Option<(i32, i32)>> {
     let mut points = Vec::new();
     for s in steps {
         match s.get("kind").and_then(Value::as_str) {
-            Some("click" | "double_click" | "right_click") => {
+            Some(k) if is_click_kind(k) => {
                 points.push(resolve(s, "x", "y"));
             }
             Some("drag") => {
@@ -760,15 +788,22 @@ async fn ui_act(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     if steps.is_empty() {
         return Err(AppError::invalid("Нужны element_id + action или steps"));
     }
+    let aimed = control::begin(&ctx, None)?;
+    let allow_screen = screen_allowed(&ctx).is_ok();
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
     let app = ctx.app.clone();
     let island = ctx.state().island.clone();
+    let island_hwnd = island.hwnd();
     island.suppress_pointer(true);
     let snapshot = a.snapshot_id;
     let res = platform::blocking(move || {
+        let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
         let mut done = Vec::new();
         let mut failure = None;
         for s in &steps {
+            if input::aborted() {
+                return Err(AppError::Cancelled);
+            }
             if use_vcursor {
                 if let Ok(m) = uia::element_rect(snapshot, s.element_id) {
                     let cx = m.rect.x + m.rect.width / 2;
@@ -790,12 +825,18 @@ async fn ui_act(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        std::thread::sleep(Duration::from_millis(160));
-        Ok((done, failure, winmgr::foreground_window(), steps.len()))
+        let view = watch.finish();
+        Ok((
+            done,
+            failure,
+            winmgr::foreground_window(),
+            steps.len(),
+            view,
+        ))
     })
     .await;
     island.suppress_pointer(false);
-    let (done, failure, fg, total) = res?;
+    let (done, failure, fg, total, view) = res?;
     let last = done.last().map(|o| match &o.after {
         Some(after) => format!("{}: {} → {after}", o.action, o.element),
         None => format!("{}: {}", o.action, o.element),
@@ -808,13 +849,14 @@ async fn ui_act(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         ),
         (Some(f), _) => format!("Выполнено {} из {total}, остановился: {f}", done.len()),
     };
-    Ok(ToolOutput {
+    let mut out = ToolOutput {
         ok: failure.is_none(),
         summary,
-        data: json!({ "outcomes": done, "failure": failure, "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })),
-                      "hint": "Verify the effect with ui_inspect or screen_capture when it matters." }),
+        data: json!({ "outcomes": done, "failure": failure, "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })) }),
         images: vec![],
-    })
+    };
+    view.attach(&mut out);
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -832,6 +874,8 @@ struct ClickArgs {
     target_description: String,
     #[serde(default)]
     background: bool,
+    /// Keys held while clicking: "ctrl", "shift", "ctrl+shift".
+    modifiers: Option<String>,
 }
 
 fn image_space() -> String {
@@ -844,36 +888,72 @@ fn one() -> u32 {
     1
 }
 
+/// The screenshot an action's coordinates belong to.
+fn aimed_by(space: &str, capture_id: Option<u64>) -> Option<CaptureMapping> {
+    (space != "screen")
+        .then(|| capture_mapping(capture_id).ok())
+        .flatten()
+}
+
+/// Only real modifiers may be held during a click: anything else would be
+/// a key press that no risk check has seen.
+fn clean_modifiers(m: Option<&str>) -> AppResult<Option<String>> {
+    let Some(m) = m.map(str::trim).filter(|m| !m.is_empty()) else {
+        return Ok(None);
+    };
+    let parts = normalize_chord_parts(m);
+    if parts
+        .iter()
+        .all(|p| matches!(p.as_str(), "ctrl" | "shift" | "alt"))
+    {
+        Ok(Some(parts.join("+")))
+    } else {
+        Err(AppError::invalid(
+            "modifiers: только ctrl, shift, alt и их сочетания",
+        ))
+    }
+}
+
 async fn input_click(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: ClickArgs = parse(args)?;
     let (sx, sy) = to_screen(a.x, a.y, &a.space, a.capture_id)?;
+    let modifiers = clean_modifiers(a.modifiers.as_deref())?;
+    let aimed = control::begin(&ctx, aimed_by(&a.space, a.capture_id))?;
+    let allow_screen = screen_allowed(&ctx).is_ok();
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
     let app = ctx.app.clone();
     let desc = a.target_description.clone();
     let island = ctx.state().island.clone();
+    let island_hwnd = island.hwnd();
     island.suppress_pointer(true);
     let res = platform::blocking(move || {
+        let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
         let label = (!desc.trim().is_empty()).then_some(desc.as_str());
         show_vcursor(&app, use_vcursor, sx, sy, label, true);
-        let posted_bg = if a.background {
+        if input::aborted() {
+            return Err(AppError::Cancelled);
+        }
+        let posted_bg = if a.background && modifiers.is_none() {
             input::background_click(sx, sy, a.button, a.count).unwrap_or(false)
         } else {
             false
         };
-        if !posted_bg {
+        if let Some(m) = modifiers.as_deref() {
+            input::click_with(sx, sy, a.button, a.count, m)?;
+        } else if !posted_bg {
             if use_vcursor || a.background {
                 input::click_preserving_cursor(sx, sy, a.button, a.count)?;
             } else {
                 input::click(sx, sy, a.button, a.count)?;
             }
         }
-        std::thread::sleep(Duration::from_millis(220));
-        Ok((posted_bg, winmgr::foreground_window()))
+        let view = watch.finish();
+        Ok((posted_bg, winmgr::foreground_window(), view))
     })
     .await;
     island.suppress_pointer(false);
-    let (posted_bg, fg) = res?;
-    Ok(ToolOutput::ok(
+    let (posted_bg, fg, view) = res?;
+    let mut out = ToolOutput::ok(
         format!(
             "Клик в ({sx}, {sy}){}",
             if a.target_description.is_empty() {
@@ -882,9 +962,10 @@ async fn input_click(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 format!(": {}", a.target_description)
             }
         ),
-        json!({ "screen": { "x": sx, "y": sy }, "backgroundPosted": posted_bg, "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })),
-                "hint": "Take a new screenshot to verify the result." }),
-    ))
+        json!({ "screen": { "x": sx, "y": sy }, "backgroundPosted": posted_bg, "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })) }),
+    );
+    view.attach(&mut out);
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -897,18 +978,22 @@ struct TypeArgs {
 async fn input_type(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: TypeArgs = parse(args)?;
     let n = a.text.chars().count();
+    let aimed = control::begin(&ctx, None)?;
+    let allow_screen = screen_allowed(&ctx).is_ok();
+    let island_hwnd = ctx.state().island.hwnd();
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
     let app = ctx.app.clone();
-    platform::blocking(move || {
+    let view = platform::blocking(move || {
         ensure_target_window(a.hwnd, a.window_query.as_deref())?;
+        let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
         show_vtyping(&app, use_vcursor, "Печатаю");
-        input::type_text(&a.text)
+        input::type_text(&a.text)?;
+        Ok(watch.finish())
     })
     .await?;
-    Ok(ToolOutput::ok(
-        format!("Набрано {n} символов"),
-        json!({ "typed": n }),
-    ))
+    let mut out = ToolOutput::ok(format!("Набрано {n} символов"), json!({ "typed": n }));
+    view.attach(&mut out);
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -921,18 +1006,23 @@ struct KeyArgs {
 async fn input_key(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: KeyArgs = parse(args)?;
     let keys = a.keys.clone();
+    let aimed = control::begin(&ctx, None)?;
+    let allow_screen = screen_allowed(&ctx).is_ok();
+    let island_hwnd = ctx.state().island.hwnd();
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
     let app = ctx.app.clone();
-    platform::blocking(move || {
+    let view = platform::blocking(move || {
         ensure_target_window(a.hwnd, a.window_query.as_deref())?;
+        let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
         show_vtyping(&app, use_vcursor, &a.keys);
-        input::key_chord(&a.keys)
+        control::note_own_keys(&a.keys);
+        input::key_chord(&a.keys)?;
+        Ok(watch.finish())
     })
     .await?;
-    Ok(ToolOutput::ok(
-        format!("Нажато {keys}"),
-        json!({ "keys": keys }),
-    ))
+    let mut out = ToolOutput::ok(format!("Нажато {keys}"), json!({ "keys": keys }));
+    view.attach(&mut out);
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -952,24 +1042,29 @@ async fn input_scroll(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: ScrollArgs = parse(args)?;
     let (sx, sy) = to_screen(a.x, a.y, &a.space, a.capture_id)?;
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
+    let aimed = control::begin(&ctx, aimed_by(&a.space, a.capture_id))?;
+    let allow_screen = screen_allowed(&ctx).is_ok();
     let app = ctx.app.clone();
     let island = ctx.state().island.clone();
+    let island_hwnd = island.hwnd();
     island.suppress_pointer(true);
     let res = platform::blocking(move || {
+        let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
         show_vcursor(&app, use_vcursor, sx, sy, Some("Прокрутка"), false);
+        let (down, right) = (a.down.clamp(-30, 30), a.right.clamp(-30, 30));
         if use_vcursor {
-            input::scroll_preserving_cursor(sx, sy, a.down.clamp(-30, 30), a.right.clamp(-30, 30))
+            input::scroll_preserving_cursor(sx, sy, down, right)?;
         } else {
-            input::scroll(sx, sy, a.down.clamp(-30, 30), a.right.clamp(-30, 30))
+            input::scroll(sx, sy, down, right)?;
         }
+        Ok(watch.finish())
     })
     .await;
     island.suppress_pointer(false);
-    res?;
-    Ok(ToolOutput::ok(
-        "Прокручено",
-        json!({ "screen": { "x": sx, "y": sy } }),
-    ))
+    let view = res?;
+    let mut out = ToolOutput::ok("Прокручено", json!({ "screen": { "x": sx, "y": sy } }));
+    view.attach(&mut out);
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -986,6 +1081,7 @@ struct SequenceStep {
     ms: Option<u64>,
     label: Option<String>,
     button: Option<input::Button>,
+    modifiers: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1023,16 +1119,28 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
     let app = ctx.app.clone();
     let cancel = ctx.cancel.clone();
-    let island = ctx.state().island.clone();
-    island.suppress_pointer(true);
     enum Action {
         Click {
             x: i32,
             y: i32,
             button: input::Button,
             count: u32,
+            modifiers: Option<String>,
             label: Option<String>,
         },
+        LongPress {
+            x: i32,
+            y: i32,
+            button: input::Button,
+            ms: u64,
+            label: Option<String>,
+        },
+        Hover {
+            x: i32,
+            y: i32,
+            label: Option<String>,
+        },
+        HoldKeys(String, u64),
         Drag {
             fx: i32,
             fy: i32,
@@ -1054,22 +1162,51 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let mut compiled = Vec::with_capacity(a.steps.len());
     for s in &a.steps {
         compiled.push(match s.kind.as_str() {
-            "click" | "double_click" | "right_click" => {
+            "long_press" => {
                 let (x, y) = resolve_pt(s.x, s.y)?;
-                let button = if s.kind == "right_click" {
-                    input::Button::Right
-                } else {
-                    s.button.unwrap_or(input::Button::Left)
+                Action::LongPress {
+                    x,
+                    y,
+                    button: s.button.unwrap_or(input::Button::Left),
+                    ms: s.ms.unwrap_or(800).clamp(200, 5000),
+                    label: s.label.clone(),
+                }
+            }
+            "hover" => {
+                let (x, y) = resolve_pt(s.x, s.y)?;
+                Action::Hover {
+                    x,
+                    y,
+                    label: s.label.clone(),
+                }
+            }
+            kind if is_click_kind(kind) => {
+                let (x, y) = resolve_pt(s.x, s.y)?;
+                let button = match kind {
+                    "right_click" => input::Button::Right,
+                    "middle_click" => input::Button::Middle,
+                    _ => s.button.unwrap_or(input::Button::Left),
                 };
-                let count = if s.kind == "double_click" { 2 } else { 1 };
+                let count = match kind {
+                    "double_click" => 2,
+                    "triple_click" => 3,
+                    _ => 1,
+                };
                 Action::Click {
                     x,
                     y,
                     button,
                     count,
+                    modifiers: clean_modifiers(s.modifiers.as_deref())?,
                     label: s.label.clone(),
                 }
             }
+            "hold_key" => Action::HoldKeys(
+                s.keys
+                    .clone()
+                    .ok_or_else(|| AppError::invalid("Для hold_key нужен keys"))?,
+                s.ms.unwrap_or(600).clamp(50, 5000),
+            ),
             "drag" => {
                 let (fx, fy) = resolve_pt(s.x, s.y)?;
                 let (tx, ty) = resolve_pt(s.to_x, s.to_y)?;
@@ -1103,7 +1240,6 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             ),
             "wait" => Action::Wait(s.ms.unwrap_or(200).clamp(20, 3000)),
             other => {
-                island.suppress_pointer(false);
                 return Err(AppError::invalid(format!(
                     "Неизвестный шаг в input_sequence: {other}"
                 )));
@@ -1113,11 +1249,17 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let bg = a.background;
     let hwnd = a.hwnd;
     let wq = a.window_query.clone();
+    let aimed = control::begin(&ctx, mapping)?;
+    let allow_screen = screen_allowed(&ctx).is_ok();
+    let island = ctx.state().island.clone();
+    let island_hwnd = island.hwnd();
+    island.suppress_pointer(true);
     let res = platform::blocking(move || {
         ensure_target_window(hwnd, wq.as_deref())?;
+        let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
         let mut done = 0usize;
         for step in compiled {
-            if cancel.is_cancelled() {
+            if cancel.is_cancelled() || input::aborted() {
                 return Err(AppError::Cancelled);
             }
             match step {
@@ -1126,9 +1268,16 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     y,
                     button,
                     count,
+                    modifiers,
                     label,
                 } => {
                     show_vcursor(&app, use_vcursor, x, y, label.as_deref(), true);
+                    if let Some(m) = modifiers.as_deref() {
+                        input::click_with(x, y, button, count, m)?;
+                        done += 1;
+                        std::thread::sleep(Duration::from_millis(45));
+                        continue;
+                    }
                     let posted = if bg {
                         input::background_click(x, y, button, count).unwrap_or(false)
                     } else {
@@ -1168,22 +1317,48 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 }
                 Action::Key(keys) => {
                     show_vtyping(&app, use_vcursor, &keys);
+                    control::note_own_keys(&keys);
                     input::key_chord(&keys)?
+                }
+                Action::HoldKeys(keys, ms) => {
+                    show_vtyping(&app, use_vcursor, &keys);
+                    control::note_own_keys(&keys);
+                    input::hold_keys(&keys, ms)?;
+                    control::note_own_keys(&keys);
+                }
+                Action::LongPress {
+                    x,
+                    y,
+                    button,
+                    ms,
+                    label,
+                } => {
+                    show_vcursor(&app, use_vcursor, x, y, label.as_deref(), true);
+                    input::press_and_hold(x, y, button, ms)?;
+                }
+                Action::Hover { x, y, label } => {
+                    // The real pointer has to stay there for a menu or a
+                    // tooltip to open.
+                    show_vcursor(&app, use_vcursor, x, y, label.as_deref(), false);
+                    input::move_to(x, y)?;
+                    std::thread::sleep(Duration::from_millis(350));
                 }
                 Action::Wait(ms) => std::thread::sleep(Duration::from_millis(ms)),
             }
             done += 1;
             std::thread::sleep(Duration::from_millis(45));
         }
-        Ok((done, winmgr::foreground_window()))
+        Ok((done, winmgr::foreground_window(), watch.finish()))
     })
     .await;
     island.suppress_pointer(false);
-    let (done, fg) = res?;
-    Ok(ToolOutput::ok(
+    let (done, fg, view) = res?;
+    let mut out = ToolOutput::ok(
         format!("Выполнено шагов ввода: {done}"),
         json!({ "done": done, "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })) }),
-    ))
+    );
+    view.attach(&mut out);
+    Ok(out)
 }
 
 /// Target-aware risk classification for a keystroke or key chord.
@@ -1236,7 +1411,7 @@ pub fn sequence_risk_for_window(a: &Value, target: Option<&winmgr::WindowInfo>) 
             }
         }
         match s.get("kind").and_then(Value::as_str) {
-            Some("key") => {
+            Some("key" | "hold_key") => {
                 let k = s.get("keys").and_then(Value::as_str).unwrap_or("");
                 max_risk = max_risk.max(key_risk_for_window(k, target));
             }
@@ -1273,7 +1448,7 @@ pub fn sequence_effective_risk(
     let mut current_target = initial_target;
     for s in steps {
         match s.get("kind").and_then(Value::as_str) {
-            Some("click" | "double_click" | "right_click") => {
+            Some(k) if is_click_kind(k) => {
                 let obs = obs_iter.next().and_then(Option::as_ref);
                 risk = classify_uia_point(obs.and_then(|o| o.names.as_deref()), risk);
                 if let Some(w) = obs.and_then(|o| o.window.as_ref()) {
@@ -1289,7 +1464,7 @@ pub fn sequence_effective_risk(
                     current_target = Some(w);
                 }
             }
-            Some("key") => {
+            Some("key" | "hold_key") => {
                 let k = s.get("keys").and_then(Value::as_str).unwrap_or("");
                 risk = risk.max(key_risk_for_window(k, current_target));
                 risk = risk.max(key_risk_for_window(k, initial_target));
@@ -1332,14 +1507,16 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "screen_capture",
-            description: "Capture only what is needed. For explanations, use target=region and explanation_question to analyze a crop.",
+            description: "Capture only what is needed. To zoom into small details, use target=region with space=\"image\" and the capture_id of the last picture. For explanations, use target=region and explanation_question.",
             schema: object(
                 json!({
                     "target": { "type": "string", "enum": ["active_window", "window", "screen", "cursor_screen", "region"] },
                     "hwnd": { "type": "integer" },
                     "query": { "type": "string" },
                     "explanation_question": { "type": "string", "description": "Question about a region. Returns Gemini analysis or the crop when using another provider." },
-                    "region": { "type": "object", "properties": { "x": {"type":"integer"}, "y": {"type":"integer"}, "width": {"type":"integer"}, "height": {"type":"integer"} } }
+                    "region": { "type": "object", "properties": { "x": {"type":"integer"}, "y": {"type":"integer"}, "width": {"type":"integer"}, "height": {"type":"integer"} } },
+                    "space": { "type": "string", "enum": ["screen", "image"], "description": "What region is measured in (screen by default)" },
+                    "capture_id": { "type": "integer" }
                 }),
                 &[],
             ),
@@ -1403,13 +1580,13 @@ pub fn tools() -> Vec<Tool> {
                 Some(s) => format!("Действия в интерфейсе: {}", s.len() + usize::from(a.get("element_id").is_some())),
                 None => format!("Действие {} над [{}]", str_arg(a, "action"), a.get("element_id").and_then(Value::as_u64).unwrap_or(0)),
             },
-            timeout: Duration::from_secs(30),
+            timeout: Duration::from_secs(45),
             parallel_safe: false,
             handler: handler(ui_act),
         },
         Tool {
             name: "input_click",
-            description: "Click at (x,y): space='image' (with capture_id) or 'screen'. Pass background=true to avoid moving cursor; always set target_description.",
+            description: "Click at (x,y): space='image' (with capture_id) or 'screen'. Clicks aimed by a screenshot return a fresh one. Pass background=true to avoid moving cursor; always set target_description.",
             schema: object(
                 json!({
                     "x": { "type": "number" },
@@ -1419,6 +1596,7 @@ pub fn tools() -> Vec<Tool> {
                     "button": { "type": "string", "enum": ["left", "right", "middle"] },
                     "count": { "type": "integer", "minimum": 1, "maximum": 3 },
                     "target_description": { "type": "string" },
+                    "modifiers": { "type": "string", "description": "Keys held while clicking: ctrl, shift, alt, ctrl+shift" },
                     "background": { "type": "boolean", "default": false }
                 }),
                 &["x", "y", "target_description"],
@@ -1428,7 +1606,7 @@ pub fn tools() -> Vec<Tool> {
                 let d = str_arg(a, "target_description");
                 if d.is_empty() { "Клик".into() } else { format!("Клик: {d}") }
             },
-            timeout: Duration::from_secs(6),
+            timeout: Duration::from_secs(12),
             parallel_safe: false,
             handler: handler(input_click),
         },
@@ -1449,7 +1627,7 @@ pub fn tools() -> Vec<Tool> {
                 let short: String = t.chars().take(40).collect();
                 format!("Ввести «{short}{}»", if t.chars().count() > 40 { "…" } else { "" })
             },
-            timeout: Duration::from_secs(20),
+            timeout: Duration::from_secs(45),
             parallel_safe: false,
             handler: handler(input_type),
         },
@@ -1466,7 +1644,7 @@ pub fn tools() -> Vec<Tool> {
             ),
             risk: key_risk,
             title: |a| format!("Клавиши {}", str_arg(a, "keys")),
-            timeout: Duration::from_secs(5),
+            timeout: Duration::from_secs(12),
             parallel_safe: false,
             handler: handler(input_key),
         },
@@ -1484,13 +1662,13 @@ pub fn tools() -> Vec<Tool> {
             ),
             risk: low,
             title: |_| "Прокрутка".into(),
-            timeout: Duration::from_secs(5),
+            timeout: Duration::from_secs(12),
             parallel_safe: false,
             handler: handler(input_scroll),
         },
         Tool {
             name: "input_sequence",
-            description: "Run <=20 mouse/keyboard steps (click, drag, scroll, type, key, wait) in one call.",
+            description: "Run <=20 mouse/keyboard steps in one call; a fresh screenshot of the result comes back when aimed by one. hover opens menus and tooltips, long_press and hold_key take ms.",
             schema: object(
                 json!({
                     "steps": {
@@ -1498,12 +1676,13 @@ pub fn tools() -> Vec<Tool> {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "kind": { "type": "string", "enum": ["click", "double_click", "right_click", "drag", "scroll", "type", "key", "wait"] },
+                                "kind": { "type": "string", "enum": ["click", "double_click", "triple_click", "right_click", "middle_click", "long_press", "hover", "drag", "scroll", "type", "key", "hold_key", "wait"] },
                                 "x": { "type": "number" }, "y": { "type": "number" },
                                 "to_x": { "type": "number" }, "to_y": { "type": "number" },
                                 "text": { "type": "string" }, "keys": { "type": "string" },
                                 "down": { "type": "integer" }, "right": { "type": "integer" },
-                                "ms": { "type": "integer" }, "label": { "type": "string" }
+                                "ms": { "type": "integer" }, "label": { "type": "string" },
+                                "modifiers": { "type": "string" }
                             },
                             "required": ["kind"]
                         }
@@ -1521,7 +1700,7 @@ pub fn tools() -> Vec<Tool> {
                 let n = a.get("steps").and_then(Value::as_array).map(|s| s.len()).unwrap_or(0);
                 format!("Серия действий ({n})")
             },
-            timeout: Duration::from_secs(30),
+            timeout: Duration::from_secs(90),
             parallel_safe: false,
             handler: handler(input_sequence),
         },
@@ -2169,5 +2348,66 @@ mod tests {
                 height: 50
             }
         );
+    }
+
+    #[test]
+    fn every_way_to_press_is_looked_at_before_it_happens() {
+        let kinds = [
+            "click",
+            "double_click",
+            "triple_click",
+            "right_click",
+            "middle_click",
+            "long_press",
+        ];
+        let steps: Vec<Value> = kinds
+            .iter()
+            .map(|k| json!({ "kind": k, "x": 10, "y": 20 }))
+            .collect();
+        let args = json!({ "space": "screen", "steps": steps });
+        assert_eq!(
+            sequence_pointer_points(&args),
+            vec![Some((10, 20)); kinds.len()]
+        );
+        // One of them lands on «Удалить».
+        let mut seen = vec![
+            Some(PointObservation {
+                names: Some(vec!["Поле".into()]),
+                window: None,
+            });
+            kinds.len()
+        ];
+        assert_eq!(
+            sequence_effective_risk(&args, None, &seen, Risk::Low),
+            Risk::Low
+        );
+        seen[5] = Some(PointObservation {
+            names: Some(vec!["Удалить".into()]),
+            window: None,
+        });
+        assert_eq!(
+            sequence_effective_risk(&args, None, &seen, Risk::Low),
+            Risk::High
+        );
+    }
+
+    #[test]
+    fn holding_a_key_is_judged_like_pressing_it() {
+        let win_r = json!({ "steps": [{ "kind": "hold_key", "keys": "win+r" }] });
+        assert_eq!(sequence_risk_for_window(&win_r, None), Risk::High);
+        let right = json!({ "steps": [{ "kind": "hold_key", "keys": "right" }] });
+        assert_eq!(sequence_risk_for_window(&right, None), Risk::Low);
+    }
+
+    #[test]
+    fn only_modifiers_may_be_held_during_a_click() {
+        assert_eq!(clean_modifiers(None).unwrap(), None);
+        assert_eq!(clean_modifiers(Some(" ")).unwrap(), None);
+        assert_eq!(
+            clean_modifiers(Some("Shift+Control")).unwrap().as_deref(),
+            Some("ctrl+shift")
+        );
+        assert!(clean_modifiers(Some("win")).is_err());
+        assert!(clean_modifiers(Some("ctrl+enter")).is_err());
     }
 }

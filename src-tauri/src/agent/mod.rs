@@ -1750,6 +1750,7 @@ impl Agent {
             self.inner.lock().deferred_user = None;
         }
         let outcome = outcome.map(|_| ());
+        crate::tools::control::end();
         if matches!(outcome, Err(AppError::Cancelled)) || crate::overlay::is_guide_active() {
             let _ = crate::overlay::clear(&self.app);
         } else {

@@ -135,6 +135,7 @@ const TOOL_ACTIVITY: Record<string, Activity> = {
 
   // Visual inspection of the screen
   screen_capture: "look",
+  screen_read: "look",
 
   // Drawing guides, rings and callouts on screen
   screen_point: "draw",

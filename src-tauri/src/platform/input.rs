@@ -103,7 +103,7 @@ pub fn cursor_pos() -> AppResult<(i32, i32)> {
     Ok((pt.x, pt.y))
 }
 
-pub use super::data_input::Button;
+pub use super::data_input::{aborted, set_aborted, Button};
 
 pub fn click(x: i32, y: i32, button: Button, count: u32) -> AppResult<()> {
     move_to(x, y)?;
@@ -133,6 +133,82 @@ pub fn click_preserving_cursor(x: i32, y: i32, button: Button, count: u32) -> Ap
         }
     }
     res
+}
+
+/// Press or release the keys of a chord ("ctrl", "ctrl+shift").
+fn chord_state(chord: &str, down: bool) -> AppResult<()> {
+    let mut keys = Vec::new();
+    for p in chord.split('+').map(str::trim).filter(|s| !s.is_empty()) {
+        keys.push(
+            vk_for(p).ok_or_else(|| AppError::invalid(format!("Неизвестная клавиша «{p}»")))?,
+        );
+    }
+    if !down {
+        keys.reverse();
+    }
+    let inputs: Vec<INPUT> = keys
+        .iter()
+        .map(|(vk, ext)| {
+            let mut f = KEYBD_EVENT_FLAGS(0);
+            if *ext {
+                f |= KEYEVENTF_EXTENDEDKEY;
+            }
+            if !down {
+                f |= KEYEVENTF_KEYUP;
+            }
+            key(*vk, 0, f)
+        })
+        .collect();
+    if inputs.is_empty() {
+        return Ok(());
+    }
+    send(&inputs)
+}
+
+/// Sleep in short slices so the user's stop is felt at once.
+fn hold_for(ms: u64) {
+    let until = std::time::Instant::now() + Duration::from_millis(ms);
+    while std::time::Instant::now() < until && !aborted() {
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+/// Click with modifier keys held ("ctrl", "shift", "ctrl+shift").
+pub fn click_with(x: i32, y: i32, button: Button, count: u32, modifiers: &str) -> AppResult<()> {
+    chord_state(modifiers, true)?;
+    std::thread::sleep(Duration::from_millis(20));
+    let res = click_preserving_cursor(x, y, button, count);
+    // Always let go, or the user is left with a stuck Ctrl.
+    chord_state(modifiers, false).and(res)
+}
+
+/// Press the button and keep it down for `ms` (long press).
+pub fn press_and_hold(x: i32, y: i32, button: Button, ms: u64) -> AppResult<()> {
+    let orig = cursor_pos().ok();
+    move_to(x, y)?;
+    std::thread::sleep(Duration::from_millis(30));
+    let (down, up) = match button {
+        Button::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+        Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        Button::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+    };
+    send(&[mouse(down, 0, 0, 0)])?;
+    hold_for(ms);
+    let res = send(&[mouse(up, 0, 0, 0)]);
+    if let Some((ox, oy)) = orig {
+        std::thread::sleep(Duration::from_millis(12));
+        unsafe {
+            let _ = SetCursorPos(ox, oy);
+        }
+    }
+    res
+}
+
+/// Keep a chord down for `ms` (a game, a slider, a hold-to-confirm button).
+pub fn hold_keys(chord: &str, ms: u64) -> AppResult<()> {
+    chord_state(chord, true)?;
+    hold_for(ms);
+    chord_state(chord, false)
 }
 
 /// Try posting a mouse click directly to the window under `(x, y)` via Win32
@@ -255,8 +331,20 @@ pub fn drag(from_x: i32, from_y: i32, to_x: i32, to_y: i32, button: Button) -> A
 /// Type arbitrary Unicode text (independent of keyboard layout).
 pub fn type_text(text: &str) -> AppResult<()> {
     for chunk in text.encode_utf16().collect::<Vec<_>>().chunks(64) {
+        if aborted() {
+            return Err(AppError::Cancelled);
+        }
         let mut inputs = Vec::with_capacity(chunk.len() * 2);
         for &u in chunk {
+            // A line break is one Enter, however the text spells it.
+            if u == '\r' as u16 {
+                continue;
+            }
+            if u == '\t' as u16 {
+                inputs.push(key(VK_TAB, 0, KEYBD_EVENT_FLAGS(0)));
+                inputs.push(key(VK_TAB, 0, KEYEVENTF_KEYUP));
+                continue;
+            }
             if u == '\n' as u16 {
                 inputs.push(key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)));
                 inputs.push(key(VK_RETURN, 0, KEYEVENTF_KEYUP));
