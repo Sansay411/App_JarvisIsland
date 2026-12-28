@@ -89,13 +89,14 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   Kazakhstan has no sync REST recognition). Caps answer 429 with
   `error.code = "jarvis_limit"`; the app shows that message instead of retrying.
 * App side: `src-tauri/src/cloud.rs` (token in the credential store as
-  `JARVIS/cloud-token`, STT race with GigaAM), preset `jarvis-cloud` (the
-  default), DeepSeek without an own key falls back to it, Yandex voices without
-  a key go through it. Pure Worker helpers are tested by the root `npx vitest run`
-  (`cloud/test`); `cd cloud && npm ci && npm run typecheck` checks the Worker.
-* SpeechKit recognition needs the role `ai.speechkit-stt.user` on the service
-  account (synthesis: `ai.speechkit-tts.user`); without it `/v1/stt` answers 503
-  and the app stays on GigaAM for 10 minutes at a time.
+  `JARVIS/cloud-token`), preset `jarvis-cloud` (the default), DeepSeek without
+  an own key falls back to it. Pure Worker helpers are tested by the root
+  `npx vitest run` (`cloud/test`); `cd cloud && npm ci && npm run typecheck`
+  checks the Worker.
+* `/v1/stt` and `/v1/tts` are only for installed versions before 0.13.0: the
+  app itself no longer calls them. Recognition there needs the role
+  `ai.speechkit-stt.user` on the service account (synthesis:
+  `ai.speechkit-tts.user`).
 
 ## Release
 
@@ -132,6 +133,30 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
 * `git tag vX.Y.Z && git push --tags` runs `.github/workflows/release.yml`:
   Windows + both macOS arches, then `latest.json` and the release notes from
   `CHANGELOG.md`.
+
+## Voice: two recognisers, two voices
+
+* `voice/stt.rs` runs TinyASR (`tinyasr`, default) or GigaAM v4 (`gigaam-v4`);
+  both on the computer, whichever is downloaded steps in for the other.
+  TinyASR is vendored in `src-tauri/vendor/tinyasr` (GPL-3.0-or-later, see
+  `THIRD_PARTY.md`); it uses its own Silero file, not the app's.
+* `voice/tts.rs`: online Edge voices (Дмитрий, Светлана) and Supertonic 3 on
+  the computer. Lists for Settings are in `src/settings/voiceChoices.ts`.
+  Don't add engines back without the owner's word: two of each is the point.
+* Compare recognisers with `cargo run --example asr_bench`.
+
+## Computer control
+
+* `tools/control.rs` is the loop around every tool that moves the mouse or
+  types: `begin` (raises the frame, arms the user's Esc), `Watch` (waits until
+  the screen settles, says whether it changed, attaches a fresh screenshot when
+  the action was aimed by one) and `end` at the end of the turn. New input tools
+  must go through it. `note_own_keys` keeps our own Esc from stopping the turn.
+* `screen_read` returns OCR text with click coordinates (`find`, `wait_s`).
+  The frame is `src/overlay/ControlFrame.tsx`.
+* Live checks: `cargo test --lib control_look_live -- --ignored --nocapture`
+  (read-only) and `control_act_live` (moves the real mouse in its own window:
+  run it only when nobody is at the computer).
 
 ## Voice: instant commands
 
@@ -314,8 +339,6 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   an array; the request drops `temperature` and sets `reasoning_effort: low`.
   Live checks: `cargo test --lib gemini -- --ignored --nocapture` (key from
   Credential Manager; `save_gemini_key` stores one from `JARVIS_GEMINI_KEY`).
-* Gemini voices (`voice/gemini_tts.rs`, ids `gemini:<Name>`):
-  `streamGenerateContent?alt=sse`, PCM16 24 kHz, 3.8 Flash Lite TTS first.
 * Second brain (`brain.rs`, `tools/brain.rs`, setting `brain`): tools
   `brain_search|read|write` are offered only when the folder is set;
   `prompt_block` (rules file + `_context/index.md`, cached by mtime) is

@@ -2,18 +2,17 @@
 
 Джарвис работает на вашем компьютере. У проекта нет аккаунтов, телеметрии и
 аналитики. Единственный сервер проекта — **Jarvis Cloud** (Cloudflare Worker,
-код в папке `cloud/` этого репозитория). Через него идут запросы к модели и
-облачной речи, пока вы не указали свой ключ. Он ничего не сохраняет из
-содержимого: в базе лежат только дневные счётчики (сколько запросов, озвучек и
-секунд распознавания на случайный номер устройства и сколько новых устройств с
-IP-адреса за день).
+код в папке `cloud/` этого репозитория). Через него идут запросы к модели, пока
+вы не указали свой ключ. Он ничего не сохраняет из содержимого: в базе лежат
+только дневные счётчики (сколько запросов на случайный номер устройства и
+сколько новых устройств с IP-адреса за день). Версии до 0.13.0 отправляли туда
+ещё и речь; новые этого не делают.
 
 ## Что остаётся на компьютере
 
-* **Речь до обращения.** Имя «Джарвис» распознаётся локально (Silero VAD и
-  GigaAM); пока вы не позвали Джарвиса, звук никуда не уходит. Законченная
-  просьба в разговоре распознаётся ещё и Yandex SpeechKit через Jarvis Cloud
-  (выключается в «Настройки → Голос → Распознавание Яндекса»).
+* **Ваш голос.** Имя «Джарвис» и сами просьбы распознаёт модель на вашем
+  компьютере (TinyASR или GigaAM). Звук с микрофона никуда не отправляется.
+  Исключение одно: голосовой режим Gemini Live, если вы сами его выбрали.
 * **Настройки, история, журнал действий, кэш озвучки и модели** — в
   `%LOCALAPPDATA%\dev.jarvis.desktop` (на macOS — в папке приложения в
   `~/Library`).
@@ -37,12 +36,11 @@ IP-адреса за день).
 | Когда | Куда | Что |
 |---|---|---|
 | Вы просите что-то у Джарвиса без своего ключа (по умолчанию) | Jarvis Cloud → DeepSeek | То же, что ниже для провайдера; сервер пересылает запрос и считает его в дневном лимите |
-| Вы говорите просьбу голосом, «Распознавание Яндекса» включено | Jarvis Cloud → Yandex SpeechKit (Казахстан) | Звук законченной просьбы, до 30 секунд |
 | Вы просите что-то у Джарвиса, и в настройках есть ключ модели | Провайдер, которого вы выбрали: DeepSeek, Google Gemini, Qwen (Alibaba Cloud Model Studio), OpenAI, OpenRouter или свой OpenAI-совместимый адрес | Текст просьбы и разговора, местное время, город (если он уже известен), заголовки активного и недавних окон. Снимок экрана — когда для вашей просьбы нужно посмотреть на экран |
 | Выбран локальный Ollama или LM Studio на этом компьютере | Никуда | Просьба обрабатывается локальным сервером на этом же компьютере |
 | Вы скачиваете локальную модель через Ollama | Серверы Ollama | Скачиваются файлы модели; содержимое просьб туда не отправляется |
 | Выбран голосовой режим Gemini Live | Google Gemini | Звук с микрофона во время разговора |
-| Выбран облачный голос | Microsoft Azure Speech, ElevenLabs, Google Gemini или Yandex SpeechKit (без своего ключа — через Jarvis Cloud) | Текст ответа для озвучки |
+| Джарвис говорит онлайн-голосом (Дмитрий или Светлана, по умолчанию) | Microsoft (озвучка Edge) | Текст ответа. С голосом на компьютере текст никуда не уходит |
 | Вы спрашиваете погоду или «что рядом» | ipwho.is, Open-Meteo | IP-адрес (по нему определяется город), координаты города |
 | Вы просите что-то про GitHub | api.github.com | Запрос к вашему профилю и репозиториям |
 | Вы включаете голос впервые | GitHub Releases проекта sherpa-onnx | Скачиваются голосовые модели |
@@ -56,8 +54,8 @@ IP-адреса за день).
 открываются в вашем браузере.
 
 На то, что вы отправляете выбранным сервисам, распространяются их собственные
-правила конфиденциальности: Cloudflare (Jarvis Cloud), DeepSeek, Google, Alibaba Cloud, Microsoft, ElevenLabs,
-Yandex Cloud, Ollama, ipwho.is, Open-Meteo, GitHub.
+правила конфиденциальности: Cloudflare (Jarvis Cloud), DeepSeek, Google, Alibaba Cloud, Microsoft, Ollama,
+ipwho.is, Open-Meteo, GitHub.
 
 ## Как удалить всё
 
@@ -71,20 +69,21 @@ Yandex Cloud, Ollama, ipwho.is, Open-Meteo, GitHub.
 
 Jarvis runs on your computer. The project has no accounts, telemetry or
 analytics. Its only server is Jarvis Cloud (a Cloudflare Worker, source in
-`cloud/`), which forwards model and speech requests while the user has no key
+`cloud/`), which forwards model requests while the user has no key
 of their own and stores nothing but daily usage counters per random device id
 (and new devices per IP address per day).
 
 This program will not transfer any information to other networked systems
 unless specifically requested by the user or the person installing or
-operating it. The wake word is recognised locally; nothing is sent until the
-user addresses Jarvis. Without an own key, requests go through Jarvis Cloud to
-DeepSeek and Yandex SpeechKit (the audio of a finished spoken request, up to
-30 s, when «Распознавание Яндекса» is on). Otherwise requests go only to the
+operating it. Speech is recognised on the computer (TinyASR or GigaAM) and
+microphone audio is not sent anywhere, except in the optional Gemini Live mode.
+Without an own key, requests go through Jarvis Cloud to DeepSeek. Otherwise
+requests go only to the
 services the user configures: the AI provider for which the user saved an API
 key (the request text, conversation, local time, city if
 known, titles of the active and recent windows, and a screenshot when the task
-needs one), optional cloud voices (reply text), the optional Gemini Live voice
+needs one), the online voice (reply text, to Microsoft; the on-device voice sends
+nothing), the optional Gemini Live voice
 mode (microphone audio), and, when asked, weather (ipwho.is, Open-Meteo) and
 GitHub. With a local Ollama or LM Studio provider on the same computer, requests
 stay on that computer; only the one-time model download uses the network. If the
