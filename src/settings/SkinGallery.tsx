@@ -4,7 +4,7 @@
 import { useMotionValue, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { JarvisFace } from "../island/skins/JarvisFace";
-import { SKINS, type EyeMood, type SkinId } from "../island/skins/types";
+import { type EyeMood, SKINS, type SkinId } from "../island/skins/types";
 import type { Emote } from "../store/emote";
 
 /** Moods and a few expressions the previews cycle through, 1.5 s each. */
@@ -67,9 +67,10 @@ export function SkinGallery({
     const t0 = performance.now();
     const tick = (now: number) => {
       const dt = (now - t0) / 1000;
-      const v = previewMood === "speaking"
-        ? 0.34 + 0.28 * Math.sin(dt * 9.5) + 0.16 * Math.sin(dt * 4.1)
-        : 0.24 + 0.22 * Math.sin(dt * 6.2) + 0.12 * Math.cos(dt * 3.1);
+      const v =
+        previewMood === "speaking"
+          ? 0.34 + 0.28 * Math.sin(dt * 9.5) + 0.16 * Math.sin(dt * 4.1)
+          : 0.24 + 0.22 * Math.sin(dt * 6.2) + 0.12 * Math.cos(dt * 3.1);
       demoLevel.set(Math.max(0.08, Math.min(0.92, v)));
       raf = requestAnimationFrame(tick);
     };
@@ -113,7 +114,14 @@ export function SkinGallery({
               onClick={() => onChange(s.id)}
             >
               <span className="skin-stage" aria-hidden="true">
-                <JarvisFace skin={s.id} mood={previewMood} emote={previewEmote} emoteSeq={step} level={demoLevel} scale={1.14} />
+                <JarvisFace
+                  skin={s.id}
+                  mood={previewMood}
+                  emote={previewEmote}
+                  emoteSeq={step}
+                  level={demoLevel}
+                  scale={1.14}
+                />
               </span>
               <span className="skin-meta">
                 <span className="skin-head">

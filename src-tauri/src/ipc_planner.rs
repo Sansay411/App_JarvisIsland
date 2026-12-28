@@ -42,30 +42,55 @@ pub fn open_window(app: &AppHandle, date: Option<String>) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub async fn planner_events(planner: State<'_, Arc<Planner>>, from: String, to: String) -> AppResult<Vec<CalEvent>> {
+pub async fn planner_events(
+    planner: State<'_, Arc<Planner>>,
+    from: String,
+    to: String,
+) -> AppResult<Vec<CalEvent>> {
     let planner = planner.inner().clone();
     crate::platform::blocking(move || planner.list(&from, &to)).await
 }
 
 #[tauri::command]
-pub async fn planner_create(planner: State<'_, Arc<Planner>>, input: EventInput) -> AppResult<Vec<CalEvent>> {
+pub async fn planner_create(
+    planner: State<'_, Arc<Planner>>,
+    input: EventInput,
+) -> AppResult<Vec<CalEvent>> {
     let planner = planner.inner().clone();
     crate::platform::blocking(move || planner.create(input)).await
 }
 
 #[tauri::command]
-pub async fn planner_update(app: AppHandle, planner: State<'_, Arc<Planner>>, id: String, patch: EventPatch) -> AppResult<CalEvent> {
+pub async fn planner_update(
+    app: AppHandle,
+    planner: State<'_, Arc<Planner>>,
+    id: String,
+    patch: EventPatch,
+) -> AppResult<CalEvent> {
     let planner = planner.inner().clone();
     crate::platform::blocking(move || update_event(&app, &planner, &id, patch)).await
 }
 
-fn update_event(app: &AppHandle, planner: &Planner, id: &str, patch: EventPatch) -> AppResult<CalEvent> {
+fn update_event(
+    app: &AppHandle,
+    planner: &Planner,
+    id: &str,
+    patch: EventPatch,
+) -> AppResult<CalEvent> {
     let done_now = patch.done == Some(true) && planner.get(id).is_ok_and(|e| !e.done);
     let ev = planner.update(id, patch)?;
     if done_now {
         // A finished block is worth XP: progress you can see keeps you going.
         if let Some(m) = app.try_state::<Arc<crate::mentor::Mentor>>() {
-            let _ = m.log("block", &ev.category, &ev.title, 0.0, 15, 0, serde_json::json!({ "event": ev.id }));
+            let _ = m.log(
+                "block",
+                &ev.category,
+                &ev.title,
+                0.0,
+                15,
+                0,
+                serde_json::json!({ "event": ev.id }),
+            );
             m.emit_state();
         }
     }
@@ -73,16 +98,33 @@ fn update_event(app: &AppHandle, planner: &Planner, id: &str, patch: EventPatch)
 }
 
 #[tauri::command]
-pub async fn planner_delete(planner: State<'_, Arc<Planner>>, id: String, following: Option<bool>) -> AppResult<usize> {
+pub async fn planner_delete(
+    planner: State<'_, Arc<Planner>>,
+    id: String,
+    following: Option<bool>,
+) -> AppResult<usize> {
     let planner = planner.inner().clone();
     crate::platform::blocking(move || planner.delete(&id, following.unwrap_or(false))).await
 }
 
 #[tauri::command]
-pub async fn planner_suggest(app: AppHandle, planner: State<'_, Arc<Planner>>, date: String, wishes: Option<String>) -> AppResult<Vec<Suggestion>> {
-    let date = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d").map_err(|_| AppError::invalid("Дата ожидается как ГГГГ-ММ-ДД"))?;
+pub async fn planner_suggest(
+    app: AppHandle,
+    planner: State<'_, Arc<Planner>>,
+    date: String,
+    wishes: Option<String>,
+) -> AppResult<Vec<Suggestion>> {
+    let date = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+        .map_err(|_| AppError::invalid("Дата ожидается как ГГГГ-ММ-ДД"))?;
     let planner = planner.inner().clone();
-    suggest::suggest(&app, &planner, date, Local::now().naive_local(), wishes.as_deref()).await
+    suggest::suggest(
+        &app,
+        &planner,
+        date,
+        Local::now().naive_local(),
+        wishes.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -92,7 +134,11 @@ pub async fn planner_google_status(planner: State<'_, Arc<Planner>>) -> AppResul
 }
 
 #[tauri::command]
-pub async fn planner_google_connect(planner: State<'_, Arc<Planner>>, client_id: String, client_secret: String) -> AppResult<SyncStatus> {
+pub async fn planner_google_connect(
+    planner: State<'_, Arc<Planner>>,
+    client_id: String,
+    client_secret: String,
+) -> AppResult<SyncStatus> {
     let planner = planner.inner().clone();
     google::connect(&planner, client_id, client_secret).await
 }

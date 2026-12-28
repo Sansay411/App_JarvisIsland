@@ -4,11 +4,26 @@
 // sometimes a rare card pays triple, and the set ends (no endless scroll).
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { mentorIpc, type FeedCard } from "../store/mentor";
+import { useAsyncData } from "../lib/useAsyncData";
+import { mentorIpc } from "../store/mentor";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Icon, type IconName } from "../ui/Icon";
+import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 
-const TRACK: Record<string, string> = { code: "Код", english: "English", mind: "Логика", body: "Тело", projects: "Проекты" };
-const TRACK_ICON: Record<string, IconName> = { code: "code", english: "book", mind: "spark", body: "heart", projects: "rocket" };
+const TRACK: Record<string, string> = {
+  code: "Код",
+  english: "English",
+  mind: "Логика",
+  body: "Тело",
+  projects: "Проекты",
+};
+const TRACK_ICON: Record<string, IconName> = {
+  code: "code",
+  english: "book",
+  mind: "spark",
+  body: "heart",
+  projects: "rocket",
+};
 
 export interface FeedResult {
   xp: number;
@@ -19,7 +34,8 @@ export interface FeedResult {
 }
 
 export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
-  const [cards, setCards] = useState<FeedCard[] | null>(null);
+  const feedState = useAsyncData(() => mentorIpc.feed(7), []);
+  const cards = feedState.status === "ready" ? feedState.data : null;
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [doneCard, setDoneCard] = useState(false);
@@ -29,9 +45,9 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   const [stats, setStats] = useState({ right: 0, answered: 0, bestCombo: 0 });
   const shownAt = useRef(performance.now());
   const started = useRef(performance.now());
+  const { announce } = useLiveAnnouncer();
 
   useEffect(() => {
-    void mentorIpc.feed(7).then(setCards);
     // While this set is played, JARVIS writes the next ones (around the
     // last mistakes); the backend keeps it to one batch in ten minutes.
     void mentorIpc.generate().catch(() => {});
@@ -45,6 +61,23 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   const options = (card?.data.options as string[] | undefined) ?? [];
   const isQuestion = card ? ["quiz", "code", "word"].includes(card.kind) : false;
   const settled = isQuestion ? picked !== null : doneCard;
+
+  useEffect(() => {
+    if (!card || !isQuestion || picked === null) return;
+    const d = card.data as Record<string, string>;
+    const head = picked === answer ? (combo >= 3 ? "Огонь — серия!" : "Верно.") : "Мимо — запомним и повторим завтра.";
+    const detail = card.kind === "word" ? [d.ex, d.exRu].filter(Boolean).join(" — ") : (d.explain ?? "");
+    announce(detail ? `${head} ${detail}` : head, "polite");
+  }, [card, isQuestion, picked, answer, combo, announce]);
+
+  useEffect(() => {
+    if (!card || !doneCard || (card.kind !== "fact" && card.kind !== "challenge")) return;
+    const msg =
+      card.kind === "challenge"
+        ? "Засчитано. Тело сказало спасибо — и тяга стала слабее."
+        : "Записал. Завтра напомню — так запоминается надолго.";
+    announce(msg, "polite");
+  }, [card, doneCard, announce]);
 
   const award = (v: number) => {
     setXp((x) => x + v);
@@ -60,7 +93,11 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
     const mult = (1 + Math.min(4, combo) * 0.25) * (card.rare ? 3 : 1);
     const v = right ? Math.round(10 * mult) : 3;
     setCombo(nextCombo);
-    setStats((s) => ({ right: s.right + (right ? 1 : 0), answered: s.answered + 1, bestCombo: Math.max(s.bestCombo, nextCombo) }));
+    setStats((s) => ({
+      right: s.right + (right ? 1 : 0),
+      answered: s.answered + 1,
+      bestCombo: Math.max(s.bestCombo, nextCombo),
+    }));
     award(v);
     void mentorIpc.answer(card.id, right, quick, v);
   };
@@ -75,7 +112,13 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
   const next = () => {
     if (!cards) return;
     if (i + 1 >= cards.length) {
-      onDone({ xp, right: stats.right, answered: stats.answered, bestCombo: stats.bestCombo, minutes: (performance.now() - started.current) / 60_000 });
+      onDone({
+        xp,
+        right: stats.right,
+        answered: stats.answered,
+        bestCombo: stats.bestCombo,
+        minutes: (performance.now() - started.current) / 60_000,
+      });
       return;
     }
     setI(i + 1);
@@ -109,8 +152,15 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
 
   const dots = useMemo(() => cards?.map((_, k) => (k < i ? "is-done" : k === i ? "is-on" : "")) ?? [], [cards, i]);
 
-  if (!cards) return <div className="rs-feed rs-loading">Собираю ленту…</div>;
-  if (!card) return null;
+  if (feedState.status === "loading") return <div className="rs-feed rs-loading">Собираю ленту…</div>;
+  if (feedState.status === "error") {
+    return (
+      <div className="rs-feed">
+        <AsyncErrorBanner title="Не удалось загрузить ленту" detail={feedState.error} onRetry={feedState.retry} />
+      </div>
+    );
+  }
+  if (!cards || !card) return null;
   const d = card.data as Record<string, string>;
 
   return (
@@ -186,7 +236,13 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
             {options.map((o, k) => {
               const state = picked === null ? "" : k === answer ? " is-right" : k === picked ? " is-wrong" : " is-dim";
               return (
-                <button key={k} type="button" className={`rs-option${state}`} onClick={() => choose(k)} disabled={picked !== null}>
+                <button
+                  key={k}
+                  type="button"
+                  className={`rs-option${state}`}
+                  onClick={() => choose(k)}
+                  disabled={picked !== null}
+                >
                   <kbd>{k + 1}</kbd>
                   <span>{o}</span>
                 </button>
@@ -215,12 +271,29 @@ export function Feed({ onDone }: { onDone: (r: FeedResult) => void }) {
             </button>
           </div>
         )}
-        {card.kind === "challenge" && !doneCard && <Challenge seconds={Number(card.data.seconds ?? 0)} reps={Number(card.data.reps ?? 0)} onDone={() => finishCard(20)} />}
-        {(card.kind === "fact" || card.kind === "challenge") && doneCard && <div className="rs-explain is-right"><b>{card.kind === "challenge" ? "Засчитано" : "Записал"}</b><span>{card.kind === "challenge" ? "Тело сказало спасибо — и тяга стала слабее." : "Завтра напомню — так запоминается надолго."}</span></div>}
+        {card.kind === "challenge" && !doneCard && (
+          <Challenge
+            seconds={Number(card.data.seconds ?? 0)}
+            reps={Number(card.data.reps ?? 0)}
+            onDone={() => finishCard(20)}
+          />
+        )}
+        {(card.kind === "fact" || card.kind === "challenge") && doneCard && (
+          <div className="rs-explain is-right">
+            <b>{card.kind === "challenge" ? "Засчитано" : "Записал"}</b>
+            <span>
+              {card.kind === "challenge"
+                ? "Тело сказало спасибо — и тяга стала слабее."
+                : "Завтра напомню — так запоминается надолго."}
+            </span>
+          </div>
+        )}
       </article>
 
       <div className="rs-feed-foot">
-        <span className="rs-hint">{settled ? "Enter, пробел или колесо — дальше" : isQuestion ? "Клавиши 1–4 — ответ" : ""}</span>
+        <span className="rs-hint">
+          {settled ? "Enter, пробел или колесо — дальше" : isQuestion ? "Клавиши 1–4 — ответ" : ""}
+        </span>
         <button type="button" className="btn btn-primary" disabled={!settled} onClick={next}>
           {i + 1 >= cards.length ? "Завершить" : "Дальше"}
         </button>

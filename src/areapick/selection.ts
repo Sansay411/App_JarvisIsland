@@ -97,3 +97,37 @@ export function sizeLabelPosition(
   }
   return { left: Math.min(rect.x + 8, maxLeft), top: Math.max(8, rect.y + 8) };
 }
+
+/** Cycle through detected windows with wrap-around for keyboard navigation. */
+export function cycleWindowIndex(current: number | null, total: number, delta: 1 | -1): number | null {
+  if (total <= 0) return null;
+  if (current === null || current < 0 || current >= total) {
+    return delta > 0 ? 0 : total - 1;
+  }
+  return (current + delta + total) % total;
+}
+
+/** Translate a selection rectangle by `(dx, dy)` while keeping it inside the viewport. */
+export function nudgeRect(rect: LogicalRect, dx: number, dy: number, maxW: number, maxH: number): LogicalRect {
+  const width = Math.max(0, Math.min(rect.width, maxW));
+  const height = Math.max(0, Math.min(rect.height, maxH));
+  const x = Math.max(0, Math.min(maxW - width, rect.x + dx));
+  const y = Math.max(0, Math.min(maxH - height, rect.y + dy));
+  return { x, y, width, height };
+}
+
+/** Resize a selection rectangle by `(dw, dh)` while clamping to `[minSize, viewport]`. */
+export function resizeRect(
+  rect: LogicalRect,
+  dw: number,
+  dh: number,
+  maxW: number,
+  maxH: number,
+  minSize = 16,
+): LogicalRect {
+  const minW = Math.min(minSize, maxW);
+  const minH = Math.min(minSize, maxH);
+  const width = Math.max(minW, Math.min(maxW - rect.x, rect.width + dw));
+  const height = Math.max(minH, Math.min(maxH - rect.y, rect.height + dh));
+  return { x: rect.x, y: rect.y, width, height };
+}

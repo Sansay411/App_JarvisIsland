@@ -3,13 +3,14 @@
 // week at a glance, the user's own «если потянет — то я…» plan and the
 // evening review: what went well, what I learned, tomorrow's main thing.
 
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useId, useState } from "react";
 import { isTauri } from "../lib/ipc";
-import { daysRu, mentorIpc, minutesRu, startMentorFeed, useMentor, type ResetScreen } from "../store/mentor";
-import { usePlanner } from "../store/planner";
-import { Icon } from "../ui/Icon";
 import { ART } from "../mentor/art";
+import { daysRu, mentorIpc, minutesRu, type ResetScreen, startMentorFeed, useMentor } from "../store/mentor";
+import { usePlanner } from "../store/planner";
+import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
+import { Icon } from "../ui/Icon";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -20,12 +21,17 @@ const QUICK: Array<{ screen: ResetScreen; label: string }> = [
   { screen: "step", label: "Шаг" },
 ];
 
-export function MentorPanel({ now }: { now: Date }) {
+export function MentorPanel({ now, onClose }: { now: Date; onClose?: () => void }) {
   const st = useMentor((s) => s.state);
+  const status = useMentor((s) => s.status);
+  const error = useMentor((s) => s.error);
+  const refresh = useMentor((s) => s.refresh);
   const showToast = usePlanner((s) => s.showToast);
   const [ifThen, setIfThen] = useState("");
   const [review, setReview] = useState(false);
   const [r, setR] = useState({ wentWell: "", learned: "", tomorrow: "" });
+  const ifThenId = useId();
+  const ifThenNoteId = useId();
   useEffect(() => {
     void startMentorFeed();
   }, []);
@@ -33,7 +39,42 @@ export function MentorPanel({ now }: { now: Date }) {
     if (st) setIfThen(st.ifThen);
   }, [st?.ifThen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!st) return <aside className="pl-mentor" />;
+  if (!st) {
+    return (
+      <aside className="pl-mentor" aria-label="Наставник">
+        <div className="pl-mentor-head">
+          <span className="pl-eyes" aria-hidden="true">
+            <i />
+            <i />
+          </span>
+          <b>Наставник</b>
+          {onClose && (
+            <button
+              type="button"
+              className="pl-icon-btn is-sm pl-mentor-close"
+              aria-label="Закрыть наставника"
+              title="Закрыть (Esc)"
+              onClick={onClose}
+            >
+              <Icon name="close" size={18} />
+            </button>
+          )}
+        </div>
+        {status === "error" ? (
+          <AsyncErrorBanner
+            title="Не удалось загрузить данные наставника"
+            detail={error}
+            onRetry={() => void refresh()}
+            compact
+          />
+        ) : (
+          <div className="pl-m-card pl-m-note" role="status" aria-live="polite">
+            Загружаю данные наставника…
+          </div>
+        )}
+      </aside>
+    );
+  }
   const levelPct = Math.min(100, ((st.xpTotal - st.levelFrom) / Math.max(1, st.levelTo - st.levelFrom)) * 100);
   const dayPct = Math.min(100, (st.todayXp / Math.max(1, st.goalXp)) * 100);
   const shortLeft = Math.max(0, st.short.limitSec - st.short.usedSec);
@@ -53,13 +94,24 @@ export function MentorPanel({ now }: { now: Date }) {
   };
 
   return (
-    <aside className="pl-mentor">
+    <aside className="pl-mentor" aria-label="Наставник">
       <div className="pl-mentor-head">
         <span className="pl-eyes" aria-hidden="true">
           <i />
           <i />
         </span>
         <b>Наставник</b>
+        {onClose && (
+          <button
+            type="button"
+            className="pl-icon-btn is-sm pl-mentor-close"
+            aria-label="Закрыть наставника"
+            title="Закрыть (Esc)"
+            onClick={onClose}
+          >
+            <Icon name="close" size={18} />
+          </button>
+        )}
       </div>
 
       <div className="pl-m-card">
@@ -104,7 +156,9 @@ export function MentorPanel({ now }: { now: Date }) {
             <Icon name="reels" size={16} />
             Короткие видео
           </b>
-          <span>{st.guard ? (st.strict ? "закрыты" : `осталось ${minutesRu(Math.ceil(shortLeft / 60))}`) : "без контроля"}</span>
+          <span>
+            {st.guard ? (st.strict ? "закрыты" : `осталось ${minutesRu(Math.ceil(shortLeft / 60))}`) : "без контроля"}
+          </span>
         </div>
         <div className="pl-m-bar is-video">
           <i style={{ width: `${Math.min(100, (st.short.usedSec / Math.max(1, st.short.limitSec)) * 100)}%` }} />
@@ -144,7 +198,11 @@ export function MentorPanel({ now }: { now: Date }) {
             {st.week.map((d) => {
               const wd = (new Date(d.date + "T12:00").getDay() + 6) % 7;
               return (
-                <div key={d.date} className={`pl-m-day${d.growth ? " is-growth" : ""}`} title={`${d.xp} XP · фокус ${d.focusMin} мин · короткие ${d.shortMin} мин`}>
+                <div
+                  key={d.date}
+                  className={`pl-m-day${d.growth ? " is-growth" : ""}`}
+                  title={`${d.xp} XP · фокус ${d.focusMin} мин · короткие ${d.shortMin} мин`}
+                >
                   <span className="pl-m-col">
                     <i style={{ height: `${Math.max(4, (d.xp / maxXp) * 100)}%` }} />
                   </span>
@@ -158,12 +216,14 @@ export function MentorPanel({ now }: { now: Date }) {
 
       <div className="pl-m-card">
         <div className="pl-m-row">
-          <b className="pl-m-title">
+          <label className="pl-m-title" htmlFor={ifThenId}>
             <Icon name="bolt" size={16} />
-            Если потянет в ленту, то я…
-          </b>
+            <b>Если потянет в ленту, то я…</b>
+          </label>
         </div>
         <input
+          id={ifThenId}
+          aria-describedby={ifThenNoteId}
           className="pl-field"
           placeholder="сделаю 20 приседаний и одну карточку"
           value={ifThen}
@@ -171,7 +231,9 @@ export function MentorPanel({ now }: { now: Date }) {
           onBlur={() => ifThen.trim() !== st.ifThen && void saveIfThen()}
           onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
         />
-        <p className="pl-m-note">Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.</p>
+        <p className="pl-m-note" id={ifThenNoteId}>
+          Свой план «если — то» срабатывает в 2–3 раза чаще простого намерения. Джарвис покажет его в момент тяги.
+        </p>
       </div>
 
       {(evening || review) && (
@@ -189,9 +251,29 @@ export function MentorPanel({ now }: { now: Date }) {
           </div>
           {review ? (
             <>
-              <textarea className="pl-field pl-notes" rows={2} placeholder="Что получилось сегодня?" value={r.wentWell} onChange={(e) => setR({ ...r, wentWell: e.target.value })} />
-              <textarea className="pl-field pl-notes" rows={2} placeholder="Что я узнал? (своими словами — так запоминается)" value={r.learned} onChange={(e) => setR({ ...r, learned: e.target.value })} />
-              <input className="pl-field" placeholder="Главное на завтра — одно дело" value={r.tomorrow} onChange={(e) => setR({ ...r, tomorrow: e.target.value })} />
+              <textarea
+                className="pl-field pl-notes"
+                rows={2}
+                aria-label="Что получилось сегодня?"
+                placeholder="Что получилось сегодня?"
+                value={r.wentWell}
+                onChange={(e) => setR({ ...r, wentWell: e.target.value })}
+              />
+              <textarea
+                className="pl-field pl-notes"
+                rows={2}
+                aria-label="Что я узнал сегодня?"
+                placeholder="Что я узнал? (своими словами — так запоминается)"
+                value={r.learned}
+                onChange={(e) => setR({ ...r, learned: e.target.value })}
+              />
+              <input
+                className="pl-field"
+                aria-label="Главное дело на завтра"
+                placeholder="Главное на завтра — одно дело"
+                value={r.tomorrow}
+                onChange={(e) => setR({ ...r, tomorrow: e.target.value })}
+              />
               <button
                 type="button"
                 className="pl-m-btn"
@@ -199,7 +281,9 @@ export function MentorPanel({ now }: { now: Date }) {
                   const reward = await mentorIpc.review(r.wentWell, r.learned, r.tomorrow);
                   setReview(false);
                   setR({ wentWell: "", learned: "", tomorrow: "" });
-                  showToast(`Итог записан: +${reward.xp} XP${r.tomorrow.trim() ? ", главное на завтра — в задачах" : ""}`);
+                  showToast(
+                    `Итог записан: +${reward.xp} XP${r.tomorrow.trim() ? ", главное на завтра — в задачах" : ""}`,
+                  );
                 }}
               >
                 Сохранить итог

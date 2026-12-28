@@ -1,9 +1,9 @@
-//! Speech models for the local voice engine, downloaded on demand from the
-//! sherpa-onnx releases on GitHub (k2-fsa/sherpa-onnx, tags `asr-models` and
-//! `tts-models`). Each file is checked against the size and SHA-256 that the
-//! GitHub release lists for it; archives are unpacked into the models folder.
+//! Speech models for the local voice, downloaded on demand and checked against
+//! a pinned size and SHA-256: TinyASR from its repository (one gzipped file at
+//! a fixed commit), GigaAM, Silero VAD and Supertonic from the sherpa-onnx
+//! releases on GitHub. Archives are unpacked into the models folder.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -30,7 +30,10 @@ pub struct Asset {
     pub file: &'static str,
     pub size: u64,
     pub sha256: &'static str,
-    pub release: &'static str,
+    /// Where the file is, up to its name.
+    pub base: &'static str,
+    /// Size after unpacking, for a single gzipped file; 0 otherwise.
+    pub unpacked: u64,
 }
 
 impl Asset {
@@ -39,9 +42,17 @@ impl Asset {
         self.file.ends_with(".tar.bz2")
     }
 
+    fn is_gzip(&self) -> bool {
+        self.file.ends_with(".gz")
+    }
+
     /// The model file, or the unpacked folder for archives.
     pub fn path(&self) -> PathBuf {
-        models_dir().join(self.file.trim_end_matches(".tar.bz2"))
+        models_dir().join(
+            self.file
+                .trim_end_matches(".tar.bz2")
+                .trim_end_matches(".gz"),
+        )
     }
 
     pub fn installed(&self) -> bool {
@@ -49,33 +60,46 @@ impl Asset {
         if self.is_archive() {
             p.join(".complete").is_file()
         } else {
-            std::fs::metadata(&p).map(|m| m.len() == self.size).unwrap_or(false)
+            let want = if self.is_gzip() {
+                self.unpacked
+            } else {
+                self.size
+            };
+            std::fs::metadata(&p)
+                .map(|m| m.len() == want)
+                .unwrap_or(false)
         }
     }
 }
 
-const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/";
+const ASR_RELEASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/";
+const TTS_RELEASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/";
+const TINYASR: &str = "https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b/models/";
 
-/// Sizes and digests from the GitHub release API
-/// (`repos/k2-fsa/sherpa-onnx/releases/tags/{asr,tts}-models`).
+/// The two recognisers Settings offers.
+pub const TINY: &str = "tinyasr";
+pub const PRECISE: &str = "gigaam-v4";
+
 pub const ASSETS: &[Asset] = &[
     Asset {
-        id: "gigaam-v4",
+        id: TINY,
         kind: Kind::Stt,
-        label: "GigaAM v4 — русская и английская речь, лучшее качество",
+        label: "TinyASR",
+        file: "en-ru-uk.tzf.gz",
+        size: 33_400_935,
+        sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+        base: TINYASR,
+        unpacked: 38_257_705,
+    },
+    Asset {
+        id: PRECISE,
+        kind: Kind::Stt,
+        label: "GigaAM v4",
         file: "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2",
         size: 166_999_918,
         sha256: "e4221f872c942dd8b552df3c855eb7a7a01ab11893a0aceae7578bef2b5b2b23",
-        release: "asr-models",
-    },
-    Asset {
-        id: "gigaam-v3",
-        kind: Kind::Stt,
-        label: "GigaAM v3 — русская речь, запасной вариант",
-        file: "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16.tar.bz2",
-        size: 170_197_019,
-        sha256: "f9620a0099019c6afcee26525ef9ed3297fa50dd5691c1902af0c948fc1a470b",
-        release: "asr-models",
+        base: ASR_RELEASE,
+        unpacked: 0,
     },
     Asset {
         id: "silero-vad",
@@ -84,89 +108,98 @@ pub const ASSETS: &[Asset] = &[
         file: "silero_vad.onnx",
         size: 643_854,
         sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
-        release: "asr-models",
+        base: ASR_RELEASE,
+        unpacked: 0,
     },
     Asset {
         id: "supertonic-3",
         kind: Kind::Tts,
-        label: "Supertonic 3 — нейросетевые голоса",
+        label: "Supertonic 3",
         file: "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
         size: 128_774_318,
         sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
-        release: "tts-models",
-    },
-    Asset {
-        id: "piper-ruslan",
-        kind: Kind::Tts,
-        label: "Piper Руслан",
-        file: "vits-piper-ru_RU-ruslan-medium.tar.bz2",
-        size: 67_210_684,
-        sha256: "0690b1cad01f86e8db9ba988af24898bdc1af774e23cb2e46b9c730269b6fd83",
-        release: "tts-models",
-    },
-    Asset {
-        id: "piper-dmitri",
-        kind: Kind::Tts,
-        label: "Piper Дмитрий",
-        file: "vits-piper-ru_RU-dmitri-medium.tar.bz2",
-        size: 67_188_551,
-        sha256: "c86d0803737de13d441923ff3b3f309482fab8d7af3ec85949942809eb9a3660",
-        release: "tts-models",
-    },
-    Asset {
-        id: "piper-irina",
-        kind: Kind::Tts,
-        label: "Piper Ирина",
-        file: "vits-piper-ru_RU-irina-medium.tar.bz2",
-        size: 67_153_308,
-        sha256: "1fc0f54e5e084fe287c07909f2f6e0ba6d857864cf800e3ab80286a4e8233008",
-        release: "tts-models",
-    },
-    Asset {
-        id: "piper-denis",
-        kind: Kind::Tts,
-        label: "Piper Денис",
-        file: "vits-piper-ru_RU-denis-medium.tar.bz2",
-        size: 67_190_991,
-        sha256: "efa4c18e0b5e32b81d1b6df36b9d312831e5d545200e27848ef926a4cd930300",
-        release: "tts-models",
-    },
-    Asset {
-        id: "piper-dmitri-int8",
-        kind: Kind::Tts,
-        label: "Piper Дмитрий (быстрый INT8)",
-        file: "vits-piper-ru_RU-dmitri-medium-int8.tar.bz2",
-        size: 21_129_441,
-        sha256: "7636793307f634ce54c6e65528a91a61683114f1a6635a08caf64ba6c54e6a63",
-        release: "tts-models",
+        base: TTS_RELEASE,
+        unpacked: 0,
     },
 ];
+
+/// Models earlier versions downloaded and this one no longer opens.
+const RETIRED: &[&str] = &[
+    "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16",
+    "vits-piper-ru_RU-ruslan-medium",
+    "vits-piper-ru_RU-dmitri-medium",
+    "vits-piper-ru_RU-irina-medium",
+    "vits-piper-ru_RU-denis-medium",
+    "vits-piper-ru_RU-dmitri-medium-int8",
+    "ggml-large-v3-turbo-q5_0.bin",
+    "ggml-small-q8_0.bin",
+    "ggml-silero-v6.2.0.bin",
+];
+
+fn size_of(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_dir() {
+        std::fs::read_dir(path)
+            .map(|d| d.flatten().map(|e| size_of(&e.path())).sum())
+            .unwrap_or(0)
+    } else {
+        meta.len()
+    }
+}
+
+/// Bytes taken by models of earlier versions.
+pub fn retired_size() -> u64 {
+    RETIRED.iter().map(|n| size_of(&models_dir().join(n))).sum()
+}
+
+/// Delete the models of earlier versions (only the names listed above).
+pub fn remove_retired() -> AppResult<()> {
+    for name in RETIRED {
+        let path = models_dir().join(name);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        }
+        .map_err(|e| AppError::Storage(format!("Не удалось удалить {name}: {e}")))?;
+    }
+    Ok(())
+}
 
 pub fn asset(id: &str) -> Option<&'static Asset> {
     ASSETS.iter().find(|a| a.id == id)
 }
 
-/// The best installed offline recognizer. GigaAM v4 is strictly preferred;
-/// v3 stays as the compatibility fallback for installs that already have it.
-/// When neither is present, return v4 so first-run setup downloads the better model.
-pub fn preferred_stt_asset() -> &'static Asset {
-    let v4 = asset("gigaam-v4").expect("catalog");
-    let v3 = asset("gigaam-v3").expect("catalog");
-    if v4.installed() {
-        v4
-    } else if v3.installed() {
-        v3
-    } else {
-        v4
-    }
+/// The recogniser to use for the one chosen in Settings: itself, or the other
+/// one while the chosen one is not downloaded. With neither, the chosen one,
+/// so set-up downloads it.
+pub fn stt_asset(chosen: &str) -> &'static Asset {
+    pick_stt(chosen, |a| a.installed())
 }
 
-pub fn stt_installed() -> bool {
-    preferred_stt_asset().installed()
+fn pick_stt(chosen: &str, installed: impl Fn(&Asset) -> bool) -> &'static Asset {
+    let want = asset(chosen)
+        .filter(|a| a.kind == Kind::Stt)
+        .unwrap_or_else(|| asset(TINY).expect("catalog"));
+    if installed(want) {
+        return want;
+    }
+    ASSETS
+        .iter()
+        .find(|a| a.kind == Kind::Stt && installed(a))
+        .unwrap_or(want)
 }
 
 pub fn models_dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("dev.jarvis.desktop").join("models")
+    dirs::data_local_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("dev.jarvis.desktop")
+        .join("models")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -182,12 +215,22 @@ pub struct AssetInfo {
 pub fn list() -> Vec<AssetInfo> {
     ASSETS
         .iter()
-        .map(|a| AssetInfo { id: a.id, kind: a.kind, label: a.label, size: a.size, installed: a.installed() })
+        .map(|a| AssetInfo {
+            id: a.id,
+            kind: a.kind,
+            label: a.label,
+            size: a.size,
+            installed: a.installed(),
+        })
         .collect()
 }
 
 /// Download (and unpack) `a`, reporting `(downloaded, total)` bytes.
-pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: impl Fn(u64, u64)) -> AppResult<PathBuf> {
+pub async fn download(
+    a: &'static Asset,
+    cancel: CancellationToken,
+    progress: impl Fn(u64, u64),
+) -> AppResult<PathBuf> {
     if a.installed() {
         return Ok(a.path());
     }
@@ -199,12 +242,15 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
         .build()
         .map_err(|e| AppError::internal(e.to_string()))?;
     let resp = client
-        .get(format!("{RELEASES}{}/{}", a.release, a.file))
+        .get(format!("{}{}", a.base, a.file))
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| AppError::Network(format!("Не удалось скачать модель: {}", e.without_url())))?;
-    let mut file = std::fs::File::create(&part).map_err(|e| AppError::Storage(format!("Не удалось записать модель: {e}")))?;
+        .map_err(|e| {
+            AppError::Network(format!("Не удалось скачать модель: {}", e.without_url()))
+        })?;
+    let mut file = std::fs::File::create(&part)
+        .map_err(|e| AppError::Storage(format!("Не удалось записать модель: {e}")))?;
     let mut hasher = Sha256::new();
     let mut done = 0u64;
     let mut stream = resp.bytes_stream();
@@ -215,13 +261,24 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
             n = tokio::time::timeout(std::time::Duration::from_secs(60), stream.next()) => n,
         };
         match next {
-            Err(_) => break Err(AppError::Timeout("Загрузка модели остановилась: нет данных 60 с".into())),
+            Err(_) => {
+                break Err(AppError::Timeout(
+                    "Загрузка модели остановилась: нет данных 60 с".into(),
+                ))
+            }
             Ok(None) => break Ok(()),
-            Ok(Some(Err(e))) => break Err(AppError::Network(format!("Загрузка прервалась: {}", e.without_url()))),
+            Ok(Some(Err(e))) => {
+                break Err(AppError::Network(format!(
+                    "Загрузка прервалась: {}",
+                    e.without_url()
+                )))
+            }
             Ok(Some(Ok(chunk))) => {
                 hasher.update(&chunk);
                 if let Err(e) = file.write_all(&chunk) {
-                    break Err(AppError::Storage(format!("Не удалось записать модель: {e}")));
+                    break Err(AppError::Storage(format!(
+                        "Не удалось записать модель: {e}"
+                    )));
                 }
                 done += chunk.len() as u64;
                 if last_report.elapsed().as_millis() >= 200 {
@@ -237,7 +294,11 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
         return Err(e);
     }
     progress(done, a.size);
-    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     if done != a.size || digest != a.sha256 {
         let _ = std::fs::remove_file(&part);
         return Err(AppError::Network(format!(
@@ -251,11 +312,38 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
             .map_err(|e| AppError::internal(e.to_string()))?;
         let _ = std::fs::remove_file(&part);
         res?;
-        std::fs::write(a.path().join(".complete"), a.sha256).map_err(|e| AppError::Storage(e.to_string()))?;
+        std::fs::write(a.path().join(".complete"), a.sha256)
+            .map_err(|e| AppError::Storage(e.to_string()))?;
+    } else if a.is_gzip() {
+        let (src, dest, want) = (part.clone(), a.path(), a.unpacked);
+        let res = tokio::task::spawn_blocking(move || gunzip(&src, &dest, want))
+            .await
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        let _ = std::fs::remove_file(&part);
+        res?;
     } else {
-        std::fs::rename(&part, a.path()).map_err(|e| AppError::Storage(format!("Не удалось сохранить модель: {e}")))?;
+        std::fs::rename(&part, a.path())
+            .map_err(|e| AppError::Storage(format!("Не удалось сохранить модель: {e}")))?;
     }
     Ok(a.path())
+}
+
+/// Unpack one verified .gz file; it takes its name only once it is whole.
+fn gunzip(src: &Path, dest: &Path, want: u64) -> AppResult<()> {
+    let io = |e: std::io::Error| AppError::Storage(format!("Не удалось распаковать модель: {e}"));
+    let tmp = dest.with_extension("unpacking");
+    let mut out = std::fs::File::create(&tmp).map_err(io)?;
+    let file = std::io::BufReader::new(std::fs::File::open(src).map_err(io)?);
+    let mut gz = flate2::read::GzDecoder::new(file).take(want + 1);
+    let done = std::io::copy(&mut gz, &mut out).map_err(io)?;
+    drop(out);
+    if done != want {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(AppError::Storage(
+            "Распакованная модель повреждена, попробуйте скачать ещё раз".into(),
+        ));
+    }
+    std::fs::rename(&tmp, dest).map_err(io)
 }
 
 /// Unpack a verified .tar.bz2 into `dest`, refusing entries that would
@@ -263,10 +351,15 @@ pub async fn download(a: &'static Asset, cancel: CancellationToken, progress: im
 fn unpack(archive: &Path, dest: &Path) -> AppResult<()> {
     let f = std::fs::File::open(archive).map_err(|e| AppError::Storage(e.to_string()))?;
     let mut tar = tar::Archive::new(bzip2::read::BzDecoder::new(std::io::BufReader::new(f)));
-    for entry in tar.entries().map_err(|e| AppError::Storage(format!("Архив модели: {e}")))? {
+    for entry in tar
+        .entries()
+        .map_err(|e| AppError::Storage(format!("Архив модели: {e}")))?
+    {
         let mut entry = entry.map_err(|e| AppError::Storage(format!("Архив модели: {e}")))?;
         // `unpack_in` rejects absolute paths and `..` components.
-        entry.unpack_in(dest).map_err(|e| AppError::Storage(format!("Не удалось распаковать модель: {e}")))?;
+        entry
+            .unpack_in(dest)
+            .map_err(|e| AppError::Storage(format!("Не удалось распаковать модель: {e}")))?;
     }
     Ok(())
 }
@@ -277,7 +370,11 @@ pub fn find_file(dir: &Path, prefix: &str, ext: &str) -> Option<PathBuf> {
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(prefix) && n.ends_with(ext)))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(ext))
+        })
         .collect();
     found.sort_by_key(|p| !p.to_string_lossy().contains(".int8."));
     found.into_iter().next()
@@ -288,7 +385,9 @@ pub fn find_file(dir: &Path, prefix: &str, ext: &str) -> Option<PathBuf> {
 /// 8.3 short form.
 #[cfg(windows)]
 pub fn native_path(path: &Path) -> AppResult<String> {
-    let s = path.to_str().ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))?;
+    let s = path
+        .to_str()
+        .ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))?;
     if s.is_ascii() {
         return Ok(s.to_string());
     }
@@ -308,7 +407,9 @@ pub fn native_path(path: &Path) -> AppResult<String> {
 
 #[cfg(target_os = "macos")]
 pub fn native_path(path: &Path) -> AppResult<String> {
-    path.to_str().map(str::to_owned).ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| AppError::Storage("Некорректный путь к модели".into()))
 }
 
 #[cfg(test)]
@@ -321,9 +422,60 @@ mod tests {
             assert_eq!(a.sha256.len(), 64, "{}", a.id);
             assert!(a.size > 0);
         }
-        assert!(asset("gigaam-v3").unwrap().is_archive());
+        assert!(asset(PRECISE).unwrap().is_archive());
+        let tiny = asset(TINY).unwrap();
+        assert!(!tiny.is_archive() && tiny.unpacked > tiny.size);
+        assert!(tiny.path().ends_with("en-ru-uk.tzf"));
         assert!(!asset("silero-vad").unwrap().is_archive());
-        assert!(asset("silero-vad").unwrap().path().ends_with("silero_vad.onnx"));
+        assert!(asset("silero-vad")
+            .unwrap()
+            .path()
+            .ends_with("silero_vad.onnx"));
+    }
+
+    #[test]
+    fn exactly_two_recognisers_and_one_offline_voice() {
+        let ids = |k| {
+            ASSETS
+                .iter()
+                .filter(|a| a.kind == k)
+                .map(|a| a.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(Kind::Stt), [TINY, PRECISE]);
+        assert_eq!(ids(Kind::Tts), ["supertonic-3"]);
+        // Nothing still in use is ever cleaned away.
+        for a in ASSETS {
+            let name = a.path().file_name().unwrap().to_string_lossy().to_string();
+            assert!(!RETIRED.contains(&name.as_str()), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_other_recogniser_serves_until_the_chosen_one_is_there() {
+        assert_eq!(pick_stt(TINY, |_| true).id, TINY);
+        assert_eq!(pick_stt(PRECISE, |_| true).id, PRECISE);
+        assert_eq!(pick_stt(TINY, |a| a.id == PRECISE).id, PRECISE);
+        assert_eq!(pick_stt(PRECISE, |a| a.id == TINY).id, TINY);
+        assert_eq!(pick_stt(PRECISE, |_| false).id, PRECISE);
+        assert_eq!(pick_stt("gigaam-v3", |_| false).id, TINY);
+        assert_eq!(pick_stt("supertonic-3", |_| true).id, TINY);
+    }
+
+    #[test]
+    fn gzip_is_kept_only_when_whole() {
+        let dir = std::env::temp_dir().join(format!("jarvis-gz-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dest) = (dir.join("m.gz"), dir.join("m.tzf"));
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        enc.write_all(&[7u8; 5000]).unwrap();
+        std::fs::write(&src, enc.finish().unwrap()).unwrap();
+        assert!(gunzip(&src, &dest, 4999).is_err());
+        assert!(gunzip(&src, &dest, 5001).is_err());
+        assert!(!dest.exists());
+        gunzip(&src, &dest, 5000).unwrap();
+        assert_eq!(std::fs::metadata(&dest).unwrap().len(), 5000);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -333,8 +485,12 @@ mod tests {
         for n in ["encoder.onnx", "encoder.int8.onnx", "decoder.onnx"] {
             std::fs::write(dir.join(n), b"x").unwrap();
         }
-        assert!(find_file(&dir, "encoder", ".onnx").unwrap().ends_with("encoder.int8.onnx"));
-        assert!(find_file(&dir, "decoder", ".onnx").unwrap().ends_with("decoder.onnx"));
+        assert!(find_file(&dir, "encoder", ".onnx")
+            .unwrap()
+            .ends_with("encoder.int8.onnx"));
+        assert!(find_file(&dir, "decoder", ".onnx")
+            .unwrap()
+            .ends_with("decoder.onnx"));
         assert!(find_file(&dir, "joiner", ".onnx").is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }

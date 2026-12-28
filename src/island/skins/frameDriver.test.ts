@@ -5,13 +5,17 @@ function setup(continuous: boolean) {
   const queue = new Map<number, FrameRequestCallback>();
   let id = 0;
   const draw = vi.fn();
-  const driver = createFrameDriver(draw, {
-    request: (cb) => {
-      queue.set(++id, cb);
-      return id;
+  const driver = createFrameDriver(
+    draw,
+    {
+      request: (cb) => {
+        queue.set(++id, cb);
+        return id;
+      },
+      cancel: (key) => void queue.delete(key),
     },
-    cancel: (key) => void queue.delete(key),
-  }, continuous);
+    continuous,
+  );
   function frame() {
     for (const [key, cb] of [...queue]) {
       queue.delete(key);

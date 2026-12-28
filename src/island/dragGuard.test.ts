@@ -3,11 +3,11 @@ import { beginDragOut, dropGoesToSend, endDragOut, isOwnDrag, rowCapturesWheel }
 
 describe("drag-out guard", () => {
   it("treats drops of the files we are dragging out as our own", () => {
-    beginDragOut(["C:\a.png"]);
-    expect(isOwnDrag(["C:\a.png"])).toBe(true);
+    beginDragOut(["C:a.png"]);
+    expect(isOwnDrag(["C:a.png"])).toBe(true);
     expect(isOwnDrag([])).toBe(true); // over/leave events carry no paths while our drag runs
     endDragOut();
-    expect(isOwnDrag(["C:\a.png"])).toBe(false);
+    expect(isOwnDrag(["C:a.png"])).toBe(false);
     expect(isOwnDrag([])).toBe(false);
   });
 });

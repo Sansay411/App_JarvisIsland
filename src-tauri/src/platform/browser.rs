@@ -27,7 +27,10 @@ pub const BROWSERS: &[(&str, &str)] = &[
 ];
 
 pub fn browser_label(process: &str) -> Option<&'static str> {
-    BROWSERS.iter().find(|(p, _)| p.eq_ignore_ascii_case(process)).map(|(_, l)| *l)
+    BROWSERS
+        .iter()
+        .find(|(p, _)| p.eq_ignore_ascii_case(process))
+        .map(|(_, l)| *l)
 }
 
 pub use super::data_browser::Tab;
@@ -53,7 +56,9 @@ pub fn browser_windows(which: Option<&str>) -> Vec<WindowInfo> {
     let want = which.map(|w| {
         let w = w.to_lowercase();
         match w.as_str() {
-            "yandex" | "яндекс" | "yandex browser" | "яндекс.браузер" => "browser.exe".to_string(),
+            "yandex" | "яндекс" | "yandex browser" | "яндекс.браузер" => {
+                "browser.exe".to_string()
+            }
             "хром" | "google chrome" => "chrome".to_string(),
             "эдж" | "microsoft edge" => "edge".to_string(),
             "файрфокс" | "mozilla firefox" => "firefox".to_string(),
@@ -63,7 +68,9 @@ pub fn browser_windows(which: Option<&str>) -> Vec<WindowInfo> {
     winmgr::list_windows()
         .into_iter()
         .filter(|w| {
-            let Some(label) = browser_label(&w.process) else { return false };
+            let Some(label) = browser_label(&w.process) else {
+                return false;
+            };
             match &want {
                 None => true,
                 Some(q) => label.to_lowercase().contains(q) || w.process.to_lowercase().contains(q),
@@ -72,9 +79,14 @@ pub fn browser_windows(which: Option<&str>) -> Vec<WindowInfo> {
         .collect()
 }
 
-fn find_all(u: &IUIAutomation, root: &IUIAutomationElement, control_type: i32) -> AppResult<Vec<IUIAutomationElement>> {
+fn find_all(
+    u: &IUIAutomation,
+    root: &IUIAutomationElement,
+    control_type: i32,
+) -> AppResult<Vec<IUIAutomationElement>> {
     unsafe {
-        let cond = u.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))?;
+        let cond =
+            u.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))?;
         let arr = root.FindAll(TreeScope_Descendants, &cond)?;
         let mut out = Vec::new();
         for i in 0..arr.Length()? {
@@ -86,7 +98,10 @@ fn find_all(u: &IUIAutomation, root: &IUIAutomationElement, control_type: i32) -
     }
 }
 
-fn tab_elements(u: &IUIAutomation, root: &IUIAutomationElement) -> AppResult<Vec<IUIAutomationElement>> {
+fn tab_elements(
+    u: &IUIAutomation,
+    root: &IUIAutomationElement,
+) -> AppResult<Vec<IUIAutomationElement>> {
     find_all(u, root, UIA_TabItemControlTypeId.0)
 }
 
@@ -104,7 +119,10 @@ fn tabs_cached(u: &IUIAutomation, root: &IUIAutomationElement) -> AppResult<Vec<
         let cache = u.CreateCacheRequest()?;
         cache.AddProperty(UIA_NamePropertyId)?;
         cache.AddProperty(UIA_SelectionItemIsSelectedPropertyId)?;
-        let cond = u.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_TabItemControlTypeId.0))?;
+        let cond = u.CreatePropertyCondition(
+            UIA_ControlTypePropertyId,
+            &VARIANT::from(UIA_TabItemControlTypeId.0),
+        )?;
         let arr = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cache)?;
         let total = arr.Length()?;
         let mut tabs = Vec::with_capacity(total.max(0) as usize);
@@ -125,8 +143,14 @@ fn address(u: &IUIAutomation, root: &IUIAutomationElement) -> Option<String> {
     let edits = find_all(u, root, UIA_EditControlTypeId.0).ok()?;
     for e in edits {
         unsafe {
-            let name = e.CurrentName().map(|b| b.to_string().to_lowercase()).unwrap_or_default();
-            let looks_like_bar = name.contains("address") || name.contains("адрес") || name.contains("url") || name.contains("search bar");
+            let name = e
+                .CurrentName()
+                .map(|b| b.to_string().to_lowercase())
+                .unwrap_or_default();
+            let looks_like_bar = name.contains("address")
+                || name.contains("адрес")
+                || name.contains("url")
+                || name.contains("search bar");
             let value = e
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 .ok()
@@ -149,7 +173,8 @@ pub fn active_url(hwnd: i64) -> Option<String> {
 }
 
 pub fn state(hwnd: i64) -> AppResult<BrowserState> {
-    let w = winmgr::describe(winmgr::to_hwnd(hwnd)).ok_or_else(|| AppError::not_found("Окно браузера закрыто"))?;
+    let w = winmgr::describe(winmgr::to_hwnd(hwnd))
+        .ok_or_else(|| AppError::not_found("Окно браузера закрыто"))?;
     let u = uia()?;
     unsafe {
         let root = u.ElementFromHandle(HWND(hwnd as isize as *mut _))?;
@@ -165,15 +190,25 @@ pub fn state(hwnd: i64) -> AppResult<BrowserState> {
     }
 }
 
-fn find_tab(u: &IUIAutomation, hwnd: i64, query: Option<&str>, index: Option<usize>) -> AppResult<(IUIAutomationElement, String)> {
+fn find_tab(
+    u: &IUIAutomation,
+    hwnd: i64,
+    query: Option<&str>,
+    index: Option<usize>,
+) -> AppResult<(IUIAutomationElement, String)> {
     unsafe {
         let root = u.ElementFromHandle(HWND(hwnd as isize as *mut _))?;
         let tabs = tab_elements(u, &root)?;
         if tabs.is_empty() {
-            return Err(AppError::unsupported("Браузер не показывает вкладки через UI Automation"));
+            return Err(AppError::unsupported(
+                "Браузер не показывает вкладки через UI Automation",
+            ));
         }
         if let Some(i) = index {
-            let e = tabs.get(i).cloned().ok_or_else(|| AppError::not_found(format!("Вкладки №{i} нет")))?;
+            let e = tabs
+                .get(i)
+                .cloned()
+                .ok_or_else(|| AppError::not_found(format!("Вкладки №{i} нет")))?;
             let name = e.CurrentName().map(|b| b.to_string()).unwrap_or_default();
             return Ok((e, name));
         }
@@ -197,12 +232,18 @@ pub fn switch_tab(hwnd: i64, query: Option<&str>, index: Option<usize>) -> AppRe
     let u = uia()?;
     let (tab, _) = find_tab(&u, hwnd, query, index)?;
     unsafe {
-        if let Ok(p) = tab.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+        if let Ok(p) =
+            tab.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+        {
             p.Select()?;
-        } else if let Ok(p) = tab.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId) {
+        } else if let Ok(p) = tab.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+            UIA_LegacyIAccessiblePatternId,
+        ) {
             p.DoDefaultAction()?;
         } else {
-            return Err(AppError::unsupported("Вкладку нельзя выбрать через UI Automation"));
+            return Err(AppError::unsupported(
+                "Вкладку нельзя выбрать через UI Automation",
+            ));
         }
     }
     std::thread::sleep(std::time::Duration::from_millis(80));
@@ -215,10 +256,15 @@ pub fn switch_tab(hwnd: i64, query: Option<&str>, index: Option<usize>) -> AppRe
 fn close_button(u: &IUIAutomation, tab: &IUIAutomationElement) -> AppResult<IUIAutomationElement> {
     let buttons = find_all(u, tab, UIA_ButtonControlTypeId.0)?;
     let named = buttons.iter().find(|b| {
-        let n = unsafe { b.CurrentName() }.map(|s| s.to_string().to_lowercase()).unwrap_or_default();
+        let n = unsafe { b.CurrentName() }
+            .map(|s| s.to_string().to_lowercase())
+            .unwrap_or_default();
         n.contains("закрыть") || n.contains("close")
     });
-    named.cloned().or_else(|| buttons.last().cloned()).ok_or_else(|| AppError::unsupported("У вкладки нет кнопки закрытия"))
+    named
+        .cloned()
+        .or_else(|| buttons.last().cloned())
+        .ok_or_else(|| AppError::unsupported("У вкладки нет кнопки закрытия"))
 }
 
 fn press(e: &IUIAutomationElement) -> AppResult<()> {
@@ -228,18 +274,27 @@ fn press(e: &IUIAutomationElement) -> AppResult<()> {
                 return Ok(());
             }
         }
-        e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)?.DoDefaultAction()?;
+        e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+            UIA_LegacyIAccessiblePatternId,
+        )?
+        .DoDefaultAction()?;
     }
     Ok(())
 }
 
 /// How many tabs with this exact title the window has.
 fn count_titled(hwnd: i64, name: &str) -> Option<usize> {
-    state(hwnd).ok().map(|s| s.tabs.iter().filter(|t| t.title == name).count())
+    state(hwnd)
+        .ok()
+        .map(|s| s.tabs.iter().filter(|t| t.title == name).count())
 }
 
 /// The closed tab's title, whether it is verified gone, and the window now.
-pub fn close_tab(hwnd: i64, query: Option<&str>, index: Option<usize>) -> AppResult<(String, bool, BrowserState)> {
+pub fn close_tab(
+    hwnd: i64,
+    query: Option<&str>,
+    index: Option<usize>,
+) -> AppResult<(String, bool, BrowserState)> {
     // A minimised Chromium window hides its tab strip from UI Automation.
     if winmgr::describe(winmgr::to_hwnd(hwnd)).is_some_and(|w| w.state == "minimized") {
         let _ = winmgr::focus(hwnd);
@@ -282,7 +337,9 @@ pub fn page_text(hwnd: i64, max_chars: usize) -> AppResult<String> {
                 }
             }
         }
-        Err(AppError::unsupported("Браузер не отдал текст страницы через UI Automation"))
+        Err(AppError::unsupported(
+            "Браузер не отдал текст страницы через UI Automation",
+        ))
     }
 }
 
@@ -295,7 +352,10 @@ mod live {
     fn live_browser_tabs() {
         crate::platform::com::ensure_mta();
         for w in super::browser_windows(None) {
-            println!("window {} {} '{}' state={}", w.hwnd, w.process, w.title, w.state);
+            println!(
+                "window {} {} '{}' state={}",
+                w.hwnd, w.process, w.title, w.state
+            );
             match super::state(w.hwnd) {
                 Ok(s) => {
                     for t in s.tabs {

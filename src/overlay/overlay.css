@@ -18,7 +18,7 @@ body.overlay-window {
   user-select: none;
   --ov-ink: var(--amber);
   --ov-ink-hi: var(--amber-hi);
-  --ov-ink-glow: rgba(255, 178, 63, 0.48);
+  --ov-ink-glow: var(--amber-glow);
 }
 
 .ov-svg {
@@ -265,11 +265,8 @@ body.overlay-window {
 
 .ov-caption-close {
   pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--target-min);
+  height: var(--target-min);
   border-radius: var(--r-xs);
   color: var(--text-3);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -358,7 +355,8 @@ body.overlay-window {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 16px;
+  min-height: var(--target-min);
+  height: var(--target-min);
   cursor: grab;
   border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
@@ -486,6 +484,89 @@ body.overlay-window {
 .ov-root[data-reduced-motion="true"] .ov-ring-halo {
   opacity: 0.42;
   stroke-width: 10px;
+}
+
+/* ---------- JARVIS is at the controls ---------- */
+
+.ov-control {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* The light is painted once; only its opacity moves. */
+.ov-control-edge {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(var(--skin-rgb), 0.62),
+    inset 0 0 22px rgba(var(--skin-rgb), 0.3),
+    inset 0 0 90px rgba(var(--skin-rgb), 0.16);
+  animation: ov-control-breathe 3.6s ease-in-out infinite;
+}
+
+@keyframes ov-control-breathe {
+  0%,
+  100% {
+    opacity: 0.68;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ov-control-pill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 64px;
+  width: max-content;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 16px 0 14px;
+  border-radius: var(--r-pill);
+  background: rgba(10, 10, 13, 0.94);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 34px rgba(0, 0, 0, 0.5);
+  color: var(--text-1);
+  font: 550 13px/1 var(--font-ui);
+  white-space: nowrap;
+}
+
+.ov-control-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--skin-accent);
+  box-shadow: 0 0 10px var(--skin-glow);
+}
+
+.ov-control-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--rim);
+}
+
+.ov-control-stop {
+  color: var(--text-2);
+  font-weight: 450;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-control-edge {
+    animation: none;
+  }
+}
+
+.ov-root[data-reduced-motion="true"] .ov-control-edge {
+  animation: none;
 }
 
 /* ---------- Virtual Second Cursor ---------- */

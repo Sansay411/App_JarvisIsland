@@ -12,28 +12,37 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 
 import { Island } from "./island/Island";
-import { useIsland } from "./store/island";
-import { useSystem } from "./store/system";
-import { EMPTY_FOCUS, localDateIso, useHub } from "./store/hub";
-import { useTts } from "./store/tts";
-import { useVoice, outputLevel } from "./store/voice";
+import { primeShelfThumbs } from "./island/shelfThumbs";
+import { normalizeSkin, SKINS, type SkinId } from "./island/skins/types";
+import type { BtDevice } from "./lib/types";
+import { isoDateTime } from "./planner/dates";
+import { type CalEvent, remember, upcoming, useAgenda } from "./store/agenda";
+import { useAgent } from "./store/agent";
+import { useBluetooth } from "./store/bluetooth";
+import { ACTIVITIES, type Activity, type Emote, emote as triggerEmote } from "./store/emote";
 import { useFiles } from "./store/files";
 import { useGithub } from "./store/github";
-import { useAgent } from "./store/agent";
-import { useWeather, type Weather } from "./store/weather";
-import { primeShelfThumbs } from "./island/shelfThumbs";
-import { useBluetooth } from "./store/bluetooth";
-import { useMentor } from "./store/mentor";
+import { EMPTY_FOCUS, localDateIso, useHub } from "./store/hub";
+import { useIsland } from "./store/island";
 import { useMcpPrompt } from "./store/mcpPrompt";
-import { useAgenda, remember, upcoming, type CalEvent } from "./store/agenda";
+import { useMentor } from "./store/mentor";
 import { usePrefs } from "./store/prefs";
-import { ACTIVITIES, emote as triggerEmote, type Activity, type Emote } from "./store/emote";
-import { SKINS, normalizeSkin, type SkinId } from "./island/skins/types";
-import { isoDateTime } from "./planner/dates";
-import type { BtDevice } from "./lib/types";
+import { useShortcuts } from "./store/shortcuts";
+import { useSystem } from "./store/system";
+import { useTts } from "./store/tts";
+import { outputLevel, useVoice } from "./store/voice";
+import { useWeather, type Weather } from "./store/weather";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 const SAMPLE_WEATHER: Weather = {
-  place: { city: "Караганда", region: "Карагандинская область", country: "Казахстан", lat: 49.8, lon: 73.1, approximate: true },
+  place: {
+    city: "Караганда",
+    region: "Карагандинская область",
+    country: "Казахстан",
+    lat: 49.8,
+    lon: 73.1,
+    approximate: true,
+  },
   temp: -1.3,
   feels: -5.2,
   kind: "clear",
@@ -50,7 +59,16 @@ const SAMPLE_WEATHER: Weather = {
     { time: "05:00", temp: -6, kind: "snow", precip: 60 },
   ],
   today: { max: 3, min: -6, kind: "clear", text: "Ясно", precip: 0, wind: 4, sunrise: "08:01", sunset: "16:40" },
-  tomorrow: { max: 4, min: -5, kind: "cloud", text: "Пасмурно", precip: 20, wind: 7, sunrise: "08:03", sunset: "16:39" },
+  tomorrow: {
+    max: 4,
+    min: -5,
+    kind: "cloud",
+    text: "Пасмурно",
+    precip: 20,
+    wind: 7,
+    sunrise: "08:03",
+    sunset: "16:39",
+  },
   tomorrowHours: [
     { time: "06:00", temp: -5, kind: "cloud", precip: 0 },
     { time: "09:00", temp: -3, kind: "cloud", precip: 10 },
@@ -60,8 +78,8 @@ const SAMPLE_WEATHER: Weather = {
     { time: "21:00", temp: -2, kind: "cloud", precip: 0 },
   ],
 };
-import type { GithubState } from "./lib/types";
-import type { ActivityDay, ActivityHeatmap, ShelfItem, TaskItem } from "./lib/types";
+
+import type { ActivityDay, ActivityHeatmap, GithubState, ShelfItem, TaskItem } from "./lib/types";
 
 type PresetId =
   | "compact"
@@ -88,6 +106,7 @@ type PresetId =
   | "sound-low"
   | "sound-empty"
   | "hello"
+  | "shortcut-conflict"
   | "pinned"
   | "growth"
   | "watching"
@@ -171,7 +190,13 @@ function buildSampleEvents(variant: "day" | "soon" | "now"): CalEvent[] {
   const today = localDateIso(base);
   const tomorrow = localDateIso(new Date(base.getTime() + 86_400_000));
   let n = 1;
-  const ev = (start: string, end: string, title: string, category: string, extra: Partial<CalEvent> = {}): CalEvent => ({
+  const ev = (
+    start: string,
+    end: string,
+    title: string,
+    category: string,
+    extra: Partial<CalEvent> = {},
+  ): CalEvent => ({
     id: `qa-ev-${n++}`,
     title,
     notes: "",
@@ -353,7 +378,11 @@ function buildSampleGithub(): GithubState {
     const active = i < 6 || (seed > 6 && dt.getDay() !== 0 && dt.getDay() !== 6);
     const count = active ? (i < 6 ? 3 + (i % 4) : seed % 9) : 0;
     total += count;
-    days.push({ date: localDateIso(dt), count, level: count === 0 ? 0 : count <= 2 ? 1 : count <= 4 ? 2 : count <= 6 ? 3 : 4 });
+    days.push({
+      date: localDateIso(dt),
+      count,
+      level: count === 0 ? 0 : count <= 2 ? 1 : count <= 4 ? 2 : count <= 6 ? 3 : 4,
+    });
   }
   const c = document.createElement("canvas");
   c.width = c.height = 64;
@@ -409,8 +438,7 @@ function buildSampleHeatmap(): ActivityHeatmap {
     const agentActs = active && seed % 2 === 0 ? 2 + (seed % 4) : 0;
     const count = commits + Math.round(focusMin / 25) + tasksDone + agentActs;
     total += count;
-    const level: 0 | 1 | 2 | 3 | 4 =
-      count === 0 ? 0 : count <= 4 ? 1 : count <= 8 ? 2 : count <= 13 ? 3 : 4;
+    const level: 0 | 1 | 2 | 3 | 4 = count === 0 ? 0 : count <= 4 ? 1 : count <= 8 ? 2 : count <= 13 ? 3 : 4;
     days.push({
       date: iso,
       count,
@@ -456,6 +484,7 @@ const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "sound-low", label: "13c. Звук: садятся" },
   { id: "sound-empty", label: "13d. Звук: ничего не подключено" },
   { id: "hello", label: "14. Наушники подключились" },
+  { id: "shortcut-conflict", label: "14b. Конфликт клавиш" },
   { id: "pinned", label: "15. Закреплённый остров" },
   { id: "growth", label: "16. Рост (наставник)" },
   { id: "watching", label: "17. Компакт: минуты TikTok" },
@@ -479,17 +508,45 @@ const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "skin-plasma", label: "Облик: Плазма" },
 ];
 
-const SOURCES: Array<{ id: string; label: string; app: string; track: string; artist: string; hue: "ocean" | "crimson" | "gold" }> = [
+const SOURCES: Array<{
+  id: string;
+  label: string;
+  app: string;
+  track: string;
+  artist: string;
+  hue: "ocean" | "crimson" | "gold";
+}> = [
   { id: "spotify", label: "Spotify", app: "Spotify.exe", track: "Stargazing", artist: "Myles Smith", hue: "ocean" },
-  { id: "apple", label: "Apple Music", app: "AppleMusic.exe", track: "Cocoon", artist: "Björk · Vespertine", hue: "crimson" },
-  { id: "yandex", label: "Яндекс Музыка", app: "YandexMusic.exe", track: "Ночной полёт", artist: "Антон Беляев", hue: "gold" },
+  {
+    id: "apple",
+    label: "Apple Music",
+    app: "AppleMusic.exe",
+    track: "Cocoon",
+    artist: "Björk · Vespertine",
+    hue: "crimson",
+  },
+  {
+    id: "yandex",
+    label: "Яндекс Музыка",
+    app: "YandexMusic.exe",
+    track: "Ночной полёт",
+    artist: "Антон Беляев",
+    hue: "gold",
+  },
 ];
 
 /** Battery samples every 10 minutes falling linearly from `from` to `to`. */
 function qaHistory(from: number, to: number, hours: number): Array<[number, number]> {
   const now = Date.now();
   const steps = Math.max(2, Math.round((hours * 60) / 10));
-  return Array.from({ length: steps + 1 }, (_, i) => [now - (hours * 3600_000 * (steps - i)) / steps, Math.round(from + ((to - from) * i) / steps)] as [number, number]);
+  return Array.from(
+    { length: steps + 1 },
+    (_, i) =>
+      [now - (hours * 3600_000 * (steps - i)) / steps, Math.round(from + ((to - from) * i) / steps)] as [
+        number,
+        number,
+      ],
+  );
 }
 
 function buildBtDevices(variant: "pods" | "single" | "low" | "away"): BtDevice[] {
@@ -537,9 +594,33 @@ function buildBtDevices(variant: "pods" | "single" | "low" | "away"): BtDevice[]
     minutesLeft: variant === "low" ? 105 : 11 * 60 + 30,
     drainPerHour: variant === "low" ? 6.8 : 5.6,
   };
-  const keyboard: BtDevice = { ...base, id: "qa-kb", name: "Keyboard K380", kind: "keyboard", connected: true, battery: 70, vendor: "Logitech" };
-  const mouse: BtDevice = { ...base, id: "qa-mouse", name: "MX Master 3S", kind: "mouse", connected: true, battery: 15, vendor: "Logitech" };
-  const phone: BtDevice = { ...base, id: "qa-phone", name: "iPhone", kind: "phone", connected: false, battery: 60, vendor: "Apple" };
+  const keyboard: BtDevice = {
+    ...base,
+    id: "qa-kb",
+    name: "Keyboard K380",
+    kind: "keyboard",
+    connected: true,
+    battery: 70,
+    vendor: "Logitech",
+  };
+  const mouse: BtDevice = {
+    ...base,
+    id: "qa-mouse",
+    name: "MX Master 3S",
+    kind: "mouse",
+    connected: true,
+    battery: 15,
+    vendor: "Logitech",
+  };
+  const phone: BtDevice = {
+    ...base,
+    id: "qa-phone",
+    name: "iPhone",
+    kind: "phone",
+    connected: false,
+    battery: 60,
+    vendor: "Apple",
+  };
   switch (variant) {
     case "pods":
       return [pods, keyboard, mouse, phone];
@@ -547,7 +628,20 @@ function buildBtDevices(variant: "pods" | "single" | "low" | "away"): BtDevice[]
     case "low":
       return [sony, keyboard, phone];
     case "away":
-      return [{ ...pods, connected: false, audioOutput: false, battery: 60, left: null, right: null, case: null, history: [] }, keyboard, phone];
+      return [
+        {
+          ...pods,
+          connected: false,
+          audioOutput: false,
+          battery: 60,
+          left: null,
+          right: null,
+          case: null,
+          history: [],
+        },
+        keyboard,
+        phone,
+      ];
   }
 }
 
@@ -565,13 +659,23 @@ function QaHarness() {
   const selectActivity = (act: Activity | null) => {
     setActiveActivity(act);
     if (!act) {
-      useAgent.setState({ activeTurn: null, phase: null, items: [] });
+      useAgent.setState({
+        activeTurn: null,
+        phase: null,
+        items: [],
+        runningTool: null,
+        awaitingCount: 0,
+        awaitingToolTitle: null,
+      });
       return;
     }
     const sample = SAMPLE_TOOL_FOR_ACTIVITY[act];
     useAgent.setState({
       activeTurn: "qa-turn",
       phase: "acting",
+      runningTool: { tool: sample.tool, title: sample.title },
+      awaitingCount: 0,
+      awaitingToolTitle: null,
       items: [
         {
           kind: "tool",
@@ -623,12 +727,22 @@ function QaHarness() {
     useVoice.setState({ state: "idle", error: null, userLine: "", assistantLine: "" });
     useFiles.setState({ open: false, loading: false, error: null, paths: [], files: [], actions: [], job: null });
     useMcpPrompt.setState({ prompt: null, submitting: false, error: null });
-    useBluetooth.setState({ devices: buildBtDevices(id === "sound-single" ? "single" : id === "sound-low" ? "low" : id === "sound-empty" ? "away" : "pods"), hello: null });
+    useBluetooth.setState({
+      devices: buildBtDevices(
+        id === "sound-single" ? "single" : id === "sound-low" ? "low" : id === "sound-empty" ? "away" : "pods",
+      ),
+      hello: null,
+    });
+    useShortcuts.setState({ problems: [], card: false, dismissedKey: null });
     useIsland.setState({ pinned: id === "pinned" });
     if (id !== "watching") useMentor.setState({ watching: null });
     useMentor.setState({ moment: null, gain: null });
     useIsland.setState({ growthCard: false });
-    useAgenda.setState({ events: id === "focus-cal" || id === "nook-events" ? buildSampleEvents("day") : [], card: null, soon: null });
+    useAgenda.setState({
+      events: id === "focus-cal" || id === "nook-events" ? buildSampleEvents("day") : [],
+      card: null,
+      soon: null,
+    });
 
     // Seed baseline Hub data for realistic inspection.
     useHub.setState({
@@ -636,7 +750,6 @@ function QaHarness() {
       shelf: id === "tray-empty" ? [] : buildSampleShelf(),
       activity: buildSampleHeatmap(),
       missionSteps: [],
-      fullControl: id === "focus-deck" || id === "activity",
     });
 
     const activeFocus = {
@@ -657,44 +770,109 @@ function QaHarness() {
         ? {
             activeTurn: "qa-turn",
             phase: "acting",
-            items: [{ kind: "tool", id: "qa-tool", turnId: "qa-turn", tool: "web_search", title: "Ищу погоду на завтра", status: "running", args: {} }],
+            runningTool: { tool: "web_search", title: "Ищу погоду на завтра" },
+            awaitingCount: 0,
+            awaitingToolTitle: null,
+            items: [
+              {
+                kind: "tool",
+                id: "qa-tool",
+                turnId: "qa-turn",
+                tool: "web_search",
+                title: "Ищу погоду на завтра",
+                status: "running",
+                args: {},
+              },
+            ],
           }
-        : { activeTurn: null, phase: null, items: [] },
+        : { activeTurn: null, phase: null, runningTool: null, awaitingCount: 0, awaitingToolTitle: null, items: [] },
     );
     setActiveActivity(id === "thinking" ? "search" : null);
-    useWeather.setState({ card: id === "weather" ? SAMPLE_WEATHER : id === "weather-tomorrow" ? { ...SAMPLE_WEATHER, focus: "tomorrow" } : null, here: SAMPLE_WEATHER, loadedAt: Date.now() });
-    useGithub.setState({ state: id === "github-connect" ? { login: null, activity: null, error: null } : buildSampleGithub(), loading: false, formError: null });
+    useWeather.setState({
+      card:
+        id === "weather" ? SAMPLE_WEATHER : id === "weather-tomorrow" ? { ...SAMPLE_WEATHER, focus: "tomorrow" } : null,
+      here: SAMPLE_WEATHER,
+      loadedAt: Date.now(),
+    });
+    useGithub.setState({
+      state: id === "github-connect" ? { login: null, activity: null, error: null } : buildSampleGithub(),
+      loading: false,
+      formError: null,
+    });
 
     switch (id) {
       case "weather":
       case "weather-tomorrow":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         break;
 
       case "thinking":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         break;
 
       case "github-connect":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: true, peekDeck: "activity", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "activity",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "empty-nook":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS, tasks: [] });
-        useIsland.setState({ hovered: true, peekDeck: "nook", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "nook",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "empty-focus":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS, tasks: [] });
-        useIsland.setState({ hovered: true, peekDeck: "focus", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "focus",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "growth": {
@@ -705,17 +883,41 @@ function QaHarness() {
           const d = new Date();
           d.setDate(d.getDate() - (6 - i));
           const xp = [80, 64, 20, 95, 55, 0, 35][i]!;
-          return { date: localDateIso(d), xp, shortMin: [12, 8, 25, 4, 10, 30, 10][i]!, focusMin: xp / 2, growth: xp >= 50 };
+          return {
+            date: localDateIso(d),
+            xp,
+            shortMin: [12, 8, 25, 4, 10, 30, 10][i]!,
+            focusMin: xp / 2,
+            growth: xp >= 50,
+          };
         });
         useMentor.setState({ state: { ...base, week }, watching: null });
-        useIsland.setState({ hovered: true, peekDeck: "growth", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "growth",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
       }
 
       case "nook-events":
         seedMedia(srcIndex, true);
         useHub.setState({ focus: EMPTY_FOCUS, tasks: buildSampleTasks().slice(0, 2) });
-        useIsland.setState({ hovered: true, peekDeck: "nook", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "nook",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "event-soon":
@@ -727,7 +929,15 @@ function QaHarness() {
         const u = upcoming(events, new Date(), 10);
         if (u) remember(u);
         useAgenda.setState({ events, card: id === "compact-soon" ? null : u, soon: u && !u.started ? u : null });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         break;
       }
 
@@ -735,7 +945,15 @@ function QaHarness() {
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
         useMentor.setState({ gain: { xp: 15, at: Date.now() } });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         break;
 
       case "moment-day":
@@ -743,28 +961,68 @@ function QaHarness() {
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
         useMentor.setState({
-          moment: id === "moment-day" ? { kind: "day", streak: 6, best: false, xp: 15, at: Date.now() } : { kind: "level", level: 4, name: "Собранный", xp: 55, at: Date.now() },
+          moment:
+            id === "moment-day"
+              ? { kind: "day", streak: 6, best: false, xp: 15, at: Date.now() }
+              : { kind: "level", level: 4, name: "Собранный", xp: 55, at: Date.now() },
         });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         break;
 
       case "growth-card":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: true, peekDeck: "growth", growthCard: true, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "growth",
+          growthCard: true,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "focus-cal":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: true, peekDeck: "focus", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "focus",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "watching":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useMentor.setState({ watching: { site: "tiktok", label: "TikTok", usedSec: 452, limitSec: 600, strict: null } });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useMentor.setState({
+          watching: { site: "tiktok", label: "TikTok", usedSec: 452, limitSec: 600, strict: null },
+        });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         break;
 
       case "compact":
@@ -944,26 +1202,60 @@ function QaHarness() {
       case "sound-empty":
         seedMedia(srcIndex, true);
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: true, peekDeck: "sound", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "sound",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "hello":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         useBluetooth.setState({ hello: { id: "qa-pods", reason: "connected", at: Date.now() } });
         break;
 
       case "pinned":
         seedMedia(srcIndex, true);
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: false, peekDeck: "nook", dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: true });
+        useIsland.setState({
+          hovered: false,
+          peekDeck: "nook",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: true,
+        });
         break;
 
       case "secret":
         useSystem.setState({ media: null, artwork: null });
         useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({ hovered: false, dragOver: false, voiceOpen: false, workspaceOpen: false, clipsOpen: false, forceFocusBanner: false, focusBannerDismissed: false });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
+        });
         useMcpPrompt.setState({
           prompt: {
             promptId: "qa-secret-1",
@@ -984,6 +1276,32 @@ function QaHarness() {
           },
           submitting: false,
           error: null,
+        });
+        break;
+
+      case "shortcut-conflict":
+        useSystem.setState({ media: null, artwork: null });
+        useHub.setState({ focus: EMPTY_FOCUS });
+        useShortcuts.setState({
+          problems: [
+            {
+              action: "clipboard",
+              label: "История буфера",
+              shortcut: "Ctrl+Alt+V",
+              reason: "«Ctrl+Alt+V» уже занято другой программой",
+            },
+          ],
+          card: true,
+          dismissedKey: null,
+        });
+        useIsland.setState({
+          hovered: false,
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+          forceFocusBanner: false,
+          focusBannerDismissed: false,
         });
         break;
 
@@ -1171,8 +1489,7 @@ const styles: Record<string, React.CSSProperties> = {
   wallpaper: {
     position: "fixed",
     inset: 0,
-    background:
-      "radial-gradient(120% 80% at 50% 0%, #243242 0%, #161f2b 48%, #0d1219 100%)",
+    background: "radial-gradient(120% 80% at 50% 0%, #243242 0%, #161f2b 48%, #0d1219 100%)",
     overflow: "hidden",
   },
   bezelHairline: {
@@ -1260,14 +1577,15 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 560,
   },
   presetBtnActive: {
-    background: "#0a84ff",
+    background: "#0066cc",
     color: "#ffffff",
-    boxShadow: "0 2px 10px rgba(10, 132, 255, 0.35)",
+    boxShadow: "0 2px 10px rgba(0, 102, 204, 0.35)",
   },
 };
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <QaHarness />
   </StrictMode>,
 );

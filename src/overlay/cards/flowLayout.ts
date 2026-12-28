@@ -62,7 +62,9 @@ function measureNode(label: string, note: string | undefined, direction: FlowDir
 
   const usableChars = Math.max(8, Math.floor((w - padX) / charW));
   const labelLines = Math.min(3, Math.max(1, Math.ceil(labelLen / usableChars)));
-  const noteLines = note ? Math.min(2, Math.max(1, Math.ceil(noteLen / Math.max(10, Math.floor((w - padX) / noteCharW))))) : 0;
+  const noteLines = note
+    ? Math.min(2, Math.max(1, Math.ceil(noteLen / Math.max(10, Math.floor((w - padX) / noteCharW)))))
+    : 0;
   const h = Math.round(14 + labelLines * 15 + (noteLines > 0 ? 4 + noteLines * 13 : 0));
 
   return { w, h };
@@ -99,7 +101,11 @@ function findBackEdges(nodeIds: string[], edges: { from: string; to: string }[])
 }
 
 /** Longest-path layering on the acyclic edge subset. */
-function assignLayers(nodeIds: string[], edges: { from: string; to: string }[], backEdges: Set<number>): Map<string, number> {
+function assignLayers(
+  nodeIds: string[],
+  edges: { from: string; to: string }[],
+  backEdges: Set<number>,
+): Map<string, number> {
   const indeg = new Map<string, number>();
   const out = new Map<string, string[]>();
   for (const id of nodeIds) {
@@ -226,8 +232,12 @@ function layoutDirected(block: FlowBlock, requested: FlowDirection | undefined):
     arr.sort((a, b) => {
       const na = neighbors.get(a) ?? [];
       const nb = neighbors.get(b) ?? [];
-      const avgA = na.length ? na.reduce((s, id) => s + (orderPos.get(id) ?? 0), 0) / na.length : orderPos.get(a) ?? 0;
-      const avgB = nb.length ? nb.reduce((s, id) => s + (orderPos.get(id) ?? 0), 0) / nb.length : orderPos.get(b) ?? 0;
+      const avgA = na.length
+        ? na.reduce((s, id) => s + (orderPos.get(id) ?? 0), 0) / na.length
+        : (orderPos.get(a) ?? 0);
+      const avgB = nb.length
+        ? nb.reduce((s, id) => s + (orderPos.get(id) ?? 0), 0) / nb.length
+        : (orderPos.get(b) ?? 0);
       if (Math.abs(avgA - avgB) > 0.001) return avgA - avgB;
       return (indexOf.get(a) ?? 0) - (indexOf.get(b) ?? 0);
     });

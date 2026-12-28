@@ -210,12 +210,7 @@ function SmoothGlyph({ activity, color, strokeW }: { activity: Activity; color: 
         </>
       );
     case "look":
-      return (
-        <path
-          d="M1.2 3.2 V1.6 H2.8 M6.2 1.6 H7.8 V3.2 M1.2 5.8 V7.4 H2.8 M6.2 7.4 H7.8 V5.8"
-          {...common}
-        />
-      );
+      return <path d="M1.2 3.2 V1.6 H2.8 M6.2 1.6 H7.8 V3.2 M1.2 5.8 V7.4 H2.8 M6.2 7.4 H7.8 V5.8" {...common} />;
     case "draw":
       return <path d="M1.4 7.2 Q3.2 2.2 7.6 1.8" {...common} />;
     case "files":
@@ -236,12 +231,7 @@ function SmoothGlyph({ activity, color, strokeW }: { activity: Activity; color: 
         </>
       );
     case "memory":
-      return (
-        <path
-          d="M4.5 1.1 Q4.8 4.1 7.9 4.5 Q4.8 4.9 4.5 7.9 Q4.2 4.9 1.1 4.5 Q4.2 4.1 4.5 1.1 Z"
-          fill={color}
-        />
-      );
+      return <path d="M4.5 1.1 Q4.8 4.1 7.9 4.5 Q4.8 4.9 4.5 7.9 Q4.2 4.9 1.1 4.5 Q4.2 4.1 4.5 1.1 Z" fill={color} />;
     case "time":
       return (
         <>
@@ -291,10 +281,18 @@ export function ActivityGlyph({ activity, color, variant = "soft", reduced = fal
         key={activity}
         initial={{ opacity: 0, scale: 0.7 }}
         animate={reduced ? { opacity: 0.82, scale: 1 } : { opacity: [0.65, 0.98, 0.65], scale: 1 }}
-        transition={reduced ? { duration: 0.12 } : { opacity: { duration: 1.6, repeat: Infinity, ease: "easeInOut" }, scale: { duration: 0.2 } }}
+        transition={
+          reduced
+            ? { duration: 0.12 }
+            : { opacity: { duration: 1.6, repeat: Infinity, ease: "easeInOut" }, scale: { duration: 0.2 } }
+        }
         style={{ transformOrigin: "50% 50%", transformBox: "fill-box" }}
       >
-        {variant === "pixel" ? <PixelGlyph activity={activity} color={color} /> : <SmoothGlyph activity={activity} color={color} strokeW={strokeW} />}
+        {variant === "pixel" ? (
+          <PixelGlyph activity={activity} color={color} />
+        ) : (
+          <SmoothGlyph activity={activity} color={color} strokeW={strokeW} />
+        )}
       </motion.g>
     </g>
   );

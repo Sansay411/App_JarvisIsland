@@ -1,9 +1,14 @@
 //! Isolate native Windows capture initialization from CPAL, ASR and the UI.
 //! No microphone samples are read or saved. Kill this probe if Windows hangs.
 #[cfg(windows)]
-use windows::Win32::Media::Audio::{eCapture, eConsole, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED};
+use windows::Win32::Media::Audio::{
+    eCapture, eConsole, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
+    AUDCLNT_SHAREMODE_SHARED,
+};
 #[cfg(windows)]
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+};
 
 #[cfg(windows)]
 fn main() -> windows::core::Result<()> {
@@ -18,7 +23,10 @@ fn main() -> windows::core::Result<()> {
         let start = std::time::Instant::now();
         let result = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, format, None);
         CoTaskMemFree(Some(format.cast()));
-        eprintln!("Initialize returned in {} ms: {result:?}", start.elapsed().as_millis());
+        eprintln!(
+            "Initialize returned in {} ms: {result:?}",
+            start.elapsed().as_millis()
+        );
         result?;
         client.Start()?;
         std::thread::sleep(std::time::Duration::from_millis(100));

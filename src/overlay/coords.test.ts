@@ -3,7 +3,6 @@ import {
   arrowStart,
   computeArrowGeometry,
   cssToPhysicalRect,
-  isPointInHitRects,
   physicalToCssPoint,
   physicalToCssRect,
   placeCaption,
@@ -92,14 +91,6 @@ describe("overlay placement", () => {
 });
 
 describe("interactive hit regions", () => {
-  it("checks physical hit rectangles with hysteresis margin", () => {
-    const rects = [{ x: 100, y: 200, width: 300, height: 150 }];
-    expect(isPointInHitRects(rects, 250, 250, 0)).toBe(true);
-    expect(isPointInHitRects(rects, 96, 250, 0)).toBe(false);
-    expect(isPointInHitRects(rects, 96, 250, 6)).toBe(true);
-    expect(isPointInHitRects([], 250, 250, 6)).toBe(false);
-  });
-
   it("routes the arrow around the caption pill", () => {
     const vp = { width: 1440, height: 900 };
     const to = { x: 300, y: 300 };

@@ -30,7 +30,11 @@ pub async fn skills_save(skills: SkillsState<'_>, input: SkillSaveInput) -> AppR
 }
 
 #[tauri::command]
-pub async fn skills_set_enabled(skills: SkillsState<'_>, slug: String, enabled: bool) -> AppResult<SkillSummary> {
+pub async fn skills_set_enabled(
+    skills: SkillsState<'_>,
+    slug: String,
+    enabled: bool,
+) -> AppResult<SkillSummary> {
     let skills = skills.inner().clone();
     platform::blocking(move || skills.set_enabled(&slug, enabled)).await
 }
@@ -42,7 +46,10 @@ pub async fn skills_delete(skills: SkillsState<'_>, slug: String) -> AppResult<(
 }
 
 #[tauri::command]
-pub async fn skills_install_preview(skills: SkillsState<'_>, url: String) -> AppResult<SkillInstallPreview> {
+pub async fn skills_install_preview(
+    skills: SkillsState<'_>,
+    url: String,
+) -> AppResult<SkillInstallPreview> {
     let cancel = CancellationToken::new();
     skills.inner().clone().preview_install(&url, &cancel).await
 }

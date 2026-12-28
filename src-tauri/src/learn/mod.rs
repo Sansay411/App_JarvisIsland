@@ -117,7 +117,10 @@ fn norm_word(w: &str) -> String {
 }
 
 fn words_of(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(norm_word).collect()
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(norm_word)
+        .collect()
 }
 
 pub fn list(store: &Store) -> AppResult<Vec<Lesson>> {
@@ -157,8 +160,9 @@ pub fn cached() -> Vec<Lesson> {
 
 /// Words a hearing fix may never rewrite: they are everywhere.
 const COMMON: &[&str] = &[
-    "и", "в", "во", "на", "не", "да", "нет", "что", "это", "как", "так", "вот", "ну", "а", "но", "по", "за", "до", "из", "с", "со", "у",
-    "к", "о", "об", "от", "я", "ты", "вы", "он", "она", "мы", "они", "мне", "его", "ее", "там", "тут", "уже", "еще", "все",
+    "и", "в", "во", "на", "не", "да", "нет", "что", "это", "как", "так", "вот", "ну", "а", "но",
+    "по", "за", "до", "из", "с", "со", "у", "к", "о", "об", "от", "я", "ты", "вы", "он", "она",
+    "мы", "они", "мне", "его", "ее", "там", "тут", "уже", "еще", "все",
 ];
 
 pub struct Saved {
@@ -168,7 +172,15 @@ pub struct Saved {
 }
 
 /// Save a lesson; the same one again updates it instead of adding a copy.
-pub fn save(store: &Store, kind: Kind, key: &str, value: &str, scope: &str, note: &str, source: &str) -> AppResult<Saved> {
+pub fn save(
+    store: &Store,
+    kind: Kind,
+    key: &str,
+    value: &str,
+    scope: &str,
+    note: &str,
+    source: &str,
+) -> AppResult<Saved> {
     let (key, value, note) = (key.trim(), value.trim(), note.trim());
     if value.is_empty() {
         return Err(AppError::invalid("Пустой урок"));
@@ -176,29 +188,41 @@ pub fn save(store: &Store, kind: Kind, key: &str, value: &str, scope: &str, note
     let key = if kind.keyed() { key } else { "" };
     if kind.keyed() {
         if key.is_empty() {
-            return Err(AppError::invalid("Нужно, что услышано (heard) и что имелось в виду (meant)"));
+            return Err(AppError::invalid(
+                "Нужно, что услышано (heard) и что имелось в виду (meant)",
+            ));
         }
         if key.chars().count() > 60 || value.chars().count() > 120 {
-            return Err(AppError::invalid("Слишком длинно: урок — это слово или короткая фраза"));
+            return Err(AppError::invalid(
+                "Слишком длинно: урок — это слово или короткая фраза",
+            ));
         }
         if norm(key) == norm(value) {
             return Err(AppError::invalid("Услышанное и имевшееся в виду совпадают"));
         }
     } else if value.chars().count() > 300 {
-        return Err(AppError::invalid("Урок длиннее 300 символов — сформулируй короче"));
+        return Err(AppError::invalid(
+            "Урок длиннее 300 символов — сформулируй короче",
+        ));
     }
     if kind == Kind::Hearing {
         let heard = words_of(key);
         let letters: usize = heard.iter().map(|w| w.chars().count()).sum();
         if letters < 3 || heard.iter().all(|w| COMMON.contains(&w.as_str())) {
-            return Err(AppError::invalid("Такое слово слишком частое, чтобы всегда его исправлять"));
+            return Err(AppError::invalid(
+                "Такое слово слишком частое, чтобы всегда его исправлять",
+            ));
         }
     }
     let now = Utc::now().to_rfc3339();
     let lessons = list(store)?;
     let same = lessons.iter().find(|l| {
         l.kind == kind.as_str()
-            && if kind.keyed() { norm(&l.key) == norm(key) && l.scope == scope } else { norm(&l.value) == norm(value) }
+            && if kind.keyed() {
+                norm(&l.key) == norm(key) && l.scope == scope
+            } else {
+                norm(&l.value) == norm(value)
+            }
     });
     let saved = store.with_conn(|c| {
         if let Some(l) = same {
@@ -226,14 +250,20 @@ pub fn save(store: &Store, kind: Kind, key: &str, value: &str, scope: &str, note
 }
 
 pub fn forget(store: &Store, id: i64) -> AppResult<bool> {
-    let n = store.with_conn(|c| Ok(c.execute("DELETE FROM lessons WHERE id = ?1", params![id])?))?;
+    let n =
+        store.with_conn(|c| Ok(c.execute("DELETE FROM lessons WHERE id = ?1", params![id])?))?;
     reload(store);
     Ok(n > 0)
 }
 
 /// A lesson was used: the most used survive the cap.
 pub fn bump(store: &Store, id: i64) {
-    let _ = store.with_conn(|c| Ok(c.execute("UPDATE lessons SET hits = hits + 1 WHERE id = ?1", params![id])?));
+    let _ = store.with_conn(|c| {
+        Ok(c.execute(
+            "UPDATE lessons SET hits = hits + 1 WHERE id = ?1",
+            params![id],
+        )?)
+    });
     if let Some(l) = CACHE.write().iter_mut().find(|l| l.id == id) {
         l.hits += 1;
     }
@@ -254,7 +284,11 @@ pub fn fix_hearing(text: &str) -> String {
 }
 
 fn fix_with(lessons: &[Lesson], text: &str) -> String {
-    let fixes: Vec<(String, String)> = lessons.iter().filter(|l| l.kind == "hearing").map(|l| (l.key.clone(), l.value.clone())).collect();
+    let fixes: Vec<(String, String)> = lessons
+        .iter()
+        .filter(|l| l.kind == "hearing")
+        .map(|l| (l.key.clone(), l.value.clone()))
+        .collect();
     if fixes.is_empty() {
         return text.to_string();
     }
@@ -291,8 +325,11 @@ fn match_case(original: &str, meant: &str) -> String {
 /// Replace whole words and phrases (longest first); everything else in the
 /// text, punctuation included, stays as it was.
 pub(crate) fn apply_hearing(text: &str, fixes: &[(String, String)]) -> String {
-    let mut fixes: Vec<(Vec<String>, &str)> =
-        fixes.iter().map(|(h, m)| (words_of(h), m.as_str())).filter(|(h, m)| !h.is_empty() && !m.trim().is_empty()).collect();
+    let mut fixes: Vec<(Vec<String>, &str)> = fixes
+        .iter()
+        .map(|(h, m)| (words_of(h), m.as_str()))
+        .filter(|(h, m)| !h.is_empty() && !m.trim().is_empty())
+        .collect();
     fixes.sort_by_key(|(h, _)| Reverse(h.len()));
     let mut text = text.to_string();
     for (heard, meant) in fixes {
@@ -323,7 +360,18 @@ pub(crate) fn apply_hearing(text: &str, fixes: &[(String, String)]) -> String {
 // ---------- aliases ----------
 
 /// Arguments that name a target: a learned alias may stand in for them.
-pub const TARGET_KEYS: &[&str] = &["name", "query", "target", "area", "app", "title", "device", "room", "entity_id", "project"];
+pub const TARGET_KEYS: &[&str] = &[
+    "name",
+    "query",
+    "target",
+    "area",
+    "app",
+    "title",
+    "device",
+    "room",
+    "entity_id",
+    "project",
+];
 
 /// Where an alias works: one built-in tool's argument, or one argument of
 /// every tool of an MCP server (Home Assistant takes the same `name` in
@@ -342,15 +390,24 @@ pub fn rewrite_alias(tool: &str, args: &Value) -> Option<(Value, Vec<i64>)> {
     rewrite_with(&CACHE.read(), tool, args)
 }
 
-pub(crate) fn rewrite_with(lessons: &[Lesson], tool: &str, args: &Value) -> Option<(Value, Vec<i64>)> {
+pub(crate) fn rewrite_with(
+    lessons: &[Lesson],
+    tool: &str,
+    args: &Value,
+) -> Option<(Value, Vec<i64>)> {
     let obj = args.as_object()?;
     let mut out = obj.clone();
     let mut used = Vec::new();
     for key in TARGET_KEYS {
-        let Some(said) = obj.get(*key).and_then(Value::as_str) else { continue };
+        let Some(said) = obj.get(*key).and_then(Value::as_str) else {
+            continue;
+        };
         let scope = alias_scope(tool, key);
         let said = norm(said);
-        if let Some(l) = lessons.iter().find(|l| l.kind == "alias" && l.scope == scope && norm(&l.key) == said) {
+        if let Some(l) = lessons
+            .iter()
+            .find(|l| l.kind == "alias" && l.scope == scope && norm(&l.key) == said)
+        {
             out.insert((*key).to_string(), Value::String(l.value.clone()));
             used.push(l.id);
         }
@@ -362,16 +419,24 @@ pub(crate) fn rewrite_with(lessons: &[Lesson], tool: &str, args: &Value) -> Opti
 /// value answers another part of the request, not the failed call.
 fn mentioned(request: &str, value: &str) -> bool {
     let said = words_of(request);
-    words_of(value).iter().filter(|w| w.chars().count() >= 4).any(|w| {
-        let stem: String = w.chars().take(4).collect();
-        said.iter().any(|s| s.starts_with(&stem))
-    })
+    words_of(value)
+        .iter()
+        .filter(|w| w.chars().count() >= 4)
+        .any(|w| {
+            let stem: String = w.chars().take(4).collect();
+            said.iter().any(|s| s.starts_with(&stem))
+        })
 }
 
 /// A call that failed and the same call that then worked with one target
 /// argument changed: the failed value is the user's word for the working
 /// one («ночник» → «Bedside lamp»). Returns (scope, from, to).
-pub fn infer_alias(failed: &[(String, Value)], tool: &str, ok_args: &Value, request: &str) -> Option<(String, String, String)> {
+pub fn infer_alias(
+    failed: &[(String, Value)],
+    tool: &str,
+    ok_args: &Value,
+    request: &str,
+) -> Option<(String, String, String)> {
     let ok = ok_args.as_object()?;
     for (ftool, fargs) in failed.iter().rev() {
         if ftool != tool {
@@ -383,7 +448,9 @@ pub fn infer_alias(failed: &[(String, Value)], tool: &str, ok_args: &Value, requ
         for (k, fv) in f {
             match (ok.get(k), fv) {
                 (Some(ov), _) if ov == fv => {}
-                (Some(Value::String(o)), Value::String(from)) if TARGET_KEYS.contains(&k.as_str()) => {
+                (Some(Value::String(o)), Value::String(from))
+                    if TARGET_KEYS.contains(&k.as_str()) =>
+                {
                     differing.push((k.clone(), from.trim(), o.trim()))
                 }
                 _ => {
@@ -396,7 +463,12 @@ pub fn infer_alias(failed: &[(String, Value)], tool: &str, ok_args: &Value, requ
             continue;
         }
         let (key, from, to) = &differing[0];
-        if from.is_empty() || to.is_empty() || from.chars().count() > 60 || to.chars().count() > 120 || norm(from) == norm(to) {
+        if from.is_empty()
+            || to.is_empty()
+            || from.chars().count() > 60
+            || to.chars().count() > 120
+            || norm(from) == norm(to)
+        {
             continue;
         }
         if mentioned(request, to) {
@@ -434,8 +506,19 @@ pub fn prompt_block(lessons: &[Lesson]) -> String {
         return String::new();
     }
     let mut sorted: Vec<&Lesson> = lessons.iter().collect();
-    sorted.sort_by(|a, b| b.hits.cmp(&a.hits).then_with(|| b.updated_at.cmp(&a.updated_at)));
-    let pick = |kind: &str, max: usize| -> Vec<&Lesson> { sorted.iter().copied().filter(|l| l.kind == kind).take(max).collect() };
+    sorted.sort_by(|a, b| {
+        b.hits
+            .cmp(&a.hits)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    let pick = |kind: &str, max: usize| -> Vec<&Lesson> {
+        sorted
+            .iter()
+            .copied()
+            .filter(|l| l.kind == kind)
+            .take(max)
+            .collect()
+    };
     let mut out = String::from(
         "\n\nWhat you have learned about working with this user (apply it naturally, never announce it; if a lesson turns out wrong, `learn` forget its id):",
     );
@@ -460,11 +543,20 @@ pub fn prompt_block(lessons: &[Lesson]) -> String {
         })
         .collect();
     if !aliases.is_empty() {
-        out.push_str(&format!("\n- The user's own words for things: {}", aliases.join("; ")));
+        out.push_str(&format!(
+            "\n- The user's own words for things: {}",
+            aliases.join("; ")
+        ));
     }
-    let hearing: Vec<String> = pick("hearing", 30).into_iter().map(|l| format!("[{}] «{}» → «{}»", l.id, l.key, l.value)).collect();
+    let hearing: Vec<String> = pick("hearing", 30)
+        .into_iter()
+        .map(|l| format!("[{}] «{}» → «{}»", l.id, l.key, l.value))
+        .collect();
     if !hearing.is_empty() {
-        out.push_str(&format!("\n- Speech recognition mishears this user (already fixed in the text you get): {}", hearing.join("; ")));
+        out.push_str(&format!(
+            "\n- Speech recognition mishears this user (already fixed in the text you get): {}",
+            hearing.join("; ")
+        ));
     }
     if out.len() > 6000 {
         let mut cut = 6000;
@@ -504,8 +596,14 @@ mod tests {
             ("ночнек".to_string(), "ночник".to_string()),
             ("джанкис".to_string(), "Джарвис".to_string()),
         ];
-        assert_eq!(apply_hearing("Кровайте окна, пожалуйста.", &fixes), "Закрой все окна, пожалуйста.");
-        assert_eq!(apply_hearing("Джанкис, включи ночнек!", &fixes), "Джарвис, включи ночник!");
+        assert_eq!(
+            apply_hearing("Кровайте окна, пожалуйста.", &fixes),
+            "Закрой все окна, пожалуйста."
+        );
+        assert_eq!(
+            apply_hearing("Джанкис, включи ночнек!", &fixes),
+            "Джарвис, включи ночник!"
+        );
         // Parts of other words stay untouched.
         assert_eq!(apply_hearing("ночнеками", &fixes), "ночнеками");
         assert_eq!(apply_hearing("", &fixes), "");
@@ -521,33 +619,98 @@ mod tests {
             lesson(2, "alias", "телега", "Telegram", "app_launch.query"),
             lesson(3, "alias", "зал", "Гостиная", "mcp__home__*.area"),
         ];
-        let (args, used) = rewrite_with(&lessons, "mcp__home__intent__HassTurnOff", &json!({"name": "Ночник", "domain": ["light"]})).unwrap();
+        let (args, used) = rewrite_with(
+            &lessons,
+            "mcp__home__intent__HassTurnOff",
+            &json!({"name": "Ночник", "domain": ["light"]}),
+        )
+        .unwrap();
         assert_eq!(args, json!({"name": "Bedside lamp", "domain": ["light"]}));
         assert_eq!(used, vec![1]);
-        let (args, _) = rewrite_with(&lessons, "mcp__home__intent__HassTurnOn", &json!({"area": "зал", "domain": ["light"]})).unwrap();
+        let (args, _) = rewrite_with(
+            &lessons,
+            "mcp__home__intent__HassTurnOn",
+            &json!({"area": "зал", "domain": ["light"]}),
+        )
+        .unwrap();
         assert_eq!(args["area"], "Гостиная");
-        assert_eq!(rewrite_with(&lessons, "app_launch", &json!({"query": "Телега"})).unwrap().0, json!({"query": "Telegram"}));
+        assert_eq!(
+            rewrite_with(&lessons, "app_launch", &json!({"query": "Телега"}))
+                .unwrap()
+                .0,
+            json!({"query": "Telegram"})
+        );
         assert!(rewrite_with(&lessons, "apps_find", &json!({"query": "телега"})).is_none());
-        assert!(rewrite_with(&lessons, "mcp__other__HassTurnOn", &json!({"name": "ночник"})).is_none());
+        assert!(rewrite_with(
+            &lessons,
+            "mcp__other__HassTurnOn",
+            &json!({"name": "ночник"})
+        )
+        .is_none());
     }
 
     #[test]
     fn a_retry_that_worked_teaches_an_alias_unless_it_answers_another_part() {
         let tool = "mcp__home__intent__HassTurnOn";
         let failed = vec![(tool.to_string(), json!({"name": "ночник"}))];
-        let got = infer_alias(&failed, tool, &json!({"name": "Bedside lamp", "domain": ["light"]}), "включи ночник");
-        assert_eq!(got, Some(("mcp__home__*.name".into(), "ночник".into(), "Bedside lamp".into())));
+        let got = infer_alias(
+            &failed,
+            tool,
+            &json!({"name": "Bedside lamp", "domain": ["light"]}),
+            "включи ночник",
+        );
+        assert_eq!(
+            got,
+            Some((
+                "mcp__home__*.name".into(),
+                "ночник".into(),
+                "Bedside lamp".into()
+            ))
+        );
         // «…в зале и на кухне»: the kitchen light is another part of the request.
         let failed = vec![(tool.to_string(), json!({"name": "свет в зале"}))];
-        assert_eq!(infer_alias(&failed, tool, &json!({"name": "Свет на кухне"}), "включи свет в зале и на кухне"), None);
+        assert_eq!(
+            infer_alias(
+                &failed,
+                tool,
+                &json!({"name": "Свет на кухне"}),
+                "включи свет в зале и на кухне"
+            ),
+            None
+        );
         // Another tool, or two arguments changed: nothing learned.
-        assert_eq!(infer_alias(&failed, "mcp__home__intent__HassTurnOff", &json!({"name": "Люстра"}), "x"), None);
+        assert_eq!(
+            infer_alias(
+                &failed,
+                "mcp__home__intent__HassTurnOff",
+                &json!({"name": "Люстра"}),
+                "x"
+            ),
+            None
+        );
         let failed = vec![("app_launch".to_string(), json!({"query": "телега", "x": 1}))];
-        assert_eq!(infer_alias(&failed, "app_launch", &json!({"query": "Telegram", "x": 2}), "открой телегу"), None);
+        assert_eq!(
+            infer_alias(
+                &failed,
+                "app_launch",
+                &json!({"query": "Telegram", "x": 2}),
+                "открой телегу"
+            ),
+            None
+        );
         let failed = vec![("app_launch".to_string(), json!({"query": "телега"}))];
         assert_eq!(
-            infer_alias(&failed, "app_launch", &json!({"query": "Telegram"}), "открой телегу"),
-            Some(("app_launch.query".into(), "телега".into(), "Telegram".into()))
+            infer_alias(
+                &failed,
+                "app_launch",
+                &json!({"query": "Telegram"}),
+                "открой телегу"
+            ),
+            Some((
+                "app_launch.query".into(),
+                "телега".into(),
+                "Telegram".into()
+            ))
         );
     }
 
@@ -556,14 +719,44 @@ mod tests {
         let store = Store::in_memory().unwrap();
         let a = save(&store, Kind::Hearing, "ночнек", "ночник", "", "", "model").unwrap();
         assert!(!a.existing);
-        let b = save(&store, Kind::Hearing, "Ночнек", "ночник в спальне", "", "", "model").unwrap();
+        let b = save(
+            &store,
+            Kind::Hearing,
+            "Ночнек",
+            "ночник в спальне",
+            "",
+            "",
+            "model",
+        )
+        .unwrap();
         assert!(b.existing);
         assert_eq!(a.id, b.id);
         assert!(save(&store, Kind::Hearing, "и", "в", "", "", "model").is_err());
         assert!(save(&store, Kind::Hearing, "свет", "Свет", "", "", "model").is_err());
         assert!(save(&store, Kind::Preference, "", "", "", "", "model").is_err());
-        save(&store, Kind::Preference, "", "Любит тёплый свет вечером", "", "", "model").unwrap();
-        assert!(save(&store, Kind::Preference, "", "любит тёплый свет вечером!", "", "", "reflect").unwrap().existing);
+        save(
+            &store,
+            Kind::Preference,
+            "",
+            "Любит тёплый свет вечером",
+            "",
+            "",
+            "model",
+        )
+        .unwrap();
+        assert!(
+            save(
+                &store,
+                Kind::Preference,
+                "",
+                "любит тёплый свет вечером!",
+                "",
+                "",
+                "reflect"
+            )
+            .unwrap()
+            .existing
+        );
         assert_eq!(list(&store).unwrap().len(), 2);
         // Other tests reload the shared copy with their own stores: read this one.
         let fix = |text: &str| fix_with(&list(&store).unwrap(), text);
@@ -575,7 +768,10 @@ mod tests {
 
     #[test]
     fn prompt_block_names_what_an_alias_is() {
-        let block = prompt_block(&[lesson(7, "alias", "телега", "Telegram", "app_launch.query"), lesson(8, "alias", "зал", "Гостиная", "mcp__ha__*.area")]);
+        let block = prompt_block(&[
+            lesson(7, "alias", "телега", "Telegram", "app_launch.query"),
+            lesson(8, "alias", "зал", "Гостиная", "mcp__ha__*.area"),
+        ]);
         assert!(block.contains("[7] «телега» → «Telegram» (приложение)"));
         assert!(block.contains("[8] «зал» → «Гостиная» (комната)"));
         assert_eq!(prompt_block(&[]), "");

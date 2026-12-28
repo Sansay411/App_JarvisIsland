@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clampResetMinutes, GAME_TITLE, GAME_TRACK, PUZZLES } from "./Games";
 import { makeSudoku, SUDOKU_MODES } from "./Puzzles";
 
 function validSolution(g: number[], n: number, box: [number, number]): boolean {
@@ -15,6 +16,13 @@ function validSolution(g: number[], n: number, box: [number, number]): boolean {
 }
 
 describe("sudoku", () => {
+  it("exposes only 4x4 and 6x6 micro-reset modes", () => {
+    expect(SUDOKU_MODES.map((m) => [m.id, m.n])).toEqual([
+      ["mini", 4],
+      ["six", 6],
+    ]);
+  });
+
   for (const mode of SUDOKU_MODES) {
     it(`${mode.label}: a valid grid, the clues agree with it`, () => {
       const { puzzle, solution } = makeSudoku(mode);
@@ -25,4 +33,21 @@ describe("sudoku", () => {
       puzzle.forEach((v, i) => v && expect(v).toBe(solution[i]));
     });
   }
+});
+
+describe("reset games", () => {
+  it("keeps only the five short brain drills", () => {
+    const expected = ["memory", "schulte", "sprint", "sudoku", "words"];
+    expect(Object.keys(GAME_TITLE).sort()).toEqual(expected);
+    expect(Object.keys(GAME_TRACK).sort()).toEqual(expected);
+    expect([...PUZZLES].sort()).toEqual(["memory", "schulte", "sudoku"]);
+  });
+
+  it("clamps elapsed minutes to at least 0.5 minutes", () => {
+    expect(clampResetMinutes(0)).toBe(0.5);
+    expect(clampResetMinutes(15)).toBe(0.5);
+    expect(clampResetMinutes(30)).toBe(0.5);
+    expect(clampResetMinutes(90)).toBe(1.5);
+    expect(clampResetMinutes(180)).toBe(3);
+  });
 });

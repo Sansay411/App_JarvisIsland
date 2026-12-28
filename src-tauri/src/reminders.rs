@@ -68,13 +68,20 @@ pub fn parse_duration(s: &str) -> Option<(u64, String)> {
         Some((n * u, i + used + 1))
     }
 
-    let words: Vec<String> = s.to_lowercase().replace('ё', "е").split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string()).collect();
+    let words: Vec<String> = s
+        .to_lowercase()
+        .replace('ё', "е")
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string())
+        .collect();
     let mut i = 0;
     let mut total = 0u64;
     let mut any = false;
     let mut implicit_one = true;
     while i < words.len() {
-        let Some((secs, next)) = component(&words, i, implicit_one) else { break };
+        let Some((secs, next)) = component(&words, i, implicit_one) else {
+            break;
+        };
         total += secs;
         any = true;
         i = next;
@@ -89,9 +96,22 @@ pub fn parse_duration(s: &str) -> Option<(u64, String)> {
 
 fn unit(w: &str) -> Option<u64> {
     match w {
-        "сек" | "секунда" | "секунды" | "секунд" | "секунду" | "секундочка" | "секундочки" | "секундочек" | "секундочку" => Some(1),
-        "мин" | "минута" | "минуты" | "минут" | "минуту" | "минутка" | "минутки" | "минуток" | "минутку" | "минуточка" | "минуточки" | "минуточек" | "минуточку" => Some(60),
-        "час" | "часа" | "часов" | "часик" | "часика" | "часиков" => Some(3600),
+        "сек"
+        | "секунда"
+        | "секунды"
+        | "секунд"
+        | "секунду"
+        | "секундочка"
+        | "секундочки"
+        | "секундочек"
+        | "секундочку" => Some(1),
+        "мин" | "минута" | "минуты" | "минут" | "минуту" | "минутка" | "минутки" | "минуток"
+        | "минутку" | "минуточка" | "минуточки" | "минуточек" | "минуточку" => {
+            Some(60)
+        }
+        "час" | "часа" | "часов" | "часик" | "часика" | "часиков" => {
+            Some(3600)
+        }
         _ => None,
     }
 }
@@ -101,9 +121,49 @@ fn number(w: &[String]) -> Option<(u64, usize)> {
     if let Some(n) = w.first().and_then(|x| x.parse::<u64>().ok()) {
         return Some((n, 1));
     }
-    const ONES: &[&str] = &["ноль", "одну", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"];
-    const TENS: &[&str] = &["двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"];
-    const HUNDREDS: &[&str] = &["сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"];
+    const ONES: &[&str] = &[
+        "ноль",
+        "одну",
+        "две",
+        "три",
+        "четыре",
+        "пять",
+        "шесть",
+        "семь",
+        "восемь",
+        "девять",
+        "десять",
+        "одиннадцать",
+        "двенадцать",
+        "тринадцать",
+        "четырнадцать",
+        "пятнадцать",
+        "шестнадцать",
+        "семнадцать",
+        "восемнадцать",
+        "девятнадцать",
+    ];
+    const TENS: &[&str] = &[
+        "двадцать",
+        "тридцать",
+        "сорок",
+        "пятьдесят",
+        "шестьдесят",
+        "семьдесят",
+        "восемьдесят",
+        "девяносто",
+    ];
+    const HUNDREDS: &[&str] = &[
+        "сто",
+        "двести",
+        "триста",
+        "четыреста",
+        "пятьсот",
+        "шестьсот",
+        "семьсот",
+        "восемьсот",
+        "девятьсот",
+    ];
     let small = |x: &str| match x {
         "один" | "одна" => Some(1),
         "два" => Some(2),
@@ -118,7 +178,11 @@ fn number(w: &[String]) -> Option<(u64, usize)> {
     if let Some(t) = w.get(used).and_then(|x| TENS.iter().position(|o| o == x)) {
         n += (t as u64 + 2) * 10;
         used += 1;
-        if let Some(o) = w.get(used).and_then(|x| small(x)).filter(|o| (1..10).contains(o)) {
+        if let Some(o) = w
+            .get(used)
+            .and_then(|x| small(x))
+            .filter(|o| (1..10).contains(o))
+        {
             n += o;
             used += 1;
         }
@@ -137,19 +201,36 @@ pub fn spoken_duration(secs: u64) -> String {
         parts.push(crate::filekit::plural(h as usize, "час", "часа", "часов"));
     }
     if m > 0 {
-        parts.push(crate::filekit::plural(m as usize, "минута", "минуты", "минут"));
+        parts.push(crate::filekit::plural(
+            m as usize,
+            "минута",
+            "минуты",
+            "минут",
+        ));
     }
     if s > 0 && h == 0 {
-        parts.push(crate::filekit::plural(s as usize, "секунда", "секунды", "секунд"));
+        parts.push(crate::filekit::plural(
+            s as usize,
+            "секунда",
+            "секунды",
+            "секунд",
+        ));
     }
-    if parts.is_empty() { "0 секунд".into() } else { parts.join(" ") }
+    if parts.is_empty() {
+        "0 секунд".into()
+    } else {
+        parts.join(" ")
+    }
 }
 
 /// «2026-10-23 18:30» or «18:30» (today, or tomorrow if passed) in local time.
 pub fn parse_local(at: &str) -> Option<DateTime<Utc>> {
     let at = at.trim();
     if let Ok(dt) = NaiveDateTime::parse_from_str(at, "%Y-%m-%d %H:%M") {
-        return Local.from_local_datetime(&dt).single().map(|d| d.with_timezone(&Utc));
+        return Local
+            .from_local_datetime(&dt)
+            .single()
+            .map(|d| d.with_timezone(&Utc));
     }
     let t = chrono::NaiveTime::parse_from_str(at, "%H:%M").ok()?;
     let now = Local::now();
@@ -157,7 +238,10 @@ pub fn parse_local(at: &str) -> Option<DateTime<Utc>> {
     if d <= now.naive_local() {
         d += chrono::Duration::days(1);
     }
-    Local.from_local_datetime(&d).single().map(|d| d.with_timezone(&Utc))
+    Local
+        .from_local_datetime(&d)
+        .single()
+        .map(|d| d.with_timezone(&Utc))
 }
 
 pub fn local_hm(due: &DateTime<Utc>) -> String {
@@ -166,7 +250,10 @@ pub fn local_hm(due: &DateTime<Utc>) -> String {
 
 impl Reminders {
     pub fn new(app: AppHandle) -> Arc<Self> {
-        Arc::new(Reminders { app, wake: Notify::new() })
+        Arc::new(Reminders {
+            app,
+            wake: Notify::new(),
+        })
     }
 
     fn store(&self) -> Arc<crate::store::Store> {
@@ -200,9 +287,14 @@ impl Reminders {
             "timer" | "action" => kind,
             _ => "reminder",
         };
-        let id = self.store().add_reminder_with_repeat(kind, text.trim(), &due.to_rfc3339(), repeat)?;
+        let id =
+            self.store()
+                .add_reminder_with_repeat(kind, text.trim(), &due.to_rfc3339(), repeat)?;
         self.changed();
-        self.list().into_iter().find(|r| r.id == id).ok_or_else(|| AppError::internal("Напоминание не сохранилось"))
+        self.list()
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| AppError::internal("Напоминание не сохранилось"))
     }
 
     /// «Готово» on a fired alert: for a repeating reminder, advances to the
@@ -224,7 +316,11 @@ impl Reminders {
                 let base = due.max(Utc::now()).with_timezone(&Local);
                 match next_after(rule, base, new_runs) {
                     Some(next_local) => {
-                        self.store().advance_reminder(id, &next_local.with_timezone(&Utc).to_rfc3339(), new_runs)?;
+                        self.store().advance_reminder(
+                            id,
+                            &next_local.with_timezone(&Utc).to_rfc3339(),
+                            new_runs,
+                        )?;
                     }
                     None => {
                         self.store().finish_reminder(id)?;
@@ -255,7 +351,9 @@ impl Reminders {
             .find(|r| r.id == id)
             .ok_or_else(|| AppError::not_found("Напоминание не найдено"))?;
         let Some(rule) = r.repeat.as_ref() else {
-            return Err(AppError::invalid("Это разовое напоминание — его можно только отменить"));
+            return Err(AppError::invalid(
+                "Это разовое напоминание — его можно только отменить",
+            ));
         };
         let due = DateTime::parse_from_rfc3339(&r.due_at)
             .map(|d| d.with_timezone(&Utc))
@@ -265,7 +363,8 @@ impl Reminders {
         let next = next_after(rule, base, new_runs).map(|d| d.with_timezone(&Utc));
         match next {
             Some(next_utc) => {
-                self.store().advance_reminder(id, &next_utc.to_rfc3339(), new_runs)?;
+                self.store()
+                    .advance_reminder(id, &next_utc.to_rfc3339(), new_runs)?;
             }
             None => {
                 self.store().finish_reminder(id)?;
@@ -295,7 +394,10 @@ impl Reminders {
 
     /// The running timer that ends first.
     pub fn next_timer(&self) -> Option<Reminder> {
-        self.list().into_iter().filter(|r| r.kind == "timer" && r.fired_at.is_none()).min_by(|a, b| a.due_at.cmp(&b.due_at))
+        self.list()
+            .into_iter()
+            .filter(|r| r.kind == "timer" && r.fired_at.is_none())
+            .min_by(|a, b| a.due_at.cmp(&b.due_at))
     }
 
     fn fire(&self, r: &Reminder, now: DateTime<Utc>) {
@@ -308,7 +410,12 @@ impl Reminders {
                 // Missed while PC was off/asleep: skip silently to next future occurrence.
                 let next = next_after(rule, now.with_timezone(&Local), r.runs);
                 let _ = match next {
-                    Some(n) => self.store().advance_reminder_if_due(r.id, &r.due_at, &n.with_timezone(&Utc).to_rfc3339(), r.runs),
+                    Some(n) => self.store().advance_reminder_if_due(
+                        r.id,
+                        &r.due_at,
+                        &n.with_timezone(&Utc).to_rfc3339(),
+                        r.runs,
+                    ),
                     None => self.store().finish_reminder_if_due(r.id, &r.due_at),
                 };
                 tracing::info!(id = r.id, kind = %r.kind, "repeating reminder missed grace window; skipped to next");
@@ -319,7 +426,12 @@ impl Reminders {
             let new_runs = r.runs.saturating_add(1);
             let base = due.max(now).with_timezone(&Local);
             let claimed = match next_after(rule, base, new_runs) {
-                Some(n) => self.store().advance_reminder_if_due(r.id, &r.due_at, &n.with_timezone(&Utc).to_rfc3339(), new_runs),
+                Some(n) => self.store().advance_reminder_if_due(
+                    r.id,
+                    &r.due_at,
+                    &n.with_timezone(&Utc).to_rfc3339(),
+                    new_runs,
+                ),
                 None => self.store().finish_reminder_if_due(r.id, &r.due_at),
             };
             if !matches!(claimed, Ok(true)) {
@@ -351,14 +463,21 @@ impl Reminders {
     fn alert(&self, r: &Reminder) {
         let _ = self.app.emit(
             EVT_FIRED,
-            Fired { id: r.id, kind: r.kind.clone(), text: r.text.clone(), repeat_label: r.repeat_label.clone() },
+            Fired {
+                id: r.id,
+                kind: r.kind.clone(),
+                text: r.text.clone(),
+                repeat_label: r.repeat_label.clone(),
+            },
         );
         let line = match (r.kind.as_str(), r.text.is_empty()) {
             ("timer", true) => "Время вышло.".to_string(),
             ("timer", false) => format!("Таймер «{}» закончился.", r.text),
             _ => format!("Напоминаю: {}", r.text),
         };
-        self.app.state::<Arc<crate::voice::VoiceManager>>().say(&line);
+        self.app
+            .state::<Arc<crate::voice::VoiceManager>>()
+            .say(&line);
     }
 
     /// A deferred or scheduled request («через полчаса закрой ТикТок»,
@@ -374,7 +493,8 @@ impl Reminders {
             if !repeating {
                 // Missed while the PC slept or JARVIS was closed: «через полчаса
                 // закрой ТикТок» must not close a tab the next morning.
-                let late = DateTime::parse_from_rfc3339(&r.due_at).is_ok_and(|d| is_missed_past_grace(d.with_timezone(&Utc), Utc::now()));
+                let late = DateTime::parse_from_rfc3339(&r.due_at)
+                    .is_ok_and(|d| is_missed_past_grace(d.with_timezone(&Utc), Utc::now()));
                 if late {
                     tracing::info!(id, "deferred action skipped: missed its time");
                     agent.post_report(format!("Пропустил отложенное поручение «{}»: в назначенное время компьютер или я были выключены.", r.text), false);
@@ -393,7 +513,9 @@ impl Reminders {
                     r.text
                 )
             } else {
-                let set = DateTime::parse_from_rfc3339(&r.created_at).map(|d| d.with_timezone(&Local).format("%H:%M").to_string()).unwrap_or_default();
+                let set = DateTime::parse_from_rfc3339(&r.created_at)
+                    .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
+                    .unwrap_or_default();
                 format!(
                     "[Отложенное поручение: в {set} пользователь попросил сделать это сейчас. Выполни без вопросов и ответь одной короткой фразой о результате.] {}",
                     r.text
@@ -401,7 +523,11 @@ impl Reminders {
             };
             let line = match agent.delegate(task).await {
                 Ok(answer) => crate::voice::phrases::speakable(&answer),
-                Err(e) => format!("Не вышло выполнить «{}»: {}", r.text, crate::voice::phrases::speakable(&e.to_string())),
+                Err(e) => format!(
+                    "Не вышло выполнить «{}»: {}",
+                    r.text,
+                    crate::voice::phrases::speakable(&e.to_string())
+                ),
             };
             tracing::info!(id, repeating, "scheduled action done");
             if !line.trim().is_empty() {
@@ -425,7 +551,11 @@ impl Reminders {
                 let mut next: Option<DateTime<Utc>> = None;
                 let mut fired_any = false;
                 for r in me.list().iter().filter(|r| r.fired_at.is_none()) {
-                    let Ok(due) = DateTime::parse_from_rfc3339(&r.due_at).map(|d| d.with_timezone(&Utc)) else { continue };
+                    let Ok(due) =
+                        DateTime::parse_from_rfc3339(&r.due_at).map(|d| d.with_timezone(&Utc))
+                    else {
+                        continue;
+                    };
                     if due <= now {
                         me.fire(r, now);
                         fired_any = true;
@@ -461,16 +591,37 @@ mod tests {
     #[test]
     fn durations_in_words_and_digits() {
         assert_eq!(parse_duration("5 минут"), Some((300, String::new())));
-        assert_eq!(parse_duration("двадцать пять минут"), Some((1500, String::new())));
-        assert_eq!(parse_duration("полчаса позвонить маме"), Some((1800, "позвонить маме".into())));
-        assert_eq!(parse_duration("час про созвон"), Some((3600, "про созвон".into())));
-        assert_eq!(parse_duration("1 час 20 минут"), Some((4800, String::new())));
+        assert_eq!(
+            parse_duration("двадцать пять минут"),
+            Some((1500, String::new()))
+        );
+        assert_eq!(
+            parse_duration("полчаса позвонить маме"),
+            Some((1800, "позвонить маме".into()))
+        );
+        assert_eq!(
+            parse_duration("час про созвон"),
+            Some((3600, "про созвон".into()))
+        );
+        assert_eq!(
+            parse_duration("1 час 20 минут"),
+            Some((4800, String::new()))
+        );
         assert_eq!(parse_duration("полтора часа"), Some((5400, String::new())));
         assert_eq!(parse_duration("90 секунд"), Some((90, String::new())));
         assert_eq!(parse_duration("одну минуту"), Some((60, String::new())));
-        assert_eq!(parse_duration("час и две минутки позвонить маме"), Some((3720, "позвонить маме".into())));
-        assert_eq!(parse_duration("час: часик отдохнуть"), Some((3600, "часик отдохнуть".into())));
-        assert_eq!(parse_duration("час и минуту позвонить маме"), Some((3660, "позвонить маме".into())));
+        assert_eq!(
+            parse_duration("час и две минутки позвонить маме"),
+            Some((3720, "позвонить маме".into()))
+        );
+        assert_eq!(
+            parse_duration("час: часик отдохнуть"),
+            Some((3600, "часик отдохнуть".into()))
+        );
+        assert_eq!(
+            parse_duration("час и минуту позвонить маме"),
+            Some((3660, "позвонить маме".into()))
+        );
         assert_eq!(parse_duration("завтра в десять"), None);
         assert_eq!(parse_duration("секретаря"), None);
         assert_eq!(parse_duration("минувшего дня"), None);
@@ -481,7 +632,13 @@ mod tests {
     #[test]
     fn missed_grace_window_is_ten_minutes() {
         let base = Utc.with_ymd_and_hms(2026, 11, 24, 9, 0, 0).unwrap();
-        assert!(!is_missed_past_grace(base, base + chrono::Duration::minutes(10)));
-        assert!(is_missed_past_grace(base, base + chrono::Duration::minutes(10) + chrono::Duration::seconds(1)));
+        assert!(!is_missed_past_grace(
+            base,
+            base + chrono::Duration::minutes(10)
+        ));
+        assert!(is_missed_past_grace(
+            base,
+            base + chrono::Duration::minutes(10) + chrono::Duration::seconds(1)
+        ));
     }
 }

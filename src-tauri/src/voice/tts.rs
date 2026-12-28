@@ -1,12 +1,11 @@
 //! Speech synthesis for JARVIS.
 //!
-//! Priority order out of the box:
-//! 1. Free built-in Edge Neural HD streaming voices (`edge:ru-RU-DmitryNeural`, etc.)
-//!    with warm WebSocket connection pooling (~160–260 ms first audio chunk) and
-//!    automatic zero-glitch offline fallback when disconnected;
-//! 2. Cloud studio voices when user API keys are configured (`eleven:*`, `azure:*`);
-//! 3. Local offline neural voices via `sherpa-onnx` (`supertonic-3:*`, `piper-*`);
-//! 4. Built-in Windows OneCore/SAPI voices (`windows:*`, `sapi:*`).
+//! Two voices:
+//! 1. online: Microsoft neural voices, streamed without a key
+//!    (`edge:ru-RU-DmitryNeural`, `edge:ru-RU-SvetlanaNeural`), first sound in
+//!    ~160–260 ms over a warm WebSocket pool;
+//! 2. on this computer: Supertonic 3 through sherpa-onnx (`supertonic-3:*`),
+//!    which also takes over when the network fails.
 //!
 //! Includes a 2-tier RAM (64 entries, up to 140 chars) + persistent disk LRU cache
 //! in `%LOCALAPPDATA%\dev.jarvis.desktop\tts_cache` keyed by SHA-256 of
@@ -18,20 +17,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use super::audio::Resampler;
+use super::models;
+use super::neural::NeuralVoice;
+use crate::error::{AppError, AppResult};
 use parking_lot::Mutex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-#[cfg(windows)]
-use windows::core::HSTRING;
-#[cfg(windows)]
-use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechPunctuationSilence, SpeechSynthesizer};
-#[cfg(windows)]
-use windows::Storage::Streams::DataReader;
-
-use super::audio::Resampler;
-use super::models::{self, Kind};
-use super::neural::NeuralVoice;
-use crate::error::{AppError, AppResult};
 
 /// Maximum character length cached in the 2-tier audio cache.
 pub const MAX_CACHE_CHARS: usize = 140;
@@ -58,7 +50,11 @@ pub fn cache_key(voice_id: &str, rate_bits: u32, text: &str) -> String {
     hasher.update(rate_bits.to_le_bytes());
     hasher.update(b"\0");
     hasher.update(text.trim().as_bytes());
-    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// 2-tier (RAM LRU + persistent disk LRU) PCM16 24 kHz audio cache.
@@ -173,7 +169,11 @@ impl PcmCache {
     }
 
     /// Backward-compatible helper using default voice/rate key.
-    pub fn render(&self, text: &str, synth: impl FnOnce() -> AppResult<Vec<i16>>) -> AppResult<Vec<i16>> {
+    pub fn render(
+        &self,
+        text: &str,
+        synth: impl FnOnce() -> AppResult<Vec<i16>>,
+    ) -> AppResult<Vec<i16>> {
         self.render_keyed("default", 1.0f32.to_bits(), text, synth)
     }
 }
@@ -215,7 +215,9 @@ fn write_disk_pcm(dir: &Path, key: &str, pcm: &[i16]) -> std::io::Result<()> {
 }
 
 fn prune_disk_lru(dir: &Path, max_entries: usize) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = rd
         .flatten()
         .map(|e| e.path())
@@ -244,19 +246,24 @@ pub struct CachedSpeaker {
 
 impl CachedSpeaker {
     pub fn synthesize(&self, text: &str) -> AppResult<Vec<i16>> {
-        self.cache.render_keyed(&self.voice_id, self.rate_bits, text, || {
-            self.speaker.synthesize(text, super::audio::SPEAKER_RATE)
-        })
+        self.cache
+            .render_keyed(&self.voice_id, self.rate_bits, text, || {
+                self.speaker.synthesize(text, super::audio::SPEAKER_RATE)
+            })
     }
 
-    /// Like `synthesize`, but streaming voices (`Edge`, `Eleven`) hand over
-    /// audio chunks immediately as frames arrive; `sink` returns `false` to stop.
-    pub fn synthesize_stream(&self, text: &str, sink: &mut dyn FnMut(&[i16]) -> bool) -> AppResult<()> {
+    /// Like `synthesize`, but the online voice hands over audio chunks as
+    /// frames arrive; `sink` returns `false` to stop.
+    pub fn synthesize_stream(
+        &self,
+        text: &str,
+        sink: &mut dyn FnMut(&[i16]) -> bool,
+    ) -> AppResult<()> {
         if let Some(pcm) = self.cache.get(&self.voice_id, self.rate_bits, text) {
             sink(&pcm);
             return Ok(());
         }
-        if !matches!(self.speaker, Speaker::Edge(..) | Speaker::Eleven(..)) {
+        if !matches!(self.speaker, Speaker::Edge(..)) {
             let pcm = self.synthesize(text)?;
             sink(&pcm);
             return Ok(());
@@ -312,7 +319,9 @@ impl SpeechEngine {
         let (actual_id, speaker) = match Speaker::new(&effective, rate_clamped as f64) {
             Ok(sp) => (effective.clone(), sp),
             Err(e) => {
-                tracing::warn!("selected voice '{effective}' unavailable, falling back to local voice: {e}");
+                tracing::warn!(
+                    "selected voice '{effective}' unavailable, falling back to local voice: {e}"
+                );
                 let fallback_id = local_voice();
                 let sp = Speaker::new(&fallback_id, rate_clamped as f64)?;
                 (fallback_id, sp)
@@ -337,14 +346,6 @@ pub struct TtsVoice {
     pub language: String,
 }
 
-#[cfg(windows)]
-fn platform(e: windows::core::Error) -> AppError {
-    AppError::platform(format!("Синтез речи: {}", e.message()))
-}
-
-/// Prefix of Windows voice ids in settings (`windows:<WinRT voice id>`).
-pub const WINDOWS_PREFIX: &str = "windows:";
-
 /// Supertonic 3 speakers (sid → name), default first.
 pub const SUPERTONIC_SPEAKERS: &[(i32, &str)] = &[
     (6, "Мужской 7, низкий"),
@@ -359,158 +360,93 @@ pub const SUPERTONIC_SPEAKERS: &[(i32, &str)] = &[
     (4, "Женский 5"),
 ];
 
-/// Voices for Settings: free built-in Edge Neural HD voices first, then
-/// configured cloud voices, installed local neural models, SAPI, and Windows.
+/// Voices for Settings: the online ones, then the downloaded offline ones.
 pub fn voices() -> AppResult<Vec<TtsVoice>> {
-    let mut out = Vec::new();
-    for &(id, label, lang) in super::edge::VOICES {
-        out.push(TtsVoice {
+    let mut out: Vec<TtsVoice> = super::edge::VOICES
+        .iter()
+        .map(|(id, label, lang)| TtsVoice {
             id: format!("{}{id}", super::edge::PREFIX),
             name: label.to_string(),
             language: lang.to_string(),
-        });
-    }
-    if super::yandex::configured() {
-        for (id, name) in super::yandex::VOICES {
-            out.push(TtsVoice {
-                id: format!("{}{id}", super::yandex::PREFIX),
-                name: format!("{name} (Яндекс)"),
-                language: "ru-RU".into(),
-            });
-        }
-    }
-    if super::gemini_tts::configured() {
-        for (id, name) in super::gemini_tts::VOICES {
-            out.push(TtsVoice {
-                id: format!("{}{id}", super::gemini_tts::PREFIX),
-                name: format!("{name} (Gemini)"),
-                language: "ru-RU".into(),
-            });
-        }
-    }
-    if super::elevenlabs::configured() {
-        for (id, name) in super::elevenlabs::voices() {
-            out.push(TtsVoice {
-                id: format!("{}{id}", super::elevenlabs::PREFIX),
-                name: format!("{name} (ElevenLabs)"),
-                language: "ru-RU".into(),
-            });
-        }
-    }
-    if super::azure::configured() {
-        for (id, name) in super::azure::VOICES {
-            out.push(TtsVoice {
-                id: format!("{}{id}", super::azure::PREFIX),
-                name: format!("{name} (Microsoft)"),
-                language: "ru-RU".into(),
-            });
-        }
-    }
-    for a in models::ASSETS.iter().filter(|a| a.kind == Kind::Tts && a.installed()) {
-        if a.id.starts_with("supertonic") {
-            for (sid, name) in SUPERTONIC_SPEAKERS {
-                out.push(TtsVoice {
-                    id: format!("{}:{sid}", a.id),
-                    name: format!("{name} (Supertonic)"),
-                    language: "ru-RU".into(),
-                });
-            }
-        } else {
-            out.push(TtsVoice {
-                id: a.id.into(),
-                name: format!("{} (Piper)", a.label.trim_start_matches("Piper ")),
-                language: "ru-RU".into(),
-            });
-        }
-    }
-    for v in super::sapi::voices().into_iter().filter(|v| v.russian() && !v.name.starts_with("Microsoft")) {
-        out.push(TtsVoice {
-            id: format!("{}{}", super::sapi::PREFIX, v.id),
-            name: format!("{} (SAPI)", v.name),
+        })
+        .collect();
+    if models::asset(OFFLINE).is_some_and(|a| a.installed()) {
+        out.extend(SUPERTONIC_SPEAKERS.iter().map(|(sid, name)| TtsVoice {
+            id: format!("{OFFLINE}:{sid}"),
+            name: name.to_string(),
             language: "ru-RU".into(),
-        });
-    }
-    if let Ok(win) = windows_voices() {
-        out.extend(win.into_iter().map(|v| TtsVoice {
-            id: format!("{WINDOWS_PREFIX}{}", v.id),
-            name: format!("{} (Windows)", v.name),
-            ..v
         }));
     }
     Ok(out)
 }
 
+/// Model id of the offline voice; its voice ids are `supertonic-3:<speaker>`.
+const OFFLINE: &str = "supertonic-3";
+
 /// True for voices whose synthesis sends the text to a network service.
 /// Edge is keyless, but it is still cloud synthesis rather than offline speech.
 pub fn is_cloud_voice(voice: &str) -> bool {
-    [
-        super::edge::PREFIX,
-        super::yandex::PREFIX,
-        super::gemini_tts::PREFIX,
-        super::elevenlabs::PREFIX,
-        super::azure::PREFIX,
-    ]
-    .iter()
-    .any(|prefix| voice.starts_with(prefix))
+    voice.starts_with(super::edge::PREFIX)
+}
+
+/// The voice to use for an id saved by any version. Voices that are gone move
+/// to the same side: cloud ones to the online voice, Piper, SAPI and Windows
+/// ones to the offline voice.
+pub fn current_voice(saved: &str) -> String {
+    let id = saved.trim();
+    let known = id.is_empty()
+        || id == "local:auto"
+        || id
+            .strip_prefix("supertonic-3:")
+            .is_some_and(|n| n.parse::<i32>().is_ok())
+        || id
+            .strip_prefix(super::edge::PREFIX)
+            .is_some_and(|v| super::edge::VOICES.iter().any(|(k, ..)| *k == v));
+    if known {
+        id.to_string()
+    } else if ["edge:", "yandex:", "eleven:", "azure:", "gemini:"]
+        .iter()
+        .any(|p| id.starts_with(p))
+    {
+        default_voice()
+    } else {
+        "local:auto".into()
+    }
 }
 
 /// Effective synthesis voice for a model mode. Compact offline mode must not
 /// send assistant text to a cloud voice merely because that voice was selected
-/// for online use; without a local neural voice it falls back to the platform
-/// voice or fails honestly instead of using the network.
+/// for online use.
 pub fn voice_for_model(configured: &str, compact_offline: bool) -> String {
-    if configured == "local:auto" || compact_offline && configured.trim().is_empty() {
-        return local_voice();
+    let id = current_voice(configured);
+    if id == "local:auto" || compact_offline && (id.is_empty() || is_cloud_voice(&id)) {
+        local_voice()
+    } else if id.is_empty() {
+        default_voice()
+    } else {
+        id
     }
-    let chosen = if configured.trim().is_empty() { default_voice() } else { configured.trim().to_string() };
-    if compact_offline && is_cloud_voice(&chosen) { local_voice() } else { chosen }
 }
 
-/// Default voice when user hasn't picked one: ElevenLabs or Azure if explicitly
-/// configured with keys, otherwise free built-in `edge:ru-RU-DmitryNeural`!
+/// The voice when the user has not picked one.
 pub fn default_voice() -> String {
-    if super::yandex::configured() {
-        return format!("{}{}", super::yandex::PREFIX, super::yandex::DEFAULT_VOICE);
-    }
-    if super::elevenlabs::configured() {
-        return format!("{}{}", super::elevenlabs::PREFIX, super::elevenlabs::DEFAULT_VOICE);
-    }
-    if super::azure::configured() {
-        return format!("{}{}", super::azure::PREFIX, super::azure::VOICES[0].0);
-    }
     format!("{}{}", super::edge::PREFIX, super::edge::DEFAULT_VOICE)
 }
 
-pub enum Speaker {
-    /// Free built-in Edge ReadAloud Neural HD streaming voice, with automatic
-    /// local offline fallback (`NeuralVoice` → `WindowsSpeaker`) when offline.
-    Edge(super::edge::EdgeVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
-    Neural(NeuralVoice),
-    Windows(WindowsSpeaker),
-    /// Microsoft Azure neural voice; local fallback when network fails.
-    Azure(super::azure::AzureVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
-    /// A SAPI 5 engine such as Silero.
-    Sapi(super::sapi::SapiVoice),
-    /// ElevenLabs, streamed; local fallback when network fails.
-    Eleven(super::elevenlabs::ElevenVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
-    /// Yandex SpeechKit, streamed; local fallback when network fails.
-    Yandex(super::yandex::YandexVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
-    /// Gemini TTS with the user's AI Studio key; local fallback on failure.
-    Gemini(super::gemini_tts::GeminiVoice, std::sync::OnceLock<Option<Box<Speaker>>>, f64),
+/// The offline voice when no speaker is picked.
+pub fn local_voice() -> String {
+    format!("{OFFLINE}:{}", SUPERTONIC_SPEAKERS[0].0)
 }
 
-/// Best purely offline local voice (Supertonic → Piper → Windows OneCore).
-pub fn local_voice() -> String {
-    if models::asset("supertonic-3").is_some_and(|a| a.installed()) {
-        if let Some((sid, _)) = SUPERTONIC_SPEAKERS.first() {
-            return format!("supertonic-3:{sid}");
-        }
-    }
-    models::ASSETS
-        .iter()
-        .find(|a| a.kind == Kind::Tts && a.id.starts_with("piper") && a.installed())
-        .map(|a| a.id.to_string())
-        .unwrap_or_else(|| WINDOWS_PREFIX.to_string())
+pub enum Speaker {
+    /// Online voice; the offline one, loaded on first need, speaks when the
+    /// network fails.
+    Edge(
+        super::edge::EdgeVoice,
+        std::sync::OnceLock<Option<Box<Speaker>>>,
+        f64,
+    ),
+    Neural(NeuralVoice),
 }
 
 impl Speaker {
@@ -524,38 +460,10 @@ impl Speaker {
                 rate,
             ));
         }
-        if let Some(id) = voice.strip_prefix(super::yandex::PREFIX) {
-            return Ok(Speaker::Yandex(
-                super::yandex::YandexVoice::new(id, rate)?,
-                std::sync::OnceLock::new(),
-                rate,
+        if !models::asset(OFFLINE).is_some_and(|a| a.installed()) {
+            return Err(AppError::unsupported(
+                "Офлайн-голос не скачан — откройте Настройки → Голос",
             ));
-        }
-        if let Some(id) = voice.strip_prefix(super::gemini_tts::PREFIX) {
-            return Ok(Speaker::Gemini(super::gemini_tts::GeminiVoice::new(id)?, std::sync::OnceLock::new(), rate));
-        }
-        if let Some(id) = voice.strip_prefix(super::elevenlabs::PREFIX) {
-            return Ok(Speaker::Eleven(
-                super::elevenlabs::ElevenVoice::new(id, rate)?,
-                std::sync::OnceLock::new(),
-                rate,
-            ));
-        }
-        if let Some(id) = voice.strip_prefix(super::azure::PREFIX) {
-            return Ok(Speaker::Azure(
-                super::azure::AzureVoice::new(id, rate)?,
-                std::sync::OnceLock::new(),
-                rate,
-            ));
-        }
-        if let Some(id) = voice.strip_prefix(super::sapi::PREFIX) {
-            return Ok(Speaker::Sapi(super::sapi::SapiVoice::new(id, rate)?));
-        }
-        if let Some(id) = voice.strip_prefix(WINDOWS_PREFIX) {
-            return Ok(Speaker::Windows(WindowsSpeaker::new(id, rate)?));
-        }
-        if voice.starts_with("HKEY_") {
-            return Ok(Speaker::Windows(WindowsSpeaker::new(&voice, rate)?));
         }
         Ok(Speaker::Neural(NeuralVoice::load(&voice, rate as f32)?))
     }
@@ -564,226 +472,66 @@ impl Speaker {
         match self {
             Speaker::Edge(e, ..) => e.label.clone(),
             Speaker::Neural(v) => v.name.clone(),
-            Speaker::Windows(w) => format!("{} (Windows)", w.voice),
-            Speaker::Azure(a, ..) => format!("{} (Microsoft)", a.voice),
-            Speaker::Sapi(s) => format!("{} (SAPI)", s.name),
-            Speaker::Eleven(e, ..) => format!("{} (ElevenLabs)", e.name),
-            Speaker::Yandex(y, ..) => format!("{} (Яндекс)", y.name),
-            Speaker::Gemini(g, ..) => format!("{} (Gemini)", g.name),
         }
     }
 
     /// Synthesise `text` to PCM16 mono at `out_rate` (`SPEAKER_RATE` for playback).
     pub fn synthesize(&self, text: &str, out_rate: u32) -> AppResult<Vec<i16>> {
-        if matches!(self, Speaker::Edge(..) | Speaker::Eleven(..) | Speaker::Yandex(..) | Speaker::Gemini(..)) {
-            let mut all = Vec::new();
-            self.synthesize_stream(text, &mut |pcm| {
-                all.extend_from_slice(pcm);
-                true
-            })?;
-            if out_rate == 24_000 {
-                return Ok(all);
-            }
-            let mono: Vec<f32> = all.iter().map(|s| *s as f32 / 32768.0).collect();
-            let mut out = Vec::new();
-            Resampler::new(24_000, out_rate).process(&mono, &mut out);
-            return Ok(out.iter().map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect());
-        }
-        let text = super::ru_speech::normalize(text);
-        let text = text.as_str();
         let (rate, mono) = match self {
-            Speaker::Neural(v) => v.synthesize(text)?,
-            Speaker::Windows(w) => w.synthesize_raw(text)?,
-            Speaker::Sapi(s) => (
-                super::sapi::RATE,
-                s.synthesize(text)?.iter().map(|v| *v as f32 / 32768.0).collect(),
-            ),
-            Speaker::Azure(a, fallback, speed) => match a.synthesize(text) {
-                Ok(pcm) if out_rate == 24_000 => return Ok(pcm),
-                Ok(pcm) => (24_000, pcm.iter().map(|s| *s as f32 / 32768.0).collect()),
-                Err(e) => {
-                    tracing::warn!("{e}; local voice speaks instead");
-                    let local = fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new));
-                    return match local {
-                        Some(s) => s.synthesize(text, out_rate),
-                        None => Err(e),
-                    };
+            Speaker::Edge(..) => {
+                let mut all = Vec::new();
+                self.synthesize_stream(text, &mut |pcm| {
+                    all.extend_from_slice(pcm);
+                    true
+                })?;
+                if out_rate == 24_000 {
+                    return Ok(all);
                 }
-            },
-            Speaker::Edge(..) | Speaker::Eleven(..) | Speaker::Yandex(..) | Speaker::Gemini(..) => unreachable!("handled above"),
+                (24_000, all.iter().map(|s| *s as f32 / 32768.0).collect())
+            }
+            Speaker::Neural(v) => v.synthesize(&super::ru_speech::normalize(text))?,
         };
         let mono = trim_leading_silence(&mono, rate);
         let mut out = Vec::with_capacity(mono.len() * out_rate as usize / rate as usize + 8);
         Resampler::new(rate, out_rate).process(mono, &mut out);
-        Ok(out.iter().map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect())
-    }
-
-    /// Stream PCM16 mono at 24 kHz as frames arrive (`Edge` and `Eleven` stream
-    /// directly; if network fails before any sound is emitted, falls back
-    /// seamlessly to local offline `NeuralVoice` → `WindowsSpeaker`).
-    pub fn synthesize_stream(&self, text: &str, sink: &mut dyn FnMut(&[i16]) -> bool) -> AppResult<()> {
-        match self {
-            Speaker::Edge(edge, fallback, speed) => {
-                let normalized = super::ru_speech::normalize_for_voice(text, &edge.voice);
-                let mut started = false;
-                let res = edge.stream(&normalized, &mut |pcm| {
-                    started = true;
-                    sink(pcm)
-                });
-                match res {
-                    Err(err) if !started => {
-                        tracing::warn!("Edge neural TTS unavailable ({err}); seamlessly using local offline voice");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
-                            Some(local) => {
-                                sink(&local.synthesize(text, 24_000)?);
-                                Ok(())
-                            }
-                            None => Err(err),
-                        }
-                    }
-                    other => other,
-                }
-            }
-            Speaker::Eleven(e, fallback, speed) => {
-                let normalized = super::ru_speech::normalize(text);
-                let mut started = false;
-                let res = e.stream(&normalized, &mut |pcm| {
-                    started = true;
-                    sink(pcm)
-                });
-                match res {
-                    Err(err) if !started => {
-                        // The free Edge endpoint reset the connection in a live
-                        // test (2026-11-18), so the local voice — always there —
-                        // speaks instead; ElevenLabs is not asked again for a while.
-                        tracing::warn!("{err}; local voice speaks instead");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
-                            Some(s) => {
-                                sink(&s.synthesize(text, 24_000)?);
-                                Ok(())
-                            }
-                            None => Err(err),
-                        }
-                    }
-                    other => other,
-                }
-            }
-            Speaker::Gemini(g, fallback, speed) => {
-                let normalized = super::ru_speech::normalize(text);
-                let mut started = false;
-                let res = g.stream(&normalized, &mut |pcm| {
-                    started = true;
-                    sink(pcm)
-                });
-                match res {
-                    Err(err) if !started => {
-                        tracing::warn!("{err}; local voice speaks instead");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
-                            Some(s) => {
-                                sink(&s.synthesize(text, 24_000)?);
-                                Ok(())
-                            }
-                            None => Err(err),
-                        }
-                    }
-                    other => other,
-                }
-            }
-            Speaker::Yandex(y, fallback, speed) => {
-                let normalized = super::ru_speech::normalize(text);
-                let mut started = false;
-                let res = y.stream(&normalized, &mut |pcm| {
-                    started = true;
-                    sink(pcm)
-                });
-                match res {
-                    Err(err) if !started => {
-                        tracing::warn!("{err}; local voice speaks instead");
-                        match fallback.get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new)) {
-                            Some(s) => {
-                                sink(&s.synthesize(text, 24_000)?);
-                                Ok(())
-                            }
-                            None => Err(err),
-                        }
-                    }
-                    other => other,
-                }
-            }
-            _ => {
-                sink(&self.synthesize(text, 24_000)?);
-                Ok(())
-            }
-        }
-    }
-}
-
-/// Voices installed in Windows, Russian first.
-#[cfg(windows)]
-pub fn windows_voices() -> AppResult<Vec<TtsVoice>> {
-    crate::platform::com::ensure_mta();
-    let mut out: Vec<TtsVoice> = SpeechSynthesizer::AllVoices()
-        .map_err(platform)?
-        .into_iter()
-        .filter_map(|v| {
-            Some(TtsVoice {
-                id: v.Id().ok()?.to_string(),
-                name: v.DisplayName().ok()?.to_string(),
-                language: v.Language().ok()?.to_string(),
-            })
-        })
-        .collect();
-    out.sort_by_key(|v| (!v.language.eq_ignore_ascii_case("ru-RU"), v.name.clone()));
-    Ok(out)
-}
-
-#[cfg(windows)]
-pub struct WindowsSpeaker {
-    synth: SpeechSynthesizer,
-    pub voice: String,
-}
-
-#[cfg(windows)]
-impl WindowsSpeaker {
-    /// `voice_id` empty → the first Russian voice, else the system default.
-    pub fn new(voice_id: &str, rate: f64) -> AppResult<WindowsSpeaker> {
-        crate::platform::com::ensure_mta();
-        let synth = SpeechSynthesizer::new().map_err(platform)?;
-        let all: Vec<_> = SpeechSynthesizer::AllVoices().map_err(platform)?.into_iter().collect();
-        let chosen = all
+        Ok(out
             .iter()
-            .find(|v| !voice_id.is_empty() && v.Id().map(|id| id == voice_id).unwrap_or(false))
-            .or_else(|| all.iter().find(|v| v.Language().map(|l| l.to_string().eq_ignore_ascii_case("ru-RU")).unwrap_or(false)));
-        let voice = match chosen {
-            Some(v) => {
-                synth.SetVoice(v).map_err(platform)?;
-                v.DisplayName().map(|n| n.to_string()).unwrap_or_default()
-            }
-            None => SpeechSynthesizer::DefaultVoice()
-                .and_then(|v| v.DisplayName())
-                .map(|n| n.to_string())
-                .unwrap_or_default(),
-        };
-        let opts = synth.Options().map_err(platform)?;
-        opts.SetSpeakingRate(rate.clamp(0.5, 2.0)).map_err(platform)?;
-        let _ = opts.SetAppendedSilence(SpeechAppendedSilence::Min);
-        let _ = opts.SetPunctuationSilence(SpeechPunctuationSilence::Min);
-        Ok(WindowsSpeaker { synth, voice })
+            .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+            .collect())
     }
 
-    /// Mono samples and their rate.
-    pub fn synthesize_raw(&self, text: &str) -> AppResult<(u32, Vec<f32>)> {
-        let stream = self
-            .synth
-            .SynthesizeTextToStreamAsync(&HSTRING::from(text))
-            .and_then(|op| op.join())
-            .map_err(platform)?;
-        let size = stream.Size().map_err(platform)? as u32;
-        let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).map_err(platform)?).map_err(platform)?;
-        reader.LoadAsync(size).and_then(|op| op.join()).map_err(platform)?;
-        let mut wav = vec![0u8; size as usize];
-        reader.ReadBytes(&mut wav).map_err(platform)?;
-        parse_wav(&wav)
+    /// Stream PCM16 mono at 24 kHz as frames arrive. If the network fails
+    /// before any sound, the offline voice says the phrase instead.
+    pub fn synthesize_stream(
+        &self,
+        text: &str,
+        sink: &mut dyn FnMut(&[i16]) -> bool,
+    ) -> AppResult<()> {
+        let Speaker::Edge(edge, fallback, speed) = self else {
+            sink(&self.synthesize(text, 24_000)?);
+            return Ok(());
+        };
+        let normalized = super::ru_speech::normalize_for_voice(text, &edge.voice);
+        let mut started = false;
+        let res = edge.stream(&normalized, &mut |pcm| {
+            started = true;
+            sink(pcm)
+        });
+        match res {
+            Err(err) if !started => {
+                tracing::warn!("online voice unavailable ({err}); the offline voice speaks");
+                match fallback
+                    .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new))
+                {
+                    Some(local) => {
+                        sink(&local.synthesize(text, 24_000)?);
+                        Ok(())
+                    }
+                    None => Err(err),
+                }
+            }
+            other => other,
+        }
     }
 }
 
@@ -872,10 +620,15 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(
                 cache
-                    .render_keyed("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "Слушаю вас, сэр.", || {
-                        calls.set(calls.get() + 1);
-                        Ok(vec![120, -240, 360])
-                    })
+                    .render_keyed(
+                        "edge:ru-RU-DmitryNeural",
+                        1.0f32.to_bits(),
+                        "Слушаю вас, сэр.",
+                        || {
+                            calls.set(calls.get() + 1);
+                            Ok(vec![120, -240, 360])
+                        }
+                    )
                     .unwrap(),
                 vec![120, -240, 360]
             );
@@ -885,12 +638,20 @@ mod tests {
         // Cold restart simulation: brand-new PcmCache pointing to same disk folder hits disk!
         let cold_cache = PcmCache::with_dir(Some(tmp.clone()));
         assert_eq!(
-            cold_cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "Слушаю вас, сэр."),
+            cold_cache.get(
+                "edge:ru-RU-DmitryNeural",
+                1.0f32.to_bits(),
+                "Слушаю вас, сэр."
+            ),
             Some(vec![120, -240, 360])
         );
         // Different voice or rate misses cleanly.
         assert_eq!(
-            cold_cache.get("edge:ru-RU-SvetlanaNeural", 1.0f32.to_bits(), "Слушаю вас, сэр."),
+            cold_cache.get(
+                "edge:ru-RU-SvetlanaNeural",
+                1.0f32.to_bits(),
+                "Слушаю вас, сэр."
+            ),
             None
         );
 
@@ -922,39 +683,90 @@ mod tests {
     fn ram_lru_evicts_least_recently_used_past_64_entries() {
         let cache = PcmCache::memory_only();
         for i in 0..64 {
-            cache.put("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), &format!("phrase-{i}"), &[i as i16]);
+            cache.put(
+                "edge:ru-RU-DmitryNeural",
+                1.0f32.to_bits(),
+                &format!("phrase-{i}"),
+                &[i as i16],
+            );
         }
         // Touch phrase-0 so phrase-1 becomes LRU.
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"), Some(vec![0]));
-        cache.put("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-64", &[64]);
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"),
+            Some(vec![0])
+        );
+        cache.put(
+            "edge:ru-RU-DmitryNeural",
+            1.0f32.to_bits(),
+            "phrase-64",
+            &[64],
+        );
 
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"), Some(vec![0]));
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-1"), None);
-        assert_eq!(cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-64"), Some(vec![64]));
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-0"),
+            Some(vec![0])
+        );
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-1"),
+            None
+        );
+        assert_eq!(
+            cache.get("edge:ru-RU-DmitryNeural", 1.0f32.to_bits(), "phrase-64"),
+            Some(vec![64])
+        );
     }
 
     #[test]
     fn compact_offline_never_resolves_assistant_speech_to_a_cloud_voice() {
-        for cloud in ["edge:ru-RU-DmitryNeural", "yandex:alena", "gemini:Charon", "eleven:voice", "azure:ru-RU-DmitryNeural"] {
-            assert!(is_cloud_voice(cloud));
+        for cloud in [
+            "edge:ru-RU-DmitryNeural",
+            "yandex:alena",
+            "gemini:Charon",
+            "",
+        ] {
             assert_eq!(voice_for_model(cloud, true), local_voice());
-            assert_eq!(voice_for_model(cloud, false), cloud);
+            assert!(is_cloud_voice(&voice_for_model(cloud, false)));
         }
-        assert_eq!(voice_for_model("", true), local_voice());
-        assert_eq!(voice_for_model("supertonic-3:6", true), "supertonic-3:6");
+        assert_eq!(voice_for_model("supertonic-3:9", true), "supertonic-3:9");
         assert!(!is_cloud_voice("supertonic-3:6"));
-        assert!(!is_cloud_voice("piper-ru-ruslan"));
     }
 
     #[test]
-    fn curated_edge_voices_lead_catalog() {
+    fn voices_of_earlier_versions_move_to_the_same_side() {
+        for gone in [
+            "yandex:kirill",
+            "eleven:rQOBu7YxCDxGiFdTm28w",
+            "azure:ru-RU-DmitryNeural",
+            "gemini:Charon",
+            "edge:en-GB-RyanNeural",
+        ] {
+            assert_eq!(current_voice(gone), default_voice(), "{gone}");
+        }
+        for gone in [
+            "piper-ruslan",
+            "windows:",
+            "sapi:0",
+            "HKEY_LOCAL_MACHINE\\x",
+        ] {
+            assert_eq!(current_voice(gone), "local:auto", "{gone}");
+        }
+        for kept in [
+            "",
+            "local:auto",
+            "supertonic-3:6",
+            "edge:ru-RU-SvetlanaNeural",
+        ] {
+            assert_eq!(current_voice(kept), kept);
+        }
+    }
+
+    #[test]
+    fn only_two_kinds_of_voices_are_offered() {
         let all = voices().unwrap();
-        assert!(all.len() >= 4);
-        assert_eq!(all[0].id, "edge:ru-RU-DmitryNeural");
-        assert_eq!(all[0].name, "Дмитрий HD · Neural (Бесплатно)");
+        assert_eq!(all[0].id, default_voice());
         assert_eq!(all[1].id, "edge:ru-RU-SvetlanaNeural");
-        assert_eq!(all[2].id, "edge:en-US-AndrewMultilingualNeural");
-        assert_eq!(all[3].id, "edge:en-GB-RyanNeural");
+        assert!(all[2..].iter().all(|v| v.id.starts_with("supertonic-3:")));
+        assert!(all.iter().all(|v| current_voice(&v.id) == v.id));
     }
 
     fn wav(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
@@ -999,6 +811,3 @@ mod tests {
         assert_eq!(trim_leading_silence(&s, 16_000).len(), 480 + 100);
     }
 }
-
-#[cfg(target_os = "macos")]
-pub use super::tts_macos::{windows_voices, WindowsSpeaker};

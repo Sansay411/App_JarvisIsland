@@ -19,8 +19,16 @@ pub fn mcp_list(hub: HubState<'_>) -> Vec<ServerView> {
 
 /// Add or edit a server; `secrets: None` keeps the stored values.
 #[tauri::command]
-pub async fn mcp_save(hub: HubState<'_>, config: ServerConfig, secrets: Option<Secrets>, previous_id: Option<String>) -> AppResult<()> {
-    hub.inner().clone().upsert(config, secrets, previous_id).await
+pub async fn mcp_save(
+    hub: HubState<'_>,
+    config: ServerConfig,
+    secrets: Option<Secrets>,
+    previous_id: Option<String>,
+) -> AppResult<()> {
+    hub.inner()
+        .clone()
+        .upsert(config, secrets, previous_id)
+        .await
 }
 
 #[tauri::command]
@@ -46,13 +54,22 @@ pub async fn mcp_set_enabled(hub: HubState<'_>, id: String, enabled: bool) -> Ap
 }
 
 #[tauri::command]
-pub async fn mcp_set_tool(hub: HubState<'_>, id: String, tool: String, enabled: bool) -> AppResult<()> {
+pub async fn mcp_set_tool(
+    hub: HubState<'_>,
+    id: String,
+    tool: String,
+    enabled: bool,
+) -> AppResult<()> {
     let hub = hub.inner().clone();
     crate::platform::blocking(move || hub.set_tool_enabled(&id, &tool, enabled)).await
 }
 
 /// Submit or cancel secret keys requested by `connect_service` in the island.
 #[tauri::command]
-pub fn mcp_secret_submit(hub: HubState<'_>, prompt_id: String, values: Option<BTreeMap<String, String>>) -> AppResult<()> {
+pub fn mcp_secret_submit(
+    hub: HubState<'_>,
+    prompt_id: String,
+    values: Option<BTreeMap<String, String>>,
+) -> AppResult<()> {
     hub.submit_secrets(&prompt_id, values)
 }

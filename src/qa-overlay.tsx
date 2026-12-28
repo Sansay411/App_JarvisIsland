@@ -12,6 +12,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import OverlayApp from "./overlay/OverlayApp";
 import type { OverlayCursorState, OverlayItem, OverlayMonitor } from "./overlay/types";
+import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
 type SceneId = "ring" | "guide" | "arrow" | "card" | "cursor" | "done" | "mark";
 
@@ -24,7 +25,8 @@ interface Box {
 
 function parseScene(): SceneId {
   const s = new URLSearchParams(location.search).get("scene");
-  if (s === "ring" || s === "guide" || s === "arrow" || s === "card" || s === "cursor" || s === "done" || s === "mark") return s;
+  if (s === "ring" || s === "guide" || s === "arrow" || s === "card" || s === "cursor" || s === "done" || s === "mark")
+    return s;
   return "guide";
 }
 
@@ -121,17 +123,37 @@ function QaOverlayHarness() {
     if (scene === "mark") {
       return [
         { kind: "mark", id: "qa-mark-1", ...toPhys(boxes.export), shape: "box", label: "Твоё", persistent: true },
-        { kind: "mark", id: "qa-mark-2", ...toPhys(boxes.settings), shape: "box", label: "Твоё", delay: 1600, persistent: true },
-        { kind: "mark", id: "qa-mark-3", ...toPhys(boxes.sync), shape: "arrow", tone: "ok", delay: 3000, persistent: true },
-        { kind: "bubble", id: "qa-bubble", text: "Сначала «Экспорт», потом настройки, а синхронизацию включи тут.", delay: 600, persistent: true },
+        {
+          kind: "mark",
+          id: "qa-mark-2",
+          ...toPhys(boxes.settings),
+          shape: "box",
+          label: "Твоё",
+          delay: 1600,
+          persistent: true,
+        },
+        {
+          kind: "mark",
+          id: "qa-mark-3",
+          ...toPhys(boxes.sync),
+          shape: "arrow",
+          tone: "ok",
+          delay: 3000,
+          persistent: true,
+        },
+        {
+          kind: "bubble",
+          id: "qa-bubble",
+          text: "Сначала «Экспорт», потом настройки, а синхронизацию включи тут.",
+          delay: 600,
+          persistent: true,
+        },
       ];
     }
 
     if (scene === "ring") {
       const r = toPhys(boxes.export);
-      return [
-        { kind: "ring", id: "qa-ring", ...r, label: "Экспорт в PDF", tone: "amber", persistent: true },
-      ];
+      return [{ kind: "ring", id: "qa-ring", ...r, label: "Экспорт в PDF", tone: "amber", persistent: true }];
     }
 
     if (scene === "arrow") {
@@ -258,8 +280,7 @@ function QaOverlayHarness() {
       style={{
         position: "fixed",
         inset: 0,
-        background:
-          "radial-gradient(1200px 700px at 18% 12%, #1e2433 0%, #10131a 55%, #090b10 100%)",
+        background: "radial-gradient(1200px 700px at 18% 12%, #1e2433 0%, #10131a 55%, #090b10 100%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -292,8 +313,24 @@ function QaOverlayHarness() {
           zIndex: 1,
         }}
       >
-        <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#ffb23f", boxShadow: "0 0 10px rgba(255,178,63,0.6)" }} />
-        <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#ffb23f", boxShadow: "0 0 10px rgba(255,178,63,0.6)" }} />
+        <span
+          style={{
+            width: 9,
+            height: 9,
+            borderRadius: "50%",
+            background: "#ffb23f",
+            boxShadow: "0 0 10px rgba(255,178,63,0.6)",
+          }}
+        />
+        <span
+          style={{
+            width: 9,
+            height: 9,
+            borderRadius: "50%",
+            background: "#ffb23f",
+            boxShadow: "0 0 10px rgba(255,178,63,0.6)",
+          }}
+        />
       </div>
 
       {/* Simulated desktop application screenshot */}
@@ -446,7 +483,15 @@ function QaOverlayHarness() {
                 alignItems: "center",
               }}
             >
-              <span style={{ width: 20, height: 20, borderRadius: "50%", background: "#ffffff", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
+              <span
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: "50%",
+                  background: "#ffffff",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+                }}
+              />
             </button>
           </div>
 
@@ -549,6 +594,7 @@ function QaOverlayHarness() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LiveAnnouncer />
     <QaOverlayHarness />
   </StrictMode>,
 );

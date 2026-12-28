@@ -87,8 +87,16 @@ fn require_plain_path(path: &Path, directory: bool) -> AppResult<()> {
         use std::os::windows::fs::MetadataExt;
         linked || meta.file_attributes() & 0x400 != 0
     };
-    if linked || if directory { !meta.is_dir() } else { !meta.is_file() } {
-        return Err(AppError::PermissionDenied("Недопустимый путь к файлам навыка".into()));
+    if linked
+        || if directory {
+            !meta.is_dir()
+        } else {
+            !meta.is_file()
+        }
+    {
+        return Err(AppError::PermissionDenied(
+            "Недопустимый путь к файлам навыка".into(),
+        ));
     }
     Ok(())
 }
@@ -110,7 +118,9 @@ fn validate_fields(name: &str, description: &str, body: &str) -> AppResult<()> {
     }
     let body_trimmed = body.trim();
     if body_trimmed.is_empty() {
-        return Err(AppError::invalid("Текст инструкции навыка не может быть пустым"));
+        return Err(AppError::invalid(
+            "Текст инструкции навыка не может быть пустым",
+        ));
     }
     if body.len() > MAX_BODY_BYTES {
         return Err(AppError::invalid(format!(
@@ -165,7 +175,9 @@ impl SkillStore {
             let Some(slug) = entry.file_name().to_str().map(str::to_string) else {
                 continue;
             };
-            let Ok(md_path) = self.skill_path(&slug) else { continue };
+            let Ok(md_path) = self.skill_path(&slug) else {
+                continue;
+            };
             if let Ok(raw) = std::fs::read_to_string(&md_path) {
                 out.push(parse_skill_md(&raw, &slug));
             }
@@ -179,7 +191,10 @@ impl SkillStore {
         std::fs::create_dir_all(&dir)?;
         let tmp = dir.join(format!(".skill-{}.tmp", uuid::Uuid::new_v4().simple()));
         let content = serialize_skill_md(skill);
-        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&tmp)?;
         let wrote = file.write_all(content.as_bytes());
         drop(file);
         if let Err(e) = wrote.and_then(|()| std::fs::rename(&tmp, &path)) {
@@ -262,7 +277,12 @@ impl SkillStore {
         validate_fields(&input.name, &input.description, &input.body)?;
         let saved = {
             let _g = self.io_lock.lock();
-            let slug = match input.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let slug = match input
+                .slug
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 Some(explicit) => {
                     require_valid_slug(explicit)?;
                     explicit.to_string()
@@ -403,7 +423,10 @@ impl SkillStore {
             let mut cache = self.previews.lock();
             let now = Instant::now();
             cache.retain(|_, v| now.duration_since(v.fetched_at) < PREVIEW_TTL);
-            let entry = CachedPreview { preview: preview.clone(), fetched_at: now };
+            let entry = CachedPreview {
+                preview: preview.clone(),
+                fetched_at: now,
+            };
             cache.insert(trimmed, entry.clone());
             cache.insert(raw_url, entry);
         }
@@ -412,11 +435,7 @@ impl SkillStore {
 
     /// Save a previously previewed remote skill (or fetch fresh if cache expired)
     /// marked with `source: installed`.
-    pub async fn commit_install(
-        &self,
-        url: &str,
-        cancel: &CancellationToken,
-    ) -> AppResult<Skill> {
+    pub async fn commit_install(&self, url: &str, cancel: &CancellationToken) -> AppResult<Skill> {
         let key = url.trim();
         let cached = {
             let mut cache = self.previews.lock();
@@ -475,7 +494,10 @@ mod tests {
         let target = dir.join("regular.md");
         std::fs::write(&target, "Инструкция").unwrap();
         symlink_file(&target, skill_dir.join("SKILL.md")).unwrap();
-        assert!(matches!(store.skill_path("example"), Err(AppError::PermissionDenied(_))));
+        assert!(matches!(
+            store.skill_path("example"),
+            Err(AppError::PermissionDenied(_))
+        ));
         assert!(store.list().unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -490,9 +512,17 @@ mod tests {
             .args(["/d", "/c", "mklink", "/j"])
             .arg(dir.join("example"))
             .arg(&target)
-            .output().unwrap();
-        assert!(status.status.success(), "could not create test junction: {:?}", status);
-        assert!(matches!(store.skill_path("example"), Err(AppError::PermissionDenied(_))));
+            .output()
+            .unwrap();
+        assert!(
+            status.status.success(),
+            "could not create test junction: {:?}",
+            status
+        );
+        assert!(matches!(
+            store.skill_path("example"),
+            Err(AppError::PermissionDenied(_))
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -511,19 +541,28 @@ mod tests {
             exists: false,
         };
         let cache = || {
-            store.previews.lock().insert(key.into(), CachedPreview {
-                preview: preview.clone(),
-                fetched_at: Instant::now(),
-            });
+            store.previews.lock().insert(
+                key.into(),
+                CachedPreview {
+                    preview: preview.clone(),
+                    fetched_at: Instant::now(),
+                },
+            );
         };
         let cancel = CancellationToken::new();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("example"), "Не каталог").unwrap();
         cache();
-        assert!(matches!(store.commit_install(key, &cancel).await, Err(AppError::PermissionDenied(_))));
+        assert!(matches!(
+            store.commit_install(key, &cancel).await,
+            Err(AppError::PermissionDenied(_))
+        ));
         std::fs::remove_file(dir.join("example")).unwrap();
         cache();
-        assert_eq!(store.commit_install(key, &cancel).await.unwrap().slug, "example");
+        assert_eq!(
+            store.commit_install(key, &cancel).await.unwrap().slug,
+            "example"
+        );
         assert!(dir.join("example").join("SKILL.md").is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }

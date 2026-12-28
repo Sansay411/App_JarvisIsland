@@ -164,6 +164,12 @@
   gap: 12px;
 }
 
+.jcard-body:focus-visible,
+.jcard-table-wrap:focus-visible {
+  outline: 1.5px solid var(--amber);
+  outline-offset: -2px;
+}
+
 .jcard.is-compact .jcard-body {
   padding: 10px 12px 12px;
   gap: 10px;
@@ -367,6 +373,7 @@
 /* ---------- charts (bars, line, flow) ---------- */
 
 .jcard-chart {
+  margin: 0;
   padding: 10px 11px 8px;
   border-radius: var(--r-sm);
   background: rgba(255, 255, 255, 0.025);
@@ -448,6 +455,12 @@
   border-radius: 2px;
 }
 
+.jcard-legend-swatch {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+
 .jcard-axis-text {
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -457,6 +470,7 @@
 /* flow diagram */
 
 .jcard-flow {
+  margin: 0;
   padding: 6px;
   border-radius: var(--r-sm);
   background: rgba(255, 255, 255, 0.025);

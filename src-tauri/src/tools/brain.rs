@@ -9,8 +9,9 @@ use crate::brain::{self, WriteMode};
 use crate::error::{AppError, AppResult};
 
 fn root_of(ctx: &ToolCtx) -> AppResult<std::path::PathBuf> {
-    brain::root(&ctx.state().store.settings())
-        .ok_or_else(|| AppError::invalid("Папка заметок не подключена: Настройки → Память → «Второй мозг»"))
+    brain::root(&ctx.state().store.settings()).ok_or_else(|| {
+        AppError::invalid("Папка заметок не подключена: Настройки → Память → «Второй мозг»")
+    })
 }
 
 async fn brain_search(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -24,19 +25,29 @@ async fn brain_search(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         .await
         .map_err(|e| AppError::internal(e.to_string()))?;
     if hits.is_empty() {
-        return Ok(ToolOutput::ok("В заметках ничего не нашёл", json!({ "hits": [] })));
+        return Ok(ToolOutput::ok(
+            "В заметках ничего не нашёл",
+            json!({ "hits": [] }),
+        ));
     }
     let data: Vec<Value> = hits
         .iter()
         .map(|h| json!({ "path": h.path, "lines": h.lines.iter().map(|(n, t)| format!("{n}: {t}")).collect::<Vec<_>>() }))
         .collect();
-    Ok(ToolOutput::ok(format!("Нашёл в заметках: {}", hits.len()), json!({ "hits": data })))
+    Ok(ToolOutput::ok(
+        format!("Нашёл в заметках: {}", hits.len()),
+        json!({ "hits": data }),
+    ))
 }
 
 async fn brain_read(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let root = root_of(&ctx)?;
     let rel = str_arg(&args, "path").trim().to_string();
-    let from = args.get("from_line").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
+    let from = args
+        .get("from_line")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1) as usize;
     tokio::task::spawn_blocking(move || -> AppResult<ToolOutput> {
         let path = brain::resolve(&root, &rel)?;
         if path.is_dir() || rel.is_empty() {
@@ -48,13 +59,21 @@ async fn brain_read(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     if name.starts_with('.') {
                         return None;
                     }
-                    Some(if e.file_type().ok()?.is_dir() { format!("{name}/") } else { name })
+                    Some(if e.file_type().ok()?.is_dir() {
+                        format!("{name}/")
+                    } else {
+                        name
+                    })
                 })
                 .collect();
             items.sort();
             items.truncate(200);
             return Ok(ToolOutput::ok(
-                format!("Папка {}: {} элементов", brain::rel_of(&root, &dir), items.len()),
+                format!(
+                    "Папка {}: {} элементов",
+                    brain::rel_of(&root, &dir),
+                    items.len()
+                ),
                 json!({ "dir": brain::rel_of(&root, &dir), "items": items }),
             ));
         }
@@ -113,7 +132,10 @@ async fn brain_write(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         WriteMode::Replace => "Переписал",
         WriteMode::Create => "Сохранил",
     };
-    Ok(ToolOutput::ok(format!("{verb} заметку {written}"), json!({ "path": written })))
+    Ok(ToolOutput::ok(
+        format!("{verb} заметку {written}"),
+        json!({ "path": written }),
+    ))
 }
 
 pub fn tools() -> Vec<Tool> {

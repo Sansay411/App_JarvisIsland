@@ -14,17 +14,17 @@ use tauri::{AppHandle, Emitter};
 use windows::core::{implement, w};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINTL, RECT, WPARAM};
 use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::{
-    IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY,
-    DROPEFFECT_NONE,
+    IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, CF_HDROP, DROPEFFECT,
+    DROPEFFECT_COPY, DROPEFFECT_NONE,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetWindowRect, RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, HWND_TOPMOST,
-    LWA_ALPHA, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GetWindowRect, RegisterClassW, SetLayeredWindowAttributes,
+    SetWindowPos, ShowWindow, HWND_TOPMOST, LWA_ALPHA, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 pub const EVT_FILE_DROP: &str = "island:file-drop";
@@ -44,8 +44,14 @@ struct DropTarget {
 impl DropTarget {
     fn emit(&self, kind: &'static str, paths: Vec<String>, pt: Option<&POINTL>) {
         tracing::debug!(kind, files = paths.len(), "island file drop");
-        let (x, y) = pt.and_then(local_point).map_or((None, None), |(x, y)| (Some(x), Some(y)));
-        let _ = self.app.emit_to(self.label, EVT_FILE_DROP, FileDropEvent { kind, paths, x, y });
+        let (x, y) = pt
+            .and_then(local_point)
+            .map_or((None, None), |(x, y)| (Some(x), Some(y)));
+        let _ = self.app.emit_to(
+            self.label,
+            EVT_FILE_DROP,
+            FileDropEvent { kind, paths, x, y },
+        );
     }
 }
 
@@ -73,7 +79,9 @@ fn file_paths(data: Option<&IDataObject>) -> Option<Vec<String>> {
             let len = unsafe { DragQueryFileW(hdrop, i, None) } as usize;
             let mut buf = vec![0u16; len + 1];
             unsafe { DragQueryFileW(hdrop, i, Some(&mut buf)) };
-            OsString::from_wide(&buf[..len]).to_string_lossy().into_owned()
+            OsString::from_wide(&buf[..len])
+                .to_string_lossy()
+                .into_owned()
         })
         .collect();
     unsafe { ReleaseStgMedium(&mut medium) };
@@ -91,15 +99,32 @@ impl IDropTarget_Impl for DropTarget_Impl {
     ) -> windows::core::Result<()> {
         let paths = file_paths(data.as_ref());
         self.valid.set(paths.is_some());
-        unsafe { *effect = if paths.is_some() { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+        unsafe {
+            *effect = if paths.is_some() {
+                DROPEFFECT_COPY
+            } else {
+                DROPEFFECT_NONE
+            }
+        };
         if let Some(paths) = paths {
             self.emit("enter", paths, Some(pt));
         }
         Ok(())
     }
 
-    fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
-        unsafe { *effect = if self.valid.get() { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+    fn DragOver(
+        &self,
+        _keys: MODIFIERKEYS_FLAGS,
+        pt: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> windows::core::Result<()> {
+        unsafe {
+            *effect = if self.valid.get() {
+                DROPEFFECT_COPY
+            } else {
+                DROPEFFECT_NONE
+            }
+        };
         // Only a move of a few pixels is news (DragOver fires ~every 50 ms).
         if self.valid.get() {
             let last = self.last_x.get();
@@ -153,7 +178,12 @@ fn catcher(app: &AppHandle, label: &'static str) -> Option<HWND> {
     unsafe {
         let class = w!("JarvisDropCatcher");
         let instance = GetModuleHandleW(None).ok()?;
-        let wc = WNDCLASSW { lpfnWndProc: Some(catcher_proc), hInstance: instance.into(), lpszClassName: class, ..Default::default() };
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(catcher_proc),
+            hInstance: instance.into(),
+            lpszClassName: class,
+            ..Default::default()
+        };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -172,7 +202,13 @@ fn catcher(app: &AppHandle, label: &'static str) -> Option<HWND> {
         .ok()?;
         // Alpha 1 of 255: invisible, yet Windows still hit-tests it.
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA);
-        let target: IDropTarget = DropTarget { app: app.clone(), label, valid: Cell::new(false), last_x: Cell::new(i32::MIN / 2) }.into();
+        let target: IDropTarget = DropTarget {
+            app: app.clone(),
+            label,
+            valid: Cell::new(false),
+            last_x: Cell::new(i32::MIN / 2),
+        }
+        .into();
         if let Err(e) = RegisterDragDrop(hwnd, &target) {
             tracing::warn!("drop catcher registration failed: {e}");
         }
@@ -186,14 +222,24 @@ fn catcher(app: &AppHandle, label: &'static str) -> Option<HWND> {
 /// take the drop for themselves, rejecting it. `None` hides it.
 /// UI thread only.
 pub fn cover(app: &AppHandle, label: &'static str, island: HWND, show: bool) {
-    let Some(hwnd) = catcher(app, label) else { return };
+    let Some(hwnd) = catcher(app, label) else {
+        return;
+    };
     unsafe {
         if show {
             let mut r = RECT::default();
             if GetWindowRect(island, &mut r).is_err() {
                 return;
             }
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
         } else {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }

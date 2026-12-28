@@ -24,7 +24,13 @@ pub fn area_picker_state(manager: State<'_, Arc<AreaManager>>) -> Option<PickerS
 }
 
 #[tauri::command]
-pub async fn area_confirm_rect(app: AppHandle, x1: f64, y1: f64, x2: f64, y2: f64) -> AppResult<PendingAreaPreview> {
+pub async fn area_confirm_rect(
+    app: AppHandle,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+) -> AppResult<PendingAreaPreview> {
     area::confirm_rect(app, x1, y1, x2, y2).await
 }
 

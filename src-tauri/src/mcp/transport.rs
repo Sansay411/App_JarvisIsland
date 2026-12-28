@@ -22,9 +22,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Secrets, ServerConfig, TransportConfig};
 use crate::error::{AppError, AppResult};
-use crate::platform::supervisor::{read_line_capped, which, Job};
 #[cfg(windows)]
 use crate::platform::supervisor::CREATE_SUSPENDED;
+use crate::platform::supervisor::{read_line_capped, which, Job};
 
 /// The revision we speak; servers answer with the one they support and the
 /// parts we use (tools, ping) are the same in all of them.
@@ -55,25 +55,49 @@ enum Kind {
 }
 
 impl Connection {
-    pub async fn open(cfg: &ServerConfig, secrets: &Secrets, timeout: Duration, on_change: OnChange) -> AppResult<Arc<Connection>> {
+    pub async fn open(
+        cfg: &ServerConfig,
+        secrets: &Secrets,
+        timeout: Duration,
+        on_change: OnChange,
+    ) -> AppResult<Arc<Connection>> {
         let kind = match &cfg.transport {
-            TransportConfig::Stdio { command, args, cwd } => Kind::Stdio(StdioConn::spawn(command, args, cwd, secrets, on_change)?),
+            TransportConfig::Stdio { command, args, cwd } => {
+                Kind::Stdio(StdioConn::spawn(command, args, cwd, secrets, on_change)?)
+            }
             TransportConfig::Http { url } => Kind::Http(HttpConn::new(url, secrets, on_change)?),
         };
-        let mut conn = Connection { kind, next_id: AtomicU64::new(1), server_info: String::new() };
+        let mut conn = Connection {
+            kind,
+            next_id: AtomicU64::new(1),
+            server_info: String::new(),
+        };
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": { "name": "jarvis", "title": "JARVIS", "version": env!("CARGO_PKG_VERSION") },
         });
-        let init = conn.request("initialize", params, timeout, &CancellationToken::new()).await.map_err(|e| conn.explain(e))?;
-        let version = init.get("protocolVersion").and_then(Value::as_str).unwrap_or("").to_string();
+        let init = conn
+            .request("initialize", params, timeout, &CancellationToken::new())
+            .await
+            .map_err(|e| conn.explain(e))?;
+        let version = init
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if let Kind::Http(h) = &conn.kind {
             *h.protocol.lock() = Some(version.clone());
         }
         let info = init.get("serverInfo");
-        let name = info.and_then(|i| i.get("name")).and_then(Value::as_str).unwrap_or("");
-        let ver = info.and_then(|i| i.get("version")).and_then(Value::as_str).unwrap_or("");
+        let name = info
+            .and_then(|i| i.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let ver = info
+            .and_then(|i| i.get("version"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
         conn.server_info = format!("{name} {ver}").trim().to_string();
         tracing::info!(server = %cfg.id, info = %conn.server_info, protocol = %version, "mcp initialized");
         conn.notify("notifications/initialized", json!({})).await?;
@@ -95,11 +119,24 @@ impl Connection {
             return e;
         }
         let tail = tail.join("\n");
-        let tail: String = tail.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
+        let tail: String = tail
+            .chars()
+            .rev()
+            .take(600)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         AppError::Provider(format!("{e}. Сервер сообщил:\n{tail}"))
     }
 
-    pub async fn request(&self, method: &str, params: Value, timeout: Duration, cancel: &CancellationToken) -> AppResult<Value> {
+    pub async fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> AppResult<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let msg = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let fut = async {
@@ -118,7 +155,12 @@ impl Connection {
             s.pending.lock().remove(&id);
         }
         if matches!(res, Err(AppError::Cancelled) | Err(AppError::Timeout(_))) {
-            let _ = self.notify("notifications/cancelled", json!({ "requestId": id, "reason": "cancelled by the user" })).await;
+            let _ = self
+                .notify(
+                    "notifications/cancelled",
+                    json!({ "requestId": id, "reason": "cancelled by the user" }),
+                )
+                .await;
         }
         res
     }
@@ -130,7 +172,8 @@ impl Connection {
                 Kind::Stdio(s) => s.send(&msg).await,
                 Kind::Http(h) => h.post(&msg).await.map(|_| ()),
             }
-        }).await
+        })
+        .await
     }
 
     /// All pages of `tools/list`.
@@ -142,11 +185,17 @@ impl Connection {
                 Some(c) => json!({ "cursor": c }),
                 None => json!({}),
             };
-            let page = self.request("tools/list", params, timeout, &CancellationToken::new()).await?;
+            let page = self
+                .request("tools/list", params, timeout, &CancellationToken::new())
+                .await?;
             if let Some(list) = page.get("tools").and_then(Value::as_array) {
                 tools.extend(list.iter().cloned());
             }
-            cursor = page.get("nextCursor").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string);
+            cursor = page
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .filter(|c| !c.is_empty())
+                .map(str::to_string);
             if cursor.is_none() {
                 break;
             }
@@ -159,8 +208,13 @@ async fn bounded_notification(
     timeout: Duration,
     send: impl std::future::Future<Output = AppResult<()>>,
 ) -> AppResult<()> {
-    tokio::time::timeout(timeout, send).await
-        .unwrap_or_else(|_| Err(AppError::Timeout("Не удалось отправить уведомление MCP вовремя".into())))
+    tokio::time::timeout(timeout, send)
+        .await
+        .unwrap_or_else(|_| {
+            Err(AppError::Timeout(
+                "Не удалось отправить уведомление MCP вовремя".into(),
+            ))
+        })
 }
 
 /// Replies to requests a server sends us. We advertise no client
@@ -170,7 +224,9 @@ fn answer(req: &Value) -> Value {
     match req.get("method").and_then(Value::as_str).unwrap_or("") {
         "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
         "roots/list" => json!({ "jsonrpc": "2.0", "id": id, "result": { "roots": [] } }),
-        m => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Method not found: {m}") } }),
+        m => {
+            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Method not found: {m}") } })
+        }
     }
 }
 
@@ -182,15 +238,24 @@ enum Incoming {
 }
 
 fn classify(msg: Value) -> Incoming {
-    let method = msg.get("method").and_then(Value::as_str).map(str::to_string);
+    let method = msg
+        .get("method")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let id = msg.get("id");
     match (method, id) {
         (Some(_), Some(id)) if !id.is_null() => Incoming::Request(msg),
         (Some(m), _) => Incoming::Notification(m),
         (None, Some(id)) => {
-            let Some(id) = id.as_u64() else { return Incoming::Other };
+            let Some(id) = id.as_u64() else {
+                return Incoming::Other;
+            };
             if let Some(err) = msg.get("error") {
-                let text = err.get("message").and_then(Value::as_str).unwrap_or("неизвестная ошибка").to_string();
+                let text = err
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("неизвестная ошибка")
+                    .to_string();
                 Incoming::Response(id, Err(text))
             } else {
                 Incoming::Response(id, Ok(msg.get("result").cloned().unwrap_or(Value::Null)))
@@ -221,7 +286,11 @@ struct StdioConn {
 fn resolve(command: &str) -> AppResult<PathBuf> {
     let p = PathBuf::from(command);
     if p.is_absolute() || command.contains(['/', '\\']) {
-        return if p.is_file() { Ok(p) } else { Err(AppError::not_found(format!("Файл «{command}» не найден"))) };
+        return if p.is_file() {
+            Ok(p)
+        } else {
+            Err(AppError::not_found(format!("Файл «{command}» не найден")))
+        };
     }
     // Next to `npx.cmd` Node ships an extension-less `npx` shell script that
     // Windows cannot start: without an extension, look for the shims first.
@@ -229,7 +298,10 @@ fn resolve(command: &str) -> AppResult<PathBuf> {
     let found = which(command);
     #[cfg(windows)]
     let found = if p.extension().is_none() {
-        [".exe", ".cmd", ".bat", ".com"].iter().find_map(|ext| which(&format!("{command}{ext}"))).or_else(|| which(command))
+        [".exe", ".cmd", ".bat", ".com"]
+            .iter()
+            .find_map(|ext| which(&format!("{command}{ext}")))
+            .or_else(|| which(command))
     } else {
         which(command)
     };
@@ -252,7 +324,12 @@ fn expand(s: &str) -> String {
     while let Some(start) = rest.find('%') {
         let after = &rest[start + 1..];
         match after.find('%') {
-            Some(end) if end > 0 && after[..end].chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '(' || c == ')') => {
+            Some(end)
+                if end > 0
+                    && after[..end]
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '(' || c == ')') =>
+            {
                 out.push_str(&rest[..start]);
                 match std::env::var(&after[..end]) {
                     Ok(v) => out.push_str(&v),
@@ -271,7 +348,13 @@ fn expand(s: &str) -> String {
 }
 
 impl StdioConn {
-    fn spawn(command: &str, args: &[String], cwd: &str, secrets: &Secrets, on_change: OnChange) -> AppResult<StdioConn> {
+    fn spawn(
+        command: &str,
+        args: &[String],
+        cwd: &str,
+        secrets: &Secrets,
+        on_change: OnChange,
+    ) -> AppResult<StdioConn> {
         let program = resolve(&expand(command.trim()))?;
         let mut cmd = Command::new(&program);
         cmd.args(args.iter().map(|a| expand(a)))
@@ -283,14 +366,20 @@ impl StdioConn {
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         #[cfg(target_os = "macos")]
         cmd.process_group(0);
-        let dir = if cwd.trim().is_empty() { dirs::home_dir() } else { Some(PathBuf::from(expand(cwd.trim()))) };
+        let dir = if cwd.trim().is_empty() {
+            dirs::home_dir()
+        } else {
+            Some(PathBuf::from(expand(cwd.trim())))
+        };
         if let Some(d) = dir.filter(|d| d.is_dir()) {
             cmd.current_dir(d);
         }
         for (k, v) in &secrets.env {
             cmd.env(k, v);
         }
-        let mut child = cmd.spawn().map_err(|e| AppError::platform(format!("Не удалось запустить «{command}»: {e}")))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| AppError::platform(format!("Не удалось запустить «{command}»: {e}")))?;
         // The server and everything it starts live in a job that dies with it.
         let job = match Job::new().and_then(|j| j.contain(&child).map(|()| j)) {
             Ok(j) => Some(j),
@@ -299,7 +388,9 @@ impl StdioConn {
                 return Err(e);
             }
         };
-        let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
             return Err(AppError::internal("Нет каналов ввода-вывода MCP-сервера"));
         };
         let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
@@ -328,7 +419,9 @@ impl StdioConn {
             let (pending, alive, stdin) = (pending.clone(), alive.clone(), stdin.clone());
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stdout);
-                while let Ok(Some((raw, cut))) = read_line_capped(&mut reader, MAX_MESSAGE_BYTES).await {
+                while let Ok(Some((raw, cut))) =
+                    read_line_capped(&mut reader, MAX_MESSAGE_BYTES).await
+                {
                     // An oversized message is dropped whole; its caller times out.
                     if cut {
                         tracing::warn!("mcp message over {MAX_MESSAGE_BYTES} bytes dropped");
@@ -338,7 +431,11 @@ impl StdioConn {
                         // Servers sometimes log to stdout; that is not protocol.
                         continue;
                     };
-                    for m in if let Value::Array(batch) = msg { batch } else { vec![msg] } {
+                    for m in if let Value::Array(batch) = msg {
+                        batch
+                    } else {
+                        vec![msg]
+                    } {
                         match classify(m) {
                             Incoming::Response(id, reply) => {
                                 if let Some(tx) = pending.lock().remove(&id) {
@@ -349,9 +446,14 @@ impl StdioConn {
                                 let line = format!("{}\n", answer(&req));
                                 let _ = tokio::time::timeout(NOTIFY_TIMEOUT, async {
                                     stdin.lock().await.write_all(line.as_bytes()).await
-                                }).await;
+                                })
+                                .await;
                             }
-                            Incoming::Notification(m) if m == "notifications/tools/list_changed" => on_change(),
+                            Incoming::Notification(m)
+                                if m == "notifications/tools/list_changed" =>
+                            {
+                                on_change()
+                            }
                             _ => {}
                         }
                     }
@@ -363,7 +465,14 @@ impl StdioConn {
                 }
             });
         }
-        Ok(StdioConn { stdin, pending, alive, stderr: tail, _child: child, _job: job })
+        Ok(StdioConn {
+            stdin,
+            pending,
+            alive,
+            stderr: tail,
+            _child: child,
+            _job: job,
+        })
     }
 
     async fn send(&self, msg: &Value) -> AppResult<()> {
@@ -372,8 +481,12 @@ impl StdioConn {
         }
         let line = format!("{msg}\n");
         let mut w = self.stdin.lock().await;
-        w.write_all(line.as_bytes()).await.map_err(|e| AppError::Network(format!("MCP-сервер не принимает данные: {e}")))?;
-        w.flush().await.map_err(|e| AppError::Network(format!("MCP-сервер не принимает данные: {e}")))
+        w.write_all(line.as_bytes())
+            .await
+            .map_err(|e| AppError::Network(format!("MCP-сервер не принимает данные: {e}")))?;
+        w.flush()
+            .await
+            .map_err(|e| AppError::Network(format!("MCP-сервер не принимает данные: {e}")))
     }
 
     async fn request(&self, id: u64, msg: &Value) -> AppResult<Value> {
@@ -402,13 +515,20 @@ struct HttpConn {
 
 impl HttpConn {
     fn new(url: &str, secrets: &Secrets, on_change: OnChange) -> AppResult<HttpConn> {
-        let parsed = url::Url::parse(url.trim()).map_err(|_| AppError::invalid("Некорректный адрес MCP-сервера"))?;
+        let parsed = url::Url::parse(url.trim())
+            .map_err(|_| AppError::invalid("Некорректный адрес MCP-сервера"))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(AppError::invalid("Адрес MCP-сервера должен начинаться с http:// или https://"));
+            return Err(AppError::invalid(
+                "Адрес MCP-сервера должен начинаться с http:// или https://",
+            ));
         }
         Ok(HttpConn {
             url: parsed.to_string(),
-            headers: secrets.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            headers: secrets
+                .headers
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
             session: Mutex::new(None),
             protocol: Mutex::new(None),
             expired: AtomicBool::new(false),
@@ -419,7 +539,10 @@ impl HttpConn {
     async fn post(&self, msg: &Value) -> AppResult<reqwest::Response> {
         let mut req = crate::ai::openai::http_client()
             .post(&self.url)
-            .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
+            .header(
+                reqwest::header::ACCEPT,
+                "application/json, text/event-stream",
+            )
             .json(msg);
         for (k, v) in &self.headers {
             req = req.header(k.as_str(), v.as_str());
@@ -431,7 +554,11 @@ impl HttpConn {
             req = req.header("MCP-Protocol-Version", p);
         }
         let resp = req.send().await?;
-        if let Some(s) = resp.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()) {
+        if let Some(s) = resp
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|v| v.to_str().ok())
+        {
             *self.session.lock() = Some(s.to_string());
         }
         let status = resp.status();
@@ -459,23 +586,33 @@ impl HttpConn {
             .is_some_and(|t| t.starts_with("text/event-stream"));
         if !sse {
             let body: Value = resp.json().await?;
-            let msgs = if let Value::Array(b) = body { b } else { vec![body] };
+            let msgs = if let Value::Array(b) = body {
+                b
+            } else {
+                vec![body]
+            };
             for m in msgs {
                 if let Some(r) = self.handle(m, id).await {
                     return r;
                 }
             }
-            return Err(AppError::Network("MCP-сервер не прислал ответ на запрос".into()));
+            return Err(AppError::Network(
+                "MCP-сервер не прислал ответ на запрос".into(),
+            ));
         }
         let mut stream = resp.bytes_stream().eventsource();
         while let Some(ev) = stream.next().await {
             let ev = ev.map_err(|_| AppError::Network("Поток MCP-сервера прервался".into()))?;
-            let Ok(m) = serde_json::from_str::<Value>(&ev.data) else { continue };
+            let Ok(m) = serde_json::from_str::<Value>(&ev.data) else {
+                continue;
+            };
             if let Some(r) = self.handle(m, id).await {
                 return r;
             }
         }
-        Err(AppError::Network("MCP-сервер закрыл поток, не ответив".into()))
+        Err(AppError::Network(
+            "MCP-сервер закрыл поток, не ответив".into(),
+        ))
     }
 
     /// `Some` when `m` is the response to request `id`.
@@ -507,26 +644,59 @@ mod tests {
 
     #[test]
     fn classifies_messages() {
-        assert!(matches!(classify(json!({"jsonrpc":"2.0","id":3,"result":{"x":1}})), Incoming::Response(3, Ok(_))));
-        assert!(matches!(classify(json!({"jsonrpc":"2.0","id":4,"error":{"code":-1,"message":"no"}})), Incoming::Response(4, Err(ref t)) if t == "no"));
-        assert!(matches!(classify(json!({"jsonrpc":"2.0","id":"a","method":"ping"})), Incoming::Request(_)));
-        assert!(matches!(classify(json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})), Incoming::Notification(_)));
+        assert!(matches!(
+            classify(json!({"jsonrpc":"2.0","id":3,"result":{"x":1}})),
+            Incoming::Response(3, Ok(_))
+        ));
+        assert!(
+            matches!(classify(json!({"jsonrpc":"2.0","id":4,"error":{"code":-1,"message":"no"}})), Incoming::Response(4, Err(ref t)) if t == "no")
+        );
+        assert!(matches!(
+            classify(json!({"jsonrpc":"2.0","id":"a","method":"ping"})),
+            Incoming::Request(_)
+        ));
+        assert!(matches!(
+            classify(json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})),
+            Incoming::Notification(_)
+        ));
     }
 
     async fn exercise(cfg: ServerConfig) {
-        let conn = Connection::open(&cfg, &Secrets::default(), Duration::from_secs(180), Arc::new(|| {})).await.expect("initialize");
+        let conn = Connection::open(
+            &cfg,
+            &Secrets::default(),
+            Duration::from_secs(180),
+            Arc::new(|| {}),
+        )
+        .await
+        .expect("initialize");
         assert!(!conn.server_info.is_empty());
-        let tools = conn.list_tools(Duration::from_secs(30)).await.expect("tools/list");
+        let tools = conn
+            .list_tools(Duration::from_secs(30))
+            .await
+            .expect("tools/list");
         let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
         println!("{} → {} tools: {names:?}", conn.server_info, names.len());
         assert!(names.contains(&"echo"));
         let r = conn
-            .request("tools/call", json!({ "name": "echo", "arguments": { "message": "привет, Джарвис" } }), Duration::from_secs(30), &CancellationToken::new())
+            .request(
+                "tools/call",
+                json!({ "name": "echo", "arguments": { "message": "привет, Джарвис" } }),
+                Duration::from_secs(30),
+                &CancellationToken::new(),
+            )
             .await
             .expect("tools/call");
         println!("echo → {r}");
         assert!(r.to_string().contains("привет, Джарвис"));
-        let bad = conn.request("tools/call", json!({ "name": "no_such_tool", "arguments": {} }), Duration::from_secs(30), &CancellationToken::new()).await;
+        let bad = conn
+            .request(
+                "tools/call",
+                json!({ "name": "no_such_tool", "arguments": {} }),
+                Duration::from_secs(30),
+                &CancellationToken::new(),
+            )
+            .await;
         println!("unknown tool → {bad:?}");
     }
 
@@ -538,7 +708,14 @@ mod tests {
             id: "everything".into(),
             name: "everything".into(),
             enabled: true,
-            transport: TransportConfig::Stdio { command: "npx".into(), args: vec!["-y".into(), "@modelcontextprotocol/server-everything".into()], cwd: String::new() },
+            transport: TransportConfig::Stdio {
+                command: "npx".into(),
+                args: vec![
+                    "-y".into(),
+                    "@modelcontextprotocol/server-everything".into(),
+                ],
+                cwd: String::new(),
+            },
             env_keys: vec![],
             header_keys: vec![],
             disabled_tools: vec![],
@@ -551,7 +728,8 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn live_http() {
-        let url = std::env::var("JARVIS_MCP_HTTP_URL").unwrap_or_else(|_| "http://localhost:3001/mcp".into());
+        let url = std::env::var("JARVIS_MCP_HTTP_URL")
+            .unwrap_or_else(|_| "http://localhost:3001/mcp".into());
         exercise(ServerConfig {
             id: "everything".into(),
             name: "everything".into(),
@@ -567,7 +745,10 @@ mod tests {
     #[test]
     fn expands_percent_variables() {
         std::env::set_var("JARVIS_MCP_TEST", r"C:\Users\me");
-        assert_eq!(expand(r"%JARVIS_MCP_TEST%\Documents"), r"C:\Users\me\Documents");
+        assert_eq!(
+            expand(r"%JARVIS_MCP_TEST%\Documents"),
+            r"C:\Users\me\Documents"
+        );
         assert_eq!(expand("%NO_SUCH_VAR_XYZ%/a"), "%NO_SUCH_VAR_XYZ%/a");
         assert_eq!(expand("100% sure"), "100% sure");
         assert_eq!(expand("a%%b"), "a%%b");
@@ -575,7 +756,13 @@ mod tests {
 
     #[test]
     fn answers_ping_and_rejects_unknown() {
-        assert_eq!(answer(&json!({"id":7,"method":"ping"}))["result"], json!({}));
-        assert_eq!(answer(&json!({"id":8,"method":"sampling/createMessage"}))["error"]["code"], json!(-32601));
+        assert_eq!(
+            answer(&json!({"id":7,"method":"ping"}))["result"],
+            json!({})
+        );
+        assert_eq!(
+            answer(&json!({"id":8,"method":"sampling/createMessage"}))["error"]["code"],
+            json!(-32601)
+        );
     }
 }

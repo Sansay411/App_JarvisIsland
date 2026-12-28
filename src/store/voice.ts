@@ -2,14 +2,15 @@
 // are kept in motion values (updated ~30×/s) so the visualiser animates
 // without re-rendering React.
 
-import { create } from "zustand";
-import { motionValue } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { motionValue } from "motion/react";
+import { create } from "zustand";
 import { errorMessage } from "../lib/ipc";
 import { useIsland } from "./island";
 
-export type VoiceState = "idle" | "dormant" | "connecting" | "listening" | "hearing" | "thinking" | "speaking" | "error";
+export type VoiceState =
+  "idle" | "dormant" | "connecting" | "listening" | "hearing" | "thinking" | "speaking" | "error";
 
 interface VoiceStore {
   state: VoiceState;

@@ -7,7 +7,7 @@
 // stars, > < for an error, spirals when dizzy, a tiny mouth that talks with
 // the voice, pink cheeks when happy. Idle it costs nothing between blinks.
 
-import { animate, motion, useMotionValue, useSpring, useTransform, useVelocity, type MotionValue } from "motion/react";
+import { animate, type MotionValue, motion, useMotionValue, useSpring, useTransform, useVelocity } from "motion/react";
 import { useEffect, useId } from "react";
 import { ActivityGlyph } from "./ActivityGlyph";
 import { heartPoint, starPoint } from "./CanvasFace";
@@ -132,7 +132,8 @@ export function MochiSkin(props: EyesProps) {
   // Body posture, sprung like jelly.
   const jelly = { stiffness: 260, damping: 11, mass: 0.6 };
   const tx = mood === "sleep" ? 1.12 : mood === "error" ? 1.05 : mood === "attentive" ? 0.97 : 1;
-  const ty = mood === "sleep" ? 0.8 : mood === "error" ? 0.94 : mood === "attentive" ? 1.05 : mood === "thinking" ? 0.98 : 1;
+  const ty =
+    mood === "sleep" ? 0.8 : mood === "error" ? 0.94 : mood === "attentive" ? 1.05 : mood === "thinking" ? 0.98 : 1;
   const sxBase = useSpring(tx, jelly);
   const syBase = useSpring(ty, jelly);
   const tilt = useSpring(mood === "thinking" ? -7 : mood === "sleep" ? 4 : 0, { stiffness: 120, damping: 14 });
@@ -169,9 +170,15 @@ export function MochiSkin(props: EyesProps) {
   const voice = mood === "listening" || mood === "speaking";
   const lean = useTransform(() => m.gx.get() * 0.9 + (mood === "listening" ? 0.8 : 0));
   const stretch = useTransform(() => Math.max(-0.16, Math.min(0.16, -hopVel.get() * 0.0042)));
-  const sx = useTransform(() => sxBase.get() * (1 - stretch.get() * 0.6 + squish.get() * 0.09) * (1 + breath.get() * 0.025));
+  const sx = useTransform(
+    () => sxBase.get() * (1 - stretch.get() * 0.6 + squish.get() * 0.09) * (1 + breath.get() * 0.025),
+  );
   const sy = useTransform(
-    () => syBase.get() * (1 + stretch.get() - squish.get() * 0.12) * (1 - breath.get() * 0.035) * (1 + (voice ? m.lvl.get() * 0.07 : 0)),
+    () =>
+      syBase.get() *
+      (1 + stretch.get() - squish.get() * 0.12) *
+      (1 - breath.get() * 0.035) *
+      (1 + (voice ? m.lvl.get() * 0.07 : 0)),
   );
   const body = useTransform(() => blobPath(sx.get(), sy.get(), lean.get()));
   const bodyY = useTransform(() => m.hop.get() * 0.95);
@@ -191,7 +198,9 @@ export function MochiSkin(props: EyesProps) {
   const dizzy = emote === "dizzy";
   const plainEyes = !m.pillsHidden && !error && !sleep && !dizzy;
 
-  const mouthRy = useTransform(() => (mood === "speaking" ? 0.25 + m.lvl.get() * 1.5 : emote === "yawn" ? 1.7 : emote === "surprised" ? 0.95 : 0));
+  const mouthRy = useTransform(() =>
+    mood === "speaking" ? 0.25 + m.lvl.get() * 1.5 : emote === "yawn" ? 1.7 : emote === "surprised" ? 0.95 : 0,
+  );
   const mouthRx = useTransform(() => (emote === "yawn" ? 1.3 : emote === "surprised" ? 0.8 : 0.95));
   const openMouth = mood === "speaking" || emote === "yawn" || emote === "surprised";
   const smile = !openMouth && (mood === "happy" || emote === "laugh" || emote === "boop" || m.showHearts);
@@ -228,10 +237,12 @@ export function MochiSkin(props: EyesProps) {
   });
   const spiralD = useTransform(() => `${spiral(lx.get(), faceY.get())} ${spiral(rx.get(), faceY.get())}`);
   const heartD = useTransform(
-    () => `${shapePath((u) => heartPoint(u, lx.get(), faceY.get(), 2.3))} ${shapePath((u) => heartPoint(u, rx.get(), faceY.get(), 2.3))}`,
+    () =>
+      `${shapePath((u) => heartPoint(u, lx.get(), faceY.get(), 2.3))} ${shapePath((u) => heartPoint(u, rx.get(), faceY.get(), 2.3))}`,
   );
   const starD = useTransform(
-    () => `${shapePath((u) => starPoint(u, lx.get(), faceY.get(), 2.7))} ${shapePath((u) => starPoint(u, rx.get(), faceY.get(), 2.7))}`,
+    () =>
+      `${shapePath((u) => starPoint(u, lx.get(), faceY.get(), 2.7))} ${shapePath((u) => starPoint(u, rx.get(), faceY.get(), 2.7))}`,
   );
   const bodyFill = error ? "#ffe9e6" : BODY;
 
@@ -294,8 +305,19 @@ export function MochiSkin(props: EyesProps) {
           </g>
         )}
         {sleep && <motion.path d={closedD} stroke={INK} strokeWidth={0.8} strokeLinecap="round" fill="none" />}
-        {error && <motion.path d={crossD} stroke={INK} strokeWidth={0.85} strokeLinecap="round" strokeLinejoin="round" fill="none" />}
-        {dizzy && !error && !sleep && <motion.path d={spiralD} stroke={INK} strokeWidth={0.55} strokeLinecap="round" fill="none" />}
+        {error && (
+          <motion.path
+            d={crossD}
+            stroke={INK}
+            strokeWidth={0.85}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        )}
+        {dizzy && !error && !sleep && (
+          <motion.path d={spiralD} stroke={INK} strokeWidth={0.55} strokeLinecap="round" fill="none" />
+        )}
         {m.showHearts && (
           <motion.path
             d={heartD}

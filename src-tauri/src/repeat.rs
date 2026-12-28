@@ -2,7 +2,9 @@
 //! Pure local-wall-time schedule math (`next_after`) and Russian formatting
 //! (`describe_rule`, `format_next_local`).
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday};
+use chrono::{
+    DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Minimum allowed interval between occurrences in minutes.
@@ -60,13 +62,25 @@ impl Day {
     pub fn parse(raw: &str) -> Option<Self> {
         let s = raw.trim().to_lowercase().replace('ё', "е");
         match s.as_str() {
-            "mon" | "monday" | "mo" | "пн" | "пон" | "понедельник" | "1" => Some(Day::Mon),
+            "mon" | "monday" | "mo" | "пн" | "пон" | "понедельник" | "1" => {
+                Some(Day::Mon)
+            }
             "tue" | "tues" | "tuesday" | "tu" | "вт" | "вторник" | "2" => Some(Day::Tue),
-            "wed" | "wednesday" | "we" | "ср" | "среда" | "среду" | "3" => Some(Day::Wed),
-            "thu" | "thur" | "thurs" | "thursday" | "th" | "чт" | "четверг" | "4" => Some(Day::Thu),
-            "fri" | "friday" | "fr" | "пт" | "пятница" | "пятницу" | "5" => Some(Day::Fri),
-            "sat" | "saturday" | "sa" | "сб" | "суббота" | "субботу" | "6" => Some(Day::Sat),
-            "sun" | "sunday" | "su" | "вс" | "воскресенье" | "воскресение" | "7" | "0" => Some(Day::Sun),
+            "wed" | "wednesday" | "we" | "ср" | "среда" | "среду" | "3" => {
+                Some(Day::Wed)
+            }
+            "thu" | "thur" | "thurs" | "thursday" | "th" | "чт" | "четверг" | "4" => {
+                Some(Day::Thu)
+            }
+            "fri" | "friday" | "fr" | "пт" | "пятница" | "пятницу" | "5" => {
+                Some(Day::Fri)
+            }
+            "sat" | "saturday" | "sa" | "сб" | "суббота" | "субботу" | "6" => {
+                Some(Day::Sat)
+            }
+            "sun" | "sunday" | "su" | "вс" | "воскресенье" | "воскресение" | "7" | "0" => {
+                Some(Day::Sun)
+            }
             _ => None,
         }
     }
@@ -110,7 +124,9 @@ impl<'de> Deserialize<'de> for Day {
                     5 => Ok(Day::Fri),
                     6 => Ok(Day::Sat),
                     7 | 0 => Ok(Day::Sun),
-                    _ => Err(E::custom(format!("день недели должен быть от 1 до 7, получено {v}"))),
+                    _ => Err(E::custom(format!(
+                        "день недели должен быть от 1 до 7, получено {v}"
+                    ))),
                 }
             }
         }
@@ -142,13 +158,27 @@ pub struct RepeatRule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day: Option<u8>,
     /// Interval in minutes, minimum 5 (required for interval).
-    #[serde(default, skip_serializing_if = "Option::is_none", alias = "every_minutes")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "every_minutes"
+    )]
     pub every_minutes: Option<u32>,
     /// Optional daily window start "HH:MM" for interval.
-    #[serde(default, skip_serializing_if = "Option::is_none", alias = "window_start", alias = "windowStart")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "window_start",
+        alias = "windowStart"
+    )]
     pub from: Option<String>,
     /// Optional daily window end "HH:MM" for interval (may be < from to cross midnight).
-    #[serde(default, skip_serializing_if = "Option::is_none", alias = "window_end", alias = "windowEnd")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "window_end",
+        alias = "windowEnd"
+    )]
     pub to: Option<String>,
     /// Optional inclusive end date "YYYY-MM-DD" in local wall time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,7 +206,8 @@ impl RepeatRule {
     /// Validate fields and normalize times ("9:00" → "09:00") and weekday sets.
     pub fn validate_and_normalize(&mut self) -> Result<(), String> {
         if let Some(ref mut until) = self.until {
-            let d = parse_ymd(until).ok_or_else(|| "Дата until нужна в виде «ГГГГ-ММ-ДД»".to_string())?;
+            let d = parse_ymd(until)
+                .ok_or_else(|| "Дата until нужна в виде «ГГГГ-ММ-ДД»".to_string())?;
             *until = d.format("%Y-%m-%d").to_string();
         }
         if let Some(c) = self.count {
@@ -191,21 +222,24 @@ impl RepeatRule {
                 self.days = None;
             }
         }
-        let norm_time = |opt: &mut Option<String>, label: &str| -> Result<Option<NaiveTime>, String> {
-            match opt {
-                Some(raw) => {
-                    let t = parse_hm(raw).ok_or_else(|| format!("Поле {label} нужно в виде «ЧЧ:ММ»"))?;
-                    *raw = format_hm(t);
-                    Ok(Some(t))
+        let norm_time =
+            |opt: &mut Option<String>, label: &str| -> Result<Option<NaiveTime>, String> {
+                match opt {
+                    Some(raw) => {
+                        let t = parse_hm(raw)
+                            .ok_or_else(|| format!("Поле {label} нужно в виде «ЧЧ:ММ»"))?;
+                        *raw = format_hm(t);
+                        Ok(Some(t))
+                    }
+                    None => Ok(None),
                 }
-                None => Ok(None),
-            }
-        };
+            };
 
         match self.kind {
             RepeatKind::Daily | RepeatKind::Weekdays => {
-                norm_time(&mut self.at, "at")?
-                    .ok_or_else(|| "Для ежедневного повтора укажи время at («ЧЧ:ММ»)".to_string())?;
+                norm_time(&mut self.at, "at")?.ok_or_else(|| {
+                    "Для ежедневного повтора укажи время at («ЧЧ:ММ»)".to_string()
+                })?;
                 self.days = None;
                 self.day = None;
                 self.every_minutes = None;
@@ -213,8 +247,9 @@ impl RepeatRule {
                 self.to = None;
             }
             RepeatKind::Weekly => {
-                norm_time(&mut self.at, "at")?
-                    .ok_or_else(|| "Для еженедельного повтора укажи время at («ЧЧ:ММ»)".to_string())?;
+                norm_time(&mut self.at, "at")?.ok_or_else(|| {
+                    "Для еженедельного повтора укажи время at («ЧЧ:ММ»)".to_string()
+                })?;
                 if self.days.as_ref().is_none_or(Vec::is_empty) {
                     return Err("Для еженедельного повтора укажи дни недели (days)".into());
                 }
@@ -224,11 +259,16 @@ impl RepeatRule {
                 self.to = None;
             }
             RepeatKind::Monthly => {
-                norm_time(&mut self.at, "at")?
-                    .ok_or_else(|| "Для ежемесячного повтора укажи время at («ЧЧ:ММ»)".to_string())?;
+                norm_time(&mut self.at, "at")?.ok_or_else(|| {
+                    "Для ежемесячного повтора укажи время at («ЧЧ:ММ»)".to_string()
+                })?;
                 match self.day {
                     Some(d) if (1..=31).contains(&d) => {}
-                    _ => return Err("Для ежемесячного повтора укажи число месяца day от 1 до 31".into()),
+                    _ => {
+                        return Err(
+                            "Для ежемесячного повтора укажи число месяца day от 1 до 31".into()
+                        )
+                    }
                 }
                 self.days = None;
                 self.every_minutes = None;
@@ -236,9 +276,13 @@ impl RepeatRule {
                 self.to = None;
             }
             RepeatKind::Interval => {
-                let mins = self.every_minutes.ok_or_else(|| "Для интервала укажи every_minutes".to_string())?;
+                let mins = self
+                    .every_minutes
+                    .ok_or_else(|| "Для интервала укажи every_minutes".to_string())?;
                 if mins < MIN_INTERVAL_MINUTES {
-                    return Err(format!("Минимальный интервал повторения — {MIN_INTERVAL_MINUTES} минут"));
+                    return Err(format!(
+                        "Минимальный интервал повторения — {MIN_INTERVAL_MINUTES} минут"
+                    ));
                 }
                 if mins > 7 * 24 * 60 {
                     return Err("Интервал слишком большой (максимум 7 дней)".into());
@@ -263,7 +307,11 @@ impl RepeatRule {
 }
 
 fn days_in_month(year: i32, month: u32) -> u32 {
-    let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    let (ny, nm) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
     NaiveDate::from_ymd_opt(ny, nm, 1)
         .and_then(|d| d.pred_opt())
         .map(|d| d.day())
@@ -276,7 +324,11 @@ fn clamped_month_date(year: i32, month: u32, day: u8) -> Option<NaiveDate> {
 }
 
 fn next_month(year: i32, month: u32) -> (i32, u32) {
-    if month == 12 { (year + 1, 1) } else { (year, month + 1) }
+    if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    }
 }
 
 /// Pure local-wall-time calculation of the strictly next occurrence after `after`.
@@ -458,8 +510,15 @@ fn format_days_list(days: &[Day]) -> String {
         1 => format!("по {}", sorted[0].short_ru()),
         2 => format!("по {} и {}", sorted[0].short_ru(), sorted[1].short_ru()),
         _ => {
-            let head: Vec<&str> = sorted[..sorted.len() - 1].iter().map(|d| d.short_ru()).collect();
-            format!("по {} и {}", head.join(", "), sorted[sorted.len() - 1].short_ru())
+            let head: Vec<&str> = sorted[..sorted.len() - 1]
+                .iter()
+                .map(|d| d.short_ru())
+                .collect();
+            format!(
+                "по {} и {}",
+                head.join(", "),
+                sorted[sorted.len() - 1].short_ru()
+            )
         }
     }
 }
@@ -523,11 +582,19 @@ pub fn describe_rule(rule: &RepeatRule) -> String {
                 if h == 1 {
                     "каждый час".to_string()
                 } else {
-                    let prefix = if h % 10 == 1 && h % 100 != 11 { "каждый" } else { "каждые" };
+                    let prefix = if h % 10 == 1 && h % 100 != 11 {
+                        "каждый"
+                    } else {
+                        "каждые"
+                    };
                     format!("{prefix} {}", plural_ru(h, "час", "часа", "часов"))
                 }
             } else {
-                let prefix = if mins % 10 == 1 && mins % 100 != 11 { "каждую" } else { "каждые" };
+                let prefix = if mins % 10 == 1 && mins % 100 != 11 {
+                    "каждую"
+                } else {
+                    "каждые"
+                };
                 format!("{prefix} {}", plural_ru(mins, "минуту", "минуты", "минут"))
             };
             let mut out = freq;
@@ -605,24 +672,48 @@ mod tests {
 
     #[test]
     fn daily_before_exact_and_after() {
-        let rule = RepeatRule { at: Some("09:00".into()), ..base_rule(RepeatKind::Daily) };
+        let rule = RepeatRule {
+            at: Some("09:00".into()),
+            ..base_rule(RepeatKind::Daily)
+        };
         // Before 09:00 -> same day
-        assert_eq!(next_after(&rule, dt(2026, 11, 24, 8, 59), 0), Some(dt(2026, 11, 24, 9, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 24, 8, 59), 0),
+            Some(dt(2026, 11, 24, 9, 0))
+        );
         // Exactly on 09:00 -> next day
-        assert_eq!(next_after(&rule, dt(2026, 11, 24, 9, 0), 0), Some(dt(2026, 11, 25, 9, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 24, 9, 0), 0),
+            Some(dt(2026, 11, 25, 9, 0))
+        );
         // After 09:00 -> next day
-        assert_eq!(next_after(&rule, dt(2026, 11, 24, 9, 1), 0), Some(dt(2026, 11, 25, 9, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 24, 9, 1), 0),
+            Some(dt(2026, 11, 25, 9, 0))
+        );
     }
 
     #[test]
     fn weekdays_skips_weekend() {
-        let rule = RepeatRule { at: Some("09:00".into()), ..base_rule(RepeatKind::Weekdays) };
+        let rule = RepeatRule {
+            at: Some("09:00".into()),
+            ..base_rule(RepeatKind::Weekdays)
+        };
         // 2026-11-27 is Friday
-        assert_eq!(next_after(&rule, dt(2026, 11, 27, 8, 0), 0), Some(dt(2026, 11, 27, 9, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 27, 8, 0), 0),
+            Some(dt(2026, 11, 27, 9, 0))
+        );
         // Friday 09:00 exact -> Monday 2026-11-30 09:00
-        assert_eq!(next_after(&rule, dt(2026, 11, 27, 9, 0), 0), Some(dt(2026, 11, 30, 9, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 27, 9, 0), 0),
+            Some(dt(2026, 11, 30, 9, 0))
+        );
         // Saturday -> Monday
-        assert_eq!(next_after(&rule, dt(2026, 11, 28, 12, 0), 0), Some(dt(2026, 11, 30, 9, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 28, 12, 0), 0),
+            Some(dt(2026, 11, 30, 9, 0))
+        );
     }
 
     #[test]
@@ -633,9 +724,15 @@ mod tests {
             ..base_rule(RepeatKind::Weekly)
         };
         // 2026-11-23 is Monday
-        assert_eq!(next_after(&rule, dt(2026, 11, 23, 10, 30), 0), Some(dt(2026, 11, 25, 10, 30)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 23, 10, 30), 0),
+            Some(dt(2026, 11, 25, 10, 30))
+        );
         // Wednesday 10:30 exact -> next Monday 2026-11-30
-        assert_eq!(next_after(&rule, dt(2026, 11, 25, 10, 30), 0), Some(dt(2026, 11, 30, 10, 30)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 11, 25, 10, 30), 0),
+            Some(dt(2026, 11, 30, 10, 30))
+        );
     }
 
     #[test]
@@ -646,23 +743,47 @@ mod tests {
             ..base_rule(RepeatKind::Monthly)
         };
         // Jan 31 exact -> Feb 28 (2027 is not leap)
-        assert_eq!(next_after(&rule, dt(2027, 1, 31, 12, 0), 0), Some(dt(2027, 2, 28, 12, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2027, 1, 31, 12, 0), 0),
+            Some(dt(2027, 2, 28, 12, 0))
+        );
         // Feb 28 exact -> Mar 31
-        assert_eq!(next_after(&rule, dt(2027, 2, 28, 12, 0), 0), Some(dt(2027, 3, 31, 12, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2027, 2, 28, 12, 0), 0),
+            Some(dt(2027, 3, 31, 12, 0))
+        );
         // Mar 31 exact -> Apr 30
-        assert_eq!(next_after(&rule, dt(2027, 3, 31, 12, 0), 0), Some(dt(2027, 4, 30, 12, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2027, 3, 31, 12, 0), 0),
+            Some(dt(2027, 4, 30, 12, 0))
+        );
         // Leap year 2028: Jan 31 exact -> Feb 29
-        assert_eq!(next_after(&rule, dt(2028, 1, 31, 12, 0), 0), Some(dt(2028, 2, 29, 12, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2028, 1, 31, 12, 0), 0),
+            Some(dt(2028, 2, 29, 12, 0))
+        );
         // Leap year Feb 29 exact -> Mar 31
-        assert_eq!(next_after(&rule, dt(2028, 2, 29, 12, 0), 0), Some(dt(2028, 3, 31, 12, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2028, 2, 29, 12, 0), 0),
+            Some(dt(2028, 3, 31, 12, 0))
+        );
         // Year rollover: Dec 31 exact -> Jan 31 next year
-        assert_eq!(next_after(&rule, dt(2026, 12, 31, 12, 0), 0), Some(dt(2027, 1, 31, 12, 0)));
+        assert_eq!(
+            next_after(&rule, dt(2026, 12, 31, 12, 0), 0),
+            Some(dt(2027, 1, 31, 12, 0))
+        );
     }
 
     #[test]
     fn interval_unwindowed_and_windowed() {
-        let plain = RepeatRule { every_minutes: Some(120), ..base_rule(RepeatKind::Interval) };
-        assert_eq!(next_after(&plain, dt(2026, 11, 24, 10, 15), 0), Some(dt(2026, 11, 24, 12, 15)));
+        let plain = RepeatRule {
+            every_minutes: Some(120),
+            ..base_rule(RepeatKind::Interval)
+        };
+        assert_eq!(
+            next_after(&plain, dt(2026, 11, 24, 10, 15), 0),
+            Some(dt(2026, 11, 24, 12, 15))
+        );
 
         let win = RepeatRule {
             every_minutes: Some(120),
@@ -671,15 +792,30 @@ mod tests {
             ..base_rule(RepeatKind::Interval)
         };
         // Before window -> 09:00
-        assert_eq!(next_after(&win, dt(2026, 11, 24, 7, 30), 0), Some(dt(2026, 11, 24, 9, 0)));
+        assert_eq!(
+            next_after(&win, dt(2026, 11, 24, 7, 30), 0),
+            Some(dt(2026, 11, 24, 9, 0))
+        );
         // Exactly on 09:00 -> 11:00
-        assert_eq!(next_after(&win, dt(2026, 11, 24, 9, 0), 0), Some(dt(2026, 11, 24, 11, 0)));
+        assert_eq!(
+            next_after(&win, dt(2026, 11, 24, 9, 0), 0),
+            Some(dt(2026, 11, 24, 11, 0))
+        );
         // Mid-slot 10:15 -> 11:00
-        assert_eq!(next_after(&win, dt(2026, 11, 24, 10, 15), 0), Some(dt(2026, 11, 24, 11, 0)));
+        assert_eq!(
+            next_after(&win, dt(2026, 11, 24, 10, 15), 0),
+            Some(dt(2026, 11, 24, 11, 0))
+        );
         // 19:00 exact -> 21:00 (inclusive end)
-        assert_eq!(next_after(&win, dt(2026, 11, 24, 19, 0), 0), Some(dt(2026, 11, 24, 21, 0)));
+        assert_eq!(
+            next_after(&win, dt(2026, 11, 24, 19, 0), 0),
+            Some(dt(2026, 11, 24, 21, 0))
+        );
         // 21:00 exact -> next day 09:00
-        assert_eq!(next_after(&win, dt(2026, 11, 24, 21, 0), 0), Some(dt(2026, 11, 25, 9, 0)));
+        assert_eq!(
+            next_after(&win, dt(2026, 11, 24, 21, 0), 0),
+            Some(dt(2026, 11, 25, 9, 0))
+        );
     }
 
     #[test]
@@ -692,13 +828,25 @@ mod tests {
             ..base_rule(RepeatKind::Interval)
         };
         // Friday 2026-11-27 21:00 -> Fri 22:00
-        assert_eq!(next_after(&night, dt(2026, 11, 27, 21, 0), 0), Some(dt(2026, 11, 27, 22, 0)));
+        assert_eq!(
+            next_after(&night, dt(2026, 11, 27, 21, 0), 0),
+            Some(dt(2026, 11, 27, 22, 0))
+        );
         // Friday 23:30 -> Saturday 00:00 (still inside Friday's overnight window)
-        assert_eq!(next_after(&night, dt(2026, 11, 27, 23, 30), 0), Some(dt(2026, 11, 28, 0, 0)));
+        assert_eq!(
+            next_after(&night, dt(2026, 11, 27, 23, 30), 0),
+            Some(dt(2026, 11, 28, 0, 0))
+        );
         // Saturday 01:00 -> Saturday 02:00
-        assert_eq!(next_after(&night, dt(2026, 11, 28, 1, 0), 0), Some(dt(2026, 11, 28, 2, 0)));
+        assert_eq!(
+            next_after(&night, dt(2026, 11, 28, 1, 0), 0),
+            Some(dt(2026, 11, 28, 2, 0))
+        );
         // Saturday 02:00 -> next Friday 2026-12-04 22:00
-        assert_eq!(next_after(&night, dt(2026, 11, 28, 2, 0), 0), Some(dt(2026, 12, 4, 22, 0)));
+        assert_eq!(
+            next_after(&night, dt(2026, 11, 28, 2, 0), 0),
+            Some(dt(2026, 12, 4, 22, 0))
+        );
     }
 
     #[test]
@@ -708,7 +856,10 @@ mod tests {
             until: Some("2026-11-25".into()),
             ..base_rule(RepeatKind::Daily)
         };
-        assert_eq!(next_after(&with_until, dt(2026, 11, 24, 9, 0), 0), Some(dt(2026, 11, 25, 9, 0)));
+        assert_eq!(
+            next_after(&with_until, dt(2026, 11, 24, 9, 0), 0),
+            Some(dt(2026, 11, 25, 9, 0))
+        );
         assert_eq!(next_after(&with_until, dt(2026, 11, 25, 9, 0), 0), None);
 
         let with_count = RepeatRule {
@@ -722,10 +873,16 @@ mod tests {
 
     #[test]
     fn describe_rule_russian_examples() {
-        let daily = RepeatRule { at: Some("08:00".into()), ..base_rule(RepeatKind::Daily) };
+        let daily = RepeatRule {
+            at: Some("08:00".into()),
+            ..base_rule(RepeatKind::Daily)
+        };
         assert_eq!(describe_rule(&daily), "каждый день в 08:00");
 
-        let wd = RepeatRule { at: Some("09:00".into()), ..base_rule(RepeatKind::Weekdays) };
+        let wd = RepeatRule {
+            at: Some("09:00".into()),
+            ..base_rule(RepeatKind::Weekdays)
+        };
         assert_eq!(describe_rule(&wd), "по будням в 09:00");
 
         let wk = RepeatRule {
@@ -764,14 +921,20 @@ mod tests {
             days: Some(vec![Day::Mon, Day::Tue, Day::Wed, Day::Thu, Day::Fri]),
             ..base_rule(RepeatKind::Interval)
         };
-        assert_eq!(describe_rule(&interval_min), "каждые 30 минут с 09:00 до 18:00 по будням");
+        assert_eq!(
+            describe_rule(&interval_min),
+            "каждые 30 минут с 09:00 до 18:00 по будням"
+        );
 
         let monthly = RepeatRule {
             at: Some("12:00".into()),
             day: Some(15),
             ..base_rule(RepeatKind::Monthly)
         };
-        assert_eq!(describe_rule(&monthly), "15-го числа каждого месяца в 12:00");
+        assert_eq!(
+            describe_rule(&monthly),
+            "15-го числа каждого месяца в 12:00"
+        );
     }
 
     #[test]
@@ -786,7 +949,10 @@ mod tests {
         assert_eq!(r.at.as_deref(), Some("09:05"));
         assert_eq!(r.days, Some(vec![Day::Mon, Day::Wed]));
 
-        let mut too_fast = RepeatRule { every_minutes: Some(3), ..base_rule(RepeatKind::Interval) };
+        let mut too_fast = RepeatRule {
+            every_minutes: Some(3),
+            ..base_rule(RepeatKind::Interval)
+        };
         assert!(too_fast.validate_and_normalize().is_err());
 
         let mut half_window = RepeatRule {
@@ -800,8 +966,17 @@ mod tests {
     #[test]
     fn format_next_local_today_tomorrow_and_date() {
         let now = dt(2026, 11, 24, 13, 0);
-        assert_eq!(format_next_local(dt(2026, 11, 24, 18, 30), now), "сегодня в 18:30");
-        assert_eq!(format_next_local(dt(2026, 11, 25, 9, 0), now), "завтра в 09:00");
-        assert_eq!(format_next_local(dt(2026, 11, 30, 10, 0), now), "30.11 в 10:00");
+        assert_eq!(
+            format_next_local(dt(2026, 11, 24, 18, 30), now),
+            "сегодня в 18:30"
+        );
+        assert_eq!(
+            format_next_local(dt(2026, 11, 25, 9, 0), now),
+            "завтра в 09:00"
+        );
+        assert_eq!(
+            format_next_local(dt(2026, 11, 30, 10, 0), now),
+            "30.11 в 10:00"
+        );
     }
 }

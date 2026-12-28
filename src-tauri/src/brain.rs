@@ -53,7 +53,9 @@ pub fn root(settings: &Settings) -> Option<PathBuf> {
 }
 
 fn is_text(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| TEXT_EXT.contains(&e.to_ascii_lowercase().as_str()))
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| TEXT_EXT.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn is_hidden(name: &str) -> bool {
@@ -65,11 +67,18 @@ fn is_hidden(name: &str) -> bool {
 pub fn resolve(root: &Path, rel: &str) -> AppResult<PathBuf> {
     let rel = rel.trim().trim_start_matches(['/', '\\']);
     let rel_path = Path::new(rel);
-    if rel_path.is_absolute() || rel_path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-        return Err(AppError::invalid("Путь должен быть внутри папки заметок, без «..»"));
+    if rel_path.is_absolute()
+        || rel_path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(AppError::invalid(
+            "Путь должен быть внутри папки заметок, без «..»",
+        ));
     }
     let joined = root.join(rel_path);
-    let canon_root = std::fs::canonicalize(root).map_err(|e| AppError::not_found(format!("Папка заметок недоступна: {e}")))?;
+    let canon_root = std::fs::canonicalize(root)
+        .map_err(|e| AppError::not_found(format!("Папка заметок недоступна: {e}")))?;
     // The deepest existing ancestor must stay inside the root.
     let mut probe = joined.clone();
     while !probe.exists() {
@@ -86,7 +95,10 @@ pub fn resolve(root: &Path, rel: &str) -> AppResult<PathBuf> {
 
 /// Relative display path with forward slashes.
 pub fn rel_of(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 /// Whether writing to `rel` is allowed (not `_raw/`, not hidden, a text file).
@@ -122,7 +134,9 @@ fn mtime(p: &Path) -> Option<SystemTime> {
 
 /// Top-level folders with their note counts, for the model's map.
 fn overview(root: &Path) -> String {
-    let Ok(rd) = std::fs::read_dir(root) else { return String::new() };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return String::new();
+    };
     let mut dirs: Vec<String> = rd
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -134,7 +148,12 @@ fn overview(root: &Path) -> String {
     dirs.join(", ")
 }
 
-type CacheKey = (PathBuf, Option<SystemTime>, Option<SystemTime>, Option<SystemTime>);
+type CacheKey = (
+    PathBuf,
+    Option<SystemTime>,
+    Option<SystemTime>,
+    Option<SystemTime>,
+);
 
 #[derive(Default)]
 struct Cached {
@@ -142,15 +161,25 @@ struct Cached {
     block: String,
 }
 
-static CACHE: Mutex<Cached> = Mutex::new(Cached { key: None, block: String::new() });
+static CACHE: Mutex<Cached> = Mutex::new(Cached {
+    key: None,
+    block: String::new(),
+});
 
 /// The system-prompt block: where the notes are, the user's rules and the
 /// always-on context. Empty when no notes folder is set.
 pub fn prompt_block(settings: &Settings) -> String {
-    let Some(root) = root(settings) else { return String::new() };
+    let Some(root) = root(settings) else {
+        return String::new();
+    };
     let rules = first_existing(&root, RULES_FILES);
     let ctx = first_existing(&root.join(CONTEXT_DIR), &["index.md", "README.md"]);
-    let key = (root.clone(), mtime(&root), rules.as_deref().and_then(mtime), ctx.as_deref().and_then(mtime));
+    let key = (
+        root.clone(),
+        mtime(&root),
+        rules.as_deref().and_then(mtime),
+        ctx.as_deref().and_then(mtime),
+    );
     let mut cache = CACHE.lock();
     if cache.key.as_ref() == Some(&key) {
         return cache.block.clone();
@@ -160,13 +189,33 @@ pub fn prompt_block(settings: &Settings) -> String {
         root.file_name().and_then(|n| n.to_str()).unwrap_or("notes"),
         overview(&root),
     );
-    if let Some(r) = rules.as_deref().and_then(|p| read_capped(p, MAX_RULES_BYTES)).filter(|t| !t.is_empty()) {
-        out.push_str(&format!("\nUser's rules for the notes ({}):\n{r}", rules.as_deref().map(|p| rel_of(&root, p)).unwrap_or_default()));
+    if let Some(r) = rules
+        .as_deref()
+        .and_then(|p| read_capped(p, MAX_RULES_BYTES))
+        .filter(|t| !t.is_empty())
+    {
+        out.push_str(&format!(
+            "\nUser's rules for the notes ({}):\n{r}",
+            rules
+                .as_deref()
+                .map(|p| rel_of(&root, p))
+                .unwrap_or_default()
+        ));
     }
-    if let Some(c) = ctx.as_deref().and_then(|p| read_capped(p, MAX_CONTEXT_BYTES)).filter(|t| !t.is_empty()) {
-        out.push_str(&format!("\nAlways-on context ({}):\n{c}", ctx.as_deref().map(|p| rel_of(&root, p)).unwrap_or_default()));
+    if let Some(c) = ctx
+        .as_deref()
+        .and_then(|p| read_capped(p, MAX_CONTEXT_BYTES))
+        .filter(|t| !t.is_empty())
+    {
+        out.push_str(&format!(
+            "\nAlways-on context ({}):\n{c}",
+            ctx.as_deref().map(|p| rel_of(&root, p)).unwrap_or_default()
+        ));
     }
-    *cache = Cached { key: Some(key), block: out.clone() };
+    *cache = Cached {
+        key: Some(key),
+        block: out.clone(),
+    };
     out
 }
 
@@ -183,7 +232,13 @@ fn words(s: &str) -> Vec<String> {
 /// Russian words change endings: compare on a short stem.
 fn stem(w: &str) -> String {
     let n = w.chars().count();
-    let keep = if n > 6 { n - 2 } else if n > 4 { n - 1 } else { n };
+    let keep = if n > 6 {
+        n - 2
+    } else if n > 4 {
+        n - 1
+    } else {
+        n
+    };
     w.chars().take(keep).collect()
 }
 
@@ -200,7 +255,9 @@ pub fn notes(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for e in rd.flatten() {
             let name = e.file_name();
             let name = name.to_string_lossy();
@@ -231,10 +288,16 @@ pub fn search(root: &Path, query: &str, limit: usize) -> Vec<Hit> {
     }
     let mut hits = Vec::new();
     for path in notes(root) {
-        if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(u64::MAX) > MAX_SCAN_BYTES {
+        if std::fs::metadata(&path)
+            .map(|m| m.len())
+            .unwrap_or(u64::MAX)
+            > MAX_SCAN_BYTES
+        {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
         let text = String::from_utf8_lossy(&bytes);
         let rel = rel_of(root, &path);
         let name_words = words(&rel);
@@ -266,7 +329,11 @@ pub fn search(root: &Path, query: &str, limit: usize) -> Vec<Hit> {
         }
         // Every word of the query has to appear somewhere in the note.
         if score > 0 && matched.iter().all(|m| *m) {
-            hits.push(Hit { path: rel, score: score + matched.len() as u32 * 3, lines });
+            hits.push(Hit {
+                path: rel,
+                score: score + matched.len() as u32 * 3,
+                lines,
+            });
         }
     }
     hits.sort_by_key(|hit| std::cmp::Reverse(hit.score));
@@ -284,8 +351,16 @@ pub enum WriteMode {
 /// Write a note; returns the relative path written. `Create` never
 /// overwrites: it picks «name (2).md» instead.
 pub fn write(root: &Path, rel: &str, content: &str, mode: WriteMode) -> AppResult<String> {
-    let rel = if rel.contains('/') || rel.contains('\\') { rel.to_string() } else { format!("{RESEARCH_DIR}/{rel}") };
-    let rel = if Path::new(&rel).extension().is_none() { format!("{rel}.md") } else { rel };
+    let rel = if rel.contains('/') || rel.contains('\\') {
+        rel.to_string()
+    } else {
+        format!("{RESEARCH_DIR}/{rel}")
+    };
+    let rel = if Path::new(&rel).extension().is_none() {
+        format!("{rel}.md")
+    } else {
+        rel
+    };
     writable(&rel).map_err(AppError::invalid)?;
     if content.len() > MAX_WRITE_BYTES {
         return Err(AppError::invalid("Слишком длинная заметка"));
@@ -299,17 +374,36 @@ pub fn write(root: &Path, rel: &str, content: &str, mode: WriteMode) -> AppResul
     match mode {
         WriteMode::Create => {
             if path.exists() {
-                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("note").to_string();
-                let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("md").to_string();
-                let parent = path.parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
-                path = (2..1000).map(|i| parent.join(format!("{stem} ({i}).{ext}"))).find(|p| !p.exists()).ok_or_else(|| AppError::invalid("Не нашёл свободное имя"))?;
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("note")
+                    .to_string();
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("md")
+                    .to_string();
+                let parent = path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| root.to_path_buf());
+                path = (2..1000)
+                    .map(|i| parent.join(format!("{stem} ({i}).{ext}")))
+                    .find(|p| !p.exists())
+                    .ok_or_else(|| AppError::invalid("Не нашёл свободное имя"))?;
             }
             std::fs::write(&path, content)?;
         }
         WriteMode::Append => {
             use std::io::Write;
-            let needs_newline = std::fs::read(&path).ok().is_some_and(|b| !b.is_empty() && !b.ends_with(b"\n"));
-            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+            let needs_newline = std::fs::read(&path)
+                .ok()
+                .is_some_and(|b| !b.is_empty() && !b.ends_with(b"\n"));
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)?;
             if needs_newline {
                 f.write_all(b"\n")?;
             }
@@ -371,7 +465,13 @@ pub struct BrainStatus {
 pub fn status(path: &str) -> BrainStatus {
     let root = PathBuf::from(path.trim());
     if path.trim().is_empty() || !root.is_dir() {
-        return BrainStatus { ok: false, notes: 0, has_rules: false, has_context: false, problem: Some("Папка не найдена".into()) };
+        return BrainStatus {
+            ok: false,
+            notes: 0,
+            has_rules: false,
+            has_context: false,
+            problem: Some("Папка не найдена".into()),
+        };
     }
     BrainStatus {
         ok: true,
@@ -403,7 +503,8 @@ mod tests {
     use super::*;
 
     fn tmp() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("jarvis-brain-{}", uuid::Uuid::new_v4().simple()));
+        let d =
+            std::env::temp_dir().join(format!("jarvis-brain-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -439,7 +540,13 @@ mod tests {
         assert!(made.contains(&"AGENTS.md".to_string()));
         assert!(init(&root).unwrap().is_empty(), "never overwrites");
 
-        let rel = write(&root, "Встреча с Асель", "Обсудили запуск лендинга Jarvis в декабре.", WriteMode::Create).unwrap();
+        let rel = write(
+            &root,
+            "Встреча с Асель",
+            "Обсудили запуск лендинга Jarvis в декабре.",
+            WriteMode::Create,
+        )
+        .unwrap();
         assert_eq!(rel, "_research/Встреча с Асель.md");
         let again = write(&root, "Встреча с Асель", "Второй раз", WriteMode::Create).unwrap();
         assert_eq!(again, "_research/Встреча с Асель (2).md");
@@ -450,9 +557,14 @@ mod tests {
 
         // Endings differ («лендинга» vs «лендинг»), every word must match.
         let hits = search(&root, "запуск лендинг", 5);
-        assert_eq!(hits.first().map(|h| h.path.as_str()), Some("_research/Встреча с Асель.md"));
+        assert_eq!(
+            hits.first().map(|h| h.path.as_str()),
+            Some("_research/Встреча с Асель.md")
+        );
         assert!(search(&root, "лендинг космос", 5).is_empty());
-        assert!(search(&root, "асель", 5).iter().any(|h| h.path.contains("Асель")));
+        assert!(search(&root, "асель", 5)
+            .iter()
+            .any(|h| h.path.contains("Асель")));
 
         let mut s = Settings::default();
         s.brain.root = root.display().to_string();

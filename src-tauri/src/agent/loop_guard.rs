@@ -35,7 +35,10 @@ fn is_error_result(result: &str) -> bool {
 impl LoopGuard {
     /// Record one step's calls with their result texts; true when the turn
     /// should stop calling tools.
-    pub fn step<'a>(&mut self, calls: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>) -> bool {
+    pub fn step<'a>(
+        &mut self,
+        calls: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+    ) -> bool {
         let mut any = false;
         let mut all_same = true;
         let mut all_failed_tool: Option<&str> = None;
@@ -73,7 +76,10 @@ impl LoopGuard {
             self.error_streak = None;
         }
         self.stuck >= STUCK_STEPS
-            || self.error_streak.as_ref().is_some_and(|(_, c)| *c >= MAX_TOOL_ERROR_STREAK)
+            || self
+                .error_streak
+                .as_ref()
+                .is_some_and(|(_, c)| *c >= MAX_TOOL_ERROR_STREAK)
     }
 }
 
@@ -98,15 +104,30 @@ mod tests {
         let mut g = LoopGuard::default();
         g.step([("ui_find", "{\"q\":\"OK\"}", "none")]);
         assert!(!g.step([("ui_find", "{\"q\":\"OK\"}", "none")]));
-        assert!(!g.step([("ui_find", "{\"q\":\"OK\"}", "none"), ("ui_find", "{\"q\":\"Да\"}", "none")]));
+        assert!(!g.step([
+            ("ui_find", "{\"q\":\"OK\"}", "none"),
+            ("ui_find", "{\"q\":\"Да\"}", "none")
+        ]));
         assert!(!g.step([]));
     }
 
     #[test]
     fn stops_after_three_consecutive_errors_on_same_tool_even_with_different_args() {
         let mut g = LoopGuard::default();
-        assert!(!g.step([("files_search", "{\"q\":\"a\"}", "{\"ok\":false,\"error\":\"nope\"}")]));
-        assert!(!g.step([("files_search", "{\"q\":\"b\"}", "{\"ok\":false,\"error\":\"nope\"}")]));
-        assert!(g.step([("files_search", "{\"q\":\"c\"}", "{\"ok\":false,\"error\":\"nope\"}")]));
+        assert!(!g.step([(
+            "files_search",
+            "{\"q\":\"a\"}",
+            "{\"ok\":false,\"error\":\"nope\"}"
+        )]));
+        assert!(!g.step([(
+            "files_search",
+            "{\"q\":\"b\"}",
+            "{\"ok\":false,\"error\":\"nope\"}"
+        )]));
+        assert!(g.step([(
+            "files_search",
+            "{\"q\":\"c\"}",
+            "{\"ok\":false,\"error\":\"nope\"}"
+        )]));
     }
 }

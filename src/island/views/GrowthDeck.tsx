@@ -4,11 +4,12 @@
 // right here, a workout, a breath, a project step or all of «Перезагрузка».
 
 import { useEffect, useRef, useState } from "react";
-import { Icon, type IconName } from "../../ui/Icon";
 import { isTauri } from "../../lib/ipc";
-import { useIsland } from "../../store/island";
 import { emote } from "../../store/emote";
-import { daysRu, mentorIpc, minutesRu, useMentor, type FeedCard, type ResetScreen } from "../../store/mentor";
+import { useIsland } from "../../store/island";
+import { daysRu, type FeedCard, mentorIpc, minutesRu, type ResetScreen, useMentor } from "../../store/mentor";
+import { Icon, type IconName } from "../../ui/Icon";
+import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -31,7 +32,10 @@ function DayRing({ xp, goal }: { xp: number; goal: number }) {
   const c = 2 * Math.PI * r;
   const done = xp >= goal;
   return (
-    <div className={`growth-ring${done ? " is-done" : ""}`} title={done ? `Сегодня ${xp} XP — день засчитан` : `Сегодня ${xp} из ${goal} XP`}>
+    <div
+      className={`growth-ring${done ? " is-done" : ""}`}
+      title={done ? `Сегодня ${xp} XP — день засчитан` : `Сегодня ${xp} из ${goal} XP`}
+    >
       <svg className="growth-ring-svg" viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} className="growth-ring-track" />
         <circle
@@ -67,6 +71,23 @@ function QuickCard({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [earned, setEarned] = useState(0);
   const shownAt = useRef(performance.now());
+  const { announce } = useLiveAnnouncer();
+
+  const card = cards?.[i];
+  const word = card?.kind === "word";
+  const answer = typeof card?.data.answer === "number" ? card.data.answer : -1;
+  const right = picked !== null && picked === answer;
+  const explain = card
+    ? word
+      ? [card.data.ex, card.data.exRu].filter(Boolean).join(" — ")
+      : String(card.data.explain ?? "")
+    : "";
+
+  useEffect(() => {
+    if (picked === null || !card) return;
+    const prefix = right ? "Верно." : "Не то.";
+    announce(explain ? `${prefix} ${explain}` : prefix, "polite");
+  }, [picked, card?.id, right, explain, announce]);
 
   const load = async () => {
     setCards(null);
@@ -81,7 +102,6 @@ function QuickCard({ onClose }: { onClose: () => void }) {
   }, []);
 
   if (cards === null) return <div className="growth-card is-loading">Подбираю карточку…</div>;
-  const card = cards[i];
   if (!card) {
     return (
       <div className="growth-card is-empty">
@@ -99,12 +119,8 @@ function QuickCard({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const word = card.kind === "word";
   const options = (card.data.options as string[] | undefined) ?? [];
-  const answer = typeof card.data.answer === "number" ? card.data.answer : -1;
   const track = TRACK[card.track] ?? TRACK.code!;
-  const right = picked !== null && picked === answer;
-  const explain = word ? [card.data.ex, card.data.exRu].filter(Boolean).join(" — ") : String(card.data.explain ?? "");
 
   const choose = (k: number) => {
     if (picked !== null) return;
@@ -216,7 +232,10 @@ export function GrowthDeck() {
         <div className="growth-col growth-me">
           <DayRing xp={st.todayXp} goal={st.goalXp} />
           <div className="growth-facts">
-            <div className={`growth-streak${counted ? " is-lit" : ""}`} title={counted ? "Сегодня засчитан" : `До зачёта дня ${st.goalXp - st.todayXp} XP`}>
+            <div
+              className={`growth-streak${counted ? " is-lit" : ""}`}
+              title={counted ? "Сегодня засчитан" : `До зачёта дня ${st.goalXp - st.todayXp} XP`}
+            >
               <Icon name="flame" size={17} />
               <b>{st.streak}</b>
               <span>
@@ -247,11 +266,20 @@ export function GrowthDeck() {
             </span>
             <b className={st.guard && !st.strict && left < 60 ? "is-low" : undefined}>{videoValue}</b>
           </div>
-          <div className={`growth-budget${!st.guard ? " is-off" : st.strict ? " is-closed" : left < 60 ? " is-low" : ""}`}>
+          <div
+            className={`growth-budget${!st.guard ? " is-off" : st.strict ? " is-closed" : left < 60 ? " is-low" : ""}`}
+          >
             <i style={{ width: `${st.guard && !st.strict ? usedPct : 100}%` }} />
           </div>
           <span className="growth-sub">{videoSub}</span>
-          <button type="button" className="growth-week" onClick={() => setDeck("activity")} title="Карта года">
+          <div className="growth-week-head">
+            <span className="growth-week-label">7 дней</span>
+            <button type="button" className="growth-map-btn" onClick={() => setDeck("activity")}>
+              <span>Карта года</span>
+              <Icon name="chevron" size={11} />
+            </button>
+          </div>
+          <div className="growth-week" aria-label="Активность за 7 дней">
             {st.week.map((d) => (
               <span
                 key={d.date}
@@ -262,7 +290,7 @@ export function GrowthDeck() {
                 <em>{WD[(new Date(d.date + "T12:00").getDay() + 6) % 7]}</em>
               </span>
             ))}
-          </button>
+          </div>
         </div>
       </div>
 

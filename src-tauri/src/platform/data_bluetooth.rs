@@ -48,12 +48,19 @@ pub struct BtPart {
 impl BtDevice {
     /// Headphones, earbuds, a headset or a speaker: what the battery deck is about.
     pub fn is_audio(&self) -> bool {
-        matches!(self.kind, "headphones" | "earbuds" | "headset" | "speaker" | "audio")
+        matches!(
+            self.kind,
+            "headphones" | "earbuds" | "headset" | "speaker" | "audio"
+        )
     }
 
     /// The lowest level among the parts that are in use, or the device's own.
     pub fn level(&self) -> Option<u8> {
-        let buds = [self.left, self.right].into_iter().flatten().filter_map(|p| p.level).min();
+        let buds = [self.left, self.right]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.level)
+            .min();
         buds.or(self.battery)
     }
 }
@@ -95,7 +102,10 @@ pub fn apple_model(pid: u16) -> Option<&'static str> {
 
 /// One battery for the whole device: over-ear headphones and on-ear Beats.
 pub fn apple_single(pid: u16) -> bool {
-    matches!(pid, 0x200A | 0x201F | 0x2006 | 0x2009 | 0x200C | 0x2017 | 0x2003 | 0x2005 | 0x2010)
+    matches!(
+        pid,
+        0x200A | 0x201F | 0x2006 | 0x2009 | 0x200C | 0x2017 | 0x2003 | 0x2005 | 0x2010
+    )
 }
 
 /// Vendor names for the ids the island is likely to meet.
@@ -232,15 +242,49 @@ fn decode_pairing(m: &[u8]) -> Option<Proximity> {
     let first_left = primary_left ^ (status & 0x40 != 0);
     let (first_in_ear, second_in_ear) = (status & 0x02 != 0, status & 0x08 != 0);
     let charging = flags >> 4;
-    let primary = BtPart { level: nibble_level(pods & 0x0F), charging: charging & 0x1 != 0, in_ear: None };
-    let other = BtPart { level: nibble_level(pods >> 4), charging: charging & 0x2 != 0, in_ear: None };
-    let (mut left, mut right) = if primary_left { (primary, other) } else { (other, primary) };
-    left.in_ear = Some(if first_left { first_in_ear } else { second_in_ear });
-    right.in_ear = Some(if first_left { second_in_ear } else { first_in_ear });
-    let case_part = BtPart { level: nibble_level(flags & 0x0F), charging: charging & 0x4 != 0, in_ear: None };
+    let primary = BtPart {
+        level: nibble_level(pods & 0x0F),
+        charging: charging & 0x1 != 0,
+        in_ear: None,
+    };
+    let other = BtPart {
+        level: nibble_level(pods >> 4),
+        charging: charging & 0x2 != 0,
+        in_ear: None,
+    };
+    let (mut left, mut right) = if primary_left {
+        (primary, other)
+    } else {
+        (other, primary)
+    };
+    left.in_ear = Some(if first_left {
+        first_in_ear
+    } else {
+        second_in_ear
+    });
+    right.in_ear = Some(if first_left {
+        second_in_ear
+    } else {
+        first_in_ear
+    });
+    let case_part = BtPart {
+        level: nibble_level(flags & 0x0F),
+        charging: charging & 0x4 != 0,
+        in_ear: None,
+    };
     let in_case = status & 0x04 != 0 || status & 0x10 != 0 || status & 0x40 != 0;
-    let single = apple_single(model).then_some(BtPart { in_ear: None, ..primary });
-    Some(Proximity { model, left, right, case_part, lid_open: in_case.then_some(lid & 0x08 == 0), single })
+    let single = apple_single(model).then_some(BtPart {
+        in_ear: None,
+        ..primary
+    });
+    Some(Proximity {
+        model,
+        left,
+        right,
+        case_part,
+        lid_open: in_case.then_some(lid & 0x08 == 0),
+        single,
+    })
 }
 
 /// Battery samples over time → minutes left at the measured rate. Only a
@@ -248,7 +292,10 @@ fn decode_pairing(m: &[u8]) -> Option<Proximity> {
 /// not charging (a rise in between restarts the run).
 pub fn minutes_left(samples: &[(i64, u8)], now_ms: i64) -> Option<u32> {
     const WINDOW_MS: i64 = 4 * 3600 * 1000;
-    let recent: Vec<&(i64, u8)> = samples.iter().filter(|(t, _)| now_ms - t <= WINDOW_MS).collect();
+    let recent: Vec<&(i64, u8)> = samples
+        .iter()
+        .filter(|(t, _)| now_ms - t <= WINDOW_MS)
+        .collect();
     // The run of falling (or flat) levels that ends with the latest sample.
     let mut start = recent.len().checked_sub(1)?;
     while start > 0 && recent[start - 1].1 >= recent[start].1 {
@@ -270,7 +317,9 @@ mod tests {
     use super::*;
 
     fn advert(status: u8, pods: u8, flags: u8, lid: u8) -> Vec<u8> {
-        let mut m = vec![0x07, 0x19, 0x01, 0x24, 0x20, status, pods, flags, lid, 0x00, 0x00];
+        let mut m = vec![
+            0x07, 0x19, 0x01, 0x24, 0x20, status, pods, flags, lid, 0x00, 0x00,
+        ];
         m.resize(27, 0xAA);
         m
     }
@@ -280,8 +329,22 @@ mod tests {
         // Broadcast from the left bud, both in ears, case closed far away.
         let p = decode_proximity(&advert(0x20 | 0x02 | 0x08, 0x89, 0x0F, 0x00)).unwrap();
         assert_eq!(p.model, 0x2024);
-        assert_eq!(p.left, BtPart { level: Some(90), charging: false, in_ear: Some(true) });
-        assert_eq!(p.right, BtPart { level: Some(80), charging: false, in_ear: Some(true) });
+        assert_eq!(
+            p.left,
+            BtPart {
+                level: Some(90),
+                charging: false,
+                in_ear: Some(true)
+            }
+        );
+        assert_eq!(
+            p.right,
+            BtPart {
+                level: Some(80),
+                charging: false,
+                in_ear: Some(true)
+            }
+        );
         assert_eq!(p.case_part.level, None);
         assert_eq!(p.lid_open, None);
         // Broadcast from the right bud: the nibbles swap sides.
@@ -309,7 +372,10 @@ mod tests {
     #[test]
     fn other_apple_messages_and_short_data_are_not_headphones() {
         assert_eq!(decode_proximity(&[]), None);
-        assert_eq!(decode_proximity(&[0x10, 0x05, 0x01, 0x18, 0x44, 0x00, 0x00]), None);
+        assert_eq!(
+            decode_proximity(&[0x10, 0x05, 0x01, 0x18, 0x44, 0x00, 0x00]),
+            None
+        );
         let mut pairing_mode = advert(0x22, 0x99, 0x0F, 0x00);
         pairing_mode[2] = 0x00;
         assert_eq!(decode_proximity(&pairing_mode), None);
@@ -342,7 +408,10 @@ mod tests {
         let s = [(0, 100), (h, 90), (2 * h, 80)];
         assert_eq!(minutes_left(&s, 2 * h), Some(480));
         // Too little to tell.
-        assert_eq!(minutes_left(&[(0, 100), (10 * 60_000, 98)], 10 * 60_000), None);
+        assert_eq!(
+            minutes_left(&[(0, 100), (10 * 60_000, 98)], 10 * 60_000),
+            None
+        );
         // Charged in between: only the run after the charge counts.
         let s = [(0, 50), (h, 40), (2 * h, 90), (3 * h, 85)];
         assert_eq!(minutes_left(&s, 3 * h), Some(1020));
@@ -353,10 +422,19 @@ mod tests {
 
     #[test]
     fn the_device_level_is_the_lowest_bud_in_use() {
-        let mut d = BtDevice { battery: Some(70), ..Default::default() };
+        let mut d = BtDevice {
+            battery: Some(70),
+            ..Default::default()
+        };
         assert_eq!(d.level(), Some(70));
-        d.left = Some(BtPart { level: Some(40), ..Default::default() });
-        d.right = Some(BtPart { level: Some(90), ..Default::default() });
+        d.left = Some(BtPart {
+            level: Some(40),
+            ..Default::default()
+        });
+        d.right = Some(BtPart {
+            level: Some(90),
+            ..Default::default()
+        });
         assert_eq!(d.level(), Some(40));
     }
 }

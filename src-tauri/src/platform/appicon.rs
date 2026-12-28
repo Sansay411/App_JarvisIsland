@@ -14,13 +14,13 @@ use parking_lot::Mutex;
 use windows::core::HSTRING;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
-    FOLDERID_AppsFolder, IShellItemImageFactory, SHCreateItemFromParsingName, SHCreateItemInKnownFolder,
-    KF_FLAG_DEFAULT, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    FOLDERID_AppsFolder, IShellItemImageFactory, SHCreateItemFromParsingName,
+    SHCreateItemInKnownFolder, KF_FLAG_DEFAULT, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 
 const PX: i32 = 64;
@@ -49,18 +49,27 @@ pub fn app_icon(aumid: &str) -> Option<String> {
     .join()
     .ok()
     .flatten();
-    CACHE.lock().get_or_insert_with(HashMap::new).insert(aumid.to_string(), out.clone());
+    CACHE
+        .lock()
+        .get_or_insert_with(HashMap::new)
+        .insert(aumid.to_string(), out.clone());
     out
 }
 
 unsafe fn resolve(aumid: &str) -> Option<String> {
     let factory: Option<IShellItemImageFactory> =
-        SHCreateItemInKnownFolder(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, &HSTRING::from(aumid)).ok();
+        SHCreateItemInKnownFolder(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, &HSTRING::from(aumid))
+            .ok();
     let factory = factory.or_else(|| {
         let path = exe_path_for(aumid)?;
         SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()
     })?;
-    let hbmp = factory.GetImage(SIZE { cx: PX, cy: PX }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+    let hbmp = factory
+        .GetImage(
+            SIZE { cx: PX, cy: PX },
+            SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK,
+        )
+        .ok()?;
     let png = bitmap_png(hbmp);
     let _ = DeleteObject(HGDIOBJ(hbmp.0));
     png
@@ -78,7 +87,11 @@ fn exe_path_for(aumid: &str) -> Option<String> {
 
 unsafe fn bitmap_png(hbmp: HBITMAP) -> Option<String> {
     let mut bm = BITMAP::default();
-    let got = GetObjectW(HGDIOBJ(hbmp.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
+    let got = GetObjectW(
+        HGDIOBJ(hbmp.0),
+        std::mem::size_of::<BITMAP>() as i32,
+        Some(&mut bm as *mut _ as *mut _),
+    );
     if got == 0 || bm.bmWidth <= 0 || bm.bmHeight == 0 {
         return None;
     }
@@ -97,7 +110,15 @@ unsafe fn bitmap_png(hbmp: HBITMAP) -> Option<String> {
     };
     let mut buf = vec![0u8; (w * h * 4) as usize];
     let dc = CreateCompatibleDC(None);
-    let lines = GetDIBits(dc, hbmp, 0, h as u32, Some(buf.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+    let lines = GetDIBits(
+        dc,
+        hbmp,
+        0,
+        h as u32,
+        Some(buf.as_mut_ptr() as *mut _),
+        &mut bmi,
+        DIB_RGB_COLORS,
+    );
     let _ = DeleteDC(dc);
     if lines == 0 {
         return None;
@@ -135,10 +156,17 @@ mod live {
             let r = super::app_icon(id);
             if let (Some(url), Ok(dir)) = (r.as_ref(), std::env::var("ICON_DUMP")) {
                 use base64::Engine;
-                let b = base64::engine::general_purpose::STANDARD.decode(url.split(',').nth(1).unwrap()).unwrap();
+                let b = base64::engine::general_purpose::STANDARD
+                    .decode(url.split(',').nth(1).unwrap())
+                    .unwrap();
                 std::fs::write(format!("{dir}/{}.png", id.replace(['.', '!'], "_")), b).unwrap();
             }
-            println!("{id}: {}", r.as_ref().map(|s| s.len()).map_or("none".to_string(), |n| format!("{n} chars")));
+            println!(
+                "{id}: {}",
+                r.as_ref()
+                    .map(|s| s.len())
+                    .map_or("none".to_string(), |n| format!("{n} chars"))
+            );
         }
     }
 }

@@ -234,7 +234,10 @@ type Obj = Map<String, Value>;
 /// Drops control characters (keeps new lines and tabs) and trims.
 fn clean_text(s: &str) -> String {
     let unified = s.replace("\r\n", "\n").replace('\r', "\n");
-    let kept: String = unified.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect();
+    let kept: String = unified
+        .chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .collect();
     kept.trim().to_string()
 }
 
@@ -257,7 +260,10 @@ fn clamp_str(v: Option<&Value>, max: usize) -> String {
 
 /// First non-empty string among `keys`.
 fn pick(o: &Obj, keys: &[&str], max: usize) -> String {
-    keys.iter().map(|k| clamp_str(o.get(*k), max)).find(|s| !s.is_empty()).unwrap_or_default()
+    keys.iter()
+        .map(|k| clamp_str(o.get(*k), max))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
 }
 
 fn opt_pick(o: &Obj, keys: &[&str], max: usize) -> Option<String> {
@@ -273,17 +279,22 @@ fn pick_raw<'a>(o: &'a Obj, keys: &[&str]) -> Option<&'a Value> {
 fn as_arr(v: Option<&Value>) -> Vec<Value> {
     match v {
         Some(Value::Array(a)) => a.clone(),
-        Some(Value::String(s)) if s.trim_start().starts_with('[') => match serde_json::from_str::<Value>(s.trim()) {
-            Ok(Value::Array(a)) => a,
-            _ => Vec::new(),
-        },
+        Some(Value::String(s)) if s.trim_start().starts_with('[') => {
+            match serde_json::from_str::<Value>(s.trim()) {
+                Ok(Value::Array(a)) => a,
+                _ => Vec::new(),
+            }
+        }
         _ => Vec::new(),
     }
 }
 
 /// First non-empty array among `keys`.
 fn pick_arr(o: &Obj, keys: &[&str]) -> Vec<Value> {
-    keys.iter().map(|k| as_arr(o.get(*k))).find(|a| !a.is_empty()).unwrap_or_default()
+    keys.iter()
+        .map(|k| as_arr(o.get(*k)))
+        .find(|a| !a.is_empty())
+        .unwrap_or_default()
 }
 
 /// A plain object used as a map (`{"Порт": 443}`) as pairs. serde_json keeps
@@ -309,7 +320,13 @@ pub fn parse_number(v: Option<&Value>) -> Option<f64> {
 fn parse_number_str(s: &str) -> Option<f64> {
     let chars: Vec<char> = s
         .chars()
-        .map(|c| if matches!(c, '\u{2212}' | '\u{2012}' | '\u{2013}' | '\u{2014}') { '-' } else { c })
+        .map(|c| {
+            if matches!(c, '\u{2212}' | '\u{2012}' | '\u{2013}' | '\u{2014}') {
+                '-'
+            } else {
+                c
+            }
+        })
         .collect();
     let start = chars.iter().position(|c| c.is_ascii_digit())?;
     let negative = start > 0 && chars[start - 1] == '-';
@@ -328,12 +345,20 @@ fn parse_number_str(s: &str) -> Option<f64> {
     let commas = t.matches(',').count();
     let normalized = if dots > 0 && commas > 0 {
         let comma_decimal = t.rfind(',') > t.rfind('.');
-        if comma_decimal { t.replace('.', "").replacen(',', ".", 1) } else { t.replace(',', "") }
+        if comma_decimal {
+            t.replace('.', "").replacen(',', ".", 1)
+        } else {
+            t.replace(',', "")
+        }
     } else if commas > 1 {
         t.replace(',', "")
     } else if commas == 1 {
         let (int, frac) = t.split_once(',').unwrap_or((t, ""));
-        if frac.len() == 3 && int != "0" { format!("{int}{frac}") } else { format!("{int}.{frac}") }
+        if frac.len() == 3 && int != "0" {
+            format!("{int}{frac}")
+        } else {
+            format!("{int}.{frac}")
+        }
     } else if dots > 1 {
         t.replace('.', "")
     } else {
@@ -356,14 +381,20 @@ fn to_bool(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_f64() == Some(1.0),
-        Some(Value::String(s)) => matches!(s.trim().to_lowercase().as_str(), "true" | "yes" | "да" | "1"),
+        Some(Value::String(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "true" | "yes" | "да" | "1"
+        ),
         _ => false,
     }
 }
 
 /// Lower case without spaces, `_` and `-`: `"Key_Value"` → `"keyvalue"`.
 fn key(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace() && *c != '_' && *c != '-').flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 // ---------- kinds ----------
@@ -381,7 +412,8 @@ fn kind_alias(alias: &str) -> Option<&'static str> {
         "math" | "formula" | "equation" | "solution" | "calculation" => "math",
         "definition" | "define" | "term" | "glossary" => "definition",
         "quiz" | "question" | "test" => "quiz",
-        "callout" | "tip" | "hint" | "note" | "idea" | "info" | "warning" | "warn" | "alert" | "important" => "callout",
+        "callout" | "tip" | "hint" | "note" | "idea" | "info" | "warning" | "warn" | "alert"
+        | "important" => "callout",
         "kv" | "keyvalue" | "facts" | "specs" | "properties" | "stats" => "kv",
         _ => return None,
     })
@@ -417,7 +449,11 @@ fn infer_kind(o: &Obj) -> Option<&'static str> {
             return Some("timeline");
         }
         if let Some(val) = pick_raw(first, &["value", "val", "y", "count", "amount"]) {
-            return Some(if num(Some(val)).is_some() { "bars" } else { "kv" });
+            return Some(if num(Some(val)).is_some() {
+                "bars"
+            } else {
+                "kv"
+            });
         }
         if pick_raw(first, &["key", "k"]).is_some() {
             return Some("kv");
@@ -439,10 +475,22 @@ fn infer_kind(o: &Obj) -> Option<&'static str> {
 // ---------- blocks ----------
 
 const TITLE_KEYS: &[&str] = &["title", "label", "name", "text", "heading", "step"];
-const NOTE_KEYS: &[&str] = &["note", "detail", "details", "description", "sub", "subtitle", "desc"];
+const NOTE_KEYS: &[&str] = &[
+    "note",
+    "detail",
+    "details",
+    "description",
+    "sub",
+    "subtitle",
+    "desc",
+];
 
 fn norm_text(o: &Obj) -> Option<Block> {
-    let mut text = pick(o, &["text", "content", "body", "markdown", "value", "message"], MAX_TEXT);
+    let mut text = pick(
+        o,
+        &["text", "content", "body", "markdown", "value", "message"],
+        MAX_TEXT,
+    );
     if text.is_empty() {
         let lines: Vec<String> = pick_arr(o, &["items", "lines", "bullets", "points"])
             .iter()
@@ -504,18 +552,32 @@ fn norm_table(o: &Obj) -> Option<Block> {
     let mut headers: Vec<String> = pick_arr(o, &["headers", "columns", "cols", "header"])
         .iter()
         .map(|h| match h {
-            Value::Object(m) => clamp_str(pick_raw(m, &["title", "label", "name", "text"]), MAX_CELL_TEXT),
+            Value::Object(m) => clamp_str(
+                pick_raw(m, &["title", "label", "name", "text"]),
+                MAX_CELL_TEXT,
+            ),
             other => clamp_str(Some(other), MAX_CELL_TEXT),
         })
         .collect();
     let named = |hs: &[String]| hs.iter().any(|h| !h.is_empty());
     if !named(&headers) {
         if let Some(Value::Object(first)) = raw_rows.iter().find(|r| r.is_object()) {
-            headers = first.keys().map(|k| clamp_str(Some(&Value::String(k.clone())), MAX_CELL_TEXT)).collect();
+            headers = first
+                .keys()
+                .map(|k| clamp_str(Some(&Value::String(k.clone())), MAX_CELL_TEXT))
+                .collect();
         }
     }
-    let widest = raw_rows.iter().filter_map(row_arr).map(|r| r.len()).max().unwrap_or(0);
-    let cols = headers.len().max(if named(&headers) { 0 } else { widest }).min(MAX_TABLE_COLS);
+    let widest = raw_rows
+        .iter()
+        .filter_map(row_arr)
+        .map(|r| r.len())
+        .max()
+        .unwrap_or(0);
+    let cols = headers
+        .len()
+        .max(if named(&headers) { 0 } else { widest })
+        .min(MAX_TABLE_COLS);
     if cols == 0 {
         return None;
     }
@@ -533,13 +595,17 @@ fn norm_table(o: &Obj) -> Option<Block> {
                 .iter()
                 .enumerate()
                 .map(|(ci, h)| {
-                    let by_name = (!h.is_empty()).then(|| m.iter().find(|(k, _)| key(k) == key(h)).map(|(_, v)| v)).flatten();
+                    let by_name = (!h.is_empty())
+                        .then(|| m.iter().find(|(k, _)| key(k) == key(h)).map(|(_, v)| v))
+                        .flatten();
                     clamp_str(by_name.or_else(|| values.get(ci).copied()), MAX_CELL_TEXT)
                 })
                 .collect()
         } else {
             let Some(arr) = row_arr(r) else { continue };
-            (0..cols).map(|ci| clamp_str(arr.get(ci), MAX_CELL_TEXT)).collect()
+            (0..cols)
+                .map(|ci| clamp_str(arr.get(ci), MAX_CELL_TEXT))
+                .collect()
         };
         if cells.iter().any(|c| !c.is_empty()) {
             rows.push(cells);
@@ -549,14 +615,28 @@ fn norm_table(o: &Obj) -> Option<Block> {
         return None;
     }
 
-    let hl_raw = pick_raw(o, &["highlightCol", "highlight_col", "highlight", "highlightColumn"]);
+    let hl_raw = pick_raw(
+        o,
+        &[
+            "highlightCol",
+            "highlight_col",
+            "highlight",
+            "highlightColumn",
+        ],
+    );
     let hl_num = num(hl_raw);
     let highlight_col = match (hl_num, hl_raw) {
         (Some(n), _) => (n.fract() == 0.0 && n >= 0.0 && (n as usize) < cols).then_some(n as usize),
-        (None, Some(Value::String(s))) => headers.iter().position(|h| !h.is_empty() && key(h) == key(s)),
+        (None, Some(Value::String(s))) => headers
+            .iter()
+            .position(|h| !h.is_empty() && key(h) == key(s)),
         _ => None,
     };
-    Some(Block::Table { headers, rows, highlight_col })
+    Some(Block::Table {
+        headers,
+        rows,
+        highlight_col,
+    })
 }
 
 fn norm_bars(o: &Obj) -> Option<Block> {
@@ -570,7 +650,11 @@ fn norm_bars(o: &Obj) -> Option<Block> {
         if label.is_empty() {
             return;
         }
-        items.push(BarItem { label, value, highlight: to_bool(hl).then_some(true) });
+        items.push(BarItem {
+            label,
+            value,
+            highlight: to_bool(hl).then_some(true),
+        });
     };
     let src = pick_arr(o, &["items", "bars", "data", "points"]);
     if !src.is_empty() {
@@ -617,14 +701,21 @@ fn numbers(src: &[Value], mut labels: Option<&mut Vec<String>>) -> Vec<f64> {
             break;
         }
         let (n, label) = match v {
-            Value::Object(m) => (num(pick_raw(m, &["y", "value", "val"])), Some(pick_raw(m, &["x", "label", "name"]))),
+            Value::Object(m) => (
+                num(pick_raw(m, &["y", "value", "val"])),
+                Some(pick_raw(m, &["x", "label", "name"])),
+            ),
             Value::Array(a) => (num(a.get(1)), Some(a.first())),
             other => (num(Some(other)), None),
         };
         let Some(n) = n else { continue };
         if let (Some(labels), Some(label)) = (labels.as_deref_mut(), label) {
             let s = clamp_str(label, 24);
-            labels.push(if s.is_empty() { (out.len() + 1).to_string() } else { s });
+            labels.push(if s.is_empty() {
+                (out.len() + 1).to_string()
+            } else {
+                s
+            });
         }
         out.push(n);
     }
@@ -632,12 +723,17 @@ fn numbers(src: &[Value], mut labels: Option<&mut Vec<String>>) -> Vec<f64> {
 }
 
 fn norm_line(o: &Obj) -> Option<Block> {
-    let mut x_labels: Vec<String> = pick_arr(o, &["xLabels", "x_labels", "labels", "categories", "x"])
-        .iter()
-        .take(MAX_LINE_POINTS)
-        .enumerate()
-        .map(|(i, l)| Some(clamp_str(Some(l), 24)).filter(|s| !s.is_empty()).unwrap_or_else(|| (i + 1).to_string()))
-        .collect();
+    let mut x_labels: Vec<String> =
+        pick_arr(o, &["xLabels", "x_labels", "labels", "categories", "x"])
+            .iter()
+            .take(MAX_LINE_POINTS)
+            .enumerate()
+            .map(|(i, l)| {
+                Some(clamp_str(Some(l), 24))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| (i + 1).to_string())
+            })
+            .collect();
     let mut series: Vec<LineSeries> = Vec::new();
     let mut point_labels: Vec<String> = Vec::new();
 
@@ -650,7 +746,10 @@ fn norm_line(o: &Obj) -> Option<Block> {
             let mut labels = Vec::new();
             let (values, name) = match s {
                 Value::Object(m) => (
-                    numbers(&pick_arr(m, &["values", "points", "data", "y"]), Some(&mut labels)),
+                    numbers(
+                        &pick_arr(m, &["values", "points", "data", "y"]),
+                        Some(&mut labels),
+                    ),
                     opt_pick(m, &["name", "label", "title"], 48),
                 ),
                 other => (numbers(&as_arr(Some(other)), None), None),
@@ -664,7 +763,10 @@ fn norm_line(o: &Obj) -> Option<Block> {
             series.push(LineSeries { name, values });
         }
     } else {
-        let values = numbers(&pick_arr(o, &["points", "values", "data", "y"]), Some(&mut point_labels));
+        let values = numbers(
+            &pick_arr(o, &["points", "values", "data", "y"]),
+            Some(&mut point_labels),
+        );
         if values.len() >= 2 {
             series.push(LineSeries { name: None, values });
         }
@@ -696,8 +798,16 @@ fn norm_timeline(o: &Obj) -> Option<Block> {
         }
         let Value::Object(m) = &it else { continue };
         let date = pick(m, &["date", "year", "time", "when", "period"], 40);
-        let mut label = pick(m, &["label", "title", "event", "name", "text"], MAX_SHORT_TEXT);
-        let mut note = opt_pick(m, &["note", "detail", "details", "description", "desc"], MAX_SHORT_TEXT);
+        let mut label = pick(
+            m,
+            &["label", "title", "event", "name", "text"],
+            MAX_SHORT_TEXT,
+        );
+        let mut note = opt_pick(
+            m,
+            &["note", "detail", "details", "description", "desc"],
+            MAX_SHORT_TEXT,
+        );
         if label.is_empty() {
             if let Some(n) = note.take() {
                 label = n;
@@ -714,17 +824,27 @@ fn norm_timeline(o: &Obj) -> Option<Block> {
 
 fn flow_tone(m: &Obj) -> Option<String> {
     let t = key(&clamp_str(pick_raw(m, &["tone", "style", "variant"]), 16));
-    if matches!(t.as_str(), "accent" | "highlight" | "primary" | "key" | "main") || to_bool(m.get("highlight")) || to_bool(m.get("accent")) {
+    if matches!(
+        t.as_str(),
+        "accent" | "highlight" | "primary" | "key" | "main"
+    ) || to_bool(m.get("highlight"))
+        || to_bool(m.get("accent"))
+    {
         return Some("accent".into());
     }
-    matches!(t.as_str(), "muted" | "secondary" | "dim" | "optional" | "faded").then(|| "muted".into())
+    matches!(
+        t.as_str(),
+        "muted" | "secondary" | "dim" | "optional" | "faded"
+    )
+    .then(|| "muted".into())
 }
 
 fn flow_direction(v: Option<&Value>) -> Option<String> {
     let d = key(&clamp_str(v, 16));
     match d.as_str() {
         "lr" | "rl" | "leftright" | "lefttoright" | "horizontal" | "row" | "x" => Some("lr".into()),
-        "td" | "tb" | "bt" | "topdown" | "toptobottom" | "topbottom" | "vertical" | "column" | "y" => Some("td".into()),
+        "td" | "tb" | "bt" | "topdown" | "toptobottom" | "topbottom" | "vertical" | "column"
+        | "y" => Some("td".into()),
         _ => None,
     }
 }
@@ -764,13 +884,25 @@ fn split_arrows(s: &str) -> Vec<String> {
 fn norm_flow(o: &Obj) -> Option<Block> {
     let mut nodes: Vec<FlowNode> = Vec::new();
     let mut ids: HashSet<String> = HashSet::new();
-    fn add(nodes: &mut Vec<FlowNode>, ids: &mut HashSet<String>, id: String, label: String, note: Option<String>, tone: Option<String>) -> bool {
+    fn add(
+        nodes: &mut Vec<FlowNode>,
+        ids: &mut HashSet<String>,
+        id: String,
+        label: String,
+        note: Option<String>,
+        tone: Option<String>,
+    ) -> bool {
         if id.is_empty() || label.is_empty() || ids.contains(&id) || nodes.len() >= MAX_FLOW_NODES {
             return false;
         }
         ids.insert(id.clone());
         let note = note.filter(|n| *n != label);
-        nodes.push(FlowNode { id, label, note, tone });
+        nodes.push(FlowNode {
+            id,
+            label,
+            note,
+            tone,
+        });
         true
     }
 
@@ -781,7 +913,11 @@ fn norm_flow(o: &Obj) -> Option<Block> {
             if id.is_empty() {
                 id = clamp_str(Some(&Value::String(label.clone())), 48);
             }
-            let label = if label.is_empty() { clamp_str(Some(&Value::String(id.clone())), MAX_CELL_TEXT) } else { label };
+            let label = if label.is_empty() {
+                clamp_str(Some(&Value::String(id.clone())), MAX_CELL_TEXT)
+            } else {
+                label
+            };
             let note = opt_pick(m, &["note", "sub", "detail", "description"], MAX_CELL_TEXT);
             add(&mut nodes, &mut ids, id, label, note, flow_tone(m));
         } else {
@@ -798,7 +934,8 @@ fn norm_flow(o: &Obj) -> Option<Block> {
         if edges.len() >= MAX_FLOW_EDGES {
             break;
         }
-        let (from_raw, to_raw, label_raw): (Option<Value>, Option<Value>, Option<Value>) = match &e {
+        let (from_raw, to_raw, label_raw): (Option<Value>, Option<Value>, Option<Value>) = match &e
+        {
             Value::Object(m) => (
                 pick_raw(m, &["from", "source", "start", "src"]).cloned(),
                 pick_raw(m, &["to", "target", "end", "dst"]).cloned(),
@@ -811,7 +948,11 @@ fn norm_flow(o: &Obj) -> Option<Block> {
                 if parts.len() < 2 {
                     continue;
                 }
-                (Some(Value::String(parts[0].clone())), Some(Value::String(parts[1].clone())), Some(Value::String(label.to_string())))
+                (
+                    Some(Value::String(parts[0].clone())),
+                    Some(Value::String(parts[1].clone())),
+                    Some(Value::String(label.to_string())),
+                )
             }
             _ => continue,
         };
@@ -824,29 +965,51 @@ fn norm_flow(o: &Obj) -> Option<Block> {
             if ids.contains(&s) {
                 return Some(s);
             }
-            if let Some(n) = nodes.iter().find(|n| key(&n.label) == key(&s) || key(&n.id) == key(&s)) {
+            if let Some(n) = nodes
+                .iter()
+                .find(|n| key(&n.label) == key(&s) || key(&n.id) == key(&s))
+            {
                 return Some(n.id.clone());
             }
             let label = clamp_str(raw, MAX_CELL_TEXT);
             (!declared && add(&mut nodes, &mut ids, s.clone(), label, None, None)).then_some(s)
         };
-        let Some(from) = resolve(from_raw.as_ref()) else { continue };
-        let Some(to) = resolve(to_raw.as_ref()) else { continue };
+        let Some(from) = resolve(from_raw.as_ref()) else {
+            continue;
+        };
+        let Some(to) = resolve(to_raw.as_ref()) else {
+            continue;
+        };
         let label = clamp_str(label_raw.as_ref(), 48);
         if !seen_edges.insert((from.clone(), to.clone(), label.clone())) {
             continue;
         }
-        edges.push(FlowEdge { from, to, label: Some(label).filter(|l| !l.is_empty()) });
+        edges.push(FlowEdge {
+            from,
+            to,
+            label: Some(label).filter(|l| !l.is_empty()),
+        });
     }
     if nodes.is_empty() {
         return None;
     }
     // Nodes listed without any arrows read as a sequence.
     if edges.is_empty() {
-        edges = nodes.windows(2).map(|w| FlowEdge { from: w[0].id.clone(), to: w[1].id.clone(), label: None }).collect();
+        edges = nodes
+            .windows(2)
+            .map(|w| FlowEdge {
+                from: w[0].id.clone(),
+                to: w[1].id.clone(),
+                label: None,
+            })
+            .collect();
     }
     let direction = flow_direction(pick_raw(o, &["direction", "layout", "orientation"]));
-    Some(Block::Flow { direction, nodes, edges })
+    Some(Block::Flow {
+        direction,
+        nodes,
+        edges,
+    })
 }
 
 fn compare_kind(v: Option<&Value>) -> Option<String> {
@@ -864,13 +1027,24 @@ fn compare_text(raw: String) -> CompareItem {
     let kind = match chars.next() {
         Some('+' | '✓' | '✔') => "pro",
         Some('-' | '−' | '–' | '✗' | '✘' | '×') => "con",
-        _ => return CompareItem { text: raw, kind: None },
+        _ => {
+            return CompareItem {
+                text: raw,
+                kind: None,
+            }
+        }
     };
     let rest = chars.as_str().trim_start();
     if rest.is_empty() {
-        return CompareItem { text: raw, kind: None };
+        return CompareItem {
+            text: raw,
+            kind: None,
+        };
     }
-    CompareItem { text: rest.to_string(), kind: Some(kind.into()) }
+    CompareItem {
+        text: rest.to_string(),
+        kind: Some(kind.into()),
+    }
 }
 
 fn norm_compare(o: &Obj) -> Option<Block> {
@@ -894,8 +1068,14 @@ fn norm_compare(o: &Obj) -> Option<Block> {
                 if text.is_empty() {
                     return;
                 }
-                match forced.map(str::to_string).or_else(|| compare_kind(pick_raw(m, &["kind", "type"]))) {
-                    Some(kind) => items.push(CompareItem { text, kind: Some(kind) }),
+                match forced
+                    .map(str::to_string)
+                    .or_else(|| compare_kind(pick_raw(m, &["kind", "type"])))
+                {
+                    Some(kind) => items.push(CompareItem {
+                        text,
+                        kind: Some(kind),
+                    }),
                     None => items.push(compare_text(text)),
                 }
             } else {
@@ -904,7 +1084,10 @@ fn norm_compare(o: &Obj) -> Option<Block> {
                     return;
                 }
                 match forced {
-                    Some(kind) => items.push(CompareItem { text, kind: Some(kind.into()) }),
+                    Some(kind) => items.push(CompareItem {
+                        text,
+                        kind: Some(kind.into()),
+                    }),
                     None => items.push(compare_text(text)),
                 }
             }
@@ -922,8 +1105,17 @@ fn norm_compare(o: &Obj) -> Option<Block> {
             continue;
         }
         let subtitle = opt_pick(c, &["subtitle", "sub", "note", "price"], MAX_CELL_TEXT);
-        let accent = to_bool(pick_raw(c, &["accent", "highlight", "recommended", "winner"])).then_some(true);
-        columns.push(CompareColumn { title, subtitle, accent, items });
+        let accent = to_bool(pick_raw(
+            c,
+            &["accent", "highlight", "recommended", "winner"],
+        ))
+        .then_some(true);
+        columns.push(CompareColumn {
+            title,
+            subtitle,
+            accent,
+            items,
+        });
     }
     (!columns.is_empty()).then_some(Block::Compare { columns })
 }
@@ -935,11 +1127,28 @@ fn norm_math(o: &Obj) -> Option<Block> {
             break;
         }
         if let Value::Object(m) = &it {
-            let expr = pick(m, &["expr", "expression", "formula", "math", "latex", "line", "text"], MAX_SHORT_TEXT);
+            let expr = pick(
+                m,
+                &[
+                    "expr",
+                    "expression",
+                    "formula",
+                    "math",
+                    "latex",
+                    "line",
+                    "text",
+                ],
+                MAX_SHORT_TEXT,
+            );
             if expr.is_empty() {
                 continue;
             }
-            let note = opt_pick(m, &["note", "comment", "explanation", "why", "label"], MAX_SHORT_TEXT).filter(|n| *n != expr);
+            let note = opt_pick(
+                m,
+                &["note", "comment", "explanation", "why", "label"],
+                MAX_SHORT_TEXT,
+            )
+            .filter(|n| *n != expr);
             lines.push(MathLine { expr, note });
         } else {
             let expr = clamp_str(Some(&it), MAX_SHORT_TEXT);
@@ -957,14 +1166,21 @@ fn norm_math(o: &Obj) -> Option<Block> {
     if lines.is_empty() {
         return None;
     }
-    Some(Block::Math { lines, result: opt_pick(o, &["result", "answer"], MAX_SHORT_TEXT) })
+    Some(Block::Math {
+        lines,
+        result: opt_pick(o, &["result", "answer"], MAX_SHORT_TEXT),
+    })
 }
 
 /// A list value joined with `; `, any other value as a string.
 fn join_list(v: Option<&Value>, max: usize) -> String {
     match v {
         Some(Value::Array(a)) => {
-            let parts: Vec<String> = a.iter().map(|x| clamp_str(Some(x), max)).filter(|s| !s.is_empty()).collect();
+            let parts: Vec<String> = a
+                .iter()
+                .map(|x| clamp_str(Some(x), max))
+                .filter(|s| !s.is_empty())
+                .collect();
             clamp_str(Some(&Value::String(parts.join("; "))), max)
         }
         other => clamp_str(other, max),
@@ -973,19 +1189,35 @@ fn join_list(v: Option<&Value>, max: usize) -> String {
 
 fn norm_definition(o: &Obj) -> Option<Block> {
     let term = pick(o, &["term", "word", "title", "name"], MAX_CELL_TEXT);
-    let meaning = pick(o, &["meaning", "definition", "text", "description", "value"], MAX_TEXT);
+    let meaning = pick(
+        o,
+        &["meaning", "definition", "text", "description", "value"],
+        MAX_TEXT,
+    );
     if term.is_empty() || meaning.is_empty() {
         return None;
     }
-    let example = Some(join_list(pick_raw(o, &["example", "examples", "usage"]), MAX_SHORT_TEXT)).filter(|s| !s.is_empty());
-    Some(Block::Definition { term, meaning, example })
+    let example = Some(join_list(
+        pick_raw(o, &["example", "examples", "usage"]),
+        MAX_SHORT_TEXT,
+    ))
+    .filter(|s| !s.is_empty());
+    Some(Block::Definition {
+        term,
+        meaning,
+        example,
+    })
 }
 
 const LETTERS_LAT: [char; 6] = ['a', 'b', 'c', 'd', 'e', 'f'];
 const LETTERS_CYR: [char; 6] = ['а', 'б', 'в', 'г', 'д', 'е'];
 
 fn norm_quiz(o: &Obj) -> Option<Block> {
-    let question = pick(o, &["question", "prompt", "q", "text", "title"], MAX_SHORT_TEXT);
+    let question = pick(
+        o,
+        &["question", "prompt", "q", "text", "title"],
+        MAX_SHORT_TEXT,
+    );
     let mut options: Vec<String> = Vec::new();
     let mut flagged: Option<usize> = None;
     for opt in pick_arr(o, &["options", "choices", "answers", "variants"]) {
@@ -1012,28 +1244,51 @@ fn norm_quiz(o: &Obj) -> Option<Block> {
 
     let last = options.len() - 1;
     let mut correct = flagged;
-    let raw = pick_raw(o, &["correct", "correctIndex", "correct_index", "answerIndex", "answer_index", "answer", "right"]);
+    let raw = pick_raw(
+        o,
+        &[
+            "correct",
+            "correctIndex",
+            "correct_index",
+            "answerIndex",
+            "answer_index",
+            "answer",
+            "right",
+        ],
+    );
     if correct.is_none() {
         let (as_text, n): (String, Option<f64>) = match raw {
             Some(Value::Number(n)) => (n.to_string(), n.as_f64()),
             Some(Value::String(s)) => {
                 let t = clean_text(s);
                 let digits = t.strip_prefix(['-', '+']).unwrap_or(&t);
-                let n = (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())).then(|| t.parse::<f64>().ok()).flatten();
+                let n = (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+                    .then(|| t.parse::<f64>().ok())
+                    .flatten();
                 (t, n)
             }
             _ => (String::new(), None),
         };
         let lower = as_text.to_lowercase();
         let by_text = options.iter().position(|opt| opt.to_lowercase() == lower);
-        let letter: Vec<char> = lower.trim_end_matches([')', '.', ':', ' ', '\t', '\n']).chars().collect();
+        let letter: Vec<char> = lower
+            .trim_end_matches([')', '.', ':', ' ', '\t', '\n'])
+            .chars()
+            .collect();
         let by_letter = (letter.len() == 1)
-            .then(|| LETTERS_LAT.iter().position(|c| *c == letter[0]).or_else(|| LETTERS_CYR.iter().position(|c| *c == letter[0])))
+            .then(|| {
+                LETTERS_LAT
+                    .iter()
+                    .position(|c| *c == letter[0])
+                    .or_else(|| LETTERS_CYR.iter().position(|c| *c == letter[0]))
+            })
             .flatten();
         let is_number = matches!(raw, Some(Value::Number(_)));
         let int = n.filter(|n| n.fract() == 0.0);
         correct = match int {
-            Some(n) if n >= 0.0 && (n as usize) <= last && (is_number || by_text.is_none()) => Some(n as usize),
+            Some(n) if n >= 0.0 && (n as usize) <= last && (is_number || by_text.is_none()) => {
+                Some(n as usize)
+            }
             _ if by_text.is_some() => by_text,
             Some(n) => Some((n.max(0.0) as usize).min(last)),
             None => by_letter.filter(|i| *i <= last),
@@ -1041,8 +1296,17 @@ fn norm_quiz(o: &Obj) -> Option<Block> {
     }
     // Without a known answer the quiz would mark the wrong option right.
     let correct = correct?;
-    let explanation = opt_pick(o, &["explanation", "explain", "why", "rationale", "note"], MAX_TEXT);
-    Some(Block::Quiz { question, options, correct, explanation })
+    let explanation = opt_pick(
+        o,
+        &["explanation", "explain", "why", "rationale", "note"],
+        MAX_TEXT,
+    );
+    Some(Block::Quiz {
+        question,
+        options,
+        correct,
+        explanation,
+    })
 }
 
 fn callout_tone(v: &str) -> &'static str {
@@ -1054,13 +1318,26 @@ fn callout_tone(v: &str) -> &'static str {
 }
 
 fn norm_callout(o: &Obj, alias: &str) -> Option<Block> {
-    let text = pick(o, &["text", "body", "content", "message", "note", "value"], MAX_TEXT);
+    let text = pick(
+        o,
+        &["text", "body", "content", "message", "note", "value"],
+        MAX_TEXT,
+    );
     if text.is_empty() {
         return None;
     }
     let tone_raw = pick(o, &["tone", "variant", "level", "style"], 16);
-    let tone = callout_tone(if tone_raw.is_empty() { alias } else { &tone_raw }).to_string();
-    Some(Block::Callout { tone, title: opt_pick(o, &["title", "heading", "label"], MAX_CELL_TEXT), text })
+    let tone = callout_tone(if tone_raw.is_empty() {
+        alias
+    } else {
+        &tone_raw
+    })
+    .to_string();
+    Some(Block::Callout {
+        tone,
+        title: opt_pick(o, &["title", "heading", "label"], MAX_CELL_TEXT),
+        text,
+    })
 }
 
 fn norm_kv(o: &Obj) -> Option<Block> {
@@ -1072,7 +1349,10 @@ fn norm_kv(o: &Obj) -> Option<Block> {
         let key_text = clamp_str(k, MAX_CELL_TEXT);
         let value = join_list(v, MAX_SHORT_TEXT);
         if !key_text.is_empty() && !value.is_empty() {
-            items.push(KvItem { key: key_text, value });
+            items.push(KvItem {
+                key: key_text,
+                value,
+            });
         }
     };
     let src = pick_arr(o, &["items", "pairs", "facts", "rows", "data"]);
@@ -1100,7 +1380,12 @@ fn norm_kv(o: &Obj) -> Option<Block> {
 
 fn norm_block(raw: &Value) -> Option<Block> {
     let o = match raw {
-        Value::String(s) => return norm_text(&Map::from_iter([("text".to_string(), Value::String(s.clone()))])),
+        Value::String(s) => {
+            return norm_text(&Map::from_iter([(
+                "text".to_string(),
+                Value::String(s.clone()),
+            )]))
+        }
         Value::Object(o) => o,
         _ => return None,
     };
@@ -1125,7 +1410,9 @@ fn norm_block(raw: &Value) -> Option<Block> {
 }
 
 fn json_chars(spec: &CardSpec) -> usize {
-    serde_json::to_string(spec).map(|s| s.chars().count()).unwrap_or(usize::MAX)
+    serde_json::to_string(spec)
+        .map(|s| s.chars().count())
+        .unwrap_or(usize::MAX)
 }
 
 /// Validates and clamps raw tool arguments into a clean [`CardSpec`].
@@ -1133,12 +1420,15 @@ pub fn normalize_card(raw: &Value) -> AppResult<CardSpec> {
     let parsed;
     let raw = match raw {
         Value::String(s) => {
-            parsed = serde_json::from_str::<Value>(s).map_err(|_| AppError::invalid("Карточка должна быть JSON-объектом"))?;
+            parsed = serde_json::from_str::<Value>(s)
+                .map_err(|_| AppError::invalid("Карточка должна быть JSON-объектом"))?;
             &parsed
         }
         other => other,
     };
-    let obj = raw.as_object().ok_or_else(|| AppError::invalid("Аргументы карточки должны быть объектом"))?;
+    let obj = raw
+        .as_object()
+        .ok_or_else(|| AppError::invalid("Аргументы карточки должны быть объектом"))?;
     let mut raw_blocks = pick_arr(obj, &["blocks", "sections", "content"]);
     if raw_blocks.is_empty() && pick_raw(obj, &["kind", "type"]).is_some() {
         raw_blocks = vec![raw.clone()];
@@ -1157,9 +1447,15 @@ pub fn normalize_card(raw: &Value) -> AppResult<CardSpec> {
             "В карточке нет ни одного понятного блока: нужен массив blocks вида [{\"kind\":\"steps\",\"items\":[{\"title\":\"…\"}]}]",
         ));
     }
-    let title = Some(pick(obj, &["title", "heading", "name"], MAX_TITLE)).filter(|t| !t.is_empty()).unwrap_or_else(|| FALLBACK_TITLE.into());
+    let title = Some(pick(obj, &["title", "heading", "name"], MAX_TITLE))
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| FALLBACK_TITLE.into());
     let subtitle = opt_pick(obj, &["subtitle", "sub", "description"], MAX_SUBTITLE);
-    let mut spec = CardSpec { title, subtitle, blocks };
+    let mut spec = CardSpec {
+        title,
+        subtitle,
+        blocks,
+    };
     while spec.blocks.len() > 1 && json_chars(&spec) > MAX_CARD_JSON {
         spec.blocks.pop();
     }
@@ -1179,9 +1475,15 @@ pub fn overlay_item(id: &str, spec: &CardSpec, anchor: Option<AnchorRect>) -> Va
     map.insert("kind".into(), json!("card"));
     map.insert("id".into(), json!(id));
     if let Some(a) = anchor {
-        map.insert("anchor".into(), json!({ "x": a.x, "y": a.y, "w": a.w, "h": a.h }));
+        map.insert(
+            "anchor".into(),
+            json!({ "x": a.x, "y": a.y, "w": a.w, "h": a.h }),
+        );
     }
-    map.insert("spec".into(), serde_json::to_value(spec).unwrap_or_else(|_| json!({})));
+    map.insert(
+        "spec".into(),
+        serde_json::to_value(spec).unwrap_or_else(|_| json!({})),
+    );
     Value::Object(map)
 }
 
@@ -1201,7 +1503,10 @@ mod tests {
     use super::*;
 
     fn one(block: Value) -> Block {
-        normalize_card(&json!({ "title": "T", "blocks": [block] })).expect("valid card").blocks.remove(0)
+        normalize_card(&json!({ "title": "T", "blocks": [block] }))
+            .expect("valid card")
+            .blocks
+            .remove(0)
     }
 
     #[test]
@@ -1209,15 +1514,26 @@ mod tests {
         assert!(normalize_card(&json!({})).is_err());
         assert!(normalize_card(&json!(42)).is_err());
         assert!(normalize_card(&json!({ "title": "Заголовок", "blocks": [] })).is_err());
-        assert!(normalize_card(&json!({ "title": "Заголовок", "blocks": [{ "kind": "unknown" }, 42] })).is_err());
+        assert!(normalize_card(
+            &json!({ "title": "Заголовок", "blocks": [{ "kind": "unknown" }, 42] })
+        )
+        .is_err());
     }
 
     #[test]
     fn missing_title_falls_back_and_stringified_input_is_read() {
-        let spec = normalize_card(&json!({ "title": "   ", "blocks": [{ "kind": "text", "text": "x" }] })).unwrap();
+        let spec =
+            normalize_card(&json!({ "title": "   ", "blocks": [{ "kind": "text", "text": "x" }] }))
+                .unwrap();
         assert_eq!(spec.title, FALLBACK_TITLE);
-        let spec = normalize_card(&json!(r#"{"title":"S","blocks":"[\"просто текст\"]"}"#)).unwrap();
-        assert_eq!(spec.blocks, vec![Block::Text { text: "просто текст".into() }]);
+        let spec =
+            normalize_card(&json!(r#"{"title":"S","blocks":"[\"просто текст\"]"}"#)).unwrap();
+        assert_eq!(
+            spec.blocks,
+            vec![Block::Text {
+                text: "просто текст".into()
+            }]
+        );
     }
 
     #[test]
@@ -1256,7 +1572,11 @@ mod tests {
         assert_eq!(spec.title, "Полный обзор");
         assert_eq!(spec.blocks.len(), 8);
         match &spec.blocks[2] {
-            Block::Table { headers, rows, highlight_col } => {
+            Block::Table {
+                headers,
+                rows,
+                highlight_col,
+            } => {
                 assert_eq!(headers.len(), 2);
                 assert_eq!(rows[0], vec!["А", "10"]);
                 assert_eq!(rows[1], vec!["Б", ""]);
@@ -1273,14 +1593,20 @@ mod tests {
             _ => panic!("expected bars"),
         }
         match &spec.blocks[4] {
-            Block::Line { x_labels, series, .. } => {
+            Block::Line {
+                x_labels, series, ..
+            } => {
                 assert_eq!(x_labels, &vec!["Пн", "Вт", "Ср"]);
                 assert_eq!(series[0].values, vec![10.0, 20.0, 30.5]);
             }
             _ => panic!("expected line"),
         }
         match &spec.blocks[6] {
-            Block::Flow { direction, nodes, edges } => {
+            Block::Flow {
+                direction,
+                nodes,
+                edges,
+            } => {
                 assert_eq!(direction.as_deref(), Some("lr"));
                 assert_eq!(nodes.len(), 2);
                 assert_eq!(edges.len(), 1);
@@ -1307,22 +1633,37 @@ mod tests {
         }))
         .unwrap();
         let kinds: Vec<&str> = spec.blocks.iter().map(Block::kind).collect();
-        assert_eq!(kinds, vec!["text", "bars", "callout", "kv", "table", "flow", "quiz", "line"]);
-        assert!(matches!(&spec.blocks[1], Block::Bars { items, .. } if items.len() == 2 && items[0].value == 10.0));
+        assert_eq!(
+            kinds,
+            vec!["text", "bars", "callout", "kv", "table", "flow", "quiz", "line"]
+        );
+        assert!(
+            matches!(&spec.blocks[1], Block::Bars { items, .. } if items.len() == 2 && items[0].value == 10.0)
+        );
         assert!(matches!(&spec.blocks[2], Block::Callout { tone, .. } if tone == "warning"));
-        assert!(matches!(&spec.blocks[3], Block::Kv { items } if items[0].value == "443" && items[1].key == "Протокол"));
+        assert!(
+            matches!(&spec.blocks[3], Block::Kv { items } if items[0].value == "443" && items[1].key == "Протокол")
+        );
         assert!(matches!(&spec.blocks[4], Block::Table { rows, .. } if rows[0] == vec!["x", "1"]));
-        assert!(matches!(&spec.blocks[5], Block::Flow { edges, .. } if edges.len() == 1 && edges[0].from == "Запрос"));
+        assert!(
+            matches!(&spec.blocks[5], Block::Flow { edges, .. } if edges.len() == 1 && edges[0].from == "Запрос")
+        );
         assert!(matches!(&spec.blocks[6], Block::Quiz { correct: 1, .. }));
-        assert!(matches!(&spec.blocks[7], Block::Line { x_labels, .. } if x_labels == &vec!["Пн", "Вт"]));
+        assert!(
+            matches!(&spec.blocks[7], Block::Line { x_labels, .. } if x_labels == &vec!["Пн", "Вт"])
+        );
     }
 
     #[test]
     fn resolves_quiz_answers_and_drops_unknown_ones() {
         let quiz = |extra: Value| {
             let mut b = json!({ "kind": "quiz", "question": "2 + 2?", "options": ["3", "4", "5"] });
-            b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            normalize_card(&json!({ "title": "Q", "blocks": [b] })).ok().map(|s| s.blocks[0].clone())
+            b.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            normalize_card(&json!({ "title": "Q", "blocks": [b] }))
+                .ok()
+                .map(|s| s.blocks[0].clone())
         };
         let correct = |b: Option<Block>| match b {
             Some(Block::Quiz { correct, .. }) => Some(correct),
@@ -1332,7 +1673,12 @@ mod tests {
         assert_eq!(correct(quiz(json!({ "correct": "4" }))), Some(1));
         assert_eq!(correct(quiz(json!({ "answer": "Б" }))), Some(1));
         assert_eq!(correct(quiz(json!({ "answer": "b)" }))), Some(1));
-        assert_eq!(correct(quiz(json!({ "options": ["3", { "text": "4", "correct": true }, "5"] }))), Some(1));
+        assert_eq!(
+            correct(quiz(
+                json!({ "options": ["3", { "text": "4", "correct": true }, "5"] })
+            )),
+            Some(1)
+        );
         assert_eq!(correct(quiz(json!({ "answer": "не знаю" }))), None);
         assert_eq!(correct(quiz(json!({}))), None);
     }
@@ -1345,18 +1691,35 @@ mod tests {
             "nodes": [{ "id": "a", "label": "Клиент", "tone": "highlight" }, { "id": "b", "label": "Сервер" }, "База"],
             "edges": ["Клиент -> b: HTTP", ["b", "База"], { "source": "a", "target": "nowhere" }]
         }));
-        let Block::Flow { direction, nodes, edges } = b else { panic!("expected flow") };
+        let Block::Flow {
+            direction,
+            nodes,
+            edges,
+        } = b
+        else {
+            panic!("expected flow")
+        };
         assert_eq!(direction.as_deref(), Some("lr"));
         assert_eq!(nodes[0].tone.as_deref(), Some("accent"));
         assert_eq!(nodes[2].id, "База");
         assert_eq!(
             edges,
             vec![
-                FlowEdge { from: "a".into(), to: "b".into(), label: Some("HTTP".into()) },
-                FlowEdge { from: "b".into(), to: "База".into(), label: None },
+                FlowEdge {
+                    from: "a".into(),
+                    to: "b".into(),
+                    label: Some("HTTP".into())
+                },
+                FlowEdge {
+                    from: "b".into(),
+                    to: "База".into(),
+                    label: None
+                },
             ]
         );
-        let Block::Flow { nodes, .. } = one(json!({ "kind": "flow", "edges": ["Идея → Прототип", "Прототип ==> Релиз"] })) else {
+        let Block::Flow { nodes, .. } =
+            one(json!({ "kind": "flow", "edges": ["Идея → Прототип", "Прототип ==> Релиз"] }))
+        else {
             panic!("expected flow")
         };
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
@@ -1375,25 +1738,34 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(spec.title, "Сравнение");
-        let Block::Compare { columns } = &spec.blocks[0] else { panic!("expected compare") };
+        let Block::Compare { columns } = &spec.blocks[0] else {
+            panic!("expected compare")
+        };
         assert_eq!(columns[0].accent, Some(true));
         let kinds: Vec<Option<&str>> = columns[0].items.iter().map(|i| i.kind.as_deref()).collect();
         assert_eq!(kinds, vec![Some("pro"), Some("con"), None]);
         assert_eq!(columns[0].items[0].text, "Быстро");
-        assert!(matches!(&spec.blocks[1], Block::Definition { example: Some(e), .. } if e == "L1; L2"));
+        assert!(
+            matches!(&spec.blocks[1], Block::Definition { example: Some(e), .. } if e == "L1; L2")
+        );
         assert!(matches!(&spec.blocks[2], Block::Math { result: Some(r), .. } if r == "x = 4"));
     }
 
     #[test]
     fn clamps_oversized_cards_rows_and_unicode_strings() {
-        let many_blocks: Vec<Value> = (0..15).map(|i| json!({ "kind": "text", "text": format!("Блок {i}") })).collect();
-        let spec = normalize_card(&json!({ "title": "Ж".repeat(200), "blocks": many_blocks })).unwrap();
+        let many_blocks: Vec<Value> = (0..15)
+            .map(|i| json!({ "kind": "text", "text": format!("Блок {i}") }))
+            .collect();
+        let spec =
+            normalize_card(&json!({ "title": "Ж".repeat(200), "blocks": many_blocks })).unwrap();
         assert_eq!(spec.title.chars().count(), MAX_TITLE);
         assert!(spec.title.ends_with('…'));
         assert_eq!(spec.blocks.len(), MAX_BLOCKS);
 
         let many_rows: Vec<Value> = (0..25).map(|i| json!([format!("r{i}"), i])).collect();
-        let Block::Table { rows, .. } = one(json!({ "kind": "table", "headers": ["A", "B"], "rows": many_rows })) else {
+        let Block::Table { rows, .. } =
+            one(json!({ "kind": "table", "headers": ["A", "B"], "rows": many_rows }))
+        else {
             panic!("expected table")
         };
         assert_eq!(rows.len(), MAX_TABLE_ROWS);
@@ -1436,10 +1808,22 @@ mod tests {
         assert!(card_json(r#"{"title":"x","blocks":[]}"#).is_none());
 
         let spec = normalize_card(&serde_json::from_str(args).unwrap()).unwrap();
-        let item = overlay_item("card-1", &spec, Some(AnchorRect { x: 10, y: 20, w: 300, h: 40 }));
+        let item = overlay_item(
+            "card-1",
+            &spec,
+            Some(AnchorRect {
+                x: 10,
+                y: 20,
+                w: 300,
+                h: 40,
+            }),
+        );
         assert_eq!(item["kind"], "card");
         assert_eq!(item["id"], "card-1");
-        assert_eq!(item["anchor"], json!({ "x": 10, "y": 20, "w": 300, "h": 40 }));
+        assert_eq!(
+            item["anchor"],
+            json!({ "x": 10, "y": 20, "w": 300, "h": 40 })
+        );
         assert_eq!(item["spec"]["title"], "DNS");
         assert!(overlay_item("card-2", &spec, None).get("anchor").is_none());
         assert_eq!(card_summary(&spec), "Карточка «DNS» на экране (1 блок)");

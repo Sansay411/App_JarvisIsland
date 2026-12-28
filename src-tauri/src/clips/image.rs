@@ -42,8 +42,19 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<Rgba> {
     let (masks, offset) = match (bpp, compression) {
         (24, 0) => ([0; 4], table),
         (32, 0) => ([0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0], table),
-        (32, 3) if size == 40 => ([le_u32(dib, 40)?, le_u32(dib, 44)?, le_u32(dib, 48)?, 0], 52),
-        (32, 3) => ([le_u32(dib, 40)?, le_u32(dib, 44)?, le_u32(dib, 48)?, le_u32(dib, 52)?], size as usize),
+        (32, 3) if size == 40 => (
+            [le_u32(dib, 40)?, le_u32(dib, 44)?, le_u32(dib, 48)?, 0],
+            52,
+        ),
+        (32, 3) => (
+            [
+                le_u32(dib, 40)?,
+                le_u32(dib, 44)?,
+                le_u32(dib, 48)?,
+                le_u32(dib, 52)?,
+            ],
+            size as usize,
+        ),
         _ => return None,
     };
     let row = (w * usize::from(bpp)).div_ceil(32) * 4;
@@ -60,8 +71,17 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<Rgba> {
                 pixels.extend([p[2], p[1], p[0], 255]);
             } else {
                 let v = u32::from_le_bytes(line[x * 4..x * 4 + 4].try_into().ok()?);
-                let alpha = if masks[3] == 0 { 255 } else { channel(v, masks[3]) };
-                pixels.extend([channel(v, masks[0]), channel(v, masks[1]), channel(v, masks[2]), alpha]);
+                let alpha = if masks[3] == 0 {
+                    255
+                } else {
+                    channel(v, masks[3])
+                };
+                pixels.extend([
+                    channel(v, masks[0]),
+                    channel(v, masks[1]),
+                    channel(v, masks[2]),
+                    alpha,
+                ]);
             }
         }
     }
@@ -69,7 +89,11 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<Rgba> {
     if masks[3] != 0 && pixels.chunks_exact(4).all(|p| p[3] == 0) {
         pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
     }
-    Some(Rgba { width: w as u32, height: h as u32, pixels })
+    Some(Rgba {
+        width: w as u32,
+        height: h as u32,
+        pixels,
+    })
 }
 
 fn le_u32(b: &[u8], at: usize) -> Option<u32> {
@@ -100,14 +124,22 @@ pub fn png_to_rgba(png: &[u8]) -> Option<Rgba> {
     if w == 0 || h == 0 || w * h > MAX_PIXELS {
         return None;
     }
-    let decoded = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-    Some(Rgba { width: decoded.width(), height: decoded.height(), pixels: decoded.into_raw() })
+    let decoded = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .to_rgba8();
+    Some(Rgba {
+        width: decoded.width(),
+        height: decoded.height(),
+        pixels: decoded.into_raw(),
+    })
 }
 
 pub fn rgba_to_png(img: &Rgba) -> Option<Vec<u8>> {
     let buffer = image::RgbaImage::from_raw(img.width, img.height, img.pixels.clone())?;
     let mut out = Vec::new();
-    buffer.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+    buffer
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .ok()?;
     Some(out)
 }
 
@@ -117,23 +149,39 @@ pub fn pixel_hash(img: &Rgba) -> String {
     hasher.update(img.width.to_le_bytes());
     hasher.update(img.height.to_le_bytes());
     hasher.update(&img.pixels);
-    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// PNG data URL that fits `max_w × max_h` (never enlarged).
 pub fn thumbnail_data_url(img: &Rgba, max_w: u32, max_h: u32) -> Option<String> {
     use base64::Engine;
-    let scale = (f64::from(max_w) / f64::from(img.width)).min(f64::from(max_h) / f64::from(img.height)).min(1.0);
+    let scale = (f64::from(max_w) / f64::from(img.width))
+        .min(f64::from(max_h) / f64::from(img.height))
+        .min(1.0);
     let small = if scale < 1.0 {
-        let (w, h) = (((f64::from(img.width) * scale).round() as u32).max(1), ((f64::from(img.height) * scale).round() as u32).max(1));
+        let (w, h) = (
+            ((f64::from(img.width) * scale).round() as u32).max(1),
+            ((f64::from(img.height) * scale).round() as u32).max(1),
+        );
         let source = image::RgbaImage::from_raw(img.width, img.height, img.pixels.clone())?;
         let resized = image::imageops::resize(&source, w, h, image::imageops::FilterType::Triangle);
-        Rgba { width: w, height: h, pixels: resized.into_raw() }
+        Rgba {
+            width: w,
+            height: h,
+            pixels: resized.into_raw(),
+        }
     } else {
         img.clone()
     };
     let png = rgba_to_png(&small)?;
-    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    ))
 }
 
 /// 24-bit bottom-up DIB for CF_DIB. Transparency is flattened onto white,
@@ -150,11 +198,16 @@ pub fn rgba_to_dib24(img: &Rgba) -> Vec<u8> {
     dib.extend(0u32.to_le_bytes());
     dib.extend(((row * h) as u32).to_le_bytes());
     dib.extend([0u8; 16]);
-    let flatten = |c: u8, a: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
+    let flatten =
+        |c: u8, a: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
     for y in (0..h).rev() {
         for x in 0..w {
             let p = &img.pixels[(y * w + x) * 4..][..4];
-            dib.extend([flatten(p[2], p[3]), flatten(p[1], p[3]), flatten(p[0], p[3])]);
+            dib.extend([
+                flatten(p[2], p[3]),
+                flatten(p[1], p[3]),
+                flatten(p[0], p[3]),
+            ]);
         }
         dib.extend(std::iter::repeat_n(0u8, row - w * 3));
     }
@@ -185,7 +238,10 @@ mod tests {
         dib.extend([0, 0, 255, 0, 255, 0, 0, 0]); // top row: red, green + pad
         let img = dib_to_rgba(&dib).unwrap();
         assert_eq!((img.width, img.height), (2, 2));
-        assert_eq!(img.pixels, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);
+        assert_eq!(
+            img.pixels,
+            [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]
+        );
     }
 
     #[test]
@@ -241,10 +297,16 @@ mod tests {
     #[test]
     fn broken_or_unsupported_dibs_are_rejected() {
         assert!(dib_to_rgba(&[]).is_none());
-        assert!(dib_to_rgba(&header(40, 2, 2, 24, 0)).is_none(), "pixels are missing");
+        assert!(
+            dib_to_rgba(&header(40, 2, 2, 24, 0)).is_none(),
+            "pixels are missing"
+        );
         let mut indexed = header(40, 1, 1, 8, 0);
         indexed.extend([0; 8]);
-        assert!(dib_to_rgba(&indexed).is_none(), "palette pictures are not supported");
+        assert!(
+            dib_to_rgba(&indexed).is_none(),
+            "palette pictures are not supported"
+        );
         let mut huge = header(40, 100_000, 100_000, 24, 0);
         huge.extend([0; 16]);
         assert!(dib_to_rgba(&huge).is_none());
@@ -254,7 +316,11 @@ mod tests {
     }
 
     fn sample() -> Rgba {
-        Rgba { width: 2, height: 2, pixels: vec![255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 9, 8, 7, 255] }
+        Rgba {
+            width: 2,
+            height: 2,
+            pixels: vec![255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 9, 8, 7, 255],
+        }
     }
 
     #[test]
@@ -276,19 +342,35 @@ mod tests {
         assert_eq!(pixel_hash(&a), pixel_hash(&b));
         b.pixels[0] = 254;
         assert_ne!(pixel_hash(&a), pixel_hash(&b));
-        let wide = Rgba { width: 4, height: 1, pixels: sample().pixels };
-        assert_ne!(pixel_hash(&a), pixel_hash(&wide), "the same bytes in another shape are another picture");
+        let wide = Rgba {
+            width: 4,
+            height: 1,
+            pixels: sample().pixels,
+        };
+        assert_ne!(
+            pixel_hash(&a),
+            pixel_hash(&wide),
+            "the same bytes in another shape are another picture"
+        );
     }
 
     fn solid(w: u32, h: u32) -> Rgba {
-        Rgba { width: w, height: h, pixels: [10, 120, 200, 255].repeat((w * h) as usize) }
+        Rgba {
+            width: w,
+            height: h,
+            pixels: [10, 120, 200, 255].repeat((w * h) as usize),
+        }
     }
 
     fn thumb_size(img: &Rgba, w: u32, h: u32) -> (u32, u32) {
         let url = thumbnail_data_url(img, w, h).unwrap();
-        let b64 = url.strip_prefix("data:image/png;base64,").expect("a PNG data URL");
+        let b64 = url
+            .strip_prefix("data:image/png;base64,")
+            .expect("a PNG data URL");
         use base64::Engine;
-        let png = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
         let t = png_to_rgba(&png).unwrap();
         (t.width, t.height)
     }
@@ -302,9 +384,22 @@ mod tests {
 
     #[test]
     fn a_dib_written_back_reads_the_same_and_transparency_turns_white() {
-        let opaque = Rgba { width: 3, height: 2, pixels: (0..6u8).flat_map(|i| [i * 40, 255 - i * 40, i, 255]).collect() };
+        let opaque = Rgba {
+            width: 3,
+            height: 2,
+            pixels: (0..6u8)
+                .flat_map(|i| [i * 40, 255 - i * 40, i, 255])
+                .collect(),
+        };
         assert_eq!(dib_to_rgba(&rgba_to_dib24(&opaque)).unwrap(), opaque);
-        let clear = Rgba { width: 1, height: 1, pixels: vec![255, 0, 0, 0] };
-        assert_eq!(dib_to_rgba(&rgba_to_dib24(&clear)).unwrap().pixels, [255, 255, 255, 255]);
+        let clear = Rgba {
+            width: 1,
+            height: 1,
+            pixels: vec![255, 0, 0, 0],
+        };
+        assert_eq!(
+            dib_to_rgba(&rgba_to_dib24(&clear)).unwrap().pixels,
+            [255, 255, 255, 255]
+        );
     }
 }

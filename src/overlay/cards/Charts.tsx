@@ -1,8 +1,9 @@
 // SVG visualizations for explanation cards: horizontal bar chart, multi-series
 // line chart, and auto-laid-out directed flow diagram. Respects reduced motion.
 
-import { useId, useMemo } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { useId, useMemo } from "react";
+import { AccessibleChartFigure } from "../../ui/AccessibleChartFigure";
 import { edgeLabelWidth, layoutFlow } from "./flowLayout";
 import { niceScale } from "./scale";
 import type { BarsBlock, FlowBlock, LineBlock } from "./types";
@@ -45,7 +46,10 @@ function wrapSvgText(text: string, maxChars: number, maxLines: number): string[]
   if (joined.length < text.trim().length && lines.length > 0) {
     const last = lines[lines.length - 1]!;
     const chars = Array.from(last);
-    lines[lines.length - 1] = `${chars.slice(0, Math.max(1, maxChars - 1)).join("").trimEnd()}…`;
+    lines[lines.length - 1] = `${chars
+      .slice(0, Math.max(1, maxChars - 1))
+      .join("")
+      .trimEnd()}…`;
   }
   return lines;
 }
@@ -53,7 +57,12 @@ function wrapSvgText(text: string, maxChars: number, maxLines: number): string[]
 /** Cuts text to `maxChars` characters with an ellipsis. */
 function fitText(text: string, maxChars: number): string {
   const chars = Array.from(text);
-  return chars.length <= maxChars ? text : `${chars.slice(0, Math.max(1, maxChars - 1)).join("").trimEnd()}…`;
+  return chars.length <= maxChars
+    ? text
+    : `${chars
+        .slice(0, Math.max(1, maxChars - 1))
+        .join("")
+        .trimEnd()}…`;
 }
 
 export function BarsChart({ block }: { block: BarsBlock }) {
@@ -75,19 +84,32 @@ export function BarsChart({ block }: { block: BarsBlock }) {
   const barW = width;
   const zeroX = barX + ((0 - minVal) / span) * barW;
 
+  const caption = block.title ? `Столбчатая диаграмма: ${block.title}` : "Столбчатая диаграмма";
+  const valueHeader = block.unit ? `Значение (${block.unit})` : "Значение";
+  const tableRows = block.items.map((item) => [
+    item.label,
+    block.unit ? `${fmtNum(item.value)} ${block.unit}` : fmtNum(item.value),
+  ]);
+
   return (
-    <div className="jcard-chart">
-      {block.title && (
-        <div className="jcard-chart-head">
-          <span className="jcard-chart-title">{block.title}</span>
-        </div>
-      )}
-      <svg
-        className="jcard-svg"
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={block.title ? `График: ${block.title}` : "Столбчатая диаграмма"}
-      >
+    <AccessibleChartFigure
+      className="jcard-chart"
+      caption={caption}
+      visibleCaption={
+        block.title ? (
+          <div className="jcard-chart-head">
+            <span className="jcard-chart-title">{block.title}</span>
+          </div>
+        ) : undefined
+      }
+      data={{
+        kind: "table",
+        caption,
+        headers: ["Категория", valueHeader],
+        rows: tableRows,
+      }}
+    >
+      <svg className="jcard-svg" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
             <stop offset="0" stopColor="var(--amber-lo)" />
@@ -97,14 +119,7 @@ export function BarsChart({ block }: { block: BarsBlock }) {
         </defs>
 
         {minVal < 0 && (
-          <line
-            x1={zeroX}
-            y1={topPad}
-            x2={zeroX}
-            y2={height - 4}
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth={1}
-          />
+          <line x1={zeroX} y1={topPad} x2={zeroX} y2={height - 4} stroke="rgba(255,255,255,0.16)" strokeWidth={1} />
         )}
 
         {block.items.map((item, idx) => {
@@ -120,10 +135,19 @@ export function BarsChart({ block }: { block: BarsBlock }) {
 
           return (
             <g key={`${item.label}-${idx}`}>
-              <text x={0} y={y + 12} className={`jcard-bar-label${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}>
+              <text
+                x={0}
+                y={y + 12}
+                className={`jcard-bar-label${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}
+              >
                 {fitText(item.label, labelChars)}
               </text>
-              <text x={width} y={y + 12} textAnchor="end" className={`jcard-bar-val${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}>
+              <text
+                x={width}
+                y={y + 12}
+                textAnchor="end"
+                className={`jcard-bar-val${isAccent && hasExplicitHighlight ? " is-accent" : ""}`}
+              >
                 {valText}
               </text>
               <rect x={barX} y={trackY} width={barW} height={trackH} rx={4} className="jcard-bar-track" />
@@ -142,11 +166,107 @@ export function BarsChart({ block }: { block: BarsBlock }) {
           );
         })}
       </svg>
-    </div>
+    </AccessibleChartFigure>
   );
 }
 
 const LINE_COLORS = ["var(--amber)", "var(--bone)", "var(--ok)", "var(--text-3)"] as const;
+const LINE_DASHES = [undefined, "6 3", "2 2.5", "8 3 2 3"] as const;
+type MarkerKind = "circle" | "square" | "diamond" | "triangle";
+const LINE_MARKERS: readonly MarkerKind[] = ["circle", "square", "diamond", "triangle"];
+
+function LineMarker({
+  kind,
+  cx,
+  cy,
+  r,
+  color,
+  reduced,
+  delay,
+  title,
+}: {
+  kind: MarkerKind;
+  cx: number;
+  cy: number;
+  r: number;
+  color: string;
+  reduced: boolean | null;
+  delay: number;
+  title: string;
+}) {
+  const anim = {
+    initial: reduced ? { opacity: 1 } : { opacity: 0 },
+    animate: { opacity: 1 },
+    transition: reduced ? { duration: 0 } : { duration: 0.2, delay },
+  };
+  if (kind === "square") {
+    const s = r * 1.85;
+    return (
+      <motion.rect
+        x={cx - s / 2}
+        y={cy - s / 2}
+        width={s}
+        height={s}
+        rx={0.6}
+        fill="#0b0b0e"
+        stroke={color}
+        strokeWidth={1.7}
+        {...anim}
+      >
+        <title>{title}</title>
+      </motion.rect>
+    );
+  }
+  if (kind === "diamond") {
+    const d = r * 1.3;
+    const pts = `${cx},${cy - d} ${cx + d},${cy} ${cx},${cy + d} ${cx - d},${cy}`;
+    return (
+      <motion.polygon points={pts} fill="#0b0b0e" stroke={color} strokeWidth={1.7} {...anim}>
+        <title>{title}</title>
+      </motion.polygon>
+    );
+  }
+  if (kind === "triangle") {
+    const d = r * 1.35;
+    const pts = `${cx},${cy - d} ${cx + d},${cy + d * 0.85} ${cx - d},${cy + d * 0.85}`;
+    return (
+      <motion.polygon points={pts} fill="#0b0b0e" stroke={color} strokeWidth={1.7} {...anim}>
+        <title>{title}</title>
+      </motion.polygon>
+    );
+  }
+  return (
+    <motion.circle cx={cx} cy={cy} r={r} fill="#0b0b0e" stroke={color} strokeWidth={1.8} {...anim}>
+      <title>{title}</title>
+    </motion.circle>
+  );
+}
+
+function LegendSwatch({ color, dash, marker }: { color: string; dash?: string; marker: MarkerKind }) {
+  return (
+    <svg className="jcard-legend-swatch" width={18} height={10} viewBox="0 0 18 10" aria-hidden="true">
+      <line
+        x1={1}
+        y1={5}
+        x2={17}
+        y2={5}
+        stroke={color}
+        strokeWidth={1.8}
+        strokeDasharray={dash}
+        strokeLinecap="round"
+      />
+      {marker === "square" ? (
+        <rect x={6.5} y={2.5} width={5} height={5} rx={0.5} fill="#0b0b0e" stroke={color} strokeWidth={1.4} />
+      ) : marker === "diamond" ? (
+        <polygon points="9,1.8 12.2,5 9,8.2 5.8,5" fill="#0b0b0e" stroke={color} strokeWidth={1.4} />
+      ) : marker === "triangle" ? (
+        <polygon points="9,1.8 12.2,7.8 5.8,7.8" fill="#0b0b0e" stroke={color} strokeWidth={1.4} />
+      ) : (
+        <circle cx={9} cy={5} r={2.6} fill="#0b0b0e" stroke={color} strokeWidth={1.5} />
+      )}
+    </svg>
+  );
+}
 
 export function LineChart({ block }: { block: LineBlock }) {
   const reduced = useReducedMotion();
@@ -178,32 +298,54 @@ export function LineChart({ block }: { block: LineBlock }) {
   const xLabelChars = Math.max(3, Math.floor(plotW / shownLabels / 6.2));
   const showLegend = block.series.length > 1 || block.series.some((s) => !!s.name);
 
+  const caption = block.title ? `Линейный график: ${block.title}` : "Линейный график";
+  const seriesNames = block.series.map((s, si) => s.name ?? `Ряд ${si + 1}`);
+  const tableRows = block.xLabels.map((lbl, xi) => [
+    lbl,
+    ...block.series.map((s) => {
+      const val = s.values[xi];
+      if (val === undefined) return "—";
+      return block.unit ? `${fmtNum(val)} ${block.unit}` : fmtNum(val);
+    }),
+  ]);
+
   return (
-    <div className="jcard-chart">
-      {(block.title || block.unit) && (
-        <div className="jcard-chart-head">
-          {block.title && <span className="jcard-chart-title">{block.title}</span>}
-          {block.unit && <span className="jcard-chart-unit">{block.unit}</span>}
-        </div>
-      )}
-
-      {showLegend && (
-        <div className="jcard-legend">
-          {block.series.map((s, si) => (
-            <span key={si} className="jcard-legend-item">
-              <i style={{ background: LINE_COLORS[si % LINE_COLORS.length] }} />
-              {s.name ?? `Ряд ${si + 1}`}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <svg
-        className="jcard-svg"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={block.title ? `Линейный график: ${block.title}` : "Линейный график"}
-      >
+    <AccessibleChartFigure
+      className="jcard-chart"
+      caption={caption}
+      visibleCaption={
+        block.title || block.unit ? (
+          <div className="jcard-chart-head">
+            {block.title && <span className="jcard-chart-title">{block.title}</span>}
+            {block.unit && <span className="jcard-chart-unit">{block.unit}</span>}
+          </div>
+        ) : undefined
+      }
+      beforeVisual={
+        showLegend ? (
+          <div className="jcard-legend">
+            {block.series.map((s, si) => {
+              const color = LINE_COLORS[si % LINE_COLORS.length]!;
+              const dash = block.series.length > 1 ? LINE_DASHES[si % LINE_DASHES.length] : undefined;
+              const marker = LINE_MARKERS[si % LINE_MARKERS.length]!;
+              return (
+                <span key={si} className="jcard-legend-item">
+                  <LegendSwatch color={color} dash={dash} marker={marker} />
+                  {s.name ?? `Ряд ${si + 1}`}
+                </span>
+              );
+            })}
+          </div>
+        ) : undefined
+      }
+      data={{
+        kind: "table",
+        caption: block.unit ? `${caption} (${block.unit})` : caption,
+        headers: ["Точка", ...seriesNames],
+        rows: tableRows,
+      }}
+    >
+      <svg className="jcard-svg" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
         <defs>
           <linearGradient id={areaGrad} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="var(--amber)" stopOpacity={0.26} />
@@ -240,6 +382,8 @@ export function LineChart({ block }: { block: LineBlock }) {
 
         {block.series.map((s, si) => {
           const color = LINE_COLORS[si % LINE_COLORS.length]!;
+          const dash = block.series.length > 1 ? LINE_DASHES[si % LINE_DASHES.length] : undefined;
+          const marker = LINE_MARKERS[si % LINE_MARKERS.length]!;
           const pts = s.values.map((v, i) => ({ x: xAt(i), y: yAt(v), v, lbl: block.xLabels[i] ?? String(i + 1) }));
           const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
           const areaPath =
@@ -263,33 +407,33 @@ export function LineChart({ block }: { block: LineBlock }) {
                 fill="none"
                 stroke={color}
                 strokeWidth={si === 0 ? 2.1 : 1.7}
+                strokeDasharray={dash}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                initial={reduced ? { pathLength: 1 } : { pathLength: 0 }}
-                animate={{ pathLength: 1 }}
+                initial={
+                  reduced ? (dash ? { opacity: 1 } : { pathLength: 1 }) : dash ? { opacity: 0 } : { pathLength: 0 }
+                }
+                animate={dash ? { opacity: 1 } : { pathLength: 1 }}
                 transition={reduced ? { duration: 0 } : { duration: 0.55, delay: si * 0.08, ease: EASE_OUT }}
               />
               {pts.map((p, pi) => (
-                <motion.circle
+                <LineMarker
                   key={pi}
+                  kind={marker}
                   cx={p.x}
                   cy={p.y}
-                  r={si === 0 ? 3.2 : 2.6}
-                  fill="#0b0b0e"
-                  stroke={color}
-                  strokeWidth={1.8}
-                  initial={reduced ? { opacity: 1 } : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={reduced ? { duration: 0 } : { duration: 0.2, delay: 0.28 + pi * 0.025 }}
-                >
-                  <title>{`${s.name ? `${s.name} · ` : ""}${p.lbl}: ${fmtNum(p.v)}${block.unit ? ` ${block.unit}` : ""}`}</title>
-                </motion.circle>
+                  r={si === 0 ? 3.2 : 2.8}
+                  color={color}
+                  reduced={reduced}
+                  delay={0.28 + pi * 0.025}
+                  title={`${s.name ? `${s.name} · ` : ""}${p.lbl}: ${fmtNum(p.v)}${block.unit ? ` ${block.unit}` : ""}`}
+                />
               ))}
             </g>
           );
         })}
       </svg>
-    </div>
+    </AccessibleChartFigure>
   );
 }
 
@@ -301,14 +445,31 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
 
   if (layout.nodes.length === 0) return null;
 
+  const nodeLabelById = new Map(layout.nodes.map((n) => [n.id, n.note ? `${n.label} (${n.note})` : n.label]));
+  const flowItems: string[] = [
+    ...layout.nodes.map((n) => `Узел: ${n.label}${n.note ? ` (${n.note})` : ""}`),
+    ...layout.edges.map((e) => {
+      const from = nodeLabelById.get(e.from) ?? e.from;
+      const to = nodeLabelById.get(e.to) ?? e.to;
+      return `Переход: ${from} → ${to}${e.label ? ` (${e.label})` : ""}`;
+    }),
+  ];
+
   return (
-    <div className="jcard-flow">
+    <AccessibleChartFigure
+      className="jcard-flow"
+      caption="Схема процесса"
+      data={{
+        kind: "list",
+        label: "Этапы и переходы схемы процесса",
+        items: flowItems,
+      }}
+    >
       <svg
         className="jcard-svg jcard-flow-svg"
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         style={{ width: layout.width, maxWidth: "100%" }}
-        role="img"
-        aria-label="Схема процесса"
+        aria-hidden="true"
       >
         <defs>
           <marker
@@ -427,6 +588,6 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
           );
         })}
       </svg>
-    </div>
+    </AccessibleChartFigure>
   );
 }

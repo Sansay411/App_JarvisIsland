@@ -4,17 +4,17 @@ use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR,
-    MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
-    MONITOR_DEFAULTTOPRIMARY,
+    MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
 };
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, MONITORINFOF_PRIMARY,
+    GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    MONITORINFOF_PRIMARY,
 };
-use windows::Win32::System::Threading::GetCurrentProcessId;
 
 use super::from_wide;
 
@@ -22,7 +22,12 @@ pub use super::data_display::Rect;
 
 impl From<RECT> for Rect {
     fn from(r: RECT) -> Self {
-        Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+        Rect {
+            x: r.left,
+            y: r.top,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        }
     }
 }
 
@@ -49,7 +54,12 @@ fn info_for(hmon: HMONITOR) -> Option<MonitorInfo> {
 }
 
 pub fn primary_monitor() -> Option<MonitorInfo> {
-    unsafe { info_for(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)) }
+    unsafe {
+        info_for(MonitorFromPoint(
+            POINT { x: 0, y: 0 },
+            MONITOR_DEFAULTTOPRIMARY,
+        ))
+    }
 }
 
 pub fn monitor_for_window(hwnd: HWND) -> Option<MonitorInfo> {
@@ -96,7 +106,12 @@ fn class_name(hwnd: HWND) -> String {
 
 pub use super::data_display::ForegroundShape;
 
-pub fn foreground_shape(own_hwnd: isize, island_monitor: isize, island_center_x: i32, island_bottom_y: i32) -> ForegroundShape {
+pub fn foreground_shape(
+    own_hwnd: isize,
+    island_monitor: isize,
+    island_center_x: i32,
+    island_bottom_y: i32,
+) -> ForegroundShape {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_invalid() || fg.0 as isize == own_hwnd {
@@ -108,10 +123,15 @@ pub fn foreground_shape(own_hwnd: isize, island_monitor: isize, island_center_x:
             return ForegroundShape::default();
         }
         let class = class_name(fg);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        if matches!(
+            class.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
             return ForegroundShape::default();
         }
-        let Some(mon) = monitor_for_window(fg) else { return ForegroundShape::default() };
+        let Some(mon) = monitor_for_window(fg) else {
+            return ForegroundShape::default();
+        };
         if mon.id != island_monitor {
             return ForegroundShape::default();
         }
@@ -122,10 +142,17 @@ pub fn foreground_shape(own_hwnd: isize, island_monitor: isize, island_center_x:
         let b = mon.bounds;
         let quns_fullscreen = SHQueryUserNotificationState()
             .is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
-        let covers = r.left <= b.x && r.top <= b.y && r.right >= b.x + b.width && r.bottom >= b.y + b.height;
+        let covers =
+            r.left <= b.x && r.top <= b.y && r.right >= b.x + b.width && r.bottom >= b.y + b.height;
         // The window's top edge (its title bar) reaches up under the resting
         // island; maximised windows even extend a few pixels above the work area.
-        let top_covered = r.top < island_bottom_y && r.bottom > island_bottom_y && r.left <= island_center_x && r.right >= island_center_x;
-        ForegroundShape { fullscreen: covers || quns_fullscreen, top_covered }
+        let top_covered = r.top < island_bottom_y
+            && r.bottom > island_bottom_y
+            && r.left <= island_center_x
+            && r.right >= island_center_x;
+        ForegroundShape {
+            fullscreen: covers || quns_fullscreen,
+            top_covered,
+        }
     }
 }

@@ -55,6 +55,7 @@
   "screen_clear",
   "screen_mark",
   "screen_point",
+  "screen_read",
   "selection_grab",
   "shell_run",
   "skill_delete",

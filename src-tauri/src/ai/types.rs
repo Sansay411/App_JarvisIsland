@@ -15,9 +15,13 @@ pub enum Role {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Part {
-    Text { text: String },
+    Text {
+        text: String,
+    },
     /// `data:` URL (base64) of a JPEG/PNG image.
-    Image { data_url: String },
+    Image {
+        data_url: String,
+    },
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -46,13 +50,20 @@ pub struct ChatMessage {
 
 impl ChatMessage {
     pub fn text(role: Role, text: impl Into<String>) -> Self {
-        ChatMessage { role, parts: vec![Part::Text { text: text.into() }], tool_calls: Vec::new(), tool_call_id: None }
+        ChatMessage {
+            role,
+            parts: vec![Part::Text { text: text.into() }],
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
     }
 
     pub fn tool_result(call_id: &str, content: impl Into<String>) -> Self {
         ChatMessage {
             role: Role::Tool,
-            parts: vec![Part::Text { text: content.into() }],
+            parts: vec![Part::Text {
+                text: content.into(),
+            }],
             tool_calls: Vec::new(),
             tool_call_id: Some(call_id.to_string()),
         }
@@ -98,7 +109,10 @@ pub struct Usage {
 pub enum StreamDelta {
     Text(String),
     /// A tool call has started (name known); arguments are still streaming.
-    ToolCallStarted { index: usize, name: String },
+    ToolCallStarted {
+        index: usize,
+        name: String,
+    },
     /// Waiting for the provider's rate limit before (re)sending, seconds.
     Waiting(u64),
 }

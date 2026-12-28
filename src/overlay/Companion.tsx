@@ -7,14 +7,41 @@
 // Everything that moves each frame is written straight to the DOM from one
 // rAF loop; React renders only when items or the cursor change.
 
-import { useMotionValue } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
-import { Eyes, type EyeMood } from "../island/Eyes";
+import { useMotionValue } from "motion/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type EyeMood, Eyes } from "../island/Eyes";
 import { isTauri } from "../lib/ipc";
+import {
+  type BubbleDimensions,
+  createCompanionDriver,
+  hasImmediateCompanionWork,
+  nextDelayedWakeAt,
+  readCachedBubbleSize,
+} from "./companionLoop";
 import { physicalToCssPoint, physicalToCssRect, type ViewportSize } from "./coords";
-import { cumulative, drawMs, flightMs, homePoint, markPoints, normalizeShape, pathD, placeBubble, placeLabel, pointAt, seedOf, type Box } from "./marks";
-import type { OverlayBubbleItem, OverlayCursorState, OverlayMarkItem, OverlayMonitor, OverlayTone, Point2D } from "./types";
+import {
+  type Box,
+  cumulative,
+  drawMs,
+  flightMs,
+  homePoint,
+  markPoints,
+  normalizeShape,
+  pathD,
+  placeBubble,
+  placeLabel,
+  pointAt,
+  seedOf,
+} from "./marks";
+import type {
+  OverlayBubbleItem,
+  OverlayCursorState,
+  OverlayMarkItem,
+  OverlayMonitor,
+  OverlayTone,
+  Point2D,
+} from "./types";
 
 export interface CompanionMark {
   key: string;
@@ -42,16 +69,16 @@ const PEN_OFFSET = { x: 10, y: 8 };
 const HOLD_MS = 650;
 const HOME_IDLE_MS = 1400;
 
-function inkOf(tone: OverlayTone | undefined): string {
+export function inkOf(tone: OverlayTone | undefined): string {
   switch (tone) {
     case "ok":
-      return "#7cd992";
+      return "var(--ok)";
     case "warn":
-      return "#ffcf5a";
+      return "var(--warn)";
     case "danger":
-      return "#ff6b5a";
+      return "var(--danger)";
     default:
-      return "#ffb23f";
+      return "var(--amber)";
   }
 }
 
@@ -60,7 +87,7 @@ function announce(out: boolean) {
   if (isTauri()) void emit("companion:out", { out }).catch(() => {});
 }
 
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 interface Prepared {
   key: string;
@@ -110,7 +137,12 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
         const cum = cumulative(pts);
         const xs = pts.map((p) => p.x);
         const ys = pts.map((p) => p.y);
-        const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        const box = {
+          x: Math.min(...xs),
+          y: Math.min(...ys),
+          w: Math.max(...xs) - Math.min(...xs),
+          h: Math.max(...ys) - Math.min(...ys),
+        };
         return {
           key,
           pts,
@@ -150,14 +182,37 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   const bubbleList = useMemo(
     () =>
       bubbles
-        .map(({ key, item }) => ({ key, text: item.text, showAt: (firstSeen.current.get(key) ?? now0) + Math.max(0, item.delay ?? 0) }))
+        .map(({ key, item }) => ({
+          key,
+          text: item.text,
+          showAt: (firstSeen.current.get(key) ?? now0) + Math.max(0, item.delay ?? 0),
+        }))
         .sort((a, b) => a.showAt - b.showAt),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bubbles],
   );
   const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const lastBubbleRef = useRef<string | null>(null);
+  const bubbleSize = useRef<BubbleDimensions>({ w: 0, h: 0 });
 
-  const cursorCss = cursor && cursor.visible ? physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor) : null;
+  useLayoutEffect(() => {
+    const b = bubbleRef.current;
+    if (!b || !bubbleText) {
+      bubbleSize.current = { w: 0, h: 0 };
+      return;
+    }
+    const measure = () => {
+      bubbleSize.current = { w: b.offsetWidth, h: b.offsetHeight };
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [bubbleText]);
+
+  const cursorVisible = Boolean(cursor && cursor.visible);
+  const cursorCss = cursorVisible && cursor ? physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor) : null;
   const cursorRef = useRef<Point2D | null>(null);
   cursorRef.current = cursorCss;
   const cursorMode = cursor?.state;
@@ -174,7 +229,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
   }, [marks, bubbles]);
 
   useEffect(() => {
-    let raf = 0;
     let lastMood: EyeMood = "attentive";
     const setM = (m: EyeMood) => {
       if (m !== lastMood) {
@@ -182,7 +236,11 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
         setMood(m);
       }
     };
-    let lastBubble: string | null = null;
+
+    const scheduleDelayedIfNeeded = (now: number) => {
+      const dueAt = nextDelayedWakeAt(prepared, progress.current, bubbleList, now);
+      if (dueAt !== null) driver.scheduleWake(dueAt - now);
+    };
 
     const tick = () => {
       const now = Date.now();
@@ -205,7 +263,13 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           const next = prepared.find((m) => (progress.current.get(m.key) ?? 0) < 1 && m.startAt <= now);
           if (next) {
             const from = visible.current ? { ...pos.current } : home;
-            p = phase.current = { kind: "fly", key: next.key, from, t0: now, dur: reducedMotion ? 1 : flightMs(from, next.pts[0]!) };
+            p = phase.current = {
+              kind: "fly",
+              key: next.key,
+              from,
+              t0: now,
+              dur: reducedMotion ? 1 : flightMs(from, next.pts[0]!),
+            };
           }
         }
         const m = p.kind === "idle" ? undefined : prepared.find((x) => x.key === p.key);
@@ -217,7 +281,10 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           const to = m.pts[0]!;
           // A small hop up mid-flight: it flies, not slides.
           const arc = Math.sin(t * Math.PI) * Math.min(60, Math.hypot(to.x - p.from.x, to.y - p.from.y) * 0.12);
-          target = { x: p.from.x + (to.x - p.from.x) * e + PEN_OFFSET.x, y: p.from.y + (to.y - p.from.y) * e - arc + PEN_OFFSET.y };
+          target = {
+            x: p.from.x + (to.x - p.from.x) * e + PEN_OFFSET.x,
+            y: p.from.y + (to.y - p.from.y) * e - arc + PEN_OFFSET.y,
+          };
           snap = true;
           setM("attentive");
           if (t >= 1) phase.current = { kind: "draw", key: m.key, t0: now };
@@ -231,7 +298,10 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
           if (t >= 1) {
             // Step out of the way. After an arrow: back to its tail, the tip
             // must stay visible. Otherwise: outward from the mark's middle.
-            const c = m.pts.reduce((a, q) => ({ x: a.x + q.x / m.pts.length, y: a.y + q.y / m.pts.length }), { x: 0, y: 0 });
+            const c = m.pts.reduce((a, q) => ({ x: a.x + q.x / m.pts.length, y: a.y + q.y / m.pts.length }), {
+              x: 0,
+              y: 0,
+            });
             const from = m.arrow ? m.pts[0]! : pt;
             const dx = from.x - c.x;
             const dy = from.y - c.y;
@@ -256,14 +326,18 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       // 3. A bubble: stay put and talk.
       const bub = [...bubbleList].reverse().find((b) => b.showAt <= now) ?? null;
       const text = bub ? bub.text : null;
-      if (text !== lastBubble) {
-        lastBubble = text;
+      if (text !== lastBubbleRef.current) {
+        lastBubbleRef.current = text;
         setBubbleText(text);
       }
       if (text) {
         lastBusy.current = now;
         if (!target) {
-          target = visible.current ? (rest.current ? { ...rest.current } : { ...pos.current }) : { x: home.x, y: home.y + 70 };
+          target = visible.current
+            ? rest.current
+              ? { ...rest.current }
+              : { ...pos.current }
+            : { x: home.x, y: home.y + 70 };
           if (!cur) setM("speaking");
         }
       }
@@ -273,7 +347,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       let opacity = 1;
       if (!target) {
         if (!visible.current) {
-          raf = requestAnimationFrame(tick);
+          scheduleDelayedIfNeeded(now);
           return;
         }
         if (now - lastBusy.current < HOME_IDLE_MS) {
@@ -290,7 +364,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
             rest.current = null;
             const el = buddyRef.current;
             if (el) el.style.opacity = "0";
-            raf = requestAnimationFrame(tick);
+            scheduleDelayedIfNeeded(now);
             return;
           }
         }
@@ -318,7 +392,13 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       const b = bubbleRef.current;
       if (b) {
         // Next to the companion, but never over what it marked.
-        const spot = placeBubble(next, { w: b.offsetWidth, h: b.offsetHeight }, prepared.map((pm) => pm.box), viewport, { w: BUDDY_W / 2, h: BUDDY_H / 2 });
+        const spot = placeBubble(
+          next,
+          readCachedBubbleSize(b, bubbleSize),
+          prepared.map((pm) => pm.box),
+          viewport,
+          { w: BUDDY_W / 2, h: BUDDY_H / 2 },
+        );
         const right = spot.x > next.x;
         const bx = spot.x;
         const by = spot.y;
@@ -337,12 +417,30 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
         const lab = labelRefs.current.get(pm.key);
         if (lab) lab.style.opacity = pr >= 1 ? "1" : "0";
       }
-      raf = requestAnimationFrame(tick);
+      driver.requestFrame();
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+
+    const driver = createCompanionDriver(tick);
+    const now = Date.now();
+    if (
+      hasImmediateCompanionWork({
+        cursorVisible,
+        visible: visible.current,
+        phaseKind: phase.current.kind,
+        hasRenderedBubble: lastBubbleRef.current !== null,
+        marks: prepared,
+        progress: progress.current,
+        bubbles: bubbleList,
+        now,
+      })
+    ) {
+      driver.requestFrame();
+    } else {
+      scheduleDelayedIfNeeded(now);
+    }
+    return () => driver.dispose();
     // `visible` survives effect restarts; the unmount effect below tells the island.
-  }, [prepared, bubbleList, viewport, reducedMotion, cursorMode, lookX]);
+  }, [prepared, bubbleList, viewport, reducedMotion, cursorVisible, cursorMode, lookX]);
 
   useEffect(() => () => announce(false), []);
 

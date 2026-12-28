@@ -31,41 +31,78 @@ async fn reminder_create(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     };
 
     let now_local = Local::now();
-    let due = if let Some(secs) = args.get("in_seconds").and_then(Value::as_u64).filter(|s| *s > 0) {
+    let due = if let Some(secs) = args
+        .get("in_seconds")
+        .and_then(Value::as_u64)
+        .filter(|s| *s > 0)
+    {
         Utc::now() + chrono::Duration::seconds(secs.min(366 * 24 * 3600) as i64)
-    } else if let Some(at) = args.get("at_local").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        parse_local(at).ok_or_else(|| AppError::invalid("Время нужно в виде «ГГГГ-ММ-ДД ЧЧ:ММ» или «ЧЧ:ММ»"))?
+    } else if let Some(at) = args
+        .get("at_local")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        parse_local(at)
+            .ok_or_else(|| AppError::invalid("Время нужно в виде «ГГГГ-ММ-ДД ЧЧ:ММ» или «ЧЧ:ММ»"))?
     } else if let Some(rule) = repeat.as_ref() {
         next_after(rule, now_local, 0)
-            .ok_or_else(|| AppError::invalid("У этого правила повторения нет будущих срабатываний"))?
+            .ok_or_else(|| {
+                AppError::invalid("У этого правила повторения нет будущих срабатываний")
+            })?
             .with_timezone(&Utc)
     } else {
         return Err(AppError::invalid("Нужно in_seconds, at_local или repeat"));
     };
 
     if kind != "timer" && text.is_empty() {
-        return Err(AppError::invalid(if kind == "action" { "Что сделать?" } else { "О чём напомнить?" }));
+        return Err(AppError::invalid(if kind == "action" {
+            "Что сделать?"
+        } else {
+            "О чём напомнить?"
+        }));
     }
 
-    let r = ctx.app.state::<Arc<Reminders>>().create_with_repeat(kind, &text, due, repeat.as_ref())?;
+    let r =
+        ctx.app
+            .state::<Arc<Reminders>>()
+            .create_with_repeat(kind, &text, due, repeat.as_ref())?;
     let summary = if let Some(rule) = repeat.as_ref() {
         let rule_desc = describe_rule(rule);
         let next_str = format_next_local(due.with_timezone(&Local), now_local);
         match kind {
-            "action" => format!("{} сделаю: {}. Ближайшее — {}", capitalize_first(&rule_desc), text, next_str),
-            "timer" if text.is_empty() => format!("Повторяющийся таймер ({}). Ближайшее — {}", rule_desc, next_str),
-            "timer" => format!("Повторяющийся таймер ({}): {}. Ближайшее — {}", rule_desc, text, next_str),
-            _ => format!("Буду напоминать {}: {}. Ближайшее — {}", rule_desc, text, next_str),
+            "action" => format!(
+                "{} сделаю: {}. Ближайшее — {}",
+                capitalize_first(&rule_desc),
+                text,
+                next_str
+            ),
+            "timer" if text.is_empty() => format!(
+                "Повторяющийся таймер ({}). Ближайшее — {}",
+                rule_desc, next_str
+            ),
+            "timer" => format!(
+                "Повторяющийся таймер ({}): {}. Ближайшее — {}",
+                rule_desc, text, next_str
+            ),
+            _ => format!(
+                "Буду напоминать {}: {}. Ближайшее — {}",
+                rule_desc, text, next_str
+            ),
         }
     } else {
         let left = (due - Utc::now()).num_seconds().max(1) as u64;
         match kind {
-            "timer" => format!("Таймер на {} — до {}", spoken_duration(left.div_ceil(5) * 5), local_hm(&due)),
+            "timer" => format!(
+                "Таймер на {} — до {}",
+                spoken_duration(left.div_ceil(5) * 5),
+                local_hm(&due)
+            ),
             "action" => format!("В {} сделаю: {}", local_hm(&due), text),
             _ => format!("Напомню в {}: {}", local_hm(&due), text),
         }
     };
-    let note = (kind == "action").then_some("Runs by itself at dueAt. Do not do it now or in any later turn before then.");
+    let note = (kind == "action")
+        .then_some("Runs by itself at dueAt. Do not do it now or in any later turn before then.");
     Ok(ToolOutput::ok(
         summary,
         json!({ "id": r.id, "dueAt": r.due_at, "repeat": r.repeat_label, "note": note }),
@@ -76,7 +113,11 @@ fn reminders_list_summary(kind: &str, next_timer_left: Option<u64>, active_count
     if kind.is_empty() || kind == "timer" {
         match next_timer_left {
             Some(left) => {
-                let more = if active_count > 1 { format!(" Всего активных: {active_count}.") } else { String::new() };
+                let more = if active_count > 1 {
+                    format!(" Всего активных: {active_count}.")
+                } else {
+                    String::new()
+                };
                 format!("До конца таймера {}.{more}", spoken_duration(left.max(1)))
             }
             None if active_count == 0 => match kind {
@@ -98,7 +139,9 @@ fn reminders_list_summary(kind: &str, next_timer_left: Option<u64>, active_count
 async fn reminders_list(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let kind = str_arg(&args, "kind");
     if !matches!(kind, "" | "timer" | "reminder" | "action") {
-        return Err(AppError::invalid("kind должен быть timer, reminder или action"));
+        return Err(AppError::invalid(
+            "kind должен быть timer, reminder или action",
+        ));
     }
     let list = ctx.app.state::<Arc<Reminders>>().list();
     let items: Vec<Value> = list
@@ -122,9 +165,14 @@ async fn reminders_list(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let reminders = ctx.app.state::<Arc<Reminders>>();
     // A fired alert can stay in the list until the user closes it, but it is
     // no longer an active countdown/reminder and must not inflate the count.
-    let active_count = items.iter().filter(|item| item.get("fired").and_then(Value::as_bool) != Some(true)).count();
+    let active_count = items
+        .iter()
+        .filter(|item| item.get("fired").and_then(Value::as_bool) != Some(true))
+        .count();
     let next_timer_left = reminders.next_timer().map(|t| {
-        chrono::DateTime::parse_from_rfc3339(&t.due_at).map(|d| (d.with_timezone(&Utc) - Utc::now()).num_seconds().max(0) as u64).unwrap_or(0)
+        chrono::DateTime::parse_from_rfc3339(&t.due_at)
+            .map(|d| (d.with_timezone(&Utc) - Utc::now()).num_seconds().max(0) as u64)
+            .unwrap_or(0)
     });
     let summary = reminders_list_summary(kind, next_timer_left, active_count);
     Ok(ToolOutput::ok(summary, json!({ "items": items })))
@@ -135,7 +183,10 @@ async fn reminder_cancel(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     // No id: «отмени таймер» means the running timer that ends first.
     let id = match args.get("id").and_then(Value::as_i64) {
         Some(id) => id,
-        None => reminders.next_timer().map(|t| t.id).ok_or_else(|| AppError::not_found("Запущенных таймеров нет"))?,
+        None => reminders
+            .next_timer()
+            .map(|t| t.id)
+            .ok_or_else(|| AppError::not_found("Запущенных таймеров нет"))?,
     };
     let existing = reminders
         .list()
@@ -143,7 +194,11 @@ async fn reminder_cancel(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         .find(|r| r.id == id)
         .ok_or_else(|| AppError::not_found("Такого активного напоминания нет"))?;
     reminders.cancel(id)?;
-    let msg = if existing.repeat.is_some() { "Отменил серию" } else { "Отменил" };
+    let msg = if existing.repeat.is_some() {
+        "Отменил серию"
+    } else {
+        "Отменил"
+    };
     Ok(ToolOutput::ok(msg, json!({ "id": id })))
 }
 
@@ -154,10 +209,16 @@ async fn reminder_skip(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         .ok_or_else(|| AppError::invalid("Укажи id повторяющегося напоминания"))?;
     let next = ctx.app.state::<Arc<Reminders>>().skip(id)?;
     let summary = match next {
-        Some(n) => format!("Пропустил ближайшее. Следующее — {}", format_next_local(n.with_timezone(&Local), Local::now())),
+        Some(n) => format!(
+            "Пропустил ближайшее. Следующее — {}",
+            format_next_local(n.with_timezone(&Local), Local::now())
+        ),
         None => "Это было последнее срабатывание, серия завершена".to_string(),
     };
-    Ok(ToolOutput::ok(summary, json!({ "id": id, "nextDueAt": next.map(|n| n.to_rfc3339()) })))
+    Ok(ToolOutput::ok(
+        summary,
+        json!({ "id": id, "nextDueAt": next.map(|n| n.to_rfc3339()) }),
+    ))
 }
 
 async fn stopwatch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -177,9 +238,19 @@ async fn stopwatch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         "lap" if s.active => format!("Круг {}: {time}", s.laps.len()),
         "reset" => "Секундомер сброшен".to_string(),
         _ if !s.active => "Секундомер не запущен".to_string(),
-        _ => format!("На секундомере {time}{}", if s.running { "" } else { ", он на паузе" }),
+        _ => format!(
+            "На секундомере {time}{}",
+            if s.running {
+                ""
+            } else {
+                ", он на паузе"
+            }
+        ),
     };
-    Ok(ToolOutput::ok(summary, json!({ "running": s.running, "elapsed_ms": s.elapsed_ms(), "laps": s.laps })))
+    Ok(ToolOutput::ok(
+        summary,
+        json!({ "running": s.running, "elapsed_ms": s.elapsed_ms(), "laps": s.laps }),
+    ))
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -291,9 +362,21 @@ mod tests {
 
     #[test]
     fn fired_alerts_do_not_count_as_active_reminders() {
-        assert_eq!(reminders_list_summary("timer", None, 0), "Активных таймеров нет");
-        assert_eq!(reminders_list_summary("", None, 0), "Активных таймеров и напоминаний нет");
-        assert_eq!(reminders_list_summary("timer", None, 1), "Активных напоминаний: 1");
-        assert_eq!(reminders_list_summary("timer", Some(300), 2), "До конца таймера 5 минут. Всего активных: 2.");
+        assert_eq!(
+            reminders_list_summary("timer", None, 0),
+            "Активных таймеров нет"
+        );
+        assert_eq!(
+            reminders_list_summary("", None, 0),
+            "Активных таймеров и напоминаний нет"
+        );
+        assert_eq!(
+            reminders_list_summary("timer", None, 1),
+            "Активных напоминаний: 1"
+        );
+        assert_eq!(
+            reminders_list_summary("timer", Some(300), 2),
+            "До конца таймера 5 минут. Всего активных: 2."
+        );
     }
 }

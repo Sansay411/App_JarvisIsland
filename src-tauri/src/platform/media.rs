@@ -28,9 +28,9 @@ pub const EVT_MEDIA: &str = "media:changed";
 pub const EVT_ARTWORK: &str = "media:artwork";
 
 use super::data_media::remember;
-pub use super::data_media::{cached, has_player, is_playing};
 #[cfg(test)]
 pub use super::data_media::set_cached;
+pub use super::data_media::{cached, has_player, is_playing};
 
 pub use super::data_media::MediaState;
 
@@ -51,11 +51,19 @@ pub fn manager() -> AppResult<SessionManager> {
 /// Windows calls current, else any. Windows leaves «current» empty for some
 /// browsers even while a session exists, and the player then never showed.
 fn current_session(mgr: &SessionManager) -> Option<Session> {
-    let all: Vec<Session> = mgr.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
+    let all: Vec<Session> = mgr
+        .GetSessions()
+        .map(|v| v.into_iter().collect())
+        .unwrap_or_default();
     let playing = all.iter().find(|s| {
-        s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|st| st == PlaybackStatus::Playing)
+        s.GetPlaybackInfo()
+            .and_then(|i| i.PlaybackStatus())
+            .is_ok_and(|st| st == PlaybackStatus::Playing)
     });
-    playing.cloned().or_else(|| mgr.GetCurrentSession().ok()).or_else(|| all.into_iter().next())
+    playing
+        .cloned()
+        .or_else(|| mgr.GetCurrentSession().ok())
+        .or_else(|| all.into_iter().next())
 }
 
 fn status_str(s: PlaybackStatus) -> &'static str {
@@ -69,7 +77,9 @@ fn status_str(s: PlaybackStatus) -> &'static str {
     }
 }
 
-fn session_state(session: &Session) -> AppResult<(MediaState, Option<IRandomAccessStreamReference>)> {
+fn session_state(
+    session: &Session,
+) -> AppResult<(MediaState, Option<IRandomAccessStreamReference>)> {
     let props = session.TryGetMediaPropertiesAsync()?.join()?;
     let info = session.GetPlaybackInfo()?;
     let controls = info.Controls()?;
@@ -77,13 +87,28 @@ fn session_state(session: &Session) -> AppResult<(MediaState, Option<IRandomAcce
 
     let title = props.Title().map(|h| h.to_string()).unwrap_or_default();
     let artist = props.Artist().map(|h| h.to_string()).unwrap_or_default();
-    let album = props.AlbumTitle().map(|h| h.to_string()).unwrap_or_default();
-    let source_app = session.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+    let album = props
+        .AlbumTitle()
+        .map(|h| h.to_string())
+        .unwrap_or_default();
+    let source_app = session
+        .SourceAppUserModelId()
+        .map(|h| h.to_string())
+        .unwrap_or_default();
 
     let end = timeline.EndTime().map(|t| t.Duration / 10_000).unwrap_or(0);
-    let start = timeline.StartTime().map(|t| t.Duration / 10_000).unwrap_or(0);
-    let pos = timeline.Position().map(|t| t.Duration / 10_000).unwrap_or(0);
-    let sampled = timeline.LastUpdatedTime().map(|d| winrt_to_unix_ms(d.UniversalTime)).ok();
+    let start = timeline
+        .StartTime()
+        .map(|t| t.Duration / 10_000)
+        .unwrap_or(0);
+    let pos = timeline
+        .Position()
+        .map(|t| t.Duration / 10_000)
+        .unwrap_or(0);
+    let sampled = timeline
+        .LastUpdatedTime()
+        .map(|d| winrt_to_unix_ms(d.UniversalTime))
+        .ok();
     let has_timeline = end > start;
 
     let site = browser_site(&source_app, &title);
@@ -110,7 +135,11 @@ fn session_state(session: &Session) -> AppResult<(MediaState, Option<IRandomAcce
 
 fn is_browser(aumid: &str) -> bool {
     let a = aumid.to_lowercase();
-    ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "browser"].iter().any(|b| a.contains(b))
+    [
+        "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "browser",
+    ]
+    .iter()
+    .any(|b| a.contains(b))
 }
 
 static SITE_CACHE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -120,13 +149,19 @@ fn site_of(window_title: &str) -> Option<&'static str> {
     let has = |k: &str| t.contains(k);
     Some(if has("youtube") {
         "youtube"
-    } else if has("\u{44f}\u{43d}\u{434}\u{435}\u{43a}\u{441} \u{43c}\u{443}\u{437}\u{44b}\u{43a}") || has("yandex music") || has("music.yandex") {
+    } else if has("\u{44f}\u{43d}\u{434}\u{435}\u{43a}\u{441} \u{43c}\u{443}\u{437}\u{44b}\u{43a}")
+        || has("yandex music")
+        || has("music.yandex")
+    {
         "yandex"
     } else if has("spotify") {
         "spotify"
     } else if has("soundcloud") {
         "soundcloud"
-    } else if has("vk.com") || has("vk \u{43c}\u{443}\u{437}\u{44b}\u{43a}") || has("\u{432}\u{43a}\u{43e}\u{43d}\u{442}\u{430}\u{43a}\u{442}\u{435}") {
+    } else if has("vk.com")
+        || has("vk \u{43c}\u{443}\u{437}\u{44b}\u{43a}")
+        || has("\u{432}\u{43a}\u{43e}\u{43d}\u{442}\u{430}\u{43a}\u{442}\u{435}")
+    {
         "vk"
     } else if has("twitch") {
         "twitch"
@@ -206,16 +241,30 @@ fn read_artwork(r: &IRandomAccessStreamReference) -> Option<String> {
 pub fn artwork() -> AppResult<ArtworkEvent> {
     let mgr = manager()?;
     let Some(s) = current_session(&mgr) else {
-        return Ok(ArtworkEvent { track_key: String::new(), data_url: None });
+        return Ok(ArtworkEvent {
+            track_key: String::new(),
+            data_url: None,
+        });
     };
     let (state, thumb) = session_state(&s)?;
-    Ok(ArtworkEvent { track_key: state.track_key, data_url: thumb.as_ref().and_then(read_artwork) })
+    Ok(ArtworkEvent {
+        track_key: state.track_key,
+        data_url: thumb.as_ref().and_then(read_artwork),
+    })
 }
 
 fn send_media_key(vk: VIRTUAL_KEY) {
     let key = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
     };
     let inputs = [key(Default::default()), key(KEYEVENTF_KEYUP)];
     unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
@@ -243,7 +292,11 @@ pub fn control(action: MediaAction) -> AppResult<ControlOutcome> {
             MediaAction::Stop => VK_MEDIA_STOP,
         };
         send_media_key(vk);
-        return Ok(ControlOutcome { state: MediaState::default(), method: "media_key", verified: false });
+        return Ok(ControlOutcome {
+            state: MediaState::default(),
+            method: "media_key",
+            verified: false,
+        });
     };
     let before = session_state(&session)?.0;
     let accepted = match action {
@@ -257,7 +310,11 @@ pub fn control(action: MediaAction) -> AppResult<ControlOutcome> {
     if !accepted {
         return Err(AppError::unsupported(format!(
             "Приложение {} не поддерживает это действие",
-            if before.source_app.is_empty() { "плеера".to_string() } else { format!("«{}»", before.source_app) }
+            if before.source_app.is_empty() {
+                "плеера".to_string()
+            } else {
+                format!("«{}»", before.source_app)
+            }
         )));
     }
     // Verify against the new state; apps apply commands asynchronously.
@@ -273,11 +330,17 @@ pub fn control(action: MediaAction) -> AppResult<ControlOutcome> {
             MediaAction::Next => after.track_key != before.track_key,
             // «Назад» a few seconds into a track starts it over in most
             // players: the same track, the position back near zero.
-            MediaAction::Previous => after.track_key != before.track_key || restarted(&before, &after),
+            MediaAction::Previous => {
+                after.track_key != before.track_key || restarted(&before, &after)
+            }
         };
         if verified || Instant::now() > deadline {
             remember(&after);
-            return Ok(ControlOutcome { state: after, method: "session", verified });
+            return Ok(ControlOutcome {
+                state: after,
+                method: "session",
+                verified,
+            });
         }
     }
 }
@@ -296,12 +359,21 @@ pub fn seek(position_ms: i64) -> AppResult<()> {
     if end_ticks > start_ticks {
         target_ticks = target_ticks.clamp(start_ticks, end_ticks);
     }
-    let accepted = session.TryChangePlaybackPositionAsync(target_ticks)?.join()?;
+    let accepted = session
+        .TryChangePlaybackPositionAsync(target_ticks)?
+        .join()?;
     if !accepted {
-        let app = session.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+        let app = session
+            .SourceAppUserModelId()
+            .map(|h| h.to_string())
+            .unwrap_or_default();
         return Err(AppError::unsupported(format!(
             "Приложение {} не поддерживает перемотку по шкале времени",
-            if app.is_empty() { "плеера".to_string() } else { format!("«{app}»") }
+            if app.is_empty() {
+                "плеера".to_string()
+            } else {
+                format!("«{app}»")
+            }
         )));
     }
     Ok(())
@@ -339,7 +411,9 @@ impl MediaWatcher {
                         return;
                     }
                 };
-                let watcher = MediaWatcher { bound: Mutex::new(None) };
+                let watcher = MediaWatcher {
+                    bound: Mutex::new(None),
+                };
                 let tx_mgr = tx.clone();
                 let _mgr_token = mgr.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
                     let _ = tx_mgr.send(Signal::SessionChanged);
@@ -370,10 +444,18 @@ impl MediaWatcher {
                     let first = match rx.recv_timeout(Duration::from_millis(1500)) {
                         Ok(sig) => sig,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
-                            let best = current_session(&mgr).and_then(|s| s.SourceAppUserModelId().ok()).map(|h| h.to_string());
-                            let bound = watcher.bound.lock().as_ref().and_then(|b| b.session.SourceAppUserModelId().ok()).map(|h| h.to_string());
+                            let best = current_session(&mgr)
+                                .and_then(|s| s.SourceAppUserModelId().ok())
+                                .map(|h| h.to_string());
+                            let bound = watcher
+                                .bound
+                                .lock()
+                                .as_ref()
+                                .and_then(|b| b.session.SourceAppUserModelId().ok())
+                                .map(|h| h.to_string());
                             if best == bound {
-                                if last_art.is_none() && !last_art_key.is_empty() && art_retries < 5 {
+                                if last_art.is_none() && !last_art_key.is_empty() && art_retries < 5
+                                {
                                     art_retries += 1;
                                     Signal::Properties
                                 } else {
@@ -424,7 +506,10 @@ impl MediaWatcher {
                         if new_track || data_url != last_art {
                             let _ = app.emit(
                                 EVT_ARTWORK,
-                                ArtworkEvent { track_key: state.track_key.clone(), data_url: data_url.clone() },
+                                ArtworkEvent {
+                                    track_key: state.track_key.clone(),
+                                    data_url: data_url.clone(),
+                                },
                             );
                         }
                         last_art = data_url;
@@ -444,7 +529,9 @@ impl MediaWatcher {
             let _ = old.session.RemovePlaybackInfoChanged(old.tokens[1]);
             let _ = old.session.RemoveTimelinePropertiesChanged(old.tokens[2]);
         }
-        let Some(session) = current_session(mgr) else { return };
+        let Some(session) = current_session(mgr) else {
+            return;
+        };
         let (t1, t2, t3) = (tx.clone(), tx.clone(), tx.clone());
         let tokens = (|| -> windows::core::Result<[i64; 3]> {
             Ok([
@@ -478,7 +565,13 @@ mod tests {
     use super::*;
 
     fn at(track: &str, pos: Option<i64>) -> MediaState {
-        MediaState { available: true, track_key: track.into(), position_ms: pos, status: "playing".into(), ..Default::default() }
+        MediaState {
+            available: true,
+            track_key: track.into(),
+            position_ms: pos,
+            status: "playing".into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -501,11 +594,18 @@ mod live {
     fn live_media_sessions() {
         crate::platform::com::ensure_mta();
         let mgr = super::manager().unwrap();
-        let cur = mgr.GetCurrentSession().ok().and_then(|s| s.SourceAppUserModelId().ok()).map(|h| h.to_string());
+        let cur = mgr
+            .GetCurrentSession()
+            .ok()
+            .and_then(|s| s.SourceAppUserModelId().ok())
+            .map(|h| h.to_string());
         println!("current: {cur:?}");
         for s in mgr.GetSessions().unwrap() {
             let (st, _) = super::session_state(&s).unwrap();
-            println!("session: app={} status={} title={:?} artist={:?}", st.source_app, st.status, st.title, st.artist);
+            println!(
+                "session: app={} status={} title={:?} artist={:?}",
+                st.source_app, st.status, st.title, st.artist
+            );
         }
     }
 }

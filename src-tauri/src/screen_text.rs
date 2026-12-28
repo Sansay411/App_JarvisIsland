@@ -27,11 +27,18 @@ pub struct Line {
 }
 
 pub fn norm(s: &str) -> String {
-    s.to_lowercase().replace('ё', "е").chars().filter(|c| c.is_alphanumeric()).collect()
+    s.to_lowercase()
+        .replace('ё', "е")
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
 }
 
 fn tokens(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric() && c != 'ё' && c != 'Ё').map(norm).filter(|t| !t.is_empty()).collect()
+    s.split(|c: char| !c.is_alphanumeric() && c != 'ё' && c != 'Ё')
+        .map(norm)
+        .filter(|t| !t.is_empty())
+        .collect()
 }
 
 pub fn union(a: Rect, b: Rect) -> Rect {
@@ -39,7 +46,12 @@ pub fn union(a: Rect, b: Rect) -> Rect {
     let y0 = a.y.min(b.y);
     let x1 = (a.x + a.width).max(b.x + b.width);
     let y1 = (a.y + a.height).max(b.y + b.height);
-    Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    Rect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    }
 }
 
 fn inter_area(a: Rect, b: Rect) -> i64 {
@@ -57,7 +69,12 @@ fn area(r: Rect) -> i64 {
 }
 
 fn grow(r: Rect, dx: i32, dy: i32) -> Rect {
-    Rect { x: r.x - dx, y: r.y - dy, width: r.width + 2 * dx, height: r.height + 2 * dy }
+    Rect {
+        x: r.x - dx,
+        y: r.y - dy,
+        width: r.width + 2 * dx,
+        height: r.height + 2 * dy,
+    }
 }
 
 /// Lines from OCR boxes (image pixels) placed at `origin` on the screen.
@@ -90,7 +107,9 @@ fn lev(a: &str, b: &str) -> usize {
     for i in 1..=a.len() {
         let mut cur = vec![i; b.len() + 1];
         for j in 1..=b.len() {
-            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
+            cur[j] = (prev[j] + 1)
+                .min(cur[j - 1] + 1)
+                .min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
         }
         prev = cur;
     }
@@ -113,7 +132,13 @@ fn word_match(q: &str, w: &str) -> bool {
             return true;
         }
     }
-    let tol = if qn >= 8 { 2 } else if qn >= 4 { 1 } else { 0 };
+    let tol = if qn >= 8 {
+        2
+    } else if qn >= 4 {
+        1
+    } else {
+        0
+    };
     tol > 0 && lev(q, w) <= tol
 }
 
@@ -159,7 +184,10 @@ pub fn find_near(lines: &[Line], query: &str, near: Option<(i32, i32)>) -> Optio
             }
         }
         for k in 1..=chain.len() {
-            let words: Vec<&Word> = chain[..k].iter().flat_map(|&i| lines[i].words.iter()).collect();
+            let words: Vec<&Word> = chain[..k]
+                .iter()
+                .flat_map(|&i| lines[i].words.iter())
+                .collect();
             // In order: each query word after the previous match.
             let mut at = 0usize;
             let mut hit: Option<Rect> = None;
@@ -185,10 +213,12 @@ pub fn find_near(lines: &[Line], query: &str, near: Option<(i32, i32)>) -> Optio
         }
     }
     let top = found.iter().map(|c| c.0).fold(0.0, f64::max);
-    let dist = |r: &Rect| near.map_or(0i64, |(x, y)| {
-        let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
-        ((cx - x) as i64).pow(2) + ((cy - y) as i64).pow(2)
-    });
+    let dist = |r: &Rect| {
+        near.map_or(0i64, |(x, y)| {
+            let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
+            ((cx - x) as i64).pow(2) + ((cy - y) as i64).pow(2)
+        })
+    };
     found
         .into_iter()
         .filter(|c| (c.0 - top).abs() < 1e-9)
@@ -236,19 +266,49 @@ mod tests {
     use super::*;
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Rect {
-        Rect { x, y, width: w, height: h }
+        Rect {
+            x,
+            y,
+            width: w,
+            height: h,
+        }
     }
 
     /// A chat like the one in the report: three own messages on the right,
     /// one wrapped over three lines, a sidebar on the left.
     fn chat() -> Vec<Line> {
         let raw = vec![
-            vec![("Ниноκ".to_string(), [10.0, 60.0, 50.0, 16.0]), ("Сникерс".into(), [64.0, 60.0, 60.0, 16.0])],
-            vec![("Да,".into(), [300.0, 100.0, 24.0, 16.0]), ("пудинг".into(), [328.0, 100.0, 60.0, 16.0]), ("—".into(), [392.0, 100.0, 10.0, 16.0]), ("это".into(), [406.0, 100.0, 30.0, 16.0]), ("по".into(), [440.0, 100.0, 20.0, 16.0]), ("сути".into(), [464.0, 100.0, 36.0, 16.0])],
-            vec![("заварной".into(), [300.0, 120.0, 70.0, 16.0]), ("крем,".into(), [374.0, 120.0, 44.0, 16.0]), ("только".into(), [422.0, 120.0, 50.0, 16.0]), ("гуще.".into(), [476.0, 120.0, 40.0, 16.0])],
-            vec![("Ой".into(), [300.0, 170.0, 20.0, 16.0]), ("джарвисбля".into(), [324.0, 170.0, 90.0, 16.0]), ("14:13".into(), [430.0, 172.0, 34.0, 12.0])],
-            vec![("УХ".into(), [300.0, 260.0, 22.0, 16.0]), ("ТЫ".into(), [326.0, 260.0, 20.0, 16.0])],
-            vec![("Тактак".into(), [300.0, 330.0, 56.0, 16.0]), ("14:14".into(), [370.0, 332.0, 34.0, 12.0])],
+            vec![
+                ("Ниноκ".to_string(), [10.0, 60.0, 50.0, 16.0]),
+                ("Сникерс".into(), [64.0, 60.0, 60.0, 16.0]),
+            ],
+            vec![
+                ("Да,".into(), [300.0, 100.0, 24.0, 16.0]),
+                ("пудинг".into(), [328.0, 100.0, 60.0, 16.0]),
+                ("—".into(), [392.0, 100.0, 10.0, 16.0]),
+                ("это".into(), [406.0, 100.0, 30.0, 16.0]),
+                ("по".into(), [440.0, 100.0, 20.0, 16.0]),
+                ("сути".into(), [464.0, 100.0, 36.0, 16.0]),
+            ],
+            vec![
+                ("заварной".into(), [300.0, 120.0, 70.0, 16.0]),
+                ("крем,".into(), [374.0, 120.0, 44.0, 16.0]),
+                ("только".into(), [422.0, 120.0, 50.0, 16.0]),
+                ("гуще.".into(), [476.0, 120.0, 40.0, 16.0]),
+            ],
+            vec![
+                ("Ой".into(), [300.0, 170.0, 20.0, 16.0]),
+                ("джарвисбля".into(), [324.0, 170.0, 90.0, 16.0]),
+                ("14:13".into(), [430.0, 172.0, 34.0, 12.0]),
+            ],
+            vec![
+                ("УХ".into(), [300.0, 260.0, 22.0, 16.0]),
+                ("ТЫ".into(), [326.0, 260.0, 20.0, 16.0]),
+            ],
+            vec![
+                ("Тактак".into(), [300.0, 330.0, 56.0, 16.0]),
+                ("14:14".into(), [370.0, 332.0, 34.0, 12.0]),
+            ],
         ];
         lines_from(raw, (1000, 2000))
     }
@@ -282,8 +342,14 @@ mod tests {
             vec![("Тактак".to_string(), [0.0, 400.0, 50.0, 16.0])],
         ];
         let l = lines_from(raw, (0, 0));
-        assert_eq!(find_near(&l, "Тактак", Some((30, 390))).map(|r| r.y), Some(400));
-        assert_eq!(find_near(&l, "Тактак", Some((30, 10))).map(|r| r.y), Some(0));
+        assert_eq!(
+            find_near(&l, "Тактак", Some((30, 390))).map(|r| r.y),
+            Some(400)
+        );
+        assert_eq!(
+            find_near(&l, "Тактак", Some((30, 10))).map(|r| r.y),
+            Some(0)
+        );
     }
 
     #[test]
@@ -296,7 +362,10 @@ mod tests {
         let mic = r(1800, 2800, 28, 28);
         assert_eq!(snap(r(1790, 2795, 30, 30), Some(mic), &l), Some(mic));
         // A whole panel under the point is too big to be the target.
-        assert_eq!(snap(r(1790, 2795, 30, 30), Some(r(0, 0, 3000, 3000)), &[]), None);
+        assert_eq!(
+            snap(r(1790, 2795, 30, 30), Some(r(0, 0, 3000, 3000)), &[]),
+            None
+        );
         // Nothing there: keep the guess.
         assert_eq!(snap(r(1700, 2600, 40, 20), None, &l), None);
     }
@@ -305,12 +374,32 @@ mod tests {
     #[test]
     #[ignore]
     fn screen_ocr_live() {
-        let m = crate::platform::display::list_monitors().into_iter().find(|m| m.primary).unwrap();
+        let m = crate::platform::display::list_monitors()
+            .into_iter()
+            .find(|m| m.primary)
+            .unwrap();
         let t = std::time::Instant::now();
-        let up: u32 = std::env::var("UP").ok().and_then(|v| v.parse().ok()).unwrap_or(2); let lines = read(m.bounds, &[], up).unwrap();
-        println!("{} lines in {:?} on {:?}", lines.len(), t.elapsed(), m.bounds);
+        let up: u32 = std::env::var("UP")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2);
+        let lines = read(m.bounds, &[], up).unwrap();
+        println!(
+            "{} lines in {:?} on {:?}",
+            lines.len(),
+            t.elapsed(),
+            m.bounds
+        );
         for l in lines.iter().take(12) {
-            println!("{:?}  {}", l.rect, l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "));
+            println!(
+                "{:?}  {}",
+                l.rect,
+                l.words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
         }
         assert!(!lines.is_empty());
         if let Ok(q) = std::env::var("FIND") {

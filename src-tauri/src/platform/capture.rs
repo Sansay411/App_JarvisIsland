@@ -15,8 +15,9 @@ use base64::Engine;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HDC, SRCCOPY,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
+    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HDC,
+    SRCCOPY,
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -53,16 +54,27 @@ impl MemDc {
             let mem = CreateCompatibleDC(Some(screen));
             if mem.is_invalid() {
                 ReleaseDC(None, screen);
-                return Err(AppError::platform("Не удалось создать буфер контекста экрана"));
+                return Err(AppError::platform(
+                    "Не удалось создать буфер контекста экрана",
+                ));
             }
             let bitmap = CreateCompatibleBitmap(screen, w, h);
             if bitmap.is_invalid() {
                 let _ = DeleteDC(mem);
                 ReleaseDC(None, screen);
-                return Err(AppError::platform("Не удалось выделить растр для снимка экрана"));
+                return Err(AppError::platform(
+                    "Не удалось выделить растр для снимка экрана",
+                ));
             }
             let old = SelectObject(mem, bitmap.into());
-            Ok(MemDc { screen, mem, bitmap, old, w, h })
+            Ok(MemDc {
+                screen,
+                mem,
+                bitmap,
+                old,
+                w,
+                h,
+            })
         }
     }
 
@@ -81,7 +93,15 @@ impl MemDc {
                 ..Default::default()
             };
             let mut buf = vec![0u8; (self.w * self.h * 4) as usize];
-            GetDIBits(self.mem, self.bitmap, 0, self.h as u32, Some(buf.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+            GetDIBits(
+                self.mem,
+                self.bitmap,
+                0,
+                self.h as u32,
+                Some(buf.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
             // BGRA → RGBA, opaque.
             for px in buf.chunks_exact_mut(4) {
                 px.swap(0, 2);
@@ -110,7 +130,11 @@ pub fn set_excluded_from_capture(hwnd: isize, excluded: bool) {
         return;
     }
     unsafe {
-        let affinity = if excluded { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+        let affinity = if excluded {
+            WDA_EXCLUDEFROMCAPTURE
+        } else {
+            WDA_NONE
+        };
         let _ = SetWindowDisplayAffinity(HWND(hwnd as *mut _), affinity);
     }
 }
@@ -157,7 +181,17 @@ pub fn capture_region(rect: Rect, exclude_hwnds: &[isize]) -> AppResult<Frame> {
     without_windows(exclude_hwnds, || {
         let dc = MemDc::new(rect.width, rect.height)?;
         unsafe {
-            BitBlt(dc.mem, 0, 0, rect.width, rect.height, Some(dc.screen), rect.x, rect.y, SRCCOPY | CAPTUREBLT)?;
+            BitBlt(
+                dc.mem,
+                0,
+                0,
+                rect.width,
+                rect.height,
+                Some(dc.screen),
+                rect.x,
+                rect.y,
+                SRCCOPY | CAPTUREBLT,
+            )?;
         }
         let pixels = dc.read();
         Ok(Frame {
@@ -174,8 +208,13 @@ pub fn capture_region(rect: Rect, exclude_hwnds: &[isize]) -> AppResult<Frame> {
 pub fn window_frame(hwnd: HWND) -> AppResult<Rect> {
     unsafe {
         let mut r = RECT::default();
-        if DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut _, std::mem::size_of::<RECT>() as u32)
-            .is_err()
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut RECT as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .is_err()
         {
             GetWindowRect(hwnd, &mut r)?;
         }
@@ -187,7 +226,9 @@ pub fn window_frame(hwnd: HWND) -> AppResult<Rect> {
 pub fn capture_window(hwnd: HWND) -> AppResult<Frame> {
     unsafe {
         if IsIconic(hwnd).as_bool() {
-            return Err(AppError::invalid("Окно свёрнуто — сначала его нужно развернуть"));
+            return Err(AppError::invalid(
+                "Окно свёрнуто — сначала его нужно развернуть",
+            ));
         }
     }
     let started = Instant::now();
@@ -196,9 +237,12 @@ pub fn capture_window(hwnd: HWND) -> AppResult<Frame> {
     let frame = window_frame(hwnd)?;
     let (ow, oh) = (outer.right - outer.left, outer.bottom - outer.top);
     let dc = MemDc::new(ow, oh)?;
-    let ok = unsafe { PrintWindow(hwnd, dc.mem, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)) }.as_bool();
+    let ok =
+        unsafe { PrintWindow(hwnd, dc.mem, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)) }.as_bool();
     if !ok {
-        return Err(AppError::platform("Окно не поддерживает захват содержимого"));
+        return Err(AppError::platform(
+            "Окно не поддерживает захват содержимого",
+        ));
     }
     let full = dc.read();
     // Crop to the visible frame.
@@ -210,15 +254,25 @@ pub fn capture_window(hwnd: HWND) -> AppResult<Frame> {
         pixels.extend_from_slice(&full[start..start + (cw * 4) as usize]);
     }
     // PrintWindow returns black for some GPU surfaces; detect and report.
-    let sample_dark = pixels.chunks_exact(4).step_by(97).all(|p| p[0] < 4 && p[1] < 4 && p[2] < 4);
+    let sample_dark = pixels
+        .chunks_exact(4)
+        .step_by(97)
+        .all(|p| p[0] < 4 && p[1] < 4 && p[2] < 4);
     if sample_dark {
-        return Err(AppError::platform("Окно отдало пустой кадр (аппаратная отрисовка)"));
+        return Err(AppError::platform(
+            "Окно отдало пустой кадр (аппаратная отрисовка)",
+        ));
     }
     Ok(Frame {
         width: cw as u32,
         height: ch as u32,
         pixels,
-        rect: Rect { x: frame.x, y: frame.y, width: cw, height: ch },
+        rect: Rect {
+            x: frame.x,
+            y: frame.y,
+            width: cw,
+            height: ch,
+        },
         capture_ms: started.elapsed().as_millis() as u64,
     })
 }
@@ -228,7 +282,11 @@ pub fn encode(frame: Frame, max_side: u32) -> AppResult<EncodedCapture> {
     let img = image::RgbaImage::from_raw(frame.width, frame.height, frame.pixels)
         .ok_or_else(|| AppError::internal("Некорректный кадр"))?;
     let img = image::DynamicImage::ImageRgba8(img);
-    let img = if frame.width.max(frame.height) > max_side { img.resize(max_side, max_side, image::imageops::FilterType::Triangle) } else { img };
+    let img = if frame.width.max(frame.height) > max_side {
+        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
     let rgb = img.to_rgb8();
     let mut out = Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
@@ -243,7 +301,10 @@ pub fn encode(frame: Frame, max_side: u32) -> AppResult<EncodedCapture> {
         capture_ms: frame.capture_ms,
         encode_ms: started.elapsed().as_millis() as u64,
         bytes: bytes.len(),
-        data_url: format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)),
+        data_url: format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&bytes)
+        ),
     })
 }
 
@@ -263,5 +324,8 @@ pub fn encode_thumbnail(frame: &Frame, max_side: u32) -> AppResult<String> {
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 75)
         .encode_image(&rgb)
         .map_err(|e| AppError::internal(format!("JPEG: {e}")))?;
-    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+    Ok(format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+    ))
 }

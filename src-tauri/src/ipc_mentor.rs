@@ -23,18 +23,31 @@ pub fn mentor_pending(mentor: State<'_, Arc<Mentor>>) -> Option<Intervention> {
 /// «Перезагрузка» on request (island, planner, Telegram), optionally
 /// straight on one activity.
 #[tauri::command]
-pub async fn mentor_open_reset(mentor: State<'_, Arc<Mentor>>, screen: Option<String>, game: Option<String>) -> AppResult<()> {
+pub async fn mentor_open_reset(
+    mentor: State<'_, Arc<Mentor>>,
+    screen: Option<String>,
+    game: Option<String>,
+) -> AppResult<()> {
     mentor.voluntary_game(screen, game)
 }
 
 #[tauri::command]
-pub async fn mentor_feed(mentor: State<'_, Arc<Mentor>>, count: Option<u32>) -> AppResult<Vec<FeedCard>> {
+pub async fn mentor_feed(
+    mentor: State<'_, Arc<Mentor>>,
+    count: Option<u32>,
+) -> AppResult<Vec<FeedCard>> {
     let mentor = mentor.inner().clone();
     crate::platform::blocking(move || mentor.feed(count.unwrap_or(7).clamp(3, 12) as usize)).await
 }
 
 #[tauri::command]
-pub async fn mentor_answer(mentor: State<'_, Arc<Mentor>>, id: String, correct: bool, quick: bool, xp: u32) -> AppResult<()> {
+pub async fn mentor_answer(
+    mentor: State<'_, Arc<Mentor>>,
+    id: String,
+    correct: bool,
+    quick: bool,
+    xp: u32,
+) -> AppResult<()> {
     let mentor = mentor.inner().clone();
     crate::platform::blocking(move || mentor.answer(&id, correct, quick, xp)).await
 }
@@ -52,7 +65,10 @@ pub async fn mentor_complete(
     after_close: bool,
 ) -> AppResult<Reward> {
     let mentor = mentor.inner().clone();
-    crate::platform::blocking(move || mentor.complete(&kind, &track, &title, minutes, score, xp, after_close)).await
+    crate::platform::blocking(move || {
+        mentor.complete(&kind, &track, &title, minutes, score, xp, after_close)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -64,7 +80,11 @@ pub async fn mentor_best(mentor: State<'_, Arc<Mentor>>, game: String) -> AppRes
 /// «Джарвис, придумай ещё»: fresh cards from the model now, around the
 /// user's recent mistakes. How many were added.
 #[tauri::command]
-pub async fn mentor_generate(app: tauri::AppHandle, mentor: State<'_, Arc<Mentor>>, track: Option<String>) -> AppResult<usize> {
+pub async fn mentor_generate(
+    app: tauri::AppHandle,
+    mentor: State<'_, Arc<Mentor>>,
+    track: Option<String>,
+) -> AppResult<usize> {
     Ok(crate::mentor::refill_now(app, mentor.inner().clone(), track).await)
 }
 
@@ -87,8 +107,14 @@ pub async fn mentor_steps(mentor: State<'_, Arc<Mentor>>) -> AppResult<Vec<Step>
 
 /// Ten minutes on a step: a focus session, and the project in VS Code.
 #[tauri::command]
-pub async fn mentor_start_step(app: AppHandle, title: String, minutes: u32, path: Option<String>) -> AppResult<()> {
-    app.state::<Arc<Hub>>().focus_start(title, minutes.clamp(5, 120), None)?;
+pub async fn mentor_start_step(
+    app: AppHandle,
+    title: String,
+    minutes: u32,
+    path: Option<String>,
+) -> AppResult<()> {
+    app.state::<Arc<Hub>>()
+        .focus_start(title, minutes.clamp(5, 120), None)?;
     if let Some(dir) = path.filter(|p| std::path::Path::new(p).is_dir()) {
         crate::platform::blocking(move || {
             match crate::tools::vscode_exe() {
@@ -106,18 +132,40 @@ pub async fn mentor_start_step(app: AppHandle, title: String, minutes: u32, path
 
 /// «Это была учёба»: this video is free today; reopen it.
 #[tauri::command]
-pub async fn mentor_allow(mentor: State<'_, Arc<Mentor>>, title: String, url: Option<String>) -> AppResult<()> {
+pub async fn mentor_allow(
+    mentor: State<'_, Arc<Mentor>>,
+    title: String,
+    url: Option<String>,
+) -> AppResult<()> {
     mentor.allow_title(&title);
-    let _ = mentor.log("learning", "", &title, 0.0, 0, 0, serde_json::json!({ "url": url }));
+    let _ = mentor.log(
+        "learning",
+        "",
+        &title,
+        0.0,
+        0,
+        0,
+        serde_json::json!({ "url": url }),
+    );
     if let Some(u) = url.filter(|u| !u.trim().is_empty()) {
-        let target = if u.starts_with("http") { u } else { format!("https://{u}") };
-        crate::platform::blocking(move || crate::platform::apps::shell_open(&target, None, None)).await?;
+        let target = if u.starts_with("http") {
+            u
+        } else {
+            format!("https://{u}")
+        };
+        crate::platform::blocking(move || crate::platform::apps::shell_open(&target, None, None))
+            .await?;
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn mentor_review(mentor: State<'_, Arc<Mentor>>, went_well: String, learned: String, tomorrow: String) -> AppResult<Reward> {
+pub async fn mentor_review(
+    mentor: State<'_, Arc<Mentor>>,
+    went_well: String,
+    learned: String,
+    tomorrow: String,
+) -> AppResult<Reward> {
     let mentor = mentor.inner().clone();
     crate::platform::blocking(move || mentor.review(&went_well, &learned, &tomorrow)).await
 }
@@ -150,9 +198,13 @@ pub async fn telegram_set_token(
         state.store.save_settings(&s)?;
         let _ = app.emit("settings:changed", ());
     } else {
-        let looks_right = token.split_once(':').is_some_and(|(id, key)| id.chars().all(|c| c.is_ascii_digit()) && key.len() >= 30);
+        let looks_right = token
+            .split_once(':')
+            .is_some_and(|(id, key)| id.chars().all(|c| c.is_ascii_digit()) && key.len() >= 30);
         if !looks_right {
-            return Err(crate::error::AppError::invalid("Токен выглядит как «123456789:AA…» — скопируйте его из @BotFather целиком"));
+            return Err(crate::error::AppError::invalid(
+                "Токен выглядит как «123456789:AA…» — скопируйте его из @BotFather целиком",
+            ));
         }
         crate::store::secrets::set(crate::store::secrets::TELEGRAM_BOT_TOKEN, &token)?;
         // Probe getMe immediately so `username` is ready for «Получить ссылку».
@@ -171,11 +223,16 @@ pub async fn telegram_pair(app: AppHandle, bot: State<'_, Arc<Bot>>) -> AppResul
     crate::platform::blocking(move || {
         bot.pair();
         Ok(bot.status(&app))
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn telegram_unbind(app: AppHandle, bot: State<'_, Arc<Bot>>, state: State<'_, crate::state::AppState>) -> AppResult<BotStatus> {
+pub async fn telegram_unbind(
+    app: AppHandle,
+    bot: State<'_, Arc<Bot>>,
+    state: State<'_, crate::state::AppState>,
+) -> AppResult<BotStatus> {
     let bot = bot.inner().clone();
     let store = state.store.clone();
     crate::platform::blocking(move || {
@@ -184,5 +241,6 @@ pub async fn telegram_unbind(app: AppHandle, bot: State<'_, Arc<Bot>>, state: St
         store.save_settings(&s)?;
         let _ = app.emit("settings:changed", ());
         Ok(bot.status(&app))
-    }).await
+    })
+    .await
 }

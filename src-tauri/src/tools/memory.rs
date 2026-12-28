@@ -18,15 +18,31 @@ fn looks_secret(text: &str) -> bool {
         .split(|c: char| !c.is_alphanumeric())
         .any(|word| word.len() >= 6 && word.is_ascii() && word.chars().any(|c| c.is_alphabetic()));
     let credential_word = [
-        "парол", "password", "passwd", "токен", "token", "секрет", "secret",
-        "api key", "apikey", "access key", "ключ доступа", "cvv", "cvc", "пин-код", "pin code",
+        "парол",
+        "password",
+        "passwd",
+        "токен",
+        "token",
+        "секрет",
+        "secret",
+        "api key",
+        "apikey",
+        "access key",
+        "ключ доступа",
+        "cvv",
+        "cvc",
+        "пин-код",
+        "pin code",
     ]
     .iter()
     .any(|needle| lower.contains(needle));
     if credential_word && (digits > 0 || ascii_code || lower.contains(':')) {
         return true;
     }
-    digits >= 4 && ["паспорт", "passport", "номер карты", "card number"].iter().any(|needle| lower.contains(needle))
+    digits >= 4
+        && ["паспорт", "passport", "номер карты", "card number"]
+            .iter()
+            .any(|needle| lower.contains(needle))
 }
 
 fn normalize_text(text: &str) -> String {
@@ -59,22 +75,39 @@ async fn memory_save(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         return Err(AppError::invalid("Пустая заметка"));
     }
     if looks_secret(&text) {
-        return Err(AppError::invalid("Пароли, ключи и документы не сохраняются в память"));
+        return Err(AppError::invalid(
+            "Пароли, ключи и документы не сохраняются в память",
+        ));
     }
     if looks_transient(&text) {
-        return Err(AppError::invalid("Благодарности и мимолётные реплики не сохраняются в память"));
+        return Err(AppError::invalid(
+            "Благодарности и мимолётные реплики не сохраняются в память",
+        ));
     }
     let store = &ctx.state().store;
     // The same fact twice is noise in every later prompt.
-    if let Some(known) = store.memories()?.into_iter().find(|m| normalize_text(&m.text) == normalize_text(&text)) {
-        return Ok(ToolOutput::ok(format!("Уже помню: {}", known.text), json!({ "id": known.id, "existing": true })));
+    if let Some(known) = store
+        .memories()?
+        .into_iter()
+        .find(|m| normalize_text(&m.text) == normalize_text(&text))
+    {
+        return Ok(ToolOutput::ok(
+            format!("Уже помню: {}", known.text),
+            json!({ "id": known.id, "existing": true }),
+        ));
     }
     let id = store.add_memory(&text)?;
-    Ok(ToolOutput::ok(format!("Запомнил: {text}"), json!({ "id": id })))
+    Ok(ToolOutput::ok(
+        format!("Запомнил: {text}"),
+        json!({ "id": id }),
+    ))
 }
 
 async fn memory_forget(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
-    let id = args.get("id").and_then(Value::as_i64).ok_or_else(|| AppError::invalid("Нужен id"))?;
+    let id = args
+        .get("id")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| AppError::invalid("Нужен id"))?;
     ctx.state().store.delete_memory(id)?;
     Ok(ToolOutput::ok("Забыл", json!({ "id": id })))
 }
@@ -132,7 +165,12 @@ mod tests {
 
     #[test]
     fn compliments_are_not_saved_as_memories() {
-        for text in ["Спасибо, ты молодец", "спасибо", "благодарю", "отличная работа"] {
+        for text in [
+            "Спасибо, ты молодец",
+            "спасибо",
+            "благодарю",
+            "отличная работа",
+        ] {
             assert!(looks_transient(text), "{text}");
         }
         for text in ["живёт в Алматы", "любит чай без сахара"] {

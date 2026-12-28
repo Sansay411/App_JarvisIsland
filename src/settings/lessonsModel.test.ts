@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupLessons, kindTitle, lessonText, SAMPLE_LESSONS, SOURCE_LABEL, type Lesson } from "./lessonsModel";
+import { groupLessons, kindTitle, type Lesson, lessonText, SAMPLE_LESSONS, SOURCE_LABEL } from "./lessonsModel";
 
 describe("lessons", () => {
   it("groups by kind in a fixed order, most used first", () => {
@@ -15,7 +15,9 @@ describe("lessons", () => {
     expect(lessonText(byId(5))).toBe("«зал» → «Гостиная» (комната)");
     expect(lessonText(byId(6))).toBe("«кровайте» → «закрой все»");
     expect(lessonText({ ...byId(4), note: "свет в спальне" })).toBe("«ночник» → «Bedside lamp» (свет в спальне)");
-    expect(lessonText({ ...byId(4), scope: "app_launch.query", key: "телега", value: "Telegram" })).toBe("«телега» → «Telegram» (приложение)");
+    expect(lessonText({ ...byId(4), scope: "app_launch.query", key: "телега", value: "Telegram" })).toBe(
+      "«телега» → «Telegram» (приложение)",
+    );
     expect(lessonText(byId(1))).toBe("Отвечать короче, без вопроса в конце");
   });
 

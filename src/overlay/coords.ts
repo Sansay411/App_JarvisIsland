@@ -59,12 +59,7 @@ export function cssToPhysicalRect(
 
 /** True when two CSS rectangles intersect (with optional spacing gap). */
 export function rectsOverlap(a: CssRect, b: CssRect, gap = 0): boolean {
-  return (
-    a.x < b.x + b.w + gap &&
-    a.x + a.w + gap > b.x &&
-    a.y < b.y + b.h + gap &&
-    a.y + a.h + gap > b.y
-  );
+  return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
 }
 
 /** Clamp a floating box inside viewport bounds with padding. */
@@ -250,17 +245,4 @@ export function computeArrowGeometry(
   // Tangent at t = 1 of quadratic Bezier is (end - control).
   const angleDeg = (Math.atan2(end.y - control.y, end.x - control.x) * 180) / Math.PI;
   return { start, control, end, angleDeg };
-}
-
-/** Pure hit-test matching the backend's interactive rect rule. */
-export function isPointInHitRects(rects: readonly ScreenRect[], px: number, py: number, margin = 0): boolean {
-  return rects.some(
-    (r) =>
-      r.width > 0 &&
-      r.height > 0 &&
-      px >= r.x - margin &&
-      px < r.x + r.width + margin &&
-      py >= r.y - margin &&
-      py < r.y + r.height + margin,
-  );
 }

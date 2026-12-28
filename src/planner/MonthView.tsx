@@ -3,14 +3,15 @@
 // folds into «Ещё N». Click a cell to add an all-day event, drag an event
 // to another day to move it.
 
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { type PointerEvent as RPointerEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskItem } from "../lib/types";
-import { eventColor, hexOf, inkOn, type CalEvent } from "../store/planner";
+import { type CalEvent, eventColor, hexOf, inkOn } from "../store/planner";
+import { InteractiveCard } from "../ui/InteractiveCard";
 import { addDays, hm, isoDate, MONTHS_SHORT, parseLocal, sameDay, startOfDay, WEEKDAYS_SHORT } from "./dates";
-import type { Draft } from "./TimeGrid";
 import { isBanner, layoutBanners } from "./layout";
+import type { Draft } from "./TimeGrid";
 
-const ROW_H = 22;
+const ROW_H = 26;
 
 interface Props {
   start: Date;
@@ -21,6 +22,7 @@ interface Props {
   selectedId: string | null;
   onCreate: (d: Draft, anchor: DOMRect) => void;
   onOpen: (e: CalEvent, anchor: DOMRect) => void;
+  onEdit?: (e: CalEvent) => void;
   onMove: (e: CalEvent, start: Date, end: Date, allDay: boolean) => void;
   onDay: (d: Date) => void;
   onTask: (t: TaskItem) => void;
@@ -36,10 +38,18 @@ export function MonthView(p: Props) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const capacity = Math.max(1, Math.floor((cellH - 30) / ROW_H));
+  const capacity = Math.max(1, Math.floor((cellH - 32) / ROW_H));
 
   const weeks = useMemo(() => Array.from({ length: 6 }, (_, w) => addDays(p.start, w * 7)), [p.start]);
-  const [drag, setDrag] = useState<{ ev: CalEvent; from: number; over: number; moved: boolean; x: number; y: number; el: HTMLElement } | null>(null);
+  const [drag, setDrag] = useState<{
+    ev: CalEvent;
+    from: number;
+    over: number;
+    moved: boolean;
+    x: number;
+    y: number;
+    el: HTMLElement;
+  } | null>(null);
 
   const cellIndexAt = (x: number, y: number) => {
     const r = gridRef.current!.getBoundingClientRect();
@@ -71,7 +81,11 @@ export function MonthView(p: Props) {
         onPointerMove={(e) => {
           if (!drag) return;
           const over = cellIndexAt(e.clientX, e.clientY);
-          setDrag({ ...drag, over, moved: drag.moved || Math.abs(e.clientX - drag.x) > 4 || Math.abs(e.clientY - drag.y) > 4 });
+          setDrag({
+            ...drag,
+            over,
+            moved: drag.moved || Math.abs(e.clientX - drag.x) > 4 || Math.abs(e.clientY - drag.y) > 4,
+          });
         }}
         onPointerUp={() => {
           const d = drag;
@@ -92,7 +106,9 @@ export function MonthView(p: Props) {
             const d = addDays(ws, i);
             const onCell = bars.filter((b) => b.from <= i && b.to >= i);
             const taken = onCell.reduce((m, b) => Math.max(m, b.row + 1), 0);
-            const items = p.events.filter((e) => !isBanner(e) && sameDay(parseLocal(e.start), d)).sort((a, b) => a.start.localeCompare(b.start));
+            const items = p.events
+              .filter((e) => !isBanner(e) && sameDay(parseLocal(e.start), d))
+              .sort((a, b) => a.start.localeCompare(b.start));
             const tasks = p.tasks.filter((t) => t.scheduledDate === isoDate(d));
             return { d, onCell, taken, items, tasks, total: taken + items.length + tasks.length };
           });
@@ -111,14 +127,17 @@ export function MonthView(p: Props) {
                 const shown = c.items.slice(0, room);
                 const shownTasks = c.tasks.slice(0, Math.max(0, room - shown.length));
                 const hiddenCount =
-                  c.onCell.filter((b) => b.row >= barLimit).length + (c.items.length - shown.length) + (c.tasks.length - shownTasks.length);
+                  c.onCell.filter((b) => b.row >= barLimit).length +
+                  (c.items.length - shown.length) +
+                  (c.tasks.length - shownTasks.length);
                 const isOver = drag?.moved && drag.over === idx;
                 return (
                   <div
                     key={i}
                     className={`pl-month-cell${outside ? " is-outside" : ""}${isOver ? " is-over" : ""}`}
                     onClick={(e) => {
-                      if ((e.target as HTMLElement).closest(".pl-mchip, .pl-mdate, .pl-mmore, .pl-task, .pl-mbar")) return;
+                      if ((e.target as HTMLElement).closest(".pl-mchip, .pl-mdate, .pl-mmore, .pl-task, .pl-mbar"))
+                        return;
                       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                       p.onCreate({ start: startOfDay(d), end: addDays(startOfDay(d), 1), allDay: true }, r);
                     }}
@@ -129,21 +148,31 @@ export function MonthView(p: Props) {
                     <div className="pl-month-items" style={{ paddingTop: rows * ROW_H }}>
                       {shown.map((ev) => {
                         const color = eventColor(ev);
+                        const startTime = hm(parseLocal(ev.start));
                         return (
-                          <div
+                          <InteractiveCard
                             key={ev.id}
                             className={`pl-mchip${p.selectedId === ev.id ? " is-selected" : ""}${parseLocal(ev.end) < p.now ? " is-past" : ""}${ev.done ? " is-done" : ""}`}
                             onPointerDown={(e) => down(e, ev)}
+                            activateOnClick="keyboard-only"
+                            onActivate={(el) => p.onOpen(ev, el.getBoundingClientRect())}
+                            onShiftEnter={p.onEdit ? () => p.onEdit!(ev) : undefined}
                             title={ev.title}
+                            aria-label={`${ev.title}, ${startTime}`}
                           >
                             <i style={{ background: hexOf(color) }} />
-                            <span className="pl-mchip-time">{hm(parseLocal(ev.start))}</span>
+                            <span className="pl-mchip-time">{startTime}</span>
                             <span className="pl-mchip-title">{ev.title}</span>
-                          </div>
+                          </InteractiveCard>
                         );
                       })}
                       {shownTasks.map((t) => (
-                        <button key={t.id} type="button" className={`pl-task pl-task-month${t.completed ? " is-done" : ""}`} onClick={() => p.onTask(t)}>
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`pl-task pl-task-month${t.completed ? " is-done" : ""}`}
+                          onClick={() => p.onTask(t)}
+                        >
                           <svg className="pl-task-mark" viewBox="0 0 16 16" aria-hidden="true">
                             <circle cx="8" cy="8" r="6.2" />
                             {t.completed && <path d="m5.2 8.2 1.9 1.9 3.8-4.1" />}
@@ -165,21 +194,25 @@ export function MonthView(p: Props) {
                 .map((b) => {
                   const color = eventColor(b.item);
                   return (
-                    <div
+                    <InteractiveCard
                       key={b.item.id}
                       className={`pl-mbar${p.selectedId === b.item.id ? " is-selected" : ""}${b.clippedStart ? " cut-start" : ""}${b.clippedEnd ? " cut-end" : ""}`}
                       style={{
                         left: `calc(${(b.from / 7) * 100}% + 4px)`,
                         width: `calc(${((b.to - b.from + 1) / 7) * 100}% - 8px)`,
-                        top: 28 + b.row * ROW_H,
+                        top: 30 + b.row * ROW_H,
                         background: hexOf(color),
                         color: inkOn(color),
                       }}
                       onPointerDown={(e) => down(e, b.item)}
+                      activateOnClick="keyboard-only"
+                      onActivate={(el) => p.onOpen(b.item, el.getBoundingClientRect())}
+                      onShiftEnter={p.onEdit ? () => p.onEdit!(b.item) : undefined}
                       title={b.item.title}
+                      aria-label={b.item.allDay ? b.item.title : `${b.item.title}, ${hm(parseLocal(b.item.start))}`}
                     >
                       {b.item.allDay ? b.item.title : `${hm(parseLocal(b.item.start))} ${b.item.title}`}
-                    </div>
+                    </InteractiveCard>
                   );
                 })}
             </div>

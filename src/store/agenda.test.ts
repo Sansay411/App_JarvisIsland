@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TaskItem } from "../lib/types";
 import { dayRows, eventsOn, focusBlock, inLabel, nowAndNext, upcoming } from "./agenda";
 import type { CalEvent } from "./planner";
-import type { TaskItem } from "../lib/types";
 import type { Reminder } from "./reminders";
 
 let n = 1;
@@ -35,7 +35,13 @@ const events = [
 
 describe("island agenda", () => {
   it("lists a day with all-day events first and multi-day ones on every day", () => {
-    expect(eventsOn(events, "2026-11-23").map((e) => e.title)).toEqual(["Командировка", "Глубокая работа", "Ревью", "Встреча с заказчиком", "Зал"]);
+    expect(eventsOn(events, "2026-11-23").map((e) => e.title)).toEqual([
+      "Командировка",
+      "Глубокая работа",
+      "Ревью",
+      "Встреча с заказчиком",
+      "Зал",
+    ]);
     expect(eventsOn(events, "2026-11-24").map((e) => e.title)).toEqual(["Командировка", "Завтра"]);
     expect(eventsOn(events, "2026-11-25")).toEqual([]);
   });
@@ -78,10 +84,44 @@ describe("island agenda", () => {
   });
 
   it("merges events, tasks and reminders by time", () => {
-    const task = (id: string, time: string | null, completed = false): TaskItem => ({ id, title: id, notes: "", scheduledDate: "2026-11-23", scheduledTime: time, color: "blue", completed, completedAt: null, createdAt: "" });
-    const reminder: Reminder = { id: 7, kind: "reminder", text: "Позвонить", dueAt: new Date(2026, 10, 23, 17, 0).toISOString(), createdAt: "", firedAt: null, done: false };
-    const rows = dayRows(events, [task("без времени", null), task("отчёт", "15:30"), task("готово", "08:00", true)], [reminder], "2026-11-23", now);
-    expect(rows.map((r) => r.key)).toEqual(["e-e5", "e-e1", "e-e2", "e-e3", "t-отчёт", "r-7", "e-e4", "t-без времени", "t-готово"]);
+    const task = (id: string, time: string | null, completed = false): TaskItem => ({
+      id,
+      title: id,
+      notes: "",
+      scheduledDate: "2026-11-23",
+      scheduledTime: time,
+      color: "blue",
+      completed,
+      completedAt: null,
+      createdAt: "",
+    });
+    const reminder: Reminder = {
+      id: 7,
+      kind: "reminder",
+      text: "Позвонить",
+      dueAt: new Date(2026, 10, 23, 17, 0).toISOString(),
+      createdAt: "",
+      firedAt: null,
+      done: false,
+    };
+    const rows = dayRows(
+      events,
+      [task("без времени", null), task("отчёт", "15:30"), task("готово", "08:00", true)],
+      [reminder],
+      "2026-11-23",
+      now,
+    );
+    expect(rows.map((r) => r.key)).toEqual([
+      "e-e5",
+      "e-e1",
+      "e-e2",
+      "e-e3",
+      "t-отчёт",
+      "r-7",
+      "e-e4",
+      "t-без времени",
+      "t-готово",
+    ]);
     const states = rows.flatMap((r) => (r.kind === "event" ? [r.state] : []));
     expect(states).toEqual(["allday", "past", "now", "next", "later"]);
   });
