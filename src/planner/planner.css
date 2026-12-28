@@ -150,6 +150,9 @@ body.planner-window {
   font-size: 22px;
   font-weight: 400;
   letter-spacing: -0.005em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--pl-ink);
 }
@@ -165,6 +168,7 @@ body.planner-window {
   color: var(--pl-amber-text);
   font-size: 14px;
   font-weight: 560;
+  white-space: nowrap;
   transition: background 120ms ease;
 }
 .pl-plan-btn svg {
@@ -175,6 +179,7 @@ body.planner-window {
 }
 .pl-plan-wrap {
   position: relative;
+  flex: none;
 }
 .pl-plan-ask {
   width: 340px;

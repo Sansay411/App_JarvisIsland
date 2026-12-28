@@ -5,8 +5,6 @@ import {
   formatCountUsage,
   formatLocalResetTime,
   formatResetCountdown,
-  formatSttDuration,
-  formatSttUsage,
   needsUpgradeHint,
   overallSeverity,
   remainingResetSeconds,
@@ -20,8 +18,6 @@ describe("cloudQuota helpers", () => {
     day: "2026-12-24",
     resetsIn: 5 * 3600 + 18 * 60,
     chat: { used: 42, limit: 300 },
-    tts: { used: 15, limit: 300 },
-    sttSeconds: { used: 185, limit: 1200 },
   };
 
   it("computes usage ratio, percent, and severity thresholds at 80% and 100%", () => {
@@ -35,13 +31,13 @@ describe("cloudQuota helpers", () => {
     expect(counterSeverity({ used: 1, limit: 0 })).toBe("bad");
   });
 
-  it("picks the worst severity across chat, tts, and sttSeconds", () => {
+  it("warns when the chat quota runs low", () => {
     expect(overallSeverity(baseStatus)).toBe("ok");
     expect(needsUpgradeHint(baseStatus)).toBe(false);
 
     const warnStatus: CloudStatus = {
       ...baseStatus,
-      sttSeconds: { used: 960, limit: 1200 },
+      chat: { used: 240, limit: 300 },
     };
     expect(overallSeverity(warnStatus)).toBe("warn");
     expect(needsUpgradeHint(warnStatus)).toBe(true);
@@ -70,12 +66,7 @@ describe("cloudQuota helpers", () => {
     expect(remainingResetSeconds(60, fetchedAt, fetchedAt + 120_000)).toBe(0);
   });
 
-  it("formats STT durations and request counters", () => {
-    expect(formatSttDuration(0)).toBe("0 с");
-    expect(formatSttDuration(45)).toBe("45 с");
-    expect(formatSttDuration(180)).toBe("3 мин");
-    expect(formatSttDuration(185)).toBe("3 мин 5 с");
-    expect(formatSttUsage({ used: 185, limit: 1200 })).toBe("3 мин 5 с / 20 мин");
+  it("formats request counters", () => {
     expect(formatCountUsage({ used: 42, limit: 300 })).toBe("42 / 300");
   });
 

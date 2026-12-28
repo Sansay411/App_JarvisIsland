@@ -1,5 +1,4 @@
 .view-workspace {
-  position: relative;
   overflow: hidden;
   background: radial-gradient(120% 60% at 50% 0%, rgba(255, 255, 255, 0.024), transparent 60%);
 }
@@ -297,12 +296,12 @@
   flex: none;
   border-radius: var(--r-md);
   background: var(--graphite-1);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-card);
   overflow: hidden;
 }
 .mission-plan.is-running,
 .mission-plan.is-done {
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-card);
 }
 .mission-plan.is-failed {
   box-shadow: inset 0 0 0 1px rgba(255, 107, 90, 0.42);
@@ -577,7 +576,7 @@
   padding: 10px 11px;
   border-radius: var(--r-md);
   background: var(--graphite-1);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-card);
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -834,7 +833,7 @@
   padding: 9px 10px;
   border-radius: var(--r-md);
   background: var(--graphite-1);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-card);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1397,7 +1396,7 @@
 .tool-details {
   margin: 2px 0 4px 17px;
   padding: 8px 10px;
-  border-left: 1px solid var(--line-strong);
+  border-left: 1px solid var(--line-card);
   font-size: var(--fs-12);
   color: var(--text-2);
   user-select: text;
@@ -1598,7 +1597,7 @@
   height: 24px;
   padding-right: 9px;
   background: var(--graphite-2);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-card);
   color: var(--text-2);
 }
 .chip-area-thumb {
@@ -1629,10 +1628,10 @@
   border-radius: 18px;
   background: var(--graphite-1);
   box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 0 rgba(255, 255, 255, 0.03);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 .composer-box:focus-within {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  background: var(--graphite-2);
 }
 .composer-box:has(textarea:focus-visible) {
   outline: var(--focus-ring);
@@ -1733,7 +1732,7 @@
   max-width: calc(100% - 48px);
   height: 100%;
   background: var(--obsidian);
-  border-right: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line-card);
   box-shadow: 12px 0 32px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;

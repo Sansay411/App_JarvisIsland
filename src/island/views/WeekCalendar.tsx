@@ -15,20 +15,7 @@ import { useTick } from "../../store/stopwatch";
 import { Icon } from "../../ui/Icon";
 import { Tab, TabList, TabPanel, Tabs } from "../../ui/Tabs";
 
-const MONTHS_SHORT = [
-  "Январь",
-  "Февраль",
-  "Март",
-  "Апрель",
-  "Май",
-  "Июнь",
-  "Июль",
-  "Август",
-  "Сентябрь",
-  "Октябрь",
-  "Ноябрь",
-  "Декабрь",
-];
+const MONTHS_SHORT = ["Янв", "Фев", "Март", "Апр", "Май", "Июнь", "Июль", "Авг", "Сен", "Окт", "Ноя", "Дек"];
 const WEEKDAYS_SHORT = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
 
 function startOfIsoWeek(base: Date, weekOffset: number): Date {

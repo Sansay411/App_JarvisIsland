@@ -10,8 +10,6 @@ export interface CloudStatus {
   day: string;
   resetsIn: number;
   chat: QuotaCounter;
-  tts: QuotaCounter;
-  sttSeconds: QuotaCounter;
 }
 
 export type QuotaSeverity = "ok" | "warn" | "bad";
@@ -35,10 +33,7 @@ export function counterSeverity(counter: QuotaCounter): QuotaSeverity {
 }
 
 export function overallSeverity(status: CloudStatus): QuotaSeverity {
-  const severities = [counterSeverity(status.chat), counterSeverity(status.tts), counterSeverity(status.sttSeconds)];
-  if (severities.includes("bad")) return "bad";
-  if (severities.includes("warn")) return "warn";
-  return "ok";
+  return counterSeverity(status.chat);
 }
 
 export function needsUpgradeHint(status: CloudStatus): boolean {
@@ -71,19 +66,6 @@ export function formatLocalResetTime(resetsIn: number, fetchedAtMs = Date.now(),
     hour12: false,
     ...(timeZone ? { timeZone } : {}),
   }).format(resetDate);
-}
-
-export function formatSttDuration(seconds: number): string {
-  const s = Math.max(0, Number.isFinite(seconds) ? Math.round(seconds) : 0);
-  if (s < 60) return `${s} с`;
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  if (rem === 0) return `${m} мин`;
-  return `${m} мин ${rem} с`;
-}
-
-export function formatSttUsage(counter: QuotaCounter): string {
-  return `${formatSttDuration(counter.used)} / ${formatSttDuration(counter.limit)}`;
 }
 
 export function formatCountUsage(counter: QuotaCounter): string {

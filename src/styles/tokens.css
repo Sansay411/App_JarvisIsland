@@ -20,6 +20,9 @@
   --line: rgba(255, 255, 255, 0.065);
   --line-strong: rgba(255, 255, 255, 0.38);
   --rim: rgba(255, 255, 255, 0.14);
+  /* Edge of a panel or a badge: quiet, unlike `--line-strong`, which marks
+     controls and has to reach 3:1. */
+  --line-card: rgba(255, 255, 255, 0.11);
 
   /* Hardware text */
   --text-1: #f2f2f0;

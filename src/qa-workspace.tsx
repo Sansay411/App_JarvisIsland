@@ -4,6 +4,8 @@
 import { useMotionValue } from "motion/react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/onest";
+import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./island/island.css";
@@ -479,8 +481,6 @@ function getQaCloudMock(): ModelSectionQaMock {
         day: "2026-12-24",
         resetsIn: 4 * 3600 + 25 * 60,
         chat: { used: 252, limit: 300 },
-        tts: { used: 118, limit: 300 },
-        sttSeconds: { used: 740, limit: 1200 },
       },
     };
   }
@@ -490,8 +490,6 @@ function getQaCloudMock(): ModelSectionQaMock {
         day: "2026-12-24",
         resetsIn: 2 * 3600 + 12 * 60,
         chat: { used: 300, limit: 300 },
-        tts: { used: 265, limit: 300 },
-        sttSeconds: { used: 990, limit: 1200 },
       },
     };
   }
@@ -500,8 +498,6 @@ function getQaCloudMock(): ModelSectionQaMock {
       day: "2026-12-24",
       resetsIn: 7 * 3600 + 42 * 60,
       chat: { used: 42, limit: 300 },
-      tts: { used: 18, limit: 300 },
-      sttSeconds: { used: 185, limit: 1200 },
     },
   };
 }

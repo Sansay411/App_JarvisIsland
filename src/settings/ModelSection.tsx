@@ -14,7 +14,6 @@ import {
   formatCountUsage,
   formatLocalResetTime,
   formatResetCountdown,
-  formatSttUsage,
   needsUpgradeHint,
   overallSeverity,
   remainingResetSeconds,
@@ -775,8 +774,7 @@ export function ModelSection({
         </p>
       )}
       <p className="offline-note">
-        Модель и голосовой пакет скачиваются один раз. Облачное распознавание при выборе офлайн-модели отключается
-        автоматически.
+        Модель и голосовой пакет скачиваются один раз. Речь распознаётся на компьютере в любом режиме.
       </p>
     </section>
   );
@@ -890,20 +888,6 @@ export function ModelSection({
           value: formatCountUsage(cloudStatus.chat),
           percent: usagePercent(cloudStatus.chat),
           severity: counterSeverity(cloudStatus.chat),
-        },
-        {
-          id: "tts",
-          label: "Озвучка (TTS)",
-          value: formatCountUsage(cloudStatus.tts),
-          percent: usagePercent(cloudStatus.tts),
-          severity: counterSeverity(cloudStatus.tts),
-        },
-        {
-          id: "stt",
-          label: "Речь (STT)",
-          value: formatSttUsage(cloudStatus.sttSeconds),
-          percent: usagePercent(cloudStatus.sttSeconds),
-          severity: counterSeverity(cloudStatus.sttSeconds),
         },
       ]
     : [];
