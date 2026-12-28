@@ -39,28 +39,10 @@ pub const PREFIX: &str = "edge:";
 /// Default free HD Russian voice for JARVIS.
 pub const DEFAULT_VOICE: &str = "ru-RU-DmitryNeural";
 
-/// Curated free built-in Edge Neural HD voices: `(short_name, label, language)`.
+/// Online voices: `(short_name, label, language)`.
 pub const VOICES: &[(&str, &str, &str)] = &[
-    (
-        "ru-RU-DmitryNeural",
-        "Дмитрий HD · Neural (Бесплатно)",
-        "ru-RU",
-    ),
-    (
-        "ru-RU-SvetlanaNeural",
-        "Светлана HD · Neural (Бесплатно)",
-        "ru-RU",
-    ),
-    (
-        "en-US-AndrewMultilingualNeural",
-        "Andrew Мультиязычный HD · Neural (Бесплатно)",
-        "ru-RU",
-    ),
-    (
-        "en-GB-RyanNeural",
-        "Ryan Британский HD · Neural (Бесплатно)",
-        "en-GB",
-    ),
+    ("ru-RU-DmitryNeural", "Дмитрий", "ru-RU"),
+    ("ru-RU-SvetlanaNeural", "Светлана", "ru-RU"),
 ];
 
 const BASE_HOST: &str = "speech.platform.bing.com";

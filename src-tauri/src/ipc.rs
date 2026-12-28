@@ -348,6 +348,46 @@ pub fn stt_download_cancel(voice: State<'_, std::sync::Arc<crate::voice::VoiceMa
     voice.cancel_download();
 }
 
+/// What earlier versions left behind: models and voice service keys that
+/// nothing opens any more.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceLeftovers {
+    pub bytes: u64,
+    pub keys: usize,
+}
+
+#[tauri::command]
+pub async fn voice_leftovers() -> AppResult<VoiceLeftovers> {
+    use crate::store::secrets;
+    platform::blocking(|| {
+        Ok(VoiceLeftovers {
+            bytes: crate::voice::models::retired_size(),
+            keys: secrets::RETIRED
+                .iter()
+                .filter(|k| matches!(secrets::get(k), Ok(Some(_))))
+                .count(),
+        })
+    })
+    .await
+}
+
+/// Delete them; Settings asks first.
+#[tauri::command]
+pub async fn voice_leftovers_clear() -> AppResult<()> {
+    use crate::store::secrets;
+    platform::blocking(|| {
+        crate::voice::models::remove_retired()?;
+        for key in secrets::RETIRED {
+            if matches!(secrets::get(key), Ok(Some(_))) {
+                secrets::delete(key)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn tts_voices() -> AppResult<Vec<crate::voice::tts::TtsVoice>> {
     platform::blocking(crate::voice::tts::voices).await

@@ -483,6 +483,7 @@ impl Store {
         }
         settings.appearance.normalize();
         settings.persona.normalize();
+        settings.migrate_voice();
         settings.apply_mode();
         settings
     }
@@ -1216,7 +1217,8 @@ mod tests {
         let saved = store.settings();
         assert_eq!(saved.provider.model, "qwen:7b");
         assert_eq!(saved.voice.engine, "local");
-        assert!(!saved.voice.cloud_stt);
+        assert_eq!(saved.voice.stt_model, "tinyasr");
+        assert_eq!(saved.voice.stt_language, "ru");
         assert_eq!(saved.voice.tts_voice, "local:auto");
         assert!(saved.provider.fallbacks.is_empty());
     }

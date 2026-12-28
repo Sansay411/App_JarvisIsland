@@ -200,10 +200,6 @@ pub struct SettingsView {
     pub has_llm_key: bool,
     pub llm_key_matches_origin: bool,
     pub llm_key_origin: String,
-    pub has_azure_key: bool,
-    pub azure_region: String,
-    pub has_elevenlabs_key: bool,
-    pub has_yandex_key: bool,
     pub has_gemini_key: bool,
     pub gemini_usage: Option<crate::voice::gemini_live::Usage>,
     pub log_path: Option<String>,
@@ -231,10 +227,6 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
     let active_origin = ai::origin_of(&settings.provider.effective_base_url());
     let llm_key_matches_origin =
         has_llm_key && (key_origin.is_empty() || key_origin == active_origin);
-    let azure_region = secrets::get(secrets::AZURE_SPEECH_REGION)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
     let log_file = crate::logging::log_file_path().map(|p| p.display().to_string());
     SettingsView {
         settings,
@@ -242,10 +234,6 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
         has_llm_key,
         llm_key_matches_origin,
         llm_key_origin: key_origin,
-        has_azure_key: crate::voice::azure::configured(),
-        azure_region,
-        has_elevenlabs_key: crate::voice::elevenlabs::configured(),
-        has_yandex_key: crate::voice::yandex::key().is_some(),
         has_gemini_key: crate::ai::gemini::configured(),
         gemini_usage: app
             .state::<Arc<crate::voice::VoiceManager>>()
@@ -353,20 +341,13 @@ fn save_settings(
 #[serde(rename_all = "lowercase")]
 pub enum SecretKind {
     Llm,
-    /// Azure Speech key; `base_url` carries its region.
-    Azure,
-    Elevenlabs,
-    Yandex,
-    /// Google AI Studio key: the Gemini chat preset and Gemini voices.
+    /// Google AI Studio key: the Gemini chat preset and Gemini Live.
     Gemini,
 }
 
 fn target(kind: &SecretKind) -> &'static str {
     match kind {
         SecretKind::Llm => secrets::LLM_API_KEY,
-        SecretKind::Azure => secrets::AZURE_SPEECH_KEY,
-        SecretKind::Elevenlabs => secrets::ELEVENLABS_KEY,
-        SecretKind::Yandex => secrets::YANDEX_SPEECH_KEY,
         SecretKind::Gemini => secrets::GEMINI_KEY,
     }
 }
@@ -397,15 +378,6 @@ fn save_secret(
     if v.is_empty() {
         return Err(AppError::invalid("Пустой ключ"));
     }
-    if matches!(kind, SecretKind::Azure) {
-        let region = base_url.as_deref().unwrap_or("").trim().to_lowercase();
-        if region.is_empty() || !region.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(AppError::invalid(
-                "Укажите регион ресурса Azure, например westeurope",
-            ));
-        }
-        secrets::set(secrets::AZURE_SPEECH_REGION, &region)?;
-    }
     if matches!(kind, SecretKind::Llm) {
         let url = base_url
             .filter(|u| !u.trim().is_empty())
@@ -416,19 +388,6 @@ fn save_secret(
         ai::save_llm_key(store, &url, v)?;
     } else {
         secrets::set(target(&kind), v)?;
-    }
-    if matches!(kind, SecretKind::Yandex) {
-        crate::voice::yandex::forget_refusal();
-    }
-    if matches!(kind, SecretKind::Gemini) {
-        crate::voice::gemini_tts::forget_refusal();
-    }
-    if matches!(
-        kind,
-        SecretKind::Yandex | SecretKind::Azure | SecretKind::Elevenlabs | SecretKind::Gemini
-    ) {
-        app.state::<Arc<crate::voice::VoiceManager>>()
-            .invalidate_tts_caches();
     }
     let _ = app.emit("settings:changed", ());
     Ok(())
@@ -450,16 +409,6 @@ fn clear_secret(app: &AppHandle, store: &crate::store::Store, kind: SecretKind) 
         ai::clear_llm_key(store)?;
     } else {
         secrets::delete(target(&kind))?;
-    }
-    if matches!(kind, SecretKind::Azure) {
-        let _ = secrets::delete(secrets::AZURE_SPEECH_REGION);
-    }
-    if matches!(
-        kind,
-        SecretKind::Yandex | SecretKind::Azure | SecretKind::Elevenlabs | SecretKind::Gemini
-    ) {
-        app.state::<Arc<crate::voice::VoiceManager>>()
-            .invalidate_tts_caches();
     }
     let _ = app.emit("settings:changed", ());
     Ok(())

@@ -21,7 +21,7 @@ use super::audio::{self, AudioIo, MicCapture};
 use super::conditioner::{
     self, Conditioner, ConditionerConfig, GainMode, MicTestInput, MicTestResult, NoiseSuppression,
 };
-use super::{models, VoiceManager};
+use super::VoiceManager;
 use crate::error::{AppError, AppResult};
 
 pub const EVT_MIC_METER: &str = "voice:mic-meter";
@@ -288,7 +288,7 @@ impl MicLab {
             },
         );
 
-        let asr = Some(models::preferred_stt_asset()).filter(|a| a.installed());
+        let asr = Some(vm.stt_asset()).filter(|a| a.installed());
         let stt_available = asr.is_some();
         let transcript = match asr {
             Some(a) => {

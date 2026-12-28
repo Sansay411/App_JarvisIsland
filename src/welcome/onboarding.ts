@@ -77,8 +77,8 @@ export interface ApplyOnboardingOptions {
   modelsReady?: boolean;
 }
 
-/** Combined size of gigaam-v4 + silero-vad (~168 MB) used before stt_models resolves. */
-export const DEFAULT_SPEECH_DOWNLOAD_BYTES = 166_999_918 + 643_854;
+/** Combined size of tinyasr + silero-vad (~34 MB) used before stt_models resolves. */
+export const DEFAULT_SPEECH_DOWNLOAD_BYTES = 33_400_935 + 643_854;
 
 /** True when at least one local STT model and one VAD model are installed. */
 export function areSpeechModelsReady(models: readonly Pick<SpeechModelInfo, "kind" | "installed">[]): boolean {
@@ -87,15 +87,15 @@ export function areSpeechModelsReady(models: readonly Pick<SpeechModelInfo, "kin
   return sttReady && vadReady;
 }
 
-/** Remaining bytes to download for gigaam-v4 + silero-vad. */
+/** Remaining bytes to download for tinyasr + silero-vad. */
 export function remainingSpeechDownloadBytes(models: readonly SpeechModelInfo[]): number {
-  const target = models.filter((m) => m.id === "gigaam-v4" || m.id === "silero-vad");
+  const target = models.filter((m) => m.id === "tinyasr" || m.id === "silero-vad");
   if (target.length === 0) return DEFAULT_SPEECH_DOWNLOAD_BYTES;
   const remaining = target.filter((m) => !m.installed).reduce((sum, m) => sum + (m.size ?? 0), 0);
   return remaining > 0 ? remaining : DEFAULT_SPEECH_DOWNLOAD_BYTES;
 }
 
-/** Format bytes in megabytes for inline download labels (e.g. «168 МБ»). */
+/** Format bytes in megabytes for inline download labels (e.g. «34 МБ»). */
 export function formatMegabytes(bytes: number): string {
   const mb = Math.max(1, Math.round(bytes / 1_000_000));
   return `${mb} МБ`;

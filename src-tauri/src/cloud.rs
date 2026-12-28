@@ -5,15 +5,14 @@
 //! caps every device and the whole service per day and answers 429 with
 //! `error.code = "jarvis_limit"` when a cap is reached.
 
-use std::sync::{LazyLock, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::LazyLock;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::store::secrets;
-use crate::voice::stt::{self, Transcript};
 
 pub const BASE: &str = "https://jarvis-cloud.credo-x5.workers.dev";
 /// OpenAI-compatible base URL of the chat model.
@@ -213,141 +212,6 @@ pub async fn status() -> AppResult<CloudStatus> {
     fetch_status_with(&status_http_client(), BASE, token, forget_token).await
 }
 
-/// Until when cloud recognition is not tried (no network, a cap, a refusal).
-static STT_OFF_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
-
-fn stt_off_for(d: Duration) {
-    *STT_OFF_UNTIL.lock() = Some(Instant::now() + d);
-}
-
-pub fn stt_available() -> bool {
-    STT_OFF_UNTIL.lock().is_none_or(|t| Instant::now() >= t)
-}
-
-/// 16 kHz mono float samples as LINEAR16 little-endian bytes.
-pub fn pcm16(pcm: &[f32]) -> Vec<u8> {
-    pcm.iter()
-        .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
-        .collect()
-}
-
-/// Shortest and longest audio the Worker takes (0.1 s, 30 s at 16 kHz).
-const STT_MIN: usize = 1_600;
-const STT_MAX: usize = 30 * 16_000;
-
-/// Recognise 16 kHz mono speech with SpeechKit through the cloud.
-pub fn recognize(pcm: &[f32]) -> AppResult<String> {
-    static HTTP: OnceLock<reqwest::blocking::Client> = OnceLock::new();
-    let http = match HTTP.get() {
-        Some(h) => h,
-        None => {
-            let h = reqwest::blocking::Client::builder()
-                .connect_timeout(Duration::from_secs(4))
-                .timeout(Duration::from_secs(10))
-                .pool_idle_timeout(Duration::from_secs(90))
-                .user_agent(UA)
-                .build()?;
-            HTTP.get_or_init(|| h)
-        }
-    };
-    let token = token_blocking()?;
-    let res = http
-        .post(format!("{BASE}/v1/stt"))
-        .bearer_auth(token)
-        .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .body(pcm16(pcm))
-        .send()
-        .map_err(|e| {
-            stt_off_for(Duration::from_secs(60));
-            AppError::Network(format!("Распознавание Jarvis Cloud недоступно: {e}"))
-        })?;
-    let status = res.status().as_u16();
-    let body = res.text().unwrap_or_default();
-    match status {
-        200 => {}
-        401 => {
-            forget_token();
-            return Err(AppError::Provider(
-                "Jarvis Cloud не принял токен устройства".into(),
-            ));
-        }
-        429 => {
-            stt_off_for(Duration::from_secs(if limit_message(&body).is_some() {
-                1800
-            } else {
-                60
-            }));
-            return Err(AppError::RateLimited(60));
-        }
-        s => {
-            stt_off_for(Duration::from_secs(600));
-            return Err(AppError::Provider(format!(
-                "Распознавание Jarvis Cloud: HTTP {s}"
-            )));
-        }
-    }
-    let v: serde_json::Value = serde_json::from_str(&body)?;
-    Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
-}
-
-/// How long after the request ended the cloud answer is still awaited.
-const STT_DEADLINE: Duration = Duration::from_millis(1350);
-/// Late answers in a row; two of them pause the cloud for half an hour, so a
-/// slow line does not hold every request for the whole deadline.
-static STT_LATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// Recognise a finished request: SpeechKit through the cloud and the local
-/// model at once. The cloud text wins when it arrives within
-/// [`STT_DEADLINE`] and has words; unambiguous local fast/stop commands win
-/// immediately without waiting on the network.
-pub fn transcribe_request(
-    pcm: &[f32],
-    local: impl FnOnce() -> AppResult<Transcript>,
-) -> AppResult<Transcript> {
-    if !stt_available() || !(STT_MIN..=STT_MAX).contains(&pcm.len()) {
-        return local();
-    }
-    let started = Instant::now();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let audio = pcm.to_vec();
-    std::thread::spawn(move || {
-        let _ = tx.send(recognize(&audio));
-    });
-    let mine = local();
-    if let Ok(ref t) = mine {
-        if crate::agent::fast::device_command(&t.text) || crate::voice::intent::is_stop(&t.text) {
-            return mine;
-        }
-    }
-    match rx.recv_timeout(STT_DEADLINE.saturating_sub(started.elapsed())) {
-        Ok(Ok(text)) if stt::is_meaningful(&text) => {
-            STT_LATE.store(0, std::sync::atomic::Ordering::Relaxed);
-            let ms = started.elapsed().as_millis() as u64;
-            tracing::info!(
-                ms,
-                local_ms = mine.as_ref().map(|t| t.ms).ok(),
-                "speech recognised by SpeechKit"
-            );
-            Ok(Transcript { text, ms })
-        }
-        Ok(Err(e)) => {
-            tracing::debug!("cloud recognition skipped: {e}");
-            mine
-        }
-        Ok(Ok(_)) => mine,
-        Err(_) => {
-            if STT_LATE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1 >= 2 {
-                STT_LATE.store(0, std::sync::atomic::Ordering::Relaxed);
-                stt_off_for(Duration::from_secs(1800));
-                tracing::info!("cloud recognition too slow twice, local only for 30 min");
-            } else {
-                tracing::debug!("cloud recognition too slow, local text used");
-            }
-            mine
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,31 +235,6 @@ mod tests {
             None
         );
         assert_eq!(limit_message("<html>"), None);
-    }
-
-    #[test]
-    fn samples_become_little_endian_pcm16_and_clip() {
-        assert_eq!(pcm16(&[0.0, 1.0, -2.0]), [0, 0, 0xff, 0x7f, 0x01, 0x80]);
-    }
-
-    #[test]
-    fn short_or_long_audio_stays_local() {
-        let local = || {
-            Ok(Transcript {
-                text: "локально".into(),
-                ms: 1,
-            })
-        };
-        assert_eq!(
-            transcribe_request(&[0.0; 100], local).unwrap().text,
-            "локально"
-        );
-        assert_eq!(
-            transcribe_request(&vec![0.0; STT_MAX + 1], local)
-                .unwrap()
-                .text,
-            "локально"
-        );
     }
 
     fn spawn_mock_status_server(
@@ -585,13 +424,5 @@ mod tests {
             &cancel,
         ));
         println!("search ok={}", found.is_ok());
-    }
-
-    /// Live: one second of tone through the deployed Worker (needs the network).
-    #[test]
-    #[ignore]
-    fn live_cloud_recognition() {
-        let pcm: Vec<f32> = (0..32_000).map(|i| (i as f32 * 0.05).sin() * 0.1).collect();
-        println!("{:?}", recognize(&pcm));
     }
 }

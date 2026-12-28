@@ -43,7 +43,7 @@ fn main() {
         warm_t0.elapsed().as_millis()
     );
 
-    // 2. Test all 4 curated free Edge Neural HD voices live!
+    // 2. Test both online voices live!
     let test_cases = [
         (
             "edge:ru-RU-DmitryNeural",
@@ -52,14 +52,6 @@ fn main() {
         (
             "edge:ru-RU-SvetlanaNeural",
             "Сессия фокуса запущена на 25 минут. Отличной работы!",
-        ),
-        (
-            "edge:en-US-AndrewMultilingualNeural",
-            "Открыл VS Code и GitHub репозиторий, тесты пройдены за 180 мс.",
-        ),
-        (
-            "edge:en-GB-RyanNeural",
-            "Good afternoon, sir. All systems are online and ready.",
         ),
     ];
 

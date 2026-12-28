@@ -23,14 +23,15 @@ const legacy: Pick<Settings, "provider" | "voice"> = {
   voice: {
     enabled: true,
     engine: "gemini-live",
-    ttsVoice: "gemini:Charon",
+    sttModel: "gigaam-v4",
+    sttLanguage: "ru",
+    ttsVoice: "edge:ru-RU-SvetlanaNeural",
     ttsRate: 1.2,
     autoSpeakReplies: false,
     wakeWord: true,
     inputDevice: "USB",
     outputDevice: "",
     duckMedia: false,
-    cloudStt: true,
     circleToAsk: true,
     micGainMode: "manual",
     micGainDb: 8,
@@ -84,7 +85,7 @@ describe("settings modes", () => {
     });
     expect(local.voice).toMatchObject({
       engine: "local",
-      cloudStt: false,
+      sttModel: "gigaam-v4",
       ttsVoice: "local:auto",
       wakeWord: true,
       inputDevice: "USB",
@@ -93,10 +94,10 @@ describe("settings modes", () => {
     expect(chooseMode(local, "local", presets)).toBe(local);
     const cloud = chooseMode(local, "cloud", presets);
     expect(cloud.provider).toMatchObject({ preset: "jarvis-cloud", model: "deepseek-flash" });
-    expect(cloud.voice).toMatchObject({ cloudStt: true, ttsVoice: "edge:ru-RU-DmitryNeural" });
+    expect(cloud.voice).toMatchObject({ ttsVoice: "edge:ru-RU-DmitryNeural" });
     const own = chooseMode(cloud, "own", presets);
     expect(own.provider).toMatchObject({ preset: "gemini", model: "gemini-3.1-flash-lite" });
-    expect(own.voice).toMatchObject({ cloudStt: false, engine: "local", ttsVoice: "local:auto" });
+    expect(own.voice).toMatchObject({ engine: "local", ttsVoice: "local:auto" });
   });
 
   it("does not offer conflicting providers and only accepts loopback model endpoints in local mode", () => {

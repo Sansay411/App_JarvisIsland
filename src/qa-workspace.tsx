@@ -104,9 +104,10 @@ const QA_SHORTCUT_PROBLEMS = [
 ];
 
 const QA_SPEECH_MODELS: SpeechModel[] = [
-  { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 145_000_000, installed: true },
+  { id: "tinyasr", kind: "stt", label: "TinyASR", size: 33_400_935, installed: true },
+  { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 166_999_918, installed: false },
   { id: "silero-vad", kind: "vad", label: "Silero VAD", size: 1_800_000, installed: true },
-  { id: "supertonic-3", kind: "tts", label: "Supertonic 3", size: 150_000_000, installed: false },
+  { id: "supertonic-3", kind: "tts", label: "Supertonic 3", size: 128_774_318, installed: true },
 ];
 
 const QA_MODEL_MOCK: ModelSectionQaMock = {

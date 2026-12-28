@@ -368,7 +368,6 @@ struct Pipeline {
     synth_tx: mpsc::UnboundedSender<(u64, String)>,
     model_path: PathBuf,
     /// Finished requests also go to SpeechKit through Jarvis Cloud.
-    cloud_stt: bool,
     transcribing: usize,
     turn_seq: u64,
     turn_active: bool,
@@ -893,7 +892,7 @@ impl VoiceManager {
         fallback: Option<Option<String>>,
     ) -> AppResult<()> {
         let (asr, silero) = (
-            models::preferred_stt_asset(),
+            models::stt_asset(&cfg.stt_model),
             models::asset("silero-vad").expect("catalog"),
         );
         if !asr.installed() || !silero.installed() {
@@ -902,12 +901,12 @@ impl VoiceManager {
             ));
         }
         let model_path = asr.path();
+        stt::set_language(&cfg.stt_language);
         let mut vad = Vad::new(&silero.path())?;
         let store = &self.app.state::<crate::state::AppState>().store;
         let mut settings = store.settings();
         let mut cfg = cfg;
         if settings.local_speech_only() {
-            cfg.cloud_stt = false;
             cfg.tts_voice = super::tts::voice_for_model(&cfg.tts_voice, true);
         }
         if fallback.is_some() {
@@ -1057,7 +1056,6 @@ impl VoiceManager {
             ev_tx: ev_tx.clone(),
             synth_tx,
             model_path,
-            cloud_stt: cfg.cloud_stt && fallback.is_none(),
             transcribing: 0,
             turn_seq: 0,
             turn_active: false,
@@ -1198,12 +1196,9 @@ impl VoiceManager {
                             let path = pl.model_path.clone();
                             let tx = ev_tx.clone();
                             let dormant = !pl.awake;
-                            let cloud = pl.cloud_stt && !dormant;
                             let seq = pl.utterance_seq;
                             tokio::task::spawn_blocking(move || {
-                                let res = if cloud {
-                                    crate::cloud::transcribe_request(&utterance, || engine.transcribe(&path, &utterance))
-                                } else if dormant && utterance.len() > DORMANT_FULL_DECODE {
+                                let res = if dormant && utterance.len() > DORMANT_FULL_DECODE {
                                     // Only a call by name matters here: decode the
                                     // opening, and the rest only if it is one.
                                     match engine.transcribe(&path, &utterance[..DORMANT_HEAD]) {
@@ -1715,7 +1710,8 @@ impl VoiceManager {
                             pl.address_vy = s.persona.address == "vy";
                             let speech = self.speech.clone();
                             let live_sp = live_speaker.clone();
-                            pl.cloud_stt = s.voice.cloud_stt && !pl.gemini_fallback && !s.local_speech_only();
+                            stt::set_language(&s.voice.stt_language);
+                            pl.model_path = models::stt_asset(&s.voice.stt_model).path();
                             let v_id = super::tts::voice_for_model(&s.voice.tts_voice, s.local_speech_only());
                             let v_rate = s.voice.tts_rate;
                             let revision = speaker_revision.clone();

@@ -1,7 +1,5 @@
-//! Neural speech synthesis through sherpa-onnx: Supertonic 3 (multi-speaker,
-//! 31 languages incl. Russian) and Piper/VITS Russian voices.
-//!
-//! Voice ids: `supertonic-3:<speaker>` or a Piper asset id (`piper-ruslan`).
+//! The offline voice: Supertonic 3 (multi-speaker, 31 languages including
+//! Russian) through sherpa-onnx. Voice ids: `supertonic-3:<speaker>`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,7 +7,7 @@ use std::time::Instant;
 
 use sherpa_onnx::{
     GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsModelConfig,
-    OfflineTtsSupertonicModelConfig, OfflineTtsVitsModelConfig,
+    OfflineTtsSupertonicModelConfig,
 };
 
 use super::models::{self, find_file, native_path};
@@ -78,30 +76,21 @@ impl NeuralVoice {
             sid: speaker,
             ..Default::default()
         };
-        if asset_id.starts_with("supertonic") {
-            model.supertonic = OfflineTtsSupertonicModelConfig {
-                duration_predictor: file(&dir, "duration_predictor", ".onnx")?,
-                text_encoder: file(&dir, "text_encoder", ".onnx")?,
-                vector_estimator: file(&dir, "vector_estimator", ".onnx")?,
-                vocoder: file(&dir, "vocoder", ".onnx")?,
-                tts_json: exact(&dir, "tts.json")?,
-                unicode_indexer: exact(&dir, "unicode_indexer.bin")?,
-                voice_style: exact(&dir, "voice.bin")?,
-            };
-            let mut extra = HashMap::new();
-            extra.insert("lang".to_string(), serde_json::json!("ru"));
-            gen.extra = Some(extra);
-            // Flow-matching steps: quality over ~0.3 s of latency. Measured on a
-            // 3 s phrase: 8 → 950 ms, 5 → 657 ms; 3 shifts the pitch.
-            gen.num_steps = 8;
-        } else {
-            model.vits = OfflineTtsVitsModelConfig {
-                model: file(&dir, "ru_RU", ".onnx")?,
-                tokens: exact(&dir, "tokens.txt")?,
-                data_dir: exact(&dir, "espeak-ng-data")?,
-                ..Default::default()
-            };
-        }
+        model.supertonic = OfflineTtsSupertonicModelConfig {
+            duration_predictor: file(&dir, "duration_predictor", ".onnx")?,
+            text_encoder: file(&dir, "text_encoder", ".onnx")?,
+            vector_estimator: file(&dir, "vector_estimator", ".onnx")?,
+            vocoder: file(&dir, "vocoder", ".onnx")?,
+            tts_json: exact(&dir, "tts.json")?,
+            unicode_indexer: exact(&dir, "unicode_indexer.bin")?,
+            voice_style: exact(&dir, "voice.bin")?,
+        };
+        let mut extra = HashMap::new();
+        extra.insert("lang".to_string(), serde_json::json!("ru"));
+        gen.extra = Some(extra);
+        // Flow-matching steps: quality over ~0.3 s of latency. Measured on a
+        // 3 s phrase: 8 → 950 ms, 5 → 657 ms; 3 shifts the pitch.
+        gen.num_steps = 8;
         let cfg = OfflineTtsConfig {
             model,
             max_num_sentences: 1,
@@ -112,11 +101,7 @@ impl NeuralVoice {
         if speaker >= tts.num_speakers().max(1) {
             gen.sid = 0;
         }
-        let name = if asset_id.starts_with("supertonic") {
-            format!("{} — голос {}", asset.label, gen.sid + 1)
-        } else {
-            asset.label.to_string()
-        };
+        let name = format!("{} — голос {}", asset.label, gen.sid + 1);
         tracing::info!(
             ms = t.elapsed().as_millis() as u64,
             voice,

@@ -23,6 +23,8 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     voice: {
       enabled: true,
       engine: "local",
+      sttModel: "tinyasr",
+      sttLanguage: "ru",
       ttsVoice: "",
       ttsRate: 1.1,
       autoSpeakReplies: false,
@@ -30,7 +32,6 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
       inputDevice: "",
       outputDevice: "",
       duckMedia: true,
-      cloudStt: true,
       circleToAsk: true,
       micGainMode: "auto",
       micGainDb: 0,
@@ -251,15 +252,15 @@ describe("welcome speech model helpers", () => {
     ).toBe(true);
   });
 
-  it("computes remaining download size for gigaam-v4 and silero-vad", () => {
+  it("computes remaining download size for tinyasr and silero-vad", () => {
     expect(remainingSpeechDownloadBytes([])).toBe(DEFAULT_SPEECH_DOWNLOAD_BYTES);
     expect(
       remainingSpeechDownloadBytes([
-        { id: "gigaam-v4", kind: "stt", size: 167_000_000, installed: false },
+        { id: "tinyasr", kind: "stt", size: 33_000_000, installed: false },
         { id: "silero-vad", kind: "vad", size: 644_000, installed: true },
       ]),
-    ).toBe(167_000_000);
-    expect(formatMegabytes(DEFAULT_SPEECH_DOWNLOAD_BYTES)).toBe("168 МБ");
+    ).toBe(33_000_000);
+    expect(formatMegabytes(DEFAULT_SPEECH_DOWNLOAD_BYTES)).toBe("34 МБ");
   });
 
   it("maps download errors to clear Russian guidance", () => {

@@ -8,7 +8,7 @@ use jarvis_lib::voice::{
     wake,
 };
 fn main() {
-    let rec = Recognizer::load_default().unwrap();
+    let rec = Recognizer::load_id(&std::env::var("ASR").unwrap_or_default()).unwrap();
     let silero = models::asset("silero-vad").unwrap().path();
     let mut failures = 0;
     for path in std::env::args().skip(1) {

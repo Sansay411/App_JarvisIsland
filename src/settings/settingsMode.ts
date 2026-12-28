@@ -1,4 +1,5 @@
 import type { Settings } from "./SettingsApp";
+import { LOCAL_AUTO_VOICE, ONLINE_VOICES } from "./voiceChoices";
 
 export type AssistantMode = "cloud" | "own" | "local";
 
@@ -10,13 +11,11 @@ export const MODES = [
 
 export const MODE_HINTS: Record<AssistantMode, string> = {
   cloud:
-    "Модель и помощь в распознавании через Jarvis Cloud. Озвучка через Microsoft Edge или на компьютере. Ключи не нужны.",
-  own: "Модель по вашему ключу. Распознавание и озвучка по умолчанию на компьютере. Облачные голосовые службы подключаются отдельно.",
+    "Модель через Jarvis Cloud, ключи не нужны. Речь распознаётся на компьютере, голос на выбор: онлайн или с компьютера.",
+  own: "Модель по своему ключу. Речь распознаётся на компьютере, голос на выбор: онлайн или с компьютера.",
   local:
     "Модель, распознавание и озвучка на этом компьютере. Скачивание, поиск, обновления и подключённые сервисы по-прежнему требуют сети.",
 };
-
-export const LOCAL_AUTO_VOICE = "local:auto";
 
 export function apiOrigin(value: string): string {
   try {
@@ -80,8 +79,7 @@ export function chooseMode<T extends Pick<Settings, "provider" | "voice">>(
     voice: {
       ...current.voice,
       engine: "local",
-      cloudStt: mode === "cloud",
-      ttsVoice: mode === "cloud" ? "edge:ru-RU-DmitryNeural" : LOCAL_AUTO_VOICE,
+      ttsVoice: mode === "cloud" ? ONLINE_VOICES[0].id : LOCAL_AUTO_VOICE,
     },
   };
 }

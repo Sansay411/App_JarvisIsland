@@ -533,6 +533,8 @@ pub fn run() {
             ipc::stt_download_offline_pack,
             ipc::stt_download_cancel,
             ipc::tts_voices,
+            ipc::voice_leftovers,
+            ipc::voice_leftovers_clear,
             ipc::job_cancel,
             ipc_files::files_inspect,
             ipc_files::files_action,

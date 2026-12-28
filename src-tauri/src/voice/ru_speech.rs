@@ -634,7 +634,7 @@ pub fn normalize(text: &str) -> String {
 }
 
 /// Normalize text with awareness of multilingual and English neural voices:
-/// - Russian-only voices (`ru-RU-*`, Piper, Supertonic, Windows): full Russian
+/// - Russian-only voices (`ru-RU-*`, Supertonic): full Russian
 ///   normalization including Latin transliteration so no word is skipped.
 /// - Multilingual voices (`*Multilingual*`): preserve Latin words so English
 ///   technical terms are pronounced natively, while still expanding Russian

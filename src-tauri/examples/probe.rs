@@ -26,40 +26,6 @@ fn main() {
     let t = std::time::Instant::now();
     let out = match cmd {
         // files-inspect A [B…] | files-run ACTION A [B…] — island file actions
-        // sapi-voices | sapi-say TOKEN_ID TEXT OUT.wav — SAPI 5 engines (Silero…)
-        "sapi-voices" => jarvis_lib::voice::sapi::voices()
-            .iter()
-            .map(|v| format!("{} | {} | lang={}", v.name, v.id, v.languages))
-            .collect::<Vec<_>>()
-            .join(
-                "
-",
-            ),
-        "sapi-say" => {
-            let v = jarvis_lib::voice::sapi::SapiVoice::new(&args[1], 1.1).expect("voice");
-            let t0 = std::time::Instant::now();
-            let pcm = v.synthesize(&args[2]).expect("synth");
-            let first = t0.elapsed().as_millis();
-            let t1 = std::time::Instant::now();
-            let _ = v.synthesize("Готово.");
-            let t2 = std::time::Instant::now();
-            let again = v.synthesize(&args[2]).expect("synth");
-            eprintln!(
-                "warm full phrase: {:.2} s of audio in {} ms",
-                again.len() as f64 / 24000.0,
-                t2.elapsed().as_millis()
-            );
-            let ms = format!(
-                "{first} ms (first, includes engine warm-up); a short phrase after that {} ms",
-                t1.elapsed().as_millis()
-            );
-            std::fs::write(&args[3], jarvis_lib::voice::tts::wav_bytes(&pcm, 24_000)).unwrap();
-            format!(
-                "{} — {:.2} s of audio in {ms} ms",
-                v.name,
-                pcm.len() as f64 / 24000.0
-            )
-        }
         "files-inspect" => match jarvis_lib::filekit::inspect(&args[1..]) {
             Ok(mut i) => {
                 for f in &mut i.files {
@@ -70,7 +36,10 @@ fn main() {
             Err(e) => format!("error: {e}"),
         },
         "files-transcribe" => {
-            let rec = jarvis_lib::voice::stt::Recognizer::load_default().expect("GigaAM");
+            let rec = jarvis_lib::voice::stt::Recognizer::load_id(
+                &std::env::var("ASR").unwrap_or_default(),
+            )
+            .expect("recogniser");
             let mut pcm = Vec::new();
             jarvis_lib::filekit::media::decode_pcm16k(std::path::Path::new(&args[1]), |s| {
                 pcm.extend_from_slice(s);
@@ -551,7 +520,7 @@ tone max_out_level={max_out:.2} still_queued_after_500ms={playing_after}",
         }
         "tts-eval" => {
             // tts-eval VOICE "текст" [OUT.wav] — synthesis time, pitch (male ≈85–155 Hz,
-            // female ≈165–255 Hz) and intelligibility: GigaAM reads the result back.
+            // female ≈165–255 Hz) and intelligibility: the recogniser reads the result back.
             let t = std::time::Instant::now();
             let sp = jarvis_lib::voice::tts::Speaker::new(&args[1], 1.0).unwrap();
             let load = t.elapsed().as_millis();
@@ -580,7 +549,10 @@ tone max_out_level={max_out:.2} still_queued_after_500ms={playing_after}",
             }
             f0s.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let f0 = f0s.get(f0s.len() / 2).copied().unwrap_or(0.0);
-            let r = jarvis_lib::voice::stt::Recognizer::load_default().unwrap();
+            let r = jarvis_lib::voice::stt::Recognizer::load_id(
+                &std::env::var("ASR").unwrap_or_default(),
+            )
+            .unwrap();
             let back = r.transcribe(&f).unwrap();
             if let Some(out) = args.get(3) {
                 std::fs::write(out, jarvis_lib::voice::tts::wav_bytes(&pcm, 16_000)).unwrap();
@@ -617,9 +589,12 @@ tone max_out_level={max_out:.2} still_queued_after_500ms={playing_after}",
             )
         }
         "asr" => {
-            // asr FILE.wav... — GigaAM on 16 kHz mono PCM16 WAV files.
+            // asr FILE.wav... — 16 kHz mono PCM16 WAV files; ASR=tinyasr|gigaam-v4.
             let t = std::time::Instant::now();
-            let r = jarvis_lib::voice::stt::Recognizer::load_default().unwrap();
+            let r = jarvis_lib::voice::stt::Recognizer::load_id(
+                &std::env::var("ASR").unwrap_or_default(),
+            )
+            .unwrap();
             let mut out = format!(
                 "load {} ms
 ",
@@ -628,7 +603,8 @@ tone max_out_level={max_out:.2} still_queued_after_500ms={playing_after}",
             for f in &args[1..] {
                 let (rate, pcm) =
                     jarvis_lib::voice::tts::parse_wav(&std::fs::read(f).unwrap()).unwrap();
-                let tr = r.transcribe_at(rate as i32, &pcm).unwrap();
+                assert_eq!(rate, 16_000, "{f}: need 16 kHz");
+                let tr = r.transcribe(&pcm).unwrap();
                 let name = std::path::Path::new(f)
                     .file_name()
                     .unwrap()

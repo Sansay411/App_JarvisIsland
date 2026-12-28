@@ -176,13 +176,17 @@ impl ProviderSettings {
 pub struct VoiceSettings {
     pub enabled: bool,
     /// "auto": Gemini Live with a Gemini key, otherwise local voice.
-    /// "local": GigaAM on this PC + the chat model + neural speech.
+    /// "local": recognition on this PC + the chat model + neural speech.
     /// "gemini-live": a live speech-to-speech call with Gemini (own key).
     pub engine: String,
     /// Gemini Live model and its voice (`voice::gemini_live`).
     pub live_model: String,
     pub live_voice: String,
-    /// Voice id from `voice::tts::voices()`; empty = best downloaded voice.
+    /// Recogniser: "tinyasr" (fast) or "gigaam-v4" (precise).
+    pub stt_model: String,
+    /// Language TinyASR listens in: "ru", "en" or "uk".
+    pub stt_language: String,
+    /// Voice id from `voice::tts::voices()`; empty = the online voice.
     pub tts_voice: String,
     /// Speaking rate, 0.5–2.0.
     pub tts_rate: f32,
@@ -194,9 +198,6 @@ pub struct VoiceSettings {
     pub output_device: String,
     /// Make playing apps quieter while JARVIS listens and talks.
     pub duck_media: bool,
-    /// Recognise finished requests with Yandex SpeechKit through Jarvis
-    /// Cloud as well; the local model stays for the name and as a fallback.
-    pub cloud_stt: bool,
     /// Detect circling the cursor around a screen area while talking and
     /// attach that region to the spoken request automatically.
     pub circle_to_ask: bool,
@@ -215,6 +216,8 @@ impl Default for VoiceSettings {
             engine: "auto".into(),
             live_model: crate::voice::gemini_live::DEFAULT_MODEL.into(),
             live_voice: "Charon".into(),
+            stt_model: crate::voice::models::TINY.into(),
+            stt_language: "ru".into(),
             tts_voice: String::new(),
             tts_rate: 1.1,
             auto_speak_replies: false,
@@ -222,7 +225,6 @@ impl Default for VoiceSettings {
             input_device: String::new(),
             output_device: String::new(),
             duck_media: true,
-            cloud_stt: true,
             circle_to_ask: true,
             mic_gain_mode: "auto".into(),
             mic_gain_db: 0.0,
@@ -644,6 +646,20 @@ impl Settings {
         self.local_mode() || is_compact_offline_model(&self.provider.model)
     }
 
+    /// Bring voice choices saved by earlier versions to the ones that exist.
+    pub fn migrate_voice(&mut self) {
+        let v = &mut self.voice;
+        if ![crate::voice::models::TINY, crate::voice::models::PRECISE]
+            .contains(&v.stt_model.as_str())
+        {
+            v.stt_model = crate::voice::models::TINY.into();
+        }
+        if !crate::voice::stt::LANGUAGES.contains(&v.stt_language.as_str()) {
+            v.stt_language = "ru".into();
+        }
+        v.tts_voice = crate::voice::tts::current_voice(&v.tts_voice);
+    }
+
     pub fn apply_mode(&mut self) {
         match self.provider.mode.as_str() {
             "cloud" => {
@@ -655,33 +671,21 @@ impl Settings {
                     .fallbacks
                     .retain(|fb| fb.preset != "jarvis-cloud" && fb.preset != "auto");
                 self.voice.engine = "local".into();
-                self.voice.cloud_stt = true;
-                if self.voice.tts_voice.is_empty()
-                    || (crate::voice::tts::is_cloud_voice(&self.voice.tts_voice)
-                        && !self.voice.tts_voice.starts_with("edge:"))
-                {
-                    self.voice.tts_voice = "edge:ru-RU-DmitryNeural".into();
+                if self.voice.tts_voice.is_empty() {
+                    self.voice.tts_voice = crate::voice::tts::default_voice();
                 }
             }
             "own" => {
                 self.provider
                     .fallbacks
                     .retain(|fb| fb.preset != "jarvis-cloud" && fb.preset != "auto");
-                self.voice.cloud_stt = false;
                 if self.voice.engine != "gemini-live" {
                     self.voice.engine = "local".into();
-                }
-                if self.voice.tts_voice.is_empty()
-                    || self.voice.tts_voice.starts_with("edge:")
-                    || self.voice.tts_voice.starts_with("yandex:")
-                {
-                    self.voice.tts_voice = "local:auto".into();
                 }
             }
             "local" => {
                 self.provider.fallbacks.clear();
                 self.voice.engine = "local".into();
-                self.voice.cloud_stt = false;
                 if self.voice.tts_voice.is_empty()
                     || crate::voice::tts::is_cloud_voice(&self.voice.tts_voice)
                 {

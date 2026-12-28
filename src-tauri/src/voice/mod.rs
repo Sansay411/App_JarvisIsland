@@ -1,6 +1,6 @@
 //! Voice conversation. Two engines share the island UI and events:
-//! - local (default): Silero VAD + GigaAM on this PC → the text agent →
-//!   neural voice (sherpa-onnx) (`local.rs`);
+//! - local (default): Silero VAD + TinyASR or GigaAM on this PC → the text
+//!   agent → the online or the offline voice (`local.rs`);
 //! - gemini-live: a live speech-to-speech call over WebSocket (`gemini_live.rs`).
 //!
 //! State machine: idle → connecting → listening ⇄ hearing (speech detected)
@@ -17,11 +17,8 @@ pub mod conditioner;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos::{probe_mic_in_child, relaunch};
-pub mod azure;
 pub mod edge;
-pub mod elevenlabs;
 pub mod gemini_live;
-pub mod gemini_tts;
 pub(crate) mod intent;
 mod local;
 pub mod miclab;
@@ -29,18 +26,10 @@ pub mod models;
 pub mod neural;
 pub mod phrases;
 pub mod ru_speech;
-#[cfg(windows)]
-pub mod sapi;
-#[cfg(target_os = "macos")]
-#[path = "sapi_macos.rs"]
-pub mod sapi;
 pub mod stt;
 pub mod tts;
-#[cfg(target_os = "macos")]
-mod tts_macos;
 pub mod vad;
 pub mod wake;
-pub mod yandex;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -69,19 +58,18 @@ fn use_gemini_live(engine: &str, has_key: bool) -> bool {
 
 /// A compact offline profile is a privacy mode, not only a model choice: the
 /// voice path must stay on this machine even when older or hand-edited
-/// settings still name a cloud engine or cloud SpeechKit.
+/// settings still name a cloud engine or voice.
 fn enforce_compact_offline_voice(settings: &mut crate::store::settings::Settings) -> bool {
     if !settings.local_speech_only() {
         return false;
     }
     settings.voice.engine = "local".into();
-    settings.voice.cloud_stt = false;
     settings.voice.tts_voice = tts::voice_for_model(&settings.voice.tts_voice, true);
     true
 }
 
 fn local_speech_ready(installed: impl Fn(&str) -> bool) -> bool {
-    installed("silero-vad") && (installed("gigaam-v4") || installed("gigaam-v3"))
+    installed("silero-vad") && (installed(models::TINY) || installed(models::PRECISE))
 }
 
 fn has_local_speech_models() -> bool {
@@ -230,7 +218,7 @@ pub enum Ctl {
     Hush,
     /// Speak a line (reminders, timers) without starting a conversation.
     Say(String),
-    /// Reload live settings (voice, rate, wake_word, cloud_stt, address, duck_media).
+    /// Reload live settings (voice, rate, wake_word, recogniser, address, duck_media).
     RefreshSettings,
 }
 
@@ -603,8 +591,11 @@ impl VoiceManager {
         &self,
         decode: impl FnOnce(&mut dyn FnMut(&[f32]) -> AppResult<()>) -> AppResult<()>,
     ) -> AppResult<Vec<(f64, f64, String)>> {
-        let path = models::preferred_stt_asset().path();
+        let path = self.stt_asset().path();
         let mut recognise = |seg: &[f32]| self.stt.transcribe(&path, seg);
+        if !self.stt_asset().installed() {
+            return Err(no_recogniser());
+        }
         let mut segments = SegmentTranscriber::new()?;
         decode(&mut |samples| segments.feed(samples, &mut recognise))?;
         segments.finish(&mut recognise)
@@ -984,9 +975,21 @@ impl VoiceManager {
         Ok(true)
     }
 
+    /// The recogniser in use now (see `models::stt_asset`).
+    pub fn stt_asset(&self) -> &'static models::Asset {
+        models::stt_asset(
+            &self
+                .app
+                .state::<AppState>()
+                .store
+                .settings()
+                .voice
+                .stt_model,
+        )
+    }
+
     pub fn invalidate_tts_caches(&self) {
         self.speech.invalidate();
-        elevenlabs::invalidate_cache();
         if let Some(tx) = self.session.lock().as_ref().and_then(|s| s.ctl.clone()) {
             let _ = tx.send(Ctl::RefreshSettings);
         }
@@ -1291,11 +1294,18 @@ impl VoiceManager {
         Ok(())
     }
 
-    /// Download the whole offline voice kit in one action: the best STT model,
-    /// its VAD and the best local neural voice. Kept sequential because these
+    /// Download the whole offline voice kit in one action: the chosen
+    /// recogniser, the speech detector and the offline voice. Kept sequential because these
     /// are large release archives and parallel downloads only saturate weak links.
     pub fn download_offline_pack(self: &Arc<Self>) -> AppResult<()> {
-        let stt = models::asset("gigaam-v4").expect("catalog");
+        let chosen = self
+            .app
+            .state::<AppState>()
+            .store
+            .settings()
+            .voice
+            .stt_model;
+        let stt = models::asset(&chosen).expect("catalog");
         let tts = models::asset("supertonic-3").expect("catalog");
         let cancel = {
             let mut d = self.download.lock();
@@ -1310,7 +1320,7 @@ impl VoiceManager {
         tauri::async_runtime::spawn(async move {
             let app = me.app.clone();
             let mut result: AppResult<()> = Ok(());
-            for m in [tts, stt] {
+            for m in [stt, tts] {
                 if result.is_err() {
                     break;
                 }
@@ -1342,13 +1352,13 @@ impl VoiceManager {
             *me.download.lock() = None;
             if result.is_ok() {
                 // Parts already present before the pack started emit no events of
-                // their own. The final STT event is the pack completion signal.
+                // their own. The voice comes last, so its event says the pack is complete.
                 let _ = app.emit(
                     EVT_MODEL,
                     ModelEvent {
-                        id: stt.id,
-                        done: stt.size,
-                        total: stt.size,
+                        id: tts.id,
+                        done: tts.size,
+                        total: tts.size,
                         state: "done",
                         error: None,
                     },
@@ -1384,6 +1394,12 @@ pub fn transcribe_segments(
     segments.finish(&mut recognise)
 }
 
+fn no_recogniser() -> AppError {
+    AppError::invalid(
+        "Для расшифровки нужна модель распознавания речи — скачайте её в Настройках → Голос",
+    )
+}
+
 /// Cuts a recording into phrases with Silero as samples arrive and
 /// recognises each one, so a long file is never held in memory whole.
 struct SegmentTranscriber {
@@ -1395,12 +1411,9 @@ struct SegmentTranscriber {
 
 impl SegmentTranscriber {
     fn new() -> AppResult<Self> {
-        let (asr, silero) = (
-            models::preferred_stt_asset(),
-            models::asset("silero-vad").expect("catalog"),
-        );
-        if !asr.installed() || !silero.installed() {
-            return Err(AppError::invalid("Для расшифровки нужна модель распознавания речи — скачайте её в Настройках → Голос"));
+        let silero = models::asset("silero-vad").expect("catalog");
+        if !silero.installed() {
+            return Err(no_recogniser());
         }
         Ok(SegmentTranscriber {
             vad: vad::Vad::new(&silero.path())?,
@@ -1476,7 +1489,7 @@ mod key_tests {
             |id| id == "gigaam-v4" || id == "silero-vad"
         ));
         assert!(super::local_speech_ready(
-            |id| id == "gigaam-v3" || id == "silero-vad"
+            |id| id == "tinyasr" || id == "silero-vad"
         ));
         assert!(!super::local_speech_ready(|id| id == "gigaam-v4"));
         assert!(!super::local_speech_ready(|id| id == "silero-vad"));
@@ -1488,20 +1501,16 @@ mod key_tests {
         let mut settings = crate::store::settings::Settings::default();
         settings.provider.model = "jarvis-qwen3.5:2b".into();
         settings.voice.engine = "gemini-live".into();
-        settings.voice.cloud_stt = true;
         settings.voice.tts_voice = "edge:ru-RU-DmitryNeural".into();
         assert!(super::enforce_compact_offline_voice(&mut settings));
         assert_eq!(settings.voice.engine, "local");
-        assert!(!settings.voice.cloud_stt);
         assert_ne!(settings.voice.tts_voice, "edge:ru-RU-DmitryNeural");
         assert!(!super::tts::is_cloud_voice(&settings.voice.tts_voice));
 
         settings.provider.model = "deepseek-flash".into();
         settings.voice.engine = "gemini-live".into();
-        settings.voice.cloud_stt = true;
         assert!(!super::enforce_compact_offline_voice(&mut settings));
         assert_eq!(settings.voice.engine, "gemini-live");
-        assert!(settings.voice.cloud_stt);
     }
 
     #[test]
@@ -1528,7 +1537,7 @@ mod key_tests {
         assert!(!is_mic_failure(&AppError::InvalidInput(
             "Голосовой режим выключен в настройках".into()
         )));
-        assert!(!is_mic_failure(&AppError::Network("ElevenLabs".into())));
+        assert!(!is_mic_failure(&AppError::Network("Jarvis Cloud".into())));
     }
 
     #[test]

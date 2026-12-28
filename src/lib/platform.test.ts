@@ -6,7 +6,6 @@ describe("settingsPlatformCopy", () => {
     const copy = settingsPlatformCopy("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15");
     expect(copy.keyStoreLocation).toBe("Связке ключей macOS");
     expect(copy.startup).toBe("Вход при запуске macOS");
-    expect(copy.localTts).not.toContain("Windows");
     expect(copy.brainPathHint).toContain("/Users/");
     expect(copy.brainPathHint).not.toContain("C:\\");
     expect(copy.brainPathPlaceholder).toBe("/Users/…/Заметки");
@@ -19,7 +18,6 @@ describe("settingsPlatformCopy", () => {
       const copy = settingsPlatformCopy(ua);
       expect(copy.keyStoreLocation).toBe("диспетчере учётных данных Windows");
       expect(copy.startup).toBe("Запускать вместе с Windows");
-      expect(copy.localTts).toBe("Supertonic / Piper / Windows");
       expect(copy.brainPathHint).toContain("C:\\Users\\");
       expect(copy.brainPathPlaceholder).toBe("C:\\…\\Заметки");
       expect(copy.envVarExample).toBe("%USERPROFILE%");

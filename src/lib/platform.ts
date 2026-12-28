@@ -3,7 +3,6 @@ export function settingsPlatformCopy(userAgent = typeof navigator === "undefined
   return {
     keyStoreLocation: mac ? "Связке ключей macOS" : "диспетчере учётных данных Windows",
     startup: mac ? "Вход при запуске macOS" : "Запускать вместе с Windows",
-    localTts: mac ? "Supertonic / Piper" : "Supertonic / Piper / Windows",
     brainPathHint: mac
       ? "Полный путь, например /Users/me/Documents/Obsidian/Мозг"
       : "Полный путь, например C:\\Users\\me\\Documents\\Obsidian\\Мозг",

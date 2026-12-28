@@ -1811,7 +1811,7 @@ mod live {
     #[test]
     #[ignore]
     fn live_quiet_noisy_speech_is_still_understood() {
-        let rec = Recognizer::load_default().expect("GigaAM");
+        let rec = Recognizer::load_id("").expect("recogniser");
         let names_wanted = PHRASES.iter().filter(|p| p.starts_with("Джарвис")).count();
         let paths: [(&str, Option<(ConditionerConfig, f32)>); 6] = [
             ("old path", None),
@@ -1841,7 +1841,7 @@ mod live {
         ];
         // (recall sum, names, runs) per path over the noisy conditions.
         let mut totals = [(0.0f32, 0usize, 0usize); 6];
-        for voice_id in ["piper-ruslan", "supertonic-3:1"] {
+        for voice_id in ["supertonic-3:6", "supertonic-3:1"] {
             let Ok(voice) = crate::voice::neural::NeuralVoice::load(voice_id, 1.0) else {
                 println!("{voice_id}: not installed, skipped");
                 continue;

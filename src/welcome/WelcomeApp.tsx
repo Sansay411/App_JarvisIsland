@@ -64,13 +64,15 @@ interface BannerError {
 }
 
 const MIC_MONITOR_PING_MS = 2000;
-const PRIMARY_STT_MODEL_ID = "gigaam-v4";
+const PRIMARY_STT_MODEL_ID = "tinyasr";
 
 const FALLBACK_SETTINGS: Settings = {
   provider: { preset: "jarvis-cloud", baseUrl: "", model: "deepseek-flash", visionModel: "", temperature: 0.3 },
   voice: {
     enabled: true,
     engine: "local",
+    sttModel: "tinyasr",
+    sttLanguage: "ru",
     ttsVoice: "edge:ru-RU-DmitryNeural",
     ttsRate: 1.1,
     autoSpeakReplies: false,
@@ -78,7 +80,6 @@ const FALLBACK_SETTINGS: Settings = {
     inputDevice: "",
     outputDevice: "",
     duckMedia: true,
-    cloudStt: true,
     circleToAsk: true,
     micGainMode: "auto",
     micGainDb: 0,
@@ -1118,7 +1119,7 @@ export default function WelcomeApp({
                           modelDownloadPct >= 100 ? (
                             "Распаковка модели распознавания…"
                           ) : (
-                            `Скачиваю GigaAM v4 и Silero VAD — ${Math.floor(modelDownloadPct)}%`
+                            `Скачиваю распознавание речи: ${Math.floor(modelDownloadPct)}%`
                           )
                         ) : (
                           "Нужна для распознавания фраз и отклика на «Джарвис, …»"

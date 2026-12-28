@@ -1,6 +1,6 @@
 //! Google Gemini with the user's own AI Studio key: one key for the chat
-//! model (through Google's OpenAI-compatible endpoint), the Gemini voices
-//! (`voice/gemini_tts.rs`) and models listing. The key lives in the
+//! model (through Google's OpenAI-compatible endpoint), Gemini Live
+//! (`voice/gemini_live.rs`) and models listing. The key lives in the
 //! credential store as `JARVIS/gemini-key` and is only ever sent to
 //! `generativelanguage.googleapis.com`.
 
@@ -9,7 +9,7 @@ use crate::store::secrets;
 pub const ORIGIN: &str = "https://generativelanguage.googleapis.com";
 /// OpenAI-compatible Chat Completions base of the Gemini API.
 pub const OPENAI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
-/// Native REST base (TTS, models).
+/// Native REST base (models).
 pub const NATIVE_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
 
 pub fn key() -> Option<String> {

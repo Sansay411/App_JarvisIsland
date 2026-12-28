@@ -39,50 +39,6 @@ export interface SaveRoutineInput {
   autonomy: boolean;
 }
 
-export interface CuratedEdgeVoice {
-  id: string;
-  name: string;
-  shortName: string;
-  badge: string;
-  lang: string;
-  desc: string;
-}
-
-export const CURATED_EDGE_VOICES: CuratedEdgeVoice[] = [
-  {
-    id: "edge:ru-RU-DmitryNeural",
-    name: "Дмитрий HD · Neural (Бесплатно)",
-    shortName: "Дмитрий HD",
-    badge: "RU",
-    lang: "ru-RU",
-    desc: "Низкий спокойный мужской голос. Звучу им по умолчанию.",
-  },
-  {
-    id: "edge:ru-RU-SvetlanaNeural",
-    name: "Светлана HD · Neural (Бесплатно)",
-    shortName: "Светлана HD",
-    badge: "RU",
-    lang: "ru-RU",
-    desc: "Мягкий женский голос, ровно читает длинные сводки.",
-  },
-  {
-    id: "edge:en-US-AndrewMultilingualNeural",
-    name: "Andrew Мультиязычный HD · Neural (Бесплатно)",
-    shortName: "Andrew Multilingual HD",
-    badge: "RU + EN",
-    lang: "en-US",
-    desc: "Говорит по-русски и чисто произносит английские слова и термины.",
-  },
-  {
-    id: "edge:en-GB-RyanNeural",
-    name: "Ryan Британский HD · Neural (Бесплатно)",
-    shortName: "Ryan HD",
-    badge: "EN",
-    lang: "en-GB",
-    desc: "Британский баритон, сдержанный, как у дворецкого.",
-  },
-];
-
 export const FALLBACK_ROUTINES: RoutineItem[] = [
   {
     id: "routine-deep-work",

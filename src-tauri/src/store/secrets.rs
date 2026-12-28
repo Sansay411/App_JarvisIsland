@@ -12,15 +12,15 @@ use windows::Win32::Security::Credentials::{
 use crate::error::{AppError, AppResult};
 
 pub const LLM_API_KEY: &str = "JARVIS/llm-api-key";
-/// Microsoft Azure Speech (free F0 tier): key and its region («westeurope»).
-pub const AZURE_SPEECH_KEY: &str = "JARVIS/azure-speech-key";
-pub const AZURE_SPEECH_REGION: &str = "JARVIS/azure-speech-region";
-/// ElevenLabs API key (the user's own plan).
-pub const ELEVENLABS_KEY: &str = "JARVIS/elevenlabs-key";
-/// Google AI Studio key: Gemini chat models and Gemini voices.
+/// Google AI Studio key: Gemini chat models and Gemini Live.
 pub const GEMINI_KEY: &str = "JARVIS/gemini-key";
-/// Yandex SpeechKit: API key of a service account (role ai.speechkit-tts.user).
-pub const YANDEX_SPEECH_KEY: &str = "JARVIS/yandex-speech-key";
+/// Keys of voice services earlier versions used; only ever deleted now.
+pub const RETIRED: [&str; 4] = [
+    "JARVIS/azure-speech-key",
+    "JARVIS/azure-speech-region",
+    "JARVIS/elevenlabs-key",
+    "JARVIS/yandex-speech-key",
+];
 /// Google Calendar OAuth client secret (the user's own Cloud project).
 pub const GOOGLE_CLIENT_SECRET: &str = "JARVIS/google-client-secret";
 pub const GOOGLE_REFRESH_TOKEN: &str = "JARVIS/google-refresh-token";

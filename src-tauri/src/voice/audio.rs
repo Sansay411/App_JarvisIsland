@@ -155,7 +155,7 @@ pub fn list_devices() -> AudioDevices {
 }
 
 /// Streaming linear resampler with a short box low-pass for downsampling.
-pub(crate) struct Resampler {
+pub struct Resampler {
     ratio: f64, // input samples per output sample
     pos: f64,
     prev: f32,
@@ -164,7 +164,7 @@ pub(crate) struct Resampler {
 }
 
 impl Resampler {
-    pub(crate) fn new(from: u32, to: u32) -> Self {
+    pub fn new(from: u32, to: u32) -> Self {
         let ratio = from as f64 / to as f64;
         let n = if ratio > 1.0 {
             ratio.ceil() as usize
@@ -180,7 +180,7 @@ impl Resampler {
         }
     }
 
-    pub(crate) fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
+    pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
         for &raw in input {
             // Box filter (moving average) before decimation.
             self.taps[self.tap_i] = raw;

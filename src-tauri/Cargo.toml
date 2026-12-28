@@ -49,6 +49,8 @@ sha2 = "0.11"
 nanomp3 = "0.2"
 # Pure-Rust RNNoise port for microphone noise suppression (48 kHz, 480-sample frames).
 nnnoiseless = { version = "=0.5.2", default-features = false }
+# TinyASR (Telegram): the default on-device recogniser; GPL-3.0-or-later, see THIRD_PARTY.md.
+tinyasr = { path = "vendor/tinyasr" }
 # Speech: GigaAM recognition, Silero VAD, neural TTS (static, CRT-static libs).
 sherpa-onnx = "1.13.8"
 # Model archives from the sherpa-onnx releases are .tar.bz2.
@@ -128,5 +130,14 @@ lto = "thin"
 opt-level = "s"
 strip = true
 
+# Hand-written SIMD kernels: size-optimised they are several times slower.
+[profile.release.package.tinyasr]
+opt-level = 3
+
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.dev.package.tinyasr]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
