@@ -28,9 +28,8 @@ export type IslandMode =
   | "weather"
   | "hello"
   | "event"
-  | "moment"
   | "secret";
-export type PeekDeck = "nook" | "focus" | "growth" | "tray" | "activity" | "sound";
+export type PeekDeck = "nook" | "tray" | "sound";
 
 export interface Dims {
   w: number;
@@ -77,12 +76,9 @@ export interface DimsContext {
   ttsSpeaking?: boolean;
   missionActive?: boolean;
   peekDeck?: PeekDeck;
-  /** «Рост» shows a card to answer right on the island. */
-  growthCard?: boolean;
-  focusBanner?: boolean;
   /** Running background jobs shown as rows in the peek view (max 2). */
   jobRows: number;
-  /** Timer and stopwatch rows in the peek view (max 3). */
+  /** Focus, timer and stopwatch rows in the peek view (max 4). */
   clockRows?: number;
   /** A maximised window's title bar is under the island: rest as a thin lip. */
   lip: boolean;
@@ -127,23 +123,14 @@ function baseDimsFor(mode: IslandMode, ctx: DimsContext): Dims {
       const W = 640;
       const stripRows = ctx.jobRows + (ctx.clockRows ?? 0) + (ctx.missionActive ? 1 : 0);
       const extraH = stripRows * 28;
-      if (ctx.focusBanner) {
-        return { w: 600, h: 132 + extraH };
-      }
       switch (ctx.peekDeck ?? "nook") {
-        case "focus":
-          return { w: W, h: 318 + extraH };
-        case "growth":
-          return { w: W, h: (ctx.growthCard ? 254 : 226) + extraH };
         case "tray":
           return { w: W, h: 200 + extraH };
-        case "activity":
-          return { w: W, h: 214 + extraH };
         case "sound":
           return { w: W, h: 262 + extraH };
-        case "nook":
         default:
-          return { w: W, h: 214 + extraH };
+          // «Обзор»: player and week, with the command line under them.
+          return { w: W, h: 256 + extraH };
       }
     }
     case "voice":
@@ -156,8 +143,6 @@ function baseDimsFor(mode: IslandMode, ctx: DimsContext): Dims {
       return { w: 456, h: 104 };
     case "event":
       return { w: 548, h: 108 };
-    case "moment":
-      return { w: 432, h: 104 };
     case "weather":
       return { w: 580, h: 196 };
     case "files":

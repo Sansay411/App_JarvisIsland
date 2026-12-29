@@ -370,6 +370,16 @@ impl Mentor {
             }
             let _ = m.store.kv_set("mentor.mind_added", "1");
         }
+        // 0.14: the short-video guard («Перезагрузка») became opt-in, also
+        // on installs that had it on by default. Switched off once.
+        if m.store.kv_get("mentor.guard_opt_in").is_none() {
+            let mut s = m.store.settings();
+            if s.mentor.guard {
+                s.mentor.guard = false;
+                let _ = m.store.save_settings(&s);
+            }
+            let _ = m.store.kv_set("mentor.guard_opt_in", "1");
+        }
         if m.app.is_none() {
             m.ensure_seeded()?;
         }

@@ -19,6 +19,7 @@ mod learn;
 mod memory;
 mod overlay;
 mod planner;
+pub mod quick;
 mod reminders;
 pub mod screen;
 mod shell;
@@ -332,6 +333,7 @@ fn builtin_tools() -> Vec<Tool> {
         .chain(learn::tools())
         .chain(screen::tools())
         .chain(control::tools())
+        .chain(quick::tools())
         .chain(dev::tools())
         .chain(browser::tools())
         .chain(web::tools())

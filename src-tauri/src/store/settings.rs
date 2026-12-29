@@ -551,7 +551,9 @@ pub struct MentorSettings {
 impl Default for MentorSettings {
     fn default() -> Self {
         MentorSettings {
-            guard: true,
+            // Off until asked for: a window nobody switched on that closes
+            // videos is a surprise, not help (Настройки → Наставник).
+            guard: false,
             short_minutes: 10,
             youtube_minutes: 30,
             earn: true,

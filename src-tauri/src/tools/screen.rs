@@ -118,6 +118,20 @@ const SENSITIVE: &[&str] = &[
     "сброс",
     "стереть",
     "erase",
+    "checkout",
+    "check out",
+    "donate",
+    "пожертв",
+    "забронир",
+    "оформить подписку",
+    "don't save",
+    "не сохранять",
+    "discard",
+    "wipe",
+    "очистить корзину",
+    "в корзину",
+    "поделиться",
+    "пригласить",
 ];
 
 /// Messengers and mail clients: there Enter sends a message to someone.

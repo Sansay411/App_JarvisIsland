@@ -54,7 +54,6 @@ import { CompactView } from "./views/CompactView";
 import { DropView } from "./views/DropView";
 import { EventCard } from "./views/EventCard";
 import { FilesView } from "./views/FilesView";
-import { MomentCard } from "./views/MomentCard";
 import { NoticeView } from "./views/NoticeView";
 import { PeekView } from "./views/PeekView";
 import { SecretPromptView } from "./views/SecretPromptView";
@@ -106,6 +105,7 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
       on("island:pointer", ({ inside }) => {
         window.clearTimeout(enterTimer.current);
         window.clearTimeout(leaveTimer.current);
+        set({ pointerInside: inside });
         if (inside) {
           const dwell = useIsland.getState().topCovered ? 150 : 30;
           enterTimer.current = window.setTimeout(() => set({ hovered: true }), dwell);
@@ -114,7 +114,7 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
             const s = useIsland.getState();
             // Keep open while typing inside an inline input on the notch.
             if (s.inputFocused) return;
-            set({ hovered: false, focusBannerDismissed: false });
+            set({ hovered: false });
             if (s.clipsOpen && !s.clipsKeyboard) closeClips();
           }, 260);
         }
@@ -139,7 +139,6 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
           clipsOpen: false,
           clipsKeyboard: false,
           inputFocused: false,
-          focusBannerDismissed: false,
         });
       }),
     );
@@ -242,7 +241,7 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
         } else if (useTts.getState().speaking) {
           void useTts.getState().stop();
         } else if (s.clipsOpen) closeClips();
-        else if (s.hovered) set({ hovered: false, focusBannerDismissed: false });
+        else if (s.hovered) set({ hovered: false });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -378,7 +377,6 @@ function moodFor(mode: IslandMode, agentMood: EyeMood | null, hovered: boolean, 
     mode === "weather" ||
     mode === "hello" ||
     mode === "event" ||
-    mode === "moment" ||
     mode === "secret"
   )
     return "attentive";
@@ -409,9 +407,6 @@ export function Island() {
   const hovered = useIsland((s) => s.hovered);
   const topCovered = useIsland((s) => s.topCovered);
   const peekDeck = useIsland((s) => s.peekDeck);
-  const growthCard = useIsland((s) => s.growthCard);
-  const forceFocusBanner = useIsland((s) => s.forceFocusBanner);
-  const focusBannerDismissed = useIsland((s) => s.focusBannerDismissed);
   const workspaceOpen = useIsland((s) => s.workspaceOpen);
   const voiceOpen = useIsland((s) => s.voiceOpen);
   const dragOver = useIsland((s) => s.dragOver);
@@ -440,8 +435,6 @@ export function Island() {
   const ttsSpeaking = useTts((s) => s.speaking);
   const missionActive = useMissionActive();
   const watching = useMentor((s) => s.watching !== null);
-  const momentCard = useMentor((s) => s.moment !== null);
-  const xpGain = useMentor((s) => s.gain !== null);
   const eventCard = useAgenda((s) => s.card !== null);
   const eventSoon = useAgenda((s) => s.soon !== null);
   const pendingArea = useArea((s) => s.pending !== null);
@@ -473,7 +466,7 @@ export function Island() {
   const shortcutConflictCard = useShortcuts((s) => s.card && s.problems.length > 0);
   const greetCard = greet !== null;
   // Calendar reminders and update cards hold under the pointer so their buttons can be used;
-  // passive banners and growth moments give way to PeekView as soon as the pointer comes.
+  // passive banners give way to PeekView as soon as the pointer comes.
   const mode: IslandMode = resolveOverlayMode(base, {
     secretPrompt,
     filesOpen,
@@ -484,18 +477,8 @@ export function Island() {
     updateCard,
     shortcutConflictCard,
     greetCard,
-    momentCard,
     inputFocused,
   });
-
-  useEffect(() => {
-    if (!hovered || !useMentor.getState().moment) return;
-    useMentor.getState().dismissMoment();
-    useIsland.getState().setDeck("growth");
-  }, [hovered]);
-  useEffect(() => {
-    if (mode !== "peek" && useIsland.getState().growthCard) useIsland.getState().set({ growthCard: false });
-  }, [mode]);
 
   const [workspaceWarm, setWorkspaceWarm] = useState(false);
   useEffect(() => {
@@ -514,21 +497,17 @@ export function Island() {
   const agentThinking = useAgent((s) => Boolean(s.activeTurn));
   const jobRows = Math.min(2, useRunningJobs().length);
   const confirmPending = useAgent((s) => s.awaitingCount > 0);
-  const showFocusBanner = forceFocusBanner || (focusActive && !focusBannerDismissed);
-
   const dims = useMemo(
     () =>
       dimsFor(mode, {
         notch: notchGeometry,
         hasMedia: withMedia,
-        hasActivity: jobRows > 0 || !!timer || stopwatch || missionActive || watching || xpGain || eventSoon,
+        hasActivity: jobRows > 0 || !!timer || stopwatch || missionActive || watching || eventSoon,
         hasFocus: focusActive,
         thinking: agentThinking,
         ttsSpeaking,
         missionActive: mode === "peek" && missionActive,
         peekDeck,
-        growthCard,
-        focusBanner: mode === "peek" && showFocusBanner,
         jobRows,
         clockRows,
         voiceClock,
@@ -549,8 +528,6 @@ export function Island() {
       pendingArea,
       topCovered,
       peekDeck,
-      growthCard,
-      showFocusBanner,
       focusActive,
       ttsSpeaking,
       missionActive,
@@ -562,7 +539,6 @@ export function Island() {
       stopwatch,
       agentThinking,
       watching,
-      xpGain,
       eventSoon,
     ],
   );
@@ -655,12 +631,6 @@ export function Island() {
           onMouseEnter={() => {
             if (!isTauri()) setIsland({ hovered: true });
           }}
-          onMouseLeave={() => {
-            if (!isTauri() && !inputFocused && !forceFocusBanner) {
-              // In standalone browser QA, keep pinned decks open if QA harness pinned them;
-              // natural hover works seamlessly when testing interactive states.
-            }
-          }}
         >
           <motion.svg className="island-shape" style={{ width: svgW, height: h, left: svgLeft }} aria-hidden="true">
             <motion.path d={d} fill="#000" />
@@ -710,7 +680,6 @@ export function Island() {
                       </div>
                     ) : null)}
                   {mode === "event" && <EventCard />}
-                  {mode === "moment" && <MomentCard />}
                   {mode === "secret" && <SecretPromptView interactive={reveal} />}
                 </motion.div>
               )}

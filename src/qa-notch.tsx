@@ -14,6 +14,7 @@ import "./styles/base.css";
 import { Island } from "./island/Island";
 import { primeShelfThumbs } from "./island/shelfThumbs";
 import { normalizeSkin, SKINS, type SkinId } from "./island/skins/types";
+import { showCommandReply } from "./island/views/CommandBar";
 import type { BtDevice } from "./lib/types";
 import { isoDateTime } from "./planner/dates";
 import { type CalEvent, remember, upcoming, useAgenda } from "./store/agenda";
@@ -21,7 +22,6 @@ import { useAgent } from "./store/agent";
 import { useBluetooth } from "./store/bluetooth";
 import { ACTIVITIES, type Activity, type Emote, emote as triggerEmote } from "./store/emote";
 import { useFiles } from "./store/files";
-import { useGithub } from "./store/github";
 import { EMPTY_FOCUS, localDateIso, useHub } from "./store/hub";
 import { useIsland } from "./store/island";
 import { useMcpPrompt } from "./store/mcpPrompt";
@@ -79,23 +79,20 @@ const SAMPLE_WEATHER: Weather = {
   ],
 };
 
-import type { ActivityDay, ActivityHeatmap, GithubState, ShelfItem, TaskItem } from "./lib/types";
+import type { ShelfItem, TaskItem } from "./lib/types";
 
 type PresetId =
   | "compact"
   | "compact-live"
   | "nook"
-  | "focus-banner"
-  | "focus-deck"
+  | "focus"
+  | "command"
   | "tray"
   | "tray-empty"
-  | "activity"
-  | "github-connect"
   | "thinking"
   | "weather"
   | "weather-tomorrow"
   | "empty-nook"
-  | "empty-focus"
   | "tts"
   | "voice"
   | "drop"
@@ -108,17 +105,11 @@ type PresetId =
   | "hello"
   | "shortcut-conflict"
   | "pinned"
-  | "growth"
   | "watching"
   | "nook-events"
   | "event-soon"
   | "event-now"
   | "compact-soon"
-  | "gain"
-  | "moment-day"
-  | "moment-level"
-  | "growth-card"
-  | "focus-cal"
   | "secret"
   | "skin-amber"
   | "skin-pixel"
@@ -368,112 +359,18 @@ function buildSampleShelf(): ShelfItem[] {
   ];
 }
 
-function buildSampleGithub(): GithubState {
-  const today = new Date();
-  const days = [];
-  let total = 0;
-  for (let i = 370; i >= 0; i--) {
-    const dt = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-    const seed = (i * 37 + 13) % 19;
-    const active = i < 6 || (seed > 6 && dt.getDay() !== 0 && dt.getDay() !== 6);
-    const count = active ? (i < 6 ? 3 + (i % 4) : seed % 9) : 0;
-    total += count;
-    days.push({
-      date: localDateIso(dt),
-      count,
-      level: count === 0 ? 0 : count <= 2 ? 1 : count <= 4 ? 2 : count <= 6 ? 3 : 4,
-    });
-  }
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const ctx = c.getContext("2d");
-  if (ctx) {
-    const g = ctx.createLinearGradient(0, 0, 64, 64);
-    g.addColorStop(0, "#3a3f4a");
-    g.addColorStop(1, "#14161b");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = "#c9ccd3";
-    ctx.beginPath();
-    ctx.arc(32, 25, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(32, 60, 21, 17, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  return {
-    login: "danila-dev",
-    activity: {
-      login: "danila-dev",
-      name: "Данила",
-      avatar: c.toDataURL("image/png"),
-      profileUrl: "https://github.com/danila-dev",
-      total,
-      currentStreak: 6,
-      longestStreak: 14,
-      days,
-      source: "gh",
-      fetchedAt: new Date().toISOString(),
-    },
-    error: null,
-  };
-}
-
-function buildSampleHeatmap(): ActivityHeatmap {
-  const today = new Date();
-  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const days: ActivityDay[] = [];
-  let total = 0;
-
-  for (let i = 363; i >= 0; i--) {
-    const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i);
-    const iso = localDateIso(dt);
-    // Deterministic realistic cadence with recent 6-day active streak.
-    const seed = (i * 37 + 13) % 19;
-    const inStreak = i < 6;
-    const active = inStreak || (seed > 5 && dt.getDay() !== 0);
-    const commits = active ? (inStreak ? 4 + (i % 5) : seed % 7) : 0;
-    const focusMin = active ? (inStreak ? 50 : (seed % 3) * 25) : 0;
-    const tasksDone = active ? 1 + (seed % 4) : 0;
-    const agentActs = active && seed % 2 === 0 ? 2 + (seed % 4) : 0;
-    const count = commits + Math.round(focusMin / 25) + tasksDone + agentActs;
-    total += count;
-    const level: 0 | 1 | 2 | 3 | 4 = count === 0 ? 0 : count <= 4 ? 1 : count <= 8 ? 2 : count <= 13 ? 3 : 4;
-    days.push({
-      date: iso,
-      count,
-      level,
-      focusMinutes: focusMin,
-      tasksDone,
-      agentActions: agentActs,
-      gitCommits: commits,
-    });
-  }
-
-  return {
-    userName: "Данила",
-    totalYear: total,
-    currentStreak: 6,
-    longestStreak: 14,
-    days,
-  };
-}
-
 const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "compact", label: "1. Compact (Покой)" },
   { id: "compact-live", label: "2. Compact + Медиа + Фокус" },
   { id: "nook", label: "3. Обзор: Плеер + Календарь (NotchNook)" },
-  { id: "focus-banner", label: "4. Hover: Фокус-баннер (Needt)" },
-  { id: "focus-deck", label: "5. Deck: Фокус и задачи (Needt)" },
+  { id: "focus", label: "4. Обзор: идёт фокус" },
+  { id: "command", label: "5. Обзор: ответ на команду" },
   { id: "tray", label: "6. Deck: Полка (Tray)" },
   { id: "tray-empty", label: "6b. Полка пустая" },
-  { id: "activity", label: "7. Deck: Стрик (GitHub)" },
-  { id: "github-connect", label: "7b. Стрик: подключить GitHub" },
   { id: "thinking", label: "2b. Думает (компакт)" },
   { id: "weather", label: "12. Погода (карточка)" },
   { id: "weather-tomorrow", label: "12б. Погода на завтра" },
   { id: "empty-nook", label: "3b. Обзор: без музыки и задач" },
-  { id: "empty-focus", label: "5b. Фокус: без задач" },
   { id: "tts", label: "8. Озвучка TTS (Живые глаза)" },
   { id: "voice", label: "9. Голосовой диалог" },
   { id: "drop", label: "10. Сброс файлов (Drop)" },
@@ -486,17 +383,11 @@ const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "hello", label: "14. Наушники подключились" },
   { id: "shortcut-conflict", label: "14b. Конфликт клавиш" },
   { id: "pinned", label: "15. Закреплённый остров" },
-  { id: "growth", label: "16. Рост (наставник)" },
   { id: "watching", label: "17. Компакт: минуты TikTok" },
   { id: "nook-events", label: "18. Обзор: события календаря" },
   { id: "event-soon", label: "19. Событие через 6 мин" },
   { id: "event-now", label: "19b. Событие начинается" },
   { id: "compact-soon", label: "19c. Компакт: событие скоро" },
-  { id: "gain", label: "20. Компакт: +XP" },
-  { id: "moment-day", label: "21. День засчитан" },
-  { id: "moment-level", label: "21b. Новый уровень" },
-  { id: "growth-card", label: "22. Рост: карточка на острове" },
-  { id: "focus-cal", label: "23. Фокус: блок из календаря" },
   { id: "secret", label: "24. Подключение: ввод ключа" },
   { id: "skin-amber", label: "Облик: Янтарь" },
   { id: "skin-pixel", label: "Облик: Пиксель" },
@@ -736,10 +627,8 @@ function QaHarness() {
     useShortcuts.setState({ problems: [], card: false, dismissedKey: null });
     useIsland.setState({ pinned: id === "pinned" });
     if (id !== "watching") useMentor.setState({ watching: null });
-    useMentor.setState({ moment: null, gain: null });
-    useIsland.setState({ growthCard: false });
     useAgenda.setState({
-      events: id === "focus-cal" || id === "nook-events" ? buildSampleEvents("day") : [],
+      events: id === "nook-events" ? buildSampleEvents("day") : [],
       card: null,
       soon: null,
     });
@@ -748,7 +637,6 @@ function QaHarness() {
     useHub.setState({
       tasks: buildSampleTasks(),
       shelf: id === "tray-empty" ? [] : buildSampleShelf(),
-      activity: buildSampleHeatmap(),
       missionSteps: [],
     });
 
@@ -794,11 +682,6 @@ function QaHarness() {
       here: SAMPLE_WEATHER,
       loadedAt: Date.now(),
     });
-    useGithub.setState({
-      state: id === "github-connect" ? { login: null, activity: null, error: null } : buildSampleGithub(),
-      loading: false,
-      formError: null,
-    });
 
     switch (id) {
       case "weather":
@@ -811,8 +694,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         break;
 
@@ -825,23 +706,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
-        });
-        break;
-
-      case "github-connect":
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "activity",
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
@@ -855,55 +719,8 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
-
-      case "empty-focus":
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS, tasks: [] });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "focus",
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
-        });
-        break;
-
-      case "growth": {
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS });
-        const base = useMentor.getState().state!;
-        const week = Array.from({ length: 7 }, (_, i) => {
-          const d = new Date();
-          d.setDate(d.getDate() - (6 - i));
-          const xp = [80, 64, 20, 95, 55, 0, 35][i]!;
-          return {
-            date: localDateIso(d),
-            xp,
-            shortMin: [12, 8, 25, 4, 10, 30, 10][i]!,
-            focusMin: xp / 2,
-            growth: xp >= 50,
-          };
-        });
-        useMentor.setState({ state: { ...base, week }, watching: null });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "growth",
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
-        });
-        break;
-      }
 
       case "nook-events":
         seedMedia(srcIndex, true);
@@ -915,8 +732,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
@@ -935,78 +750,9 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         break;
       }
-
-      case "gain":
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS });
-        useMentor.setState({ gain: { xp: 15, at: Date.now() } });
-        useIsland.setState({
-          hovered: false,
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
-        });
-        break;
-
-      case "moment-day":
-      case "moment-level":
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS });
-        useMentor.setState({
-          moment:
-            id === "moment-day"
-              ? { kind: "day", streak: 6, best: false, xp: 15, at: Date.now() }
-              : { kind: "level", level: 4, name: "Собранный", xp: 55, at: Date.now() },
-        });
-        useIsland.setState({
-          hovered: false,
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
-        });
-        break;
-
-      case "growth-card":
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "growth",
-          growthCard: true,
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
-        });
-        break;
-
-      case "focus-cal":
-        useSystem.setState({ media: null, artwork: null });
-        useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "focus",
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
-        });
-        break;
 
       case "watching":
         useSystem.setState({ media: null, artwork: null });
@@ -1020,8 +766,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         break;
 
@@ -1045,8 +789,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         break;
 
@@ -1059,8 +801,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         break;
 
@@ -1074,38 +814,26 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
-      case "focus-banner":
+      case "focus":
+      case "command":
         seedMedia(srcIndex, true);
-        useHub.setState({ focus: activeFocus });
+        useHub.setState({ focus: id === "focus" ? activeFocus : EMPTY_FOCUS });
+        if (id === "command") {
+          useAgent.setState({
+            items: [{ kind: "assistant", id: "qa-reply", turnId: "qa", text: "Прокрутил вниз.", streaming: false }],
+          });
+          showCommandReply(0);
+        }
         useIsland.setState({
           hovered: true,
-          peekDeck: "focus",
+          peekDeck: "nook",
           dragOver: false,
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: true,
-          focusBannerDismissed: false,
-        });
-        break;
-
-      case "focus-deck":
-        seedMedia(srcIndex, true);
-        useHub.setState({ focus: activeFocus });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "focus",
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
@@ -1120,23 +848,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
-        });
-        break;
-
-      case "activity":
-        seedMedia(srcIndex, true);
-        useHub.setState({ focus: EMPTY_FOCUS });
-        useIsland.setState({
-          hovered: true,
-          peekDeck: "activity",
-          dragOver: false,
-          voiceOpen: false,
-          workspaceOpen: false,
-          clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
@@ -1157,8 +868,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         void useTts
           .getState()
@@ -1179,7 +888,6 @@ function QaHarness() {
           voiceOpen: true,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
         });
         break;
 
@@ -1192,7 +900,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
         });
         break;
 
@@ -1209,8 +916,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
@@ -1223,8 +928,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         useBluetooth.setState({ hello: { id: "qa-pods", reason: "connected", at: Date.now() } });
         break;
@@ -1239,8 +942,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: true,
         });
         break;
 
@@ -1253,8 +954,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         useMcpPrompt.setState({
           prompt: {
@@ -1300,8 +999,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
-          focusBannerDismissed: false,
         });
         break;
 
@@ -1342,7 +1039,6 @@ function QaHarness() {
           voiceOpen: false,
           workspaceOpen: false,
           clipsOpen: false,
-          forceFocusBanner: false,
         });
         break;
     }

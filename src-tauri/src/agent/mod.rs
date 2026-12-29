@@ -8,6 +8,7 @@
 
 #[cfg(test)]
 mod bench;
+pub mod desktop;
 pub mod events;
 pub(crate) mod fast;
 mod loop_guard;
@@ -540,6 +541,8 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
             | "input_click"
             | "input_type"
             | "input_sequence"
+            | "desktop_click"
+            | "screen_numbers"
             | "ui_act"
             | "shell_run"
             | "terminal_open"
@@ -2008,6 +2011,13 @@ impl Agent {
                             turn_id: turn.id.clone(),
                             phase: "acting",
                         });
+                        let history = self.state().history.clone();
+                        let (tool, args) = (call.name.clone(), call.arguments.clone());
+                        let _ = crate::platform::blocking(move || {
+                            crate::tools::quick::leave_jarvis(&history, &tool, &args);
+                            Ok(())
+                        })
+                        .await;
                         let batch = self.execute_calls(turn, &[call], None).await;
                         if !batch.cancelled {
                             self.learn_from(turn, &text, &mut failed, &batch.results)
@@ -2094,6 +2104,8 @@ impl Agent {
         let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
         let mut on_backup = false;
         let mut specs = self.registry.specs();
+        // Only the instant commands aim by the cursor or by a spoken name.
+        specs.retain(|s| !matches!(s.name.as_str(), "desktop_click" | "desktop_point"));
         if !client.supports_web() {
             specs.retain(|s| !matches!(s.name.as_str(), "web_search" | "web_fetch"));
         }
@@ -2940,6 +2952,17 @@ impl Agent {
                     .flatten(),
                     None => None,
                 };
+                crate::tools::screen::classify_uia_point(names.as_deref(), base)
+            }
+            // A click where the mouse rests: judged by what is under it.
+            "desktop_click" => {
+                let names = crate::platform::blocking(|| {
+                    let (x, y) = crate::platform::input::cursor_pos()?;
+                    Ok(crate::platform::uia::names_at_point(x, y))
+                })
+                .await
+                .ok()
+                .flatten();
                 crate::tools::screen::classify_uia_point(names.as_deref(), base)
             }
             "input_sequence" => {

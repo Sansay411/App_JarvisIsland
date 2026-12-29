@@ -124,6 +124,11 @@ const TOOL_ACTIVITY: Record<string, Activity> = {
   // Clicking, scrolling, switching & launching
   input_click: "click",
   input_scroll: "click",
+  desktop_click: "click",
+  desktop_scroll: "click",
+  screen_numbers: "click",
+  screen_copy: "look",
+  desktop_point: "draw",
   input_sequence: "click",
   ui_act: "click",
   browser_switch_tab: "click",
