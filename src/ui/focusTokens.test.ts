@@ -128,7 +128,6 @@ describe("WCAG 2.2 focus tokens and contrast", () => {
     ]) {
       expect(baseCss).toContain(sel);
     }
-    expect(islandCss).toContain(".focus-task-row:focus-within .focus-task-del");
     expect(islandCss).toContain(".shelf-tile:focus-within .shelf-tile-actions");
     expect(workspaceCss).toContain(".msg-assistant:focus-within .msg-actions");
     expect(plannerCss).toContain(".pl-cal input:focus-visible + .pl-cal-box");

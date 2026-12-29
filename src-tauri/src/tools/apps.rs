@@ -151,6 +151,11 @@ async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 }
                 _ => found[0].hwnd,
             }
+        } else if matches!(a.action.as_str(), "minimize" | "maximize" | "restore") {
+            // «Сверни окно»: the one in front.
+            winmgr::foreground_window()
+                .map(|w| w.hwnd)
+                .ok_or_else(|| AppError::not_found("Нет активного окна"))?
         } else {
             return Err(AppError::invalid("Нужен hwnd или query"));
         };

@@ -1,6 +1,6 @@
 // Visual QA harness for the JARVIS screen overlay (`qa/overlay.html`).
 // Renders the real `OverlayApp` over a realistic fake desktop application
-// window. Supports `?scene=ring|guide|arrow|card` (plus `done`), simulated DPI
+// window. Supports `?scene=ring|guide|arrow|card|numbers` (plus `done`), simulated DPI
 // scales (100–200%), reduced-motion toggle, missed-click pulse, interactive
 // guide progression and card dragging/dismissal.
 
@@ -14,7 +14,7 @@ import OverlayApp from "./overlay/OverlayApp";
 import type { OverlayCursorState, OverlayItem, OverlayMonitor } from "./overlay/types";
 import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
-type SceneId = "ring" | "guide" | "arrow" | "card" | "cursor" | "done" | "mark";
+type SceneId = "ring" | "guide" | "arrow" | "card" | "cursor" | "done" | "mark" | "numbers";
 
 interface Box {
   x: number;
@@ -25,8 +25,8 @@ interface Box {
 
 function parseScene(): SceneId {
   const s = new URLSearchParams(location.search).get("scene");
-  if (s === "ring" || s === "guide" || s === "arrow" || s === "card" || s === "cursor" || s === "done" || s === "mark")
-    return s;
+  const known: SceneId[] = ["ring", "guide", "arrow", "card", "cursor", "done", "mark", "numbers"];
+  if (known.includes(s as SceneId)) return s as SceneId;
   return "guide";
 }
 
@@ -149,6 +149,16 @@ function QaOverlayHarness() {
           persistent: true,
         },
       ];
+    }
+
+    if (scene === "numbers") {
+      return [boxes.export, boxes.share, boxes.sync, boxes.settings].map((box, i) => ({
+        kind: "number" as const,
+        id: `qa-number-${i + 1}`,
+        n: i + 1,
+        ...toPhys(box),
+        persistent: true,
+      }));
     }
 
     if (scene === "ring") {
@@ -547,7 +557,7 @@ function QaOverlayHarness() {
           zIndex: 100,
         }}
       >
-        {(["ring", "guide", "arrow", "card", "cursor", "done", "mark"] as SceneId[]).map((s) => (
+        {(["ring", "guide", "arrow", "card", "cursor", "done", "mark", "numbers"] as SceneId[]).map((s) => (
           <button
             key={s}
             type="button"

@@ -297,7 +297,7 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
       islandRemind: 10,
     },
     mentor: {
-      guard: true,
+      guard: false,
       shortMinutes: 10,
       youtubeMinutes: 30,
       earn: true,

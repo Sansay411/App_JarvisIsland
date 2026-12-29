@@ -10,7 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { ipc, isTauri, on } from "../lib/ipc";
 import { mergeShelf } from "../lib/shelf";
-import type { ActivityHeatmap, FocusState, MissionPlanStep, ShelfItem, TaskColor, TaskItem } from "../lib/types";
+import type { FocusState, MissionPlanStep, ShelfItem, TaskColor, TaskItem } from "../lib/types";
 
 export const EMPTY_FOCUS: FocusState = {
   active: false,
@@ -29,11 +29,9 @@ interface HubStore {
   tasks: TaskItem[];
   focus: FocusState;
   shelf: ShelfItem[];
-  activity: ActivityHeatmap | null;
   missionSteps: MissionPlanStep[];
 
   refreshAll: () => Promise<void>;
-  refreshActivity: () => Promise<void>;
 
   taskAdd: (
     title: string,
@@ -108,32 +106,20 @@ export const useHub = create<HubStore>((set, get) => ({
   tasks: [],
   focus: EMPTY_FOCUS,
   shelf: [],
-  activity: null,
   missionSteps: [],
 
   refreshAll: async () => {
     if (!isTauri()) return;
-    const [tasks, focus, shelf, activity] = await Promise.allSettled([
+    const [tasks, focus, shelf] = await Promise.allSettled([
       ipc.hub.tasksList(),
       ipc.hub.focusGet(),
       ipc.hub.shelfList(),
-      ipc.hub.activityGet(),
     ]);
     set((s) => ({
       tasks: tasks.status === "fulfilled" ? tasks.value : s.tasks,
       focus: focus.status === "fulfilled" ? focus.value : s.focus,
       shelf: shelf.status === "fulfilled" ? shelf.value : s.shelf,
-      activity: activity.status === "fulfilled" ? activity.value : s.activity,
     }));
-  },
-
-  refreshActivity: async () => {
-    if (!isTauri()) return;
-    try {
-      set({ activity: await ipc.hub.activityGet() });
-    } catch {
-      /* ignore */
-    }
   },
 
   taskAdd: async (rawTitle, opts) => {
@@ -192,7 +178,6 @@ export const useHub = create<HubStore>((set, get) => ({
     try {
       const updated = await ipc.hub.taskToggle(id);
       set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? updated : t)) }));
-      void get().refreshActivity();
     } catch {
       void get().refreshAll();
     }
@@ -280,7 +265,6 @@ export const useHub = create<HubStore>((set, get) => ({
     }
     try {
       set({ focus: await ipc.hub.focusComplete() });
-      void get().refreshActivity();
     } catch {
       /* ignore */
     }

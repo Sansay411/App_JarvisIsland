@@ -187,7 +187,7 @@ export function FilesView() {
     if (paths.length === 0) return;
     await shelfAddFiles(paths);
     closeFiles();
-    useIsland.getState().set({ hovered: true, peekDeck: "tray", focusBannerDismissed: true });
+    useIsland.getState().set({ hovered: true, peekDeck: "tray" });
   };
 
   return (

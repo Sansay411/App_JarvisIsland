@@ -148,13 +148,11 @@ describe("updateCard overlay mode", () => {
     expect(resolveOverlayMode(resolveMode({ ...baseState, clipsOpen: true }), { updateCard: true })).toBe("clips");
   });
 
-  it("keeps passive banners and growth moments compact-only", () => {
+  it("keeps passive banners compact-only", () => {
     expect(resolveOverlayMode("compact", { helloCard: true })).toBe("hello");
     expect(resolveOverlayMode("peek", { helloCard: true })).toBe("peek");
     expect(resolveOverlayMode("compact", { greetCard: true })).toBe("hello");
     expect(resolveOverlayMode("peek", { greetCard: true })).toBe("peek");
-    expect(resolveOverlayMode("compact", { momentCard: true })).toBe("moment");
-    expect(resolveOverlayMode("peek", { momentCard: true })).toBe("peek");
     expect(resolveOverlayMode("peek", { helloCard: true, updateCard: true, inputFocused: false })).toBe("hello");
   });
 });
@@ -248,25 +246,13 @@ describe("islandInputHandlers", () => {
 });
 
 describe("sub-deck lastTopDeck tracking", () => {
-  it("remembers the prior top-level tab when opening sound or activity", () => {
+  it("remembers the tab the sound view was opened from", () => {
     useIsland.setState({ peekDeck: "nook", lastTopDeck: "nook" });
-    useIsland.getState().setDeck("focus");
-    expect(useIsland.getState().lastTopDeck).toBe("focus");
+    useIsland.getState().setDeck("tray");
+    expect(useIsland.getState().lastTopDeck).toBe("tray");
 
     useIsland.getState().setDeck("sound");
     expect(useIsland.getState().peekDeck).toBe("sound");
-    expect(useIsland.getState().lastTopDeck).toBe("focus");
-
-    useIsland.getState().setDeck("growth");
-    expect(useIsland.getState().lastTopDeck).toBe("growth");
-
-    useIsland.getState().setDeck("activity");
-    expect(useIsland.getState().peekDeck).toBe("activity");
-    expect(useIsland.getState().lastTopDeck).toBe("growth");
-
-    // Switching from one sub-deck directly to another preserves the last top-level tab.
-    useIsland.getState().setDeck("sound");
-    expect(useIsland.getState().peekDeck).toBe("sound");
-    expect(useIsland.getState().lastTopDeck).toBe("growth");
+    expect(useIsland.getState().lastTopDeck).toBe("tray");
   });
 });

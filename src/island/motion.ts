@@ -1,20 +1,17 @@
 // Shared timings and small pure helpers for the opened island's decks:
-// the directional deck transition, the streak wave, count-up numbers and
-// file-name truncation for shelf tiles. Everything here runs once per event,
+// the directional deck transition and file-name truncation for shelf tiles. Everything here runs once per event,
 // never as an idle loop.
 
 import type { Transition, Variants } from "motion/react";
 import type { TopLevelDeck } from "../store/island";
 import type { PeekDeck } from "./geometry";
 
-const DECK_ORDER: PeekDeck[] = ["nook", "focus", "growth", "tray", "activity", "sound"];
-export const TOP_LEVEL_DECKS: readonly TopLevelDeck[] = ["nook", "focus", "growth", "tray"];
+const DECK_ORDER: PeekDeck[] = ["nook", "tray", "sound"];
+export const TOP_LEVEL_DECKS: readonly TopLevelDeck[] = ["nook", "tray"];
 
 /** Resolves a sub-deck to its parent top-level tab for swipe navigation. */
 export function parentTopDeck(peekDeck: PeekDeck, lastTopDeck: TopLevelDeck): TopLevelDeck {
-  if (peekDeck === "activity") return "growth";
-  if (peekDeck === "sound") return lastTopDeck;
-  return peekDeck;
+  return peekDeck === "sound" ? lastTopDeck : peekDeck;
 }
 
 /** Resolves the next top-level deck on a horizontal trackpad swipe. */
@@ -67,18 +64,3 @@ export function middleTruncate(name: string, max: number): string {
   }
   return `${chars.slice(0, head).join("")}…${tail > 0 ? chars.slice(-tail).join("") : ""}`;
 }
-
-/** Seconds of delay for a streak column: a left-to-right wave, ≤ 0.65 s. */
-export function waveDelay(weekIndex: number, _totalWeeks: number): number {
-  return Math.min(weekIndex * 0.012, 0.65);
-}
-
-/** Count-up value at progress `t` ∈ [0, 1], ease-out cubic, whole numbers. */
-export function countUpValue(target: number, t: number): number {
-  if (t >= 1) return target;
-  if (t <= 0 || target === 0) return 0;
-  const e = 1 - (1 - t) ** 3;
-  return Math.round(target * e);
-}
-
-export const FOCUS_PRESETS = [5, 15, 25, 50] as const;

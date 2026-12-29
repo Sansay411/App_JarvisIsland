@@ -24,7 +24,7 @@ describe("notch geometry", () => {
 
   it("preserves Windows and missing-geometry dimensions", () => {
     expect(dimsFor("compact", ctx)).toEqual({ w: 174, h: 36 });
-    expect(dimsFor("peek", ctx)).toEqual({ w: 640, h: 214 });
+    expect(dimsFor("peek", ctx)).toEqual({ w: 640, h: 256 });
     expect(dimsFor("compact", { ...ctx, notch: null })).toEqual(dimsFor("compact", ctx));
   });
 
@@ -48,7 +48,6 @@ describe("notch geometry", () => {
       "weather",
       "notice",
       "event",
-      "moment",
     ] as const) {
       const base = dimsFor(mode, ctx);
       const expanded = dimsFor(mode, { ...ctx, notch });
@@ -57,14 +56,11 @@ describe("notch geometry", () => {
     }
   });
 
-  it("keeps one deck width; a card on «Рост» only makes it taller", () => {
-    const growth = dimsFor("peek", { ...ctx, peekDeck: "growth" });
-    const card = dimsFor("peek", { ...ctx, peekDeck: "growth", growthCard: true });
-    expect(card.w).toBe(growth.w);
-    expect(card.h).toBeGreaterThan(growth.h);
-    // The card flag means nothing on other decks.
-    expect(dimsFor("peek", { ...ctx, peekDeck: "nook", growthCard: true })).toEqual(dimsFor("peek", ctx));
-    // A block about to start or an XP chip widens the compact island like any activity.
+  it("keeps one deck width; strip rows only make it taller", () => {
+    const nook = dimsFor("peek", ctx);
+    for (const peekDeck of ["tray", "sound"] as const) expect(dimsFor("peek", { ...ctx, peekDeck }).w).toBe(nook.w);
+    expect(dimsFor("peek", { ...ctx, clockRows: 2 }).h).toBe(nook.h + 56);
+    // A block about to start widens the compact island like any activity.
     expect(dimsFor("compact", { ...ctx, hasActivity: true }).w).toBe(228);
   });
 

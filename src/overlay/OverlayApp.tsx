@@ -31,6 +31,7 @@ import type {
   OverlayItem,
   OverlayMarkItem,
   OverlayMonitor,
+  OverlayNumberItem,
   OverlayRingItem,
   OverlaySnapshot,
   OverlayTone,
@@ -450,6 +451,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
       { x: 0, y: 0, w: monitor.width / monitor.scale, h: monitor.height / monitor.scale },
     );
   });
+  const numbers = active.filter((a): a is ActiveItem & { item: OverlayNumberItem } => a.item.kind === "number");
   const lastCardId = cards.at(-1)?.item.id;
   useEffect(() => {
     if (!lastCardId) return;
@@ -631,6 +633,20 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
             <span className="ov-ring-label-dot" style={{ background: c.ink, color: c.ink }} />
             <span>{item.label}</span>
           </div>
+        );
+      })}
+
+      {/* Numbered badges: «нажми семь» */}
+      {numbers.map(({ key, item }) => {
+        const css = physicalToCssRect({ x: item.x, y: item.y, w: item.w, h: item.h }, monitor);
+        return (
+          <span
+            key={key}
+            className="ov-number"
+            style={{ left: `${Math.max(2, css.x - 6)}px`, top: `${Math.max(2, css.y - 6)}px` }}
+          >
+            {item.n}
+          </span>
         );
       })}
 

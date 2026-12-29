@@ -151,15 +151,6 @@ function SoonRight({ u }: { u: Upcoming }) {
   );
 }
 
-/** XP just earned: «+15 XP» for a few seconds. */
-function GainRight({ xp }: { xp: number }) {
-  return (
-    <span className="compact-xp" title="Опыт за полезное">
-      <Icon name="spark" size={11} />+{xp} XP
-    </span>
-  );
-}
-
 export function CompactView() {
   const media = useSystem((s) => s.media);
   const running = useRunningJobs();
@@ -174,7 +165,6 @@ export function CompactView() {
   const ttsSpeaking = useTts((s) => s.speaking);
   const stopTts = useTts((s) => s.stop);
   const watching = useMentor((s) => s.watching);
-  const gain = useMentor((s) => s.gain);
   const soon = useAgenda((s) => s.soon);
 
   if (lip) return <div className="view view-compact" title={voiceError ?? undefined} />;
@@ -235,8 +225,6 @@ export function CompactView() {
           <TimerLeft t={timer} />
         ) : stopwatch ? (
           <StopwatchTime />
-        ) : gain ? (
-          <GainRight xp={gain.xp} />
         ) : running.length > 0 || agentActive ? (
           <span className="job-ring" aria-label="Джарвис работает" />
         ) : soon ? (

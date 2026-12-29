@@ -341,8 +341,8 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         label: "Видеть экран и действовать в нём",
-        what: "снимок экрана, текст на экране с координатами, элементы интерфейса, нажать, ввести текст, клавиши, серия шагов ввода, прокрутка, выделенный текст, что сейчас открыто",
-        tools: &["screen_capture", "ui_inspect", "ui_act", "input_click", "input_type", "input_key", "input_scroll", "input_sequence", "screen_read", "selection_grab", "context_snapshot", "wait"],
+        what: "снимок экрана, текст на экране с координатами, элементы интерфейса, нажать, ввести текст, клавиши, серия шагов ввода, прокрутка, номера на кнопках, скриншот в буфер, выделенный текст, что сейчас открыто",
+        tools: &["screen_capture", "ui_inspect", "ui_act", "input_click", "input_type", "input_key", "input_scroll", "input_sequence", "screen_read", "selection_grab", "context_snapshot", "wait", "desktop_scroll", "screen_numbers", "screen_copy"],
     },
     Family {
         label: "Показать и научить",

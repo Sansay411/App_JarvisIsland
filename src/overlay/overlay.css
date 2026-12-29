@@ -753,3 +753,36 @@ body.overlay-window {
 .ov-root[data-reduced-motion="true"] .ov-bubble {
   animation: none;
 }
+
+/* A number over a control: «покажи номера», then «нажми семь». */
+.ov-number {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: var(--amber);
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  color: #17120a;
+  font: 700 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: ov-number-in 140ms var(--ease-out) both;
+}
+
+@keyframes ov-number-in {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-number {
+    animation: none;
+  }
+}

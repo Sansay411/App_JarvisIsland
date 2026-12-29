@@ -14,6 +14,14 @@
 репозитории под тегом её версии. Код самого Джарвиса по-прежнему можно брать по
 MIT, если не включать в сборку TinyASR.
 
+## opensky (MIT)
+
+Набор команд без нейросети (прокрутка, вкладки, номера на кнопках, «где
+кнопка») повторяет идеи [opensky](https://github.com/saadkamal/opensky),
+Copyright (c) 2026 Saad Kamal and Opensky contributors, лицензия MIT. Код в
+`src-tauri/src/agent/desktop.rs` и `src-tauri/src/tools/quick.rs` написан для
+Джарвиса заново.
+
 ## Модели
 
 Модели скачиваются отдельно по кнопке в настройках и в установщик не входят:

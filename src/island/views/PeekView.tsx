@@ -1,7 +1,7 @@
-// The opened island: four tabs (Обзор, Фокус, Рост, Полка; Звук and the year map open from inside) under a
-// brow whose centre column belongs to JARVIS's eyes. The tabs are the only
-// deck switcher (plus Alt+1..5 and a horizontal swipe). The pin keeps the
-// island open.
+// The opened island: two tabs (Обзор, Полка; Звук opens from the headset chip)
+// under a brow whose centre column belongs to JARVIS's eyes. «Обзор» holds the
+// player, the week and the command bar. Alt+1, Alt+2 and a horizontal swipe
+// switch tabs. The pin keeps the island open.
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
@@ -14,27 +14,21 @@ import { useTts } from "../../store/tts";
 import { toggleVoice, useVoice } from "../../store/voice";
 import { deg, useWeather } from "../../store/weather";
 import { instant, useInterfaceReducedMotion } from "../../styles/motion";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { WeatherGlyph } from "../../ui/WeatherGlyph";
 import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
-import { ActivityDeck } from "./ActivityDeck";
 import { AgentMissionBar } from "./AgentMissionBar";
 import { ClocksStrip } from "./ClocksStrip";
-import { FocusDeck, FocusHoverBanner } from "./FocusDeck";
-import { GrowthDeck } from "./GrowthDeck";
+import { CommandBar } from "./CommandBar";
 import { JobsStrip } from "./JobsStrip";
 import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
 import { HeadsetChip, SoundDeck } from "./SoundDeck";
 import { TrayDeck } from "./TrayDeck";
 import { WeekCalendar } from "./WeekCalendar";
 
-// Four tabs keep the brow clear of the eyes. «Звук» opens from the headset
-// chip, the year map from «Рост».
-const DECKS: Array<{ id: TopLevelDeck; label: string; icon: IconName }> = [
-  { id: "nook", label: "Обзор", icon: "nook" },
-  { id: "focus", label: "Фокус", icon: "target" },
-  { id: "growth", label: "Рост", icon: "grid" },
-  { id: "tray", label: "Полка", icon: "tray" },
+const DECKS: Array<{ id: TopLevelDeck; label: string }> = [
+  { id: "nook", label: "Обзор" },
+  { id: "tray", label: "Полка" },
 ];
 
 function NookPlayer() {
@@ -60,8 +54,6 @@ function NookPlayer() {
 export function PeekView() {
   const peekDeck = useIsland((s) => s.peekDeck);
   const lastTopDeck = useIsland((s) => s.lastTopDeck);
-  const focusBannerDismissed = useIsland((s) => s.focusBannerDismissed);
-  const forceFocusBanner = useIsland((s) => s.forceFocusBanner);
   const setIsland = useIsland((s) => s.set);
   const setDeck = useIsland((s) => s.setDeck);
   const deckDir = useIsland((s) => s.deckDir);
@@ -69,16 +61,12 @@ export function PeekView() {
   const togglePinned = useIsland((s) => s.togglePinned);
   const reduced = useInterfaceReducedMotion(usePrefs((s) => s.reduceMotion));
 
-  const focusActive = useHub((s) => s.focus.active);
-  const focusPaused = useHub((s) => s.focus.paused);
   const shelfCount = useHub((s) => s.shelf.length);
 
   const ttsSpeaking = useTts((s) => s.speaking);
   const stopTts = useTts((s) => s.stop);
 
-  const showFocusBanner = forceFocusBanner || (focusActive && !focusBannerDismissed);
-
-  // Alt+1..5 switches decks rapidly.
+  // Alt+1, Alt+2 switch tabs.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey) return;
@@ -109,8 +97,7 @@ export function PeekView() {
       <div className="brow brow-split">
         <div className="brow-left" role="tablist" aria-label="Разделы острова">
           {DECKS.map((d) => {
-            const owner = peekDeck === "activity" ? "growth" : peekDeck;
-            const active = !showFocusBanner && owner === d.id;
+            const active = peekDeck === d.id;
             return (
               <button
                 key={d.id}
@@ -129,9 +116,6 @@ export function PeekView() {
                 )}
                 <span className="deck-tab-inner">
                   <span>{d.label}</span>
-                  {d.id === "focus" && focusActive && (
-                    <span className={`deck-tab-dot${focusPaused ? " is-paused" : ""}`} aria-hidden="true" />
-                  )}
                   {d.id === "tray" && shelfCount > 0 && <span className="deck-tab-badge">{shelfCount}</span>}
                 </span>
               </button>
@@ -210,30 +194,19 @@ export function PeekView() {
       {/* Main Deck Stage */}
       <div className="peek-stage">
         <AnimatePresence mode="popLayout" initial={false} custom={deckDir}>
-          {showFocusBanner ? (
-            <motion.div
-              key="focus-banner"
-              className="peek-deck-pane"
-              initial={{ opacity: 0, y: -3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 3 }}
-              transition={reduced ? instant : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <FocusHoverBanner onExpand={() => setDeck("focus")} />
-            </motion.div>
-          ) : (
-            <motion.div
-              key={peekDeck}
-              data-deck={peekDeck}
-              className="peek-deck-pane"
-              custom={deckDir}
-              variants={reduced ? deckFadeVariants : deckVariants}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={reduced ? instant : DECK_SPRING}
-            >
-              {peekDeck === "nook" && (
+          <motion.div
+            key={peekDeck}
+            data-deck={peekDeck}
+            className="peek-deck-pane"
+            custom={deckDir}
+            variants={reduced ? deckFadeVariants : deckVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={reduced ? instant : DECK_SPRING}
+          >
+            {peekDeck === "nook" && (
+              <>
                 <div className="nook-split">
                   <NookPlayer />
 
@@ -241,15 +214,13 @@ export function PeekView() {
                     <WeekCalendar />
                   </div>
                 </div>
-              )}
+                <CommandBar />
+              </>
+            )}
 
-              {peekDeck === "focus" && <FocusDeck />}
-              {peekDeck === "tray" && <TrayDeck />}
-              {peekDeck === "growth" && <GrowthDeck />}
-              {peekDeck === "activity" && <ActivityDeck />}
-              {peekDeck === "sound" && <SoundDeck />}
-            </motion.div>
-          )}
+            {peekDeck === "tray" && <TrayDeck />}
+            {peekDeck === "sound" && <SoundDeck />}
+          </motion.div>
         </AnimatePresence>
       </div>
     </div>

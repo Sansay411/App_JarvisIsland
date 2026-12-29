@@ -6,17 +6,15 @@ import type { IslandMode, PeekDeck } from "../island/geometry";
 import { deckDirection } from "../island/motion";
 import { ipc } from "../lib/ipc";
 
-export type TopLevelDeck = "nook" | "focus" | "growth" | "tray";
+export type TopLevelDeck = "nook" | "tray";
 
 export const TOP_DECK_LABELS: Record<TopLevelDeck, string> = {
   nook: "Обзор",
-  focus: "Фокус",
-  growth: "Рост",
   tray: "Полка",
 };
 
 export function isTopLevelDeck(deck: PeekDeck): deck is TopLevelDeck {
-  return deck === "nook" || deck === "focus" || deck === "growth" || deck === "tray";
+  return deck === "nook" || deck === "tray";
 }
 
 export interface DroppedFile {
@@ -40,18 +38,14 @@ interface IslandStore {
   clipsKeyboard: boolean;
   visible: boolean;
   topCovered: boolean;
-  /** Active deck inside PeekView (`Обзор` · `Фокус` · `Полка` · `Стрик`). */
+  /** Active deck inside PeekView (`Обзор` · `Полка`, or `Звук` from the headset chip). */
   peekDeck: PeekDeck;
   /** Most recently visited top-level tab (used by sub-deck back navigation and swipes). */
   lastTopDeck: TopLevelDeck;
   /** Side the last deck change came from (+1 right, -1 left) for the slide. */
   deckDir: 1 | -1 | 0;
-  /** «Рост» shows a card to answer right on the island (a taller deck). */
-  growthCard: boolean;
-  /** When Focus is running, hovering first shows the Needt Hover Banner; clicking expands into the full deck. */
-  focusBannerDismissed: boolean;
-  /** Optional QA override to force showing the Needt Hover Focus Banner. */
-  forceFocusBanner: boolean;
+  /** The native tracker says the pointer is over the island. */
+  pointerInside: boolean;
   /** True while an inline `<input>` inside the Island holds native keyboard focus. */
   inputFocused: boolean;
   /** The user pinned the island open: it stays expanded when the pointer
@@ -88,9 +82,7 @@ export const useIsland = create<IslandStore>((set) => ({
   peekDeck: "nook",
   lastTopDeck: "nook",
   deckDir: 0,
-  growthCard: false,
-  focusBannerDismissed: false,
-  forceFocusBanner: false,
+  pointerInside: false,
   inputFocused: false,
   pinned: readPinned(),
   pendingAttachments: [],
@@ -104,20 +96,14 @@ export const useIsland = create<IslandStore>((set) => ({
         /* remembered for this session only */
       }
       // Unpinning with the pointer away closes the island right away.
-      return pinned ? { pinned } : { pinned, hovered: false, focusBannerDismissed: false };
+      return pinned ? { pinned } : { pinned, hovered: false };
     }),
   setDeck: (peekDeck) =>
     set((s) => {
       const lastTopDeck = isTopLevelDeck(peekDeck) ? peekDeck : isTopLevelDeck(s.peekDeck) ? s.peekDeck : s.lastTopDeck;
       return s.peekDeck === peekDeck
-        ? { lastTopDeck, focusBannerDismissed: true, forceFocusBanner: false }
-        : {
-            peekDeck,
-            lastTopDeck,
-            deckDir: deckDirection(s.peekDeck, peekDeck),
-            focusBannerDismissed: true,
-            forceFocusBanner: false,
-          };
+        ? { lastTopDeck }
+        : { peekDeck, lastTopDeck, deckDir: deckDirection(s.peekDeck, peekDeck) };
     }),
   addAttachments: (files) =>
     set((s) => {
@@ -131,7 +117,7 @@ export function endInlineInput(blur: () => void): Promise<void> {
   blur();
   window.clearTimeout(blurReleaseTimer);
   inputFocusCount = 0;
-  useIsland.setState({ inputFocused: false, hovered: false, focusBannerDismissed: false });
+  useIsland.setState({ inputFocused: false, hovered: false });
   return ipc.island.endInput(true);
 }
 let blurReleaseTimer: number | undefined;
@@ -192,7 +178,6 @@ export interface OverlayFlags {
   updateCard?: boolean;
   shortcutConflictCard?: boolean;
   greetCard?: boolean;
-  momentCard?: boolean;
   inputFocused?: boolean;
 }
 
@@ -206,6 +191,5 @@ export function resolveOverlayMode(base: IslandMode, flags: OverlayFlags): Islan
   if (flags.eventCard && (base === "compact" || base === "peek")) return "event";
   if (flags.updateCard && (base === "compact" || (base === "peek" && !flags.inputFocused))) return "hello";
   if ((flags.helloCard || flags.shortcutConflictCard || flags.greetCard) && base === "compact") return "hello";
-  if (flags.momentCard && base === "compact") return "moment";
   return base;
 }

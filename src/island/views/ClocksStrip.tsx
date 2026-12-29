@@ -1,6 +1,8 @@
-// Running timers and the stopwatch in the opened island: big digits, a bar
-// that drains, and the buttons you reach for («+1 мин», pause, lap).
+// A focus session, running timers and the stopwatch in the opened island: big
+// digits, a bar that drains, and the buttons you reach for («+1 мин», pause).
 
+import { emote } from "../../store/emote";
+import { useHub } from "../../store/hub";
 import { type Reminder, reminderDone, reminderExtend, useTimers } from "../../store/reminders";
 import { clock, elapsedMs, stopwatchAction, useStopwatch, useTick } from "../../store/stopwatch";
 import { Icon } from "../../ui/Icon";
@@ -9,7 +11,42 @@ import { Icon } from "../../ui/Icon";
 export function useClockRows(): number {
   const timers = useTimers().length;
   const sw = useStopwatch((s) => s.active);
-  return Math.min(2, timers) + (sw ? 1 : 0);
+  const focus = useHub((s) => s.focus.active);
+  return Math.min(2, timers) + (sw ? 1 : 0) + (focus ? 1 : 0);
+}
+
+function FocusRow() {
+  const focus = useHub((s) => s.focus);
+  const pauseToggle = useHub((s) => s.focusPauseToggle);
+  const complete = useHub((s) => s.focusComplete);
+  const cancel = useHub((s) => s.focusCancel);
+  const total = Math.max(1, focus.totalSec);
+  const left = Math.max(0, focus.remainingSec);
+  return (
+    <div className={`clock-row is-focus${focus.paused ? " is-paused" : ""}`}>
+      <Icon name="focus" size={13} />
+      <span className="clock-digits">{clock(left * 1000)}</span>
+      <span className="clock-track" aria-hidden="true">
+        <span style={{ transform: `scaleX(${Math.min(1, left / total)})` }} />
+      </span>
+      <span className="clock-label">{focus.title || "Фокус"}</span>
+      <button className="clock-btn" onClick={() => void pauseToggle()}>
+        {focus.paused ? "Дальше" : "Пауза"}
+      </button>
+      <button
+        className="clock-btn"
+        onClick={() => {
+          emote("star");
+          void complete();
+        }}
+      >
+        Готово
+      </button>
+      <button className="icon-btn" aria-label="Отменить фокус" onClick={() => void cancel()}>
+        <Icon name="close" size={12} />
+      </button>
+    </div>
+  );
 }
 
 function TimerRow({ t }: { t: Reminder }) {
@@ -72,9 +109,11 @@ function StopwatchRow() {
 export function ClocksStrip() {
   const timers = useTimers();
   const sw = useStopwatch((s) => s.active);
-  if (!timers.length && !sw) return null;
+  const focus = useHub((s) => s.focus.active);
+  if (!timers.length && !sw && !focus) return null;
   return (
     <div className="clocks-strip">
+      {focus && <FocusRow />}
       {timers.slice(0, 2).map((t) => (
         <TimerRow key={t.id} t={t} />
       ))}

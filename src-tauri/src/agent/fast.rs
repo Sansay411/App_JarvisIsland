@@ -509,6 +509,13 @@ fn command_with(text: &str, has_player: bool) -> Option<Fast> {
             json!({ "action": "status" }),
         )));
     }
+    let recent = super::desktop::Recent {
+        scrolled: crate::tools::quick::recent_scroll(),
+        numbers: crate::tools::quick::numbers_shown(),
+    };
+    if let Some((name, args)) = super::desktop::command(s, text, question, recent) {
+        return Some(Fast::Call(call(name, args)));
+    }
     tool_command(s, question, text).map(Fast::Call)
 }
 
@@ -1217,7 +1224,7 @@ fn media_status(s: &str) -> bool {
     )
 }
 
-fn small_number(s: &str) -> Option<u8> {
+pub(super) fn small_number(s: &str) -> Option<u8> {
     let s = s.trim();
     if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
         return s.parse::<u8>().ok().filter(|n| *n <= 99);

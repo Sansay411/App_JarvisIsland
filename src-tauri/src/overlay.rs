@@ -212,7 +212,7 @@ fn target_rect_from_items(items: &[Value]) -> Option<display::Rect> {
     };
     items.iter().find_map(
         |item| match item.get("kind").and_then(Value::as_str).unwrap_or("") {
-            "ring" | "caption" | "mark" => rect(item),
+            "ring" | "caption" | "mark" | "number" => rect(item),
             "arrow" => item.get("to").and_then(rect),
             "card" => item.get("anchor").and_then(rect),
             _ => None,

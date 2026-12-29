@@ -111,7 +111,7 @@ const FALLBACK_SETTINGS: Settings = {
     islandRemind: 10,
   },
   mentor: {
-    guard: true,
+    guard: false,
     shortMinutes: 10,
     youtubeMinutes: 30,
     earn: true,

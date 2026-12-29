@@ -27,7 +27,7 @@ test("startHubFeed loads active hub slices without routines IPC or hub:routines 
   expect(listenedEvents).not.toContain("hub:routines");
 
   const invokedCommands = vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
-  expect(invokedCommands).toEqual(["hub_tasks_list", "hub_focus_get", "hub_shelf_list", "hub_activity_get"]);
+  expect(invokedCommands).toEqual(["hub_tasks_list", "hub_focus_get", "hub_shelf_list"]);
   expect(invokedCommands).not.toContain("hub_routines_list");
 
   const state = useHub.getState() as unknown as Record<string, unknown>;

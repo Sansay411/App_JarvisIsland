@@ -103,6 +103,19 @@ export interface OverlayMarkItem {
   persistent?: boolean;
 }
 
+/** A numbered badge over a control the user can name by its number. */
+export interface OverlayNumberItem {
+  kind: "number";
+  id?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  n: number;
+  seconds?: number;
+  persistent?: boolean;
+}
+
 /** What the companion says, in a bubble next to it. */
 export interface OverlayBubbleItem {
   kind: "bubble";
@@ -114,7 +127,13 @@ export interface OverlayBubbleItem {
 }
 
 export type OverlayItem =
-  OverlayRingItem | OverlayArrowItem | OverlayCaptionItem | OverlayCardItem | OverlayMarkItem | OverlayBubbleItem;
+  | OverlayRingItem
+  | OverlayArrowItem
+  | OverlayCaptionItem
+  | OverlayCardItem
+  | OverlayMarkItem
+  | OverlayBubbleItem
+  | OverlayNumberItem;
 
 export type OverlayCursorMode = "moving" | "click" | "typing" | "busy";
 

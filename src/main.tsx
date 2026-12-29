@@ -135,7 +135,6 @@ if (label === "areapick") {
           </WindowErrorBoundary>
         </StrictMode>,
       );
-      mentor.watchMoments(() => emotes.emote("star"));
       await Promise.allSettled([
         prefs.startPrefsFeed(),
         jobs.startJobsFeed(),

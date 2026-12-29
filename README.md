@@ -2,7 +2,7 @@
 
 **Голосовой помощник в компактном острове на рабочем столе.** Скажи «Джарвис, поставь таймер на 25 минут» или попроси разложить окна рядом. Чат, фокус, файлы и быстрые команды остаются под рукой.
 
-[**↓ Скачать для Windows x64**](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe) · [Релизы и macOS](https://github.com/Sansay411/App_JarvisIsland/releases/latest) · [English](docs/README-EN.md)
+[**↓ Скачать для Windows x64**](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis-0.14.0-Setup.exe) · [Релизы и macOS](https://github.com/Sansay411/App_JarvisIsland/releases/latest) · [English](docs/README-EN.md)
 
 ## Что попробовать первым
 
@@ -11,12 +11,14 @@
 | «Поставь таймер на 25 минут» | Остров покажет отсчёт и напомнит, когда время выйдет. |
 | «Поставь браузер и редактор рядом» | Джарвис разложит два открытых окна. |
 | «Сделай громкость 30%» | Громкость изменится локально, без запроса к языковой модели. |
+| «Прокрути вниз», «новая вкладка», «напечатай привет» | Сработает сразу, в том окне, где вы были. |
+| «Покажи номера», потом «нажми семь» | Кнопки в окне получат номера, и Джарвис нажмёт нужную (Windows). |
 
 Перетащи файл на остров, чтобы открыть доступные действия. Для чата нажми `Ctrl+Alt+J`, для голосового режима на Windows — `Ctrl+Alt+K`.
 
 ## Установка
 
-- **Windows 10/11 x64:** [скачай `.exe`](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe). Стабильная версия на момент обновления README — **0.12.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0).
+- **Windows 10/11 x64:** [скачай `.exe`](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis-0.14.0-Setup.exe). Стабильная версия на момент обновления README — **0.14.0**. Хеш SHA‑256 опубликован на [странице релиза](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0).
 - **macOS и portable:** открой [Assets последнего релиза](https://github.com/Sansay411/App_JarvisIsland/releases/latest). Для macOS выбирай DMG `aarch64` (Apple Silicon) или `x64` (Intel); для Windows без установки — `jarvis-portable.exe` с WebView2. Возможности интеграции зависят от платформы.
 
 Текущий Windows-установщик не подписан сертификатом издателя. Скачивай его из официального релиза, сверяй хеш или проверяй происхождение сборки командой `gh attestation verify FILE --owner Sansay411`. Это не то же самое, что подпись пакета автообновления.
