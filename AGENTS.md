@@ -387,3 +387,9 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   tolerating endings and OCR slips) and snaps coordinate guesses onto the UIA
   element or OCR lines under them (`snap`). Live check:
   `UP=1 FIND="текст" cargo test --lib screen_ocr_live -- --ignored --nocapture`.
+
+## README
+
+The blocks between `<!-- downloads:… -->` and `<!-- news:… -->` in both READMEs
+are written by `scripts/update-readme.mjs` (`.github/workflows/readme.yml` runs
+it after each release): edit the script, not the blocks.
