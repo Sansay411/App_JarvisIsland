@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Telegram channel
+    url: https://t.me/desk_voice
+    about: News and releases
+  - name: Telegram bot
+    url: https://t.me/desk_voice_bot
+    about: Jarvis bot
