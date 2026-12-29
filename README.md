@@ -20,6 +20,7 @@ Desktop AI Agent · Windows &amp; macOS
 
 <a href="https://github.com/Sansay411/App_JarvisIsland/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD_WINDOWS-LATEST-FFB23F?style=for-the-badge&logo=github&logoColor=FFB23F&labelColor=181411" alt="Download for Windows"></a>&nbsp;&nbsp;
 <a href="https://jarvis-island-next.vercel.app"><img src="https://img.shields.io/badge/LANDING-jarvis--island--next-FFB23F?style=for-the-badge&logo=vercel&logoColor=FFB23F&labelColor=181411" alt="Landing page"></a>&nbsp;&nbsp;
+<a href="https://t.me/desk_voice"><img src="https://img.shields.io/badge/TELEGRAM-CHANNEL-FFB23F?style=for-the-badge&logo=telegram&logoColor=FFB23F&labelColor=181411" alt="Telegram"></a>&nbsp;&nbsp;
 <a href="README.ru.md"><img src="https://img.shields.io/badge/ДОКУМЕНТАЦИЯ-ПО--РУССКИ-3C372C?style=for-the-badge&labelColor=181411" alt="По-русски"></a>
 
 <br><br>
@@ -177,6 +178,11 @@ cd src-tauri && cargo test --lib
 - Speech recognition can mishear and a model can pick a wrong step: read the confirmation.
 
 </details>
+
+## Community
+
+* News and releases (in Russian): [@desk_voice](https://t.me/desk_voice)
+* Bot: [@desk_voice_bot](https://t.me/desk_voice_bot)
 
 ## Code signing policy
 

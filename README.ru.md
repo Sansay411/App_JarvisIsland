@@ -20,6 +20,7 @@
 
 <a href="https://github.com/Sansay411/App_JarvisIsland/releases/latest"><img src="https://img.shields.io/badge/СКАЧАТЬ_ДЛЯ_WINDOWS-LATEST-FFB23F?style=for-the-badge&logo=github&logoColor=FFB23F&labelColor=181411" alt="Скачать для Windows"></a>&nbsp;&nbsp;
 <a href="https://jarvis-island-next.vercel.app"><img src="https://img.shields.io/badge/ЛЕНДИНГ-jarvis--island--next-FFB23F?style=for-the-badge&logo=vercel&logoColor=FFB23F&labelColor=181411" alt="Лендинг"></a>&nbsp;&nbsp;
+<a href="https://t.me/desk_voice"><img src="https://img.shields.io/badge/TELEGRAM-КАНАЛ-FFB23F?style=for-the-badge&logo=telegram&logoColor=FFB23F&labelColor=181411" alt="Telegram"></a>&nbsp;&nbsp;
 <a href="README.md"><img src="https://img.shields.io/badge/DOCUMENTATION-IN_ENGLISH-3C372C?style=for-the-badge&labelColor=181411" alt="In English"></a>
 
 <br><br>
@@ -182,6 +183,11 @@ cd src-tauri && cargo test --lib
 - Распознавание может ослышаться, а модель выбрать не тот шаг: читайте подтверждение.
 
 </details>
+
+## Сообщество
+
+* Канал с новостями и релизами: [@desk_voice](https://t.me/desk_voice)
+* Бот: [@desk_voice_bot](https://t.me/desk_voice_bot)
 
 ## Code signing policy
 
