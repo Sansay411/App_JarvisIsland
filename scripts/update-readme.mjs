@@ -51,11 +51,13 @@ export const stable = (releases) =>
     .filter((r) => !r.draft && !r.prerelease)
     .sort((a, b) => b.published_at.localeCompare(a.published_at));
 
-/** The bold leads of the first few bullets: the headline changes of a release. */
-export function highlights(body, limit = 5) {
-  return [...(body ?? "").matchAll(/^[-*] \*\*(.+?)\*\*/gm)]
-    .slice(0, limit)
-    .map((m) => m[1].replace(/[.:]$/, ""));
+/** The headline changes of a release: each bold lead with its first sentence. */
+export function highlights(body, limit = 4) {
+  return [...(body ?? "").matchAll(/^[-*] \*\*(.+?)\*\*[ \t]*(.*)$/gm)].slice(0, limit).map((m) => {
+    const lead = `**${m[1].replace(/[.:]$/, "")}**`;
+    const first = m[2].trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? m[2].trim();
+    return first ? `${lead}: ${first}` : lead;
+  });
 }
 
 export function downloads(release, lang) {

@@ -22,8 +22,8 @@ describe("update-readme", () => {
     expect(list.map((r) => r.tag_name)).toEqual(["v2.0.0", "v1.0.0"]);
   });
 
-  it("takes the bold leads as highlights", () => {
-    expect(highlights(release("v1.0.0", "").body)).toEqual(["Две вкладки", "Номера"]);
+  it("takes each bold lead with its first sentence", () => {
+    expect(highlights(release("v1.0.0", "").body)).toEqual(["**Две вкладки**: Остальное.", "**Номера**: кнопки."]);
   });
 
   it("rewrites only the marked blocks and is stable on a second run", () => {

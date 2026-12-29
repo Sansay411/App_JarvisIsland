@@ -79,13 +79,13 @@ MCP-серверы, Home Assistant, Telegram-бот и свои навыки.
 </tr>
 </table>
 
-<table>
-<tr>
-<td width="33%" align="center" valign="top"><img src="docs/screens/voice.webp" width="270" alt="Голос"><br><sub>Голос</sub></td>
-<td width="33%" align="center" valign="top"><img src="docs/screens/files.webp" width="270" alt="Файл, брошенный на остров"><br><sub>Файл, брошенный на остров</sub></td>
-<td width="33%" align="center" valign="top"><img src="docs/screens/event.webp" width="270" alt="Напоминание о встрече"><br><sub>Напоминание о встрече</sub></td>
-</tr>
-</table>
+<div align="center">
+
+<img src="docs/screens/voice.webp" width="600" alt="Голос"><br><sub>Голос</sub><br><br>
+<img src="docs/screens/files.webp" width="600" alt="Файл, брошенный на остров"><br><sub>Файл, брошенный на остров</sub><br><br>
+<img src="docs/screens/event.webp" width="600" alt="Напоминание о встрече"><br><sub>Напоминание о встрече</sub><br><br>
+
+</div>
 
 <table>
 <tr>
@@ -118,11 +118,10 @@ MCP-серверы, Home Assistant, Telegram-бот и свои навыки.
 <!-- news:start -->
 **v0.14.0** · 29 декабря 2026 г. · [Полное описание](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0)
 
-- Две вкладки вместо пяти
-- Командная строка под «Обзором»
-- Прокрутка
-- Вкладки и страницы
-- Текст и клавиши
+- **Две вкладки вместо пяти**: Остались «Обзор» и «Полка», «Звук» открывается по значку наушников.
+- **Командная строка под «Обзором»**: Напишите, что сделать, или нажмите «Номера» и «Снимок»: клавиатура сначала возвращается в окно, где вы были, потом выполняется команда.
+- **Прокрутка**: «прокрути вниз», «чуть вверх», «ещё», «в самый низ».
+- **Вкладки и страницы**: «новая вкладка», «закрой вкладку», «третья вкладка», «вернись назад», «обнови страницу», «увеличь масштаб», «найди на странице …».
 
 <details>
 <summary>Предыдущие релизы</summary>

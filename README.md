@@ -79,13 +79,13 @@ Free Jarvis Cloud, your own API key, or fully local with Ollama.
 </tr>
 </table>
 
-<table>
-<tr>
-<td width="33%" align="center" valign="top"><img src="docs/screens/voice.webp" width="270" alt="Voice"><br><sub>Voice</sub></td>
-<td width="33%" align="center" valign="top"><img src="docs/screens/files.webp" width="270" alt="Drop a file on the island"><br><sub>Drop a file on the island</sub></td>
-<td width="33%" align="center" valign="top"><img src="docs/screens/event.webp" width="270" alt="Calendar reminder"><br><sub>Calendar reminder</sub></td>
-</tr>
-</table>
+<div align="center">
+
+<img src="docs/screens/voice.webp" width="600" alt="Voice"><br><sub>Voice</sub><br><br>
+<img src="docs/screens/files.webp" width="600" alt="Drop a file on the island"><br><sub>Drop a file on the island</sub><br><br>
+<img src="docs/screens/event.webp" width="600" alt="Calendar reminder"><br><sub>Calendar reminder</sub><br><br>
+
+</div>
 
 <table>
 <tr>
