@@ -3,8 +3,8 @@
 //! from screenshot space to physical screen pixels.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -51,6 +51,21 @@ impl CaptureMapping {
         }
     }
 
+    /// The same shot seen as 1000 by 1000, for a model that answers that way.
+    fn per_mille(mut self) -> Self {
+        self.image_width = 1000;
+        self.image_height = 1000;
+        self.scale_x = self.screen_rect.width as f64 / 1000.0;
+        self.scale_y = self.screen_rect.height as f64 / 1000.0;
+        self
+    }
+
+    /// A picture of a small part of the screen: coordinates read off it are
+    /// good to a few pixels, off a whole screen only to a few dozen.
+    pub fn is_close(&self) -> bool {
+        self.screen_rect.width <= CLOSE_W && self.screen_rect.height <= CLOSE_H
+    }
+
     pub fn map_point(self, x: f64, y: f64) -> (i32, i32) {
         (
             self.screen_rect.x + (x * self.scale_x).round() as i32,
@@ -70,16 +85,39 @@ impl CaptureMapping {
     }
 }
 
+/// Largest part of the screen (physical px) that counts as a close-up.
+const CLOSE_W: i32 = 1000;
+const CLOSE_H: i32 = 700;
+
 /// Recent capture transforms: newest first.
-static CAPTURES: Mutex<VecDeque<CaptureMapping>> = Mutex::new(VecDeque::new());
+static CAPTURES: Mutex<VecDeque<(Instant, CaptureMapping)>> = Mutex::new(VecDeque::new());
+/// Coordinates from an older screenshot point at whatever has moved there
+/// since: on 2026-12-29 a mark was drawn from a picture 3.5 minutes old.
+const CAPTURE_MAX_AGE: Duration = Duration::from_secs(120);
 static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(1);
+/// Gemini gives every point on a picture as 0..1000 of its width and height,
+/// whatever it is told (measured 2026-12-29: it answered 937,96 for an icon
+/// at 1500,90 on a 1600×900 shot). Read as pixels, every mark and click of its
+/// landed up and to the left.
+static PER_MILLE: AtomicBool = AtomicBool::new(false);
+
+/// Set for the model about to act: one turn runs at a time.
+pub(crate) fn aim_for_model(client: &crate::ai::OpenAiCompatible) {
+    let gemini = crate::ai::gemini::is_gemini_url(&client.base_url)
+        || client.model.to_lowercase().contains("gemini");
+    PER_MILLE.store(gemini, Ordering::Relaxed);
+}
 
 /// Remember how a picture shown to the model maps back to the screen.
 pub fn remember_capture(enc: &capture::EncodedCapture) -> CaptureMapping {
     let id = NEXT_CAPTURE.fetch_add(1, Ordering::Relaxed);
-    let mapping = CaptureMapping::from_encoded(id, enc);
+    let mut mapping = CaptureMapping::from_encoded(id, enc);
+    if PER_MILLE.load(Ordering::Relaxed) {
+        mapping = mapping.per_mille();
+    }
     let mut caps = CAPTURES.lock();
-    caps.push_front(mapping);
+    caps.push_front((Instant::now(), mapping));
+    super::control::note_look(super::control::Look::Picture(mapping));
     caps.truncate(8);
     mapping
 }
@@ -227,17 +265,7 @@ pub fn is_terminal_window(w: &winmgr::WindowInfo) -> bool {
 
 /// Normalize a key chord string into sorted, deduplicated canonical key tokens.
 fn normalize_chord_parts(keys: &str) -> Vec<String> {
-    let mut parts: Vec<String> = keys
-        .split('+')
-        .map(|p| match p.trim().to_lowercase().as_str() {
-            "control" => "ctrl".to_string(),
-            "meta" | "super" | "cmd" | "command" => "win".to_string(),
-            "return" => "enter".to_string(),
-            "del" => "delete".to_string(),
-            other => other.to_string(),
-        })
-        .filter(|p| !p.is_empty())
-        .collect();
+    let mut parts = input::chord_parts(keys);
     parts.sort();
     parts.dedup();
     parts
@@ -330,6 +358,28 @@ struct CaptureArgs {
     space: Option<String>,
     capture_id: Option<u64>,
     explanation_question: Option<String>,
+    /// 1, 2, "left", "other"…
+    monitor: Option<Value>,
+}
+
+/// A monitor named by the model: a number or a word.
+pub(crate) fn monitor_named(spec: &Value) -> AppResult<Option<display::MonitorInfo>> {
+    let spec = match spec {
+        Value::String(s) if !s.trim().is_empty() => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return Ok(None),
+    };
+    let list = crate::monitors::all();
+    let here = winmgr::foreground_window()
+        .and_then(|w| display::monitor_for_window(winmgr::to_hwnd(w.hwnd)))
+        .map(|m| m.id);
+    match crate::monitors::pick(&list, &spec, here) {
+        Some(m) => Ok(Some(m.clone())),
+        None => Err(AppError::not_found(format!(
+            "Монитора «{spec}» нет: подключено {}",
+            list.len()
+        ))),
+    }
 }
 
 fn default_target() -> String {
@@ -337,6 +387,14 @@ fn default_target() -> String {
 }
 
 fn capture_target(a: CaptureArgs, island: isize) -> AppResult<capture::EncodedCapture> {
+    let wanted = match a.target.as_str() {
+        "region" | "window" => None,
+        _ => a.monitor.as_ref().map(monitor_named).transpose()?.flatten(),
+    };
+    if let Some(m) = wanted {
+        let frame = capture::capture_rect(m.bounds, Some(island))?;
+        return capture::encode(frame, capture::MAX_SIDE);
+    }
     let frame = match a.target.as_str() {
         "screen" => {
             let mon = display::primary_monitor()
@@ -404,20 +462,18 @@ async fn screen_capture(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         }
     }
     let island = ctx.state().island.hwnd();
-    let enc = if let Some(question) = a.explanation_question.as_deref().map(str::trim) {
-        if question.is_empty() {
-            return Err(AppError::invalid(
-                "Для объяснения нужен вопрос об области экрана",
-            ));
-        }
-        if a.target != "region" {
-            return Err(AppError::invalid(
-                "Для объяснения укажите target=region и границы нужной области",
-            ));
-        }
-        let region = a
-            .region
-            .ok_or_else(|| AppError::invalid("Для объяснения нужна область экрана"))?;
+    if a.target == "all_screens" {
+        return all_screens(island).await;
+    }
+    // A question without an area is a plain look at the screen: models fill
+    // the argument in out of politeness, and the call used to fail for it.
+    let explain = a
+        .explanation_question
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty() && a.target == "region")
+        .zip(a.region);
+    let enc = if let Some((question, region)) = explain {
         if let Some(result) = unsupported_explanation(ctx.vision.as_ref()) {
             return Ok(result);
         }
@@ -435,7 +491,8 @@ async fn screen_capture(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     } else {
         platform::blocking(move || capture_target(a, island)).await?
     };
-    let id = remember_capture(&enc).id;
+    let mapping = remember_capture(&enc);
+    let id = mapping.id;
     let mut out = ToolOutput::ok(
         format!(
             "Снимок {}×{} ({} мс)",
@@ -445,8 +502,8 @@ async fn screen_capture(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         ),
         json!({
             "captureId": id,
-            "imageWidth": enc.image_width,
-            "imageHeight": enc.image_height,
+            "imageWidth": mapping.image_width,
+            "imageHeight": mapping.image_height,
             "screenRect": enc.screen_rect,
             "scale": enc.scale,
             "captureMs": enc.capture_ms,
@@ -455,6 +512,45 @@ async fn screen_capture(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         }),
     );
     out.images.push(enc.data_url);
+    Ok(out)
+}
+
+/// Every monitor as a picture of its own, each with its captureId: one wide
+/// picture of them all would be too small to read or aim by.
+async fn all_screens(island: isize) -> AppResult<ToolOutput> {
+    let shots = platform::blocking(move || {
+        crate::monitors::all()
+            .iter()
+            .take(6)
+            .map(|m| {
+                let frame = capture::capture_rect(m.bounds, Some(island))?;
+                capture::encode(frame, capture::MAX_SIDE)
+            })
+            .collect::<AppResult<Vec<_>>>()
+    })
+    .await?;
+    let screens: Vec<Value> = shots
+        .iter()
+        .enumerate()
+        .map(|(i, enc)| {
+            let m = remember_capture(enc);
+            json!({
+                "monitor": i + 1,
+                "captureId": m.id,
+                "imageWidth": m.image_width,
+                "imageHeight": m.image_height,
+                "screenRect": enc.screen_rect,
+            })
+        })
+        .collect();
+    let mut out = ToolOutput::ok(
+        format!("Снимков экранов: {}", shots.len()),
+        json!({
+            "screens": screens,
+            "note": "The images come in this order. Aim by the captureId of the picture you read the point from.",
+        }),
+    );
+    out.images = shots.into_iter().map(|e| e.data_url).collect();
     Ok(out)
 }
 
@@ -558,17 +654,69 @@ pub fn sequence_pointer_points(a: &Value) -> Vec<Option<(i32, i32)>> {
 /// Look up a stored capture transform by id (or the most recent capture when `None`).
 pub fn capture_mapping(capture_id: Option<u64>) -> AppResult<CaptureMapping> {
     let caps = CAPTURES.lock();
-    match capture_id {
+    let (taken, mapping) = match capture_id {
         Some(id) => caps
             .iter()
-            .find(|c| c.id == id)
+            .find(|(_, c)| c.id == id)
             .copied()
-            .ok_or_else(|| AppError::invalid("Снимок с таким captureId устарел")),
-        None => caps
-            .front()
-            .copied()
-            .ok_or_else(|| AppError::invalid("Нет снимка экрана для пересчёта координат")),
+            .ok_or_else(|| AppError::invalid("Снимок с таким captureId устарел"))?,
+        None => caps.front().copied().ok_or_else(|| {
+            AppError::invalid("Нет снимка экрана для пересчёта координат: сделай screen_capture")
+        })?,
+    };
+    fresh(taken.elapsed())?;
+    Ok(mapping)
+}
+
+fn fresh(age: Duration) -> AppResult<()> {
+    if age > CAPTURE_MAX_AGE {
+        return Err(AppError::invalid(
+            "Снимок экрана устарел: сделай screen_capture заново",
+        ));
     }
+    Ok(())
+}
+
+/// Pictures of what the user is looking at, for a request about the screen:
+/// the model starts already seeing it, with a captureId to aim by. The mouse
+/// and the window in front may be on different monitors, then both are shown.
+/// The monitor with the mouse comes last: the newest picture is the default.
+pub(crate) fn glance(island: isize) -> AppResult<Vec<(capture::EncodedCapture, CaptureMapping)>> {
+    let front = winmgr::foreground_window()
+        .and_then(|w| display::monitor_for_window(winmgr::to_hwnd(w.hwnd)));
+    let mouse = display::monitor_for_cursor()
+        .or_else(display::primary_monitor)
+        .ok_or_else(|| AppError::platform("Монитор не найден"))?;
+    let mut seen: Vec<display::MonitorInfo> = front.into_iter().collect();
+    seen.retain(|m| m.id != mouse.id);
+    seen.push(mouse);
+    seen.iter()
+        .map(|m| {
+            let frame = capture::capture_rect(m.bounds, Some(island))?;
+            let enc = capture::encode(frame, capture::MAX_SIDE)?;
+            let mapping = remember_capture(&enc);
+            Ok((enc, mapping))
+        })
+        .collect()
+}
+
+/// An enlarged picture of the place a guess points at, remembered so the next
+/// answer can be aimed by it.
+pub(crate) fn closeup(guess: Rect, island: isize) -> AppResult<(String, CaptureMapping)> {
+    let (cx, cy) = (guess.x + guess.width / 2, guess.y + guess.height / 2);
+    let mon = display::monitor_for_point(cx, cy)
+        .or_else(display::primary_monitor)
+        .ok_or_else(|| AppError::platform("Монитор не найден"))?;
+    let mut rect = crate::screen_text::closeup(guess, mon.bounds, mon.scale);
+    // Never so wide that the answer is no better than the first guess.
+    let (w, h) = (rect.width.min(CLOSE_W), rect.height.min(CLOSE_H));
+    rect.x += (rect.width - w) / 2;
+    rect.y += (rect.height - h) / 2;
+    (rect.width, rect.height) = (w, h);
+    let frame = capture::capture_rect(rect, Some(island))?;
+    let enc = capture::encode(capture::enlarge(frame, 2), capture::MAX_SIDE)?;
+    let mapping = remember_capture(&enc);
+    Ok((enc.data_url, mapping))
 }
 
 /// Convert a point from `space` (`"image"` or `"screen"`) into physical screen pixels.
@@ -621,7 +769,8 @@ async fn ui_inspect(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: InspectArgs = parse(args)?;
     let a_filter = a.filter.clone();
     let snap = platform::blocking(move || {
-        let hwnd = match (a.hwnd, a.query.as_deref()) {
+        // Models write «hwnd: 0» for «the one in front».
+        let hwnd = match (a.hwnd.filter(|h| *h != 0), a.query.as_deref()) {
             (Some(h), _) => h,
             (None, Some(q)) if !q.is_empty() => winmgr::find_windows(q)
                 .first()
@@ -649,6 +798,7 @@ async fn ui_inspect(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             words.iter().any(|w| hay.contains(w))
         });
     }
+    super::control::note_look(super::control::Look::Text);
     let text = uia::render(&snap);
     Ok(ToolOutput::ok(
         format!(
@@ -688,7 +838,7 @@ struct ActArgs {
 
 /// How long the second cursor needs to fly from where it is (or from the
 /// island, the first time) to `(x, y)`: the user sees where JARVIS goes
-/// before it clicks. Mirrors the overlay's 240 ms glide plus distance.
+/// before it clicks. The overlay draws the flight in exactly this time.
 fn flight_ms(from: Option<(i32, i32)>, x: i32, y: i32) -> u64 {
     let (fx, fy) = from.unwrap_or_else(|| {
         let m = display::list_monitors()
@@ -698,10 +848,13 @@ fn flight_ms(from: Option<(i32, i32)>, x: i32, y: i32) -> u64 {
         m.map(|b| (b.x + b.width / 2, b.y)).unwrap_or((x, 0))
     });
     let d = (((x - fx) as f64).powi(2) + ((y - fy) as f64).powi(2)).sqrt();
-    (150.0 + d / 5.0).clamp(160.0, 520.0) as u64
+    if d < 4.0 {
+        return 0;
+    }
+    (170.0 + d / 4.0).clamp(180.0, 560.0) as u64
 }
 
-fn show_vcursor(
+pub(super) fn show_vcursor(
     app: &tauri::AppHandle,
     enabled: bool,
     x: i32,
@@ -712,9 +865,9 @@ fn show_vcursor(
     if !enabled {
         return;
     }
-    let from = crate::overlay::cursor_pos();
-    if crate::overlay::cursor_show(app, x, y, label, "moving").is_ok() {
-        std::thread::sleep(Duration::from_millis(flight_ms(from, x, y)));
+    let travel = flight_ms(crate::overlay::cursor_pos(), x, y);
+    if crate::overlay::cursor_show(app, x, y, label, "moving", travel).is_ok() {
+        std::thread::sleep(Duration::from_millis(travel));
         if clicking {
             let _ = crate::overlay::cursor_click(app, x, y, label);
             std::thread::sleep(Duration::from_millis(25));
@@ -724,7 +877,7 @@ fn show_vcursor(
 
 /// The text caret of the foreground window in screen pixels, if it has one.
 #[cfg(windows)]
-fn caret_point() -> Option<(i32, i32)> {
+pub(crate) fn caret_point() -> Option<(i32, i32)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -755,22 +908,22 @@ fn caret_point() -> Option<(i32, i32)> {
 }
 
 #[cfg(not(windows))]
-fn caret_point() -> Option<(i32, i32)> {
+pub(crate) fn caret_point() -> Option<(i32, i32)> {
     None
 }
 
 /// Typing or pressing keys: the second cursor waits at the caret (or where
 /// it last clicked) with «печатает…».
-fn show_vtyping(app: &tauri::AppHandle, enabled: bool, label: &str) {
+pub(super) fn show_vtyping(app: &tauri::AppHandle, enabled: bool, label: &str) {
     if !enabled {
         return;
     }
     if let Some((x, y)) = caret_point().or_else(crate::overlay::cursor_pos) {
-        let _ = crate::overlay::cursor_show(app, x, y, Some(label), "typing");
+        let _ = crate::overlay::cursor_show(app, x, y, Some(label), "typing", 160);
     }
 }
 
-fn ensure_target_window(hwnd: Option<i64>, query: Option<&str>) -> AppResult<()> {
+pub(super) fn ensure_target_window(hwnd: Option<i64>, query: Option<&str>) -> AppResult<()> {
     let target = match (hwnd, query.map(str::trim).filter(|q| !q.is_empty())) {
         (Some(h), _) => h,
         (None, Some(q)) => winmgr::find_windows(q)
@@ -1110,25 +1263,35 @@ struct SequenceArgs {
     background: bool,
 }
 
+/// Steps one `input_sequence` runs.
+const MAX_SEQUENCE: usize = 40;
+
 async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
-    let a: SequenceArgs = parse(args)?;
-    if a.steps.is_empty() || a.steps.len() > 20 {
-        return Err(AppError::invalid("В input_sequence нужно от 1 до 20 шагов"));
+    let mut a: SequenceArgs = parse(args)?;
+    if a.steps.is_empty() {
+        return Err(AppError::invalid("В input_sequence нет ни одного шага"));
     }
+    // A long series is begun, not refused: the result says where it ended.
+    let asked = a.steps.len();
+    a.steps.truncate(MAX_SEQUENCE);
     let mapping = if a.space == "screen" {
         None
     } else {
         Some(capture_mapping(a.capture_id)?)
     };
+    // Every point and key is checked before the first step: a series that
+    // breaks halfway leaves the program in a state nobody planned.
     let resolve_pt = |x: Option<f64>, y: Option<f64>| -> AppResult<(i32, i32)> {
         let (px, py) = (
             x.ok_or_else(|| AppError::invalid("Для шага нужна координата x"))?,
             y.ok_or_else(|| AppError::invalid("Для шага нужна координата y"))?,
         );
-        Ok(match mapping {
+        let (x, y) = match mapping {
             Some(m) => m.map_point(px, py),
             None => (px.round() as i32, py.round() as i32),
-        })
+        };
+        input::check_point(x, y)?;
+        Ok((x, y))
     };
     let use_vcursor = ctx.state().store.settings().agent.virtual_cursor;
     let app = ctx.app.clone();
@@ -1173,9 +1336,8 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         Key(String),
         Wait(u64),
     }
-    let mut compiled = Vec::with_capacity(a.steps.len());
-    for s in &a.steps {
-        compiled.push(match s.kind.as_str() {
+    let compile = |s: &SequenceStep| -> AppResult<Action> {
+        Ok(match s.kind.as_str() {
             "long_press" => {
                 let (x, y) = resolve_pt(s.x, s.y)?;
                 Action::LongPress {
@@ -1215,12 +1377,14 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     label: s.label.clone(),
                 }
             }
-            "hold_key" => Action::HoldKeys(
-                s.keys
+            "hold_key" => {
+                let keys = s
+                    .keys
                     .clone()
-                    .ok_or_else(|| AppError::invalid("Для hold_key нужен keys"))?,
-                s.ms.unwrap_or(600).clamp(50, 5000),
-            ),
+                    .ok_or_else(|| AppError::invalid("Для hold_key нужен keys"))?;
+                input::check_chord(&keys)?;
+                Action::HoldKeys(keys, s.ms.unwrap_or(600).clamp(50, 5000))
+            }
             "drag" => {
                 let (fx, fy) = resolve_pt(s.x, s.y)?;
                 let (tx, ty) = resolve_pt(s.to_x, s.to_y)?;
@@ -1247,19 +1411,31 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                     .clone()
                     .ok_or_else(|| AppError::invalid("Для type нужен text"))?,
             ),
-            "key" => Action::Key(
-                s.keys
+            "key" => {
+                let keys = s
+                    .keys
                     .clone()
-                    .ok_or_else(|| AppError::invalid("Для key нужен keys"))?,
-            ),
+                    .ok_or_else(|| AppError::invalid("Для key нужен keys"))?;
+                input::check_chord(&keys)?;
+                Action::Key(keys)
+            }
             "wait" => Action::Wait(s.ms.unwrap_or(200).clamp(20, 3000)),
             other => {
                 return Err(AppError::invalid(format!(
                     "Неизвестный шаг в input_sequence: {other}"
                 )));
             }
-        });
-    }
+        })
+    };
+    let compiled = a
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            compile(s)
+                .map_err(|e| AppError::invalid(format!("Шаг {}: {e}. Ничего не сделано.", i + 1)))
+        })
+        .collect::<AppResult<Vec<_>>>()?;
     let bg = a.background;
     let hwnd = a.hwnd;
     let wq = a.window_query.clone();
@@ -1271,11 +1447,7 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let res = platform::blocking(move || {
         ensure_target_window(hwnd, wq.as_deref())?;
         let watch = control::Watch::start(allow_screen, island_hwnd, aimed);
-        let mut done = 0usize;
-        for step in compiled {
-            if cancel.is_cancelled() || input::aborted() {
-                return Err(AppError::Cancelled);
-            }
+        let act = |step: Action| -> AppResult<()> {
             match step {
                 Action::Click {
                     x,
@@ -1287,10 +1459,7 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 } => {
                     show_vcursor(&app, use_vcursor, x, y, label.as_deref(), true);
                     if let Some(m) = modifiers.as_deref() {
-                        input::click_with(x, y, button, count, m)?;
-                        done += 1;
-                        std::thread::sleep(Duration::from_millis(45));
-                        continue;
+                        return input::click_with(x, y, button, count, m);
                     }
                     let posted = if bg {
                         input::background_click(x, y, button, count).unwrap_or(false)
@@ -1359,18 +1528,64 @@ async fn input_sequence(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 }
                 Action::Wait(ms) => std::thread::sleep(Duration::from_millis(ms)),
             }
+            Ok(())
+        };
+        let mut seen = control::Steps::start(&watch);
+        let mut done = 0usize;
+        let mut trouble = None;
+        for (i, step) in compiled.into_iter().enumerate() {
+            if cancel.is_cancelled() || input::aborted() {
+                return Err(AppError::Cancelled);
+            }
+            let kind = match &step {
+                Action::Drag { fx, fy, tx, ty, .. } => control::Did::Drag {
+                    from: (*fx, *fy),
+                    to: (*tx, *ty),
+                },
+                Action::Click { .. } | Action::LongPress { .. } => control::Did::Click,
+                Action::Scroll { .. } => control::Did::Scroll,
+                _ => control::Did::Other,
+            };
+            if let Err(e) = act(step) {
+                if matches!(e, AppError::Cancelled) {
+                    return Err(e);
+                }
+                trouble = Some(format!("Шаг {} не выполнен: {e}", i + 1));
+                break;
+            }
             done += 1;
             std::thread::sleep(Duration::from_millis(45));
+            if let Some(why) = seen.after(i + 1, kind) {
+                trouble = Some(why);
+                break;
+            }
         }
-        Ok((done, winmgr::foreground_window(), watch.finish()))
+        Ok((
+            done,
+            trouble,
+            seen.report(),
+            winmgr::foreground_window(),
+            watch.finish(),
+        ))
     })
     .await;
     island.suppress_pointer(false);
-    let (done, fg, view) = res?;
-    let mut out = ToolOutput::ok(
-        format!("Выполнено шагов ввода: {done}"),
-        json!({ "done": done, "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })) }),
-    );
+    let (done, trouble, unseen, fg, view) = res?;
+    let mut data = json!({
+        "done": done,
+        "foreground": fg.map(|w| json!({ "title": w.title, "process": w.process })),
+        "note": "This only says the input was sent. Whether it did what was asked is on the picture: look before you say so.",
+    });
+    if !unseen.is_empty() {
+        data["stepsWithoutEffect"] = json!(unseen);
+    }
+    if done < asked {
+        data["notDone"] = json!(format!("steps {}..{asked}", done + 1));
+    }
+    let mut out = match trouble {
+        Some(why) => ToolOutput::fail(why, data),
+        None => ToolOutput::ok(format!("Отправлено шагов ввода: {done} из {asked}"), data),
+    };
     view.attach(&mut out);
     Ok(out)
 }
@@ -1497,6 +1712,38 @@ pub fn sequence_effective_risk(
     risk
 }
 
+/// What the steps of an `input_sequence` do outside the program: names under
+/// the clicks, keys and typed text judged by the window they land in.
+pub fn sequence_effects(
+    a: &Value,
+    target: Option<&winmgr::WindowInfo>,
+    full: bool,
+) -> std::collections::BTreeSet<crate::agent::consent::Effect> {
+    use crate::agent::consent::effects_of_label;
+    let mut out = std::collections::BTreeSet::new();
+    let mut windows: Vec<winmgr::WindowInfo> = target.cloned().into_iter().collect();
+    for (x, y) in sequence_pointer_points(a).into_iter().flatten() {
+        let names = crate::platform::uia::names_at_point(x, y);
+        out.extend(super::point_effects(names.as_deref(), full));
+        windows.extend(winmgr::window_at_point(x, y));
+    }
+    let steps = a.get("steps").and_then(Value::as_array);
+    for s in steps.into_iter().flatten() {
+        let text = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("");
+        out.extend(effects_of_label(text("label")));
+        for w in &windows {
+            match text("kind") {
+                "key" | "hold_key" => {
+                    out.extend(super::key_effects(text("keys"), Some(w), None, full))
+                }
+                "type" => out.extend(super::type_effects(text("text"), Some(w), full)),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 fn sequence_risk(a: &Value) -> Risk {
     sequence_risk_for_window(a, None)
 }
@@ -1524,7 +1771,8 @@ pub fn tools() -> Vec<Tool> {
             description: "Capture only what is needed. To zoom into small details, use target=region with space=\"image\" and the capture_id of the last picture. For explanations, use target=region and explanation_question.",
             schema: object(
                 json!({
-                    "target": { "type": "string", "enum": ["active_window", "window", "screen", "cursor_screen", "region"] },
+                    "target": { "type": "string", "enum": ["active_window", "window", "screen", "cursor_screen", "all_screens", "region"] },
+                    "monitor": { "type": "string", "description": "With target=screen: 1, 2, left, right, other" },
                     "hwnd": { "type": "integer" },
                     "query": { "type": "string" },
                     "explanation_question": { "type": "string", "description": "Question about a region. Returns Gemini analysis or the crop when using another provider." },
@@ -1537,6 +1785,7 @@ pub fn tools() -> Vec<Tool> {
             risk: low,
             title: |a| match str_arg(a, "target") {
                 "screen" | "cursor_screen" => "Снимок экрана".into(),
+                "all_screens" => "Снимок всех экранов".into(),
                 "region" => "Снимок области экрана".into(),
                 _ => "Снимок окна".into(),
             },
@@ -1682,7 +1931,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "input_sequence",
-            description: "Run <=20 mouse/keyboard steps in one call; a fresh screenshot of the result comes back when aimed by one. hover opens menus and tooltips, long_press and hold_key take ms.",
+            description: "Run <=40 mouse/keyboard steps in one call; a fresh screenshot comes back when aimed by one. long_press and hold_key take ms.",
             schema: object(
                 json!({
                     "steps": {
@@ -1714,7 +1963,7 @@ pub fn tools() -> Vec<Tool> {
                 let n = a.get("steps").and_then(Value::as_array).map(|s| s.len()).unwrap_or(0);
                 format!("Серия действий ({n})")
             },
-            timeout: Duration::from_secs(90),
+            timeout: Duration::from_secs(150),
             parallel_safe: false,
             handler: handler(input_sequence),
         },
@@ -2334,20 +2583,50 @@ mod tests {
     }
 
     #[test]
-    fn image_coordinates_map_to_screen() {
-        CAPTURES.lock().push_front(CaptureMapping {
-            id: 999,
+    fn a_thousandth_shot_maps_the_whole_screen() {
+        let m = CaptureMapping {
+            id: 1,
             screen_rect: Rect {
                 x: 100,
-                y: 50,
-                width: 3200,
-                height: 1800,
+                y: 0,
+                width: 1600,
+                height: 900,
             },
             image_width: 1600,
             image_height: 900,
-            scale_x: 2.0,
-            scale_y: 2.0,
-        });
+            scale_x: 1.0,
+            scale_y: 1.0,
+        }
+        .per_mille();
+        // What Gemini answers for an icon at 1500,90 of a 1600×900 shot.
+        assert_eq!(m.map_point(937.0, 100.0), (1599, 90));
+        assert_eq!(m.map_point(1000.0, 1000.0), (1700, 900));
+    }
+
+    #[test]
+    fn an_old_screenshot_is_not_aimed_by() {
+        assert!(fresh(Duration::from_secs(30)).is_ok());
+        assert!(fresh(Duration::from_secs(210)).is_err());
+    }
+
+    #[test]
+    fn image_coordinates_map_to_screen() {
+        CAPTURES.lock().push_front((
+            Instant::now(),
+            CaptureMapping {
+                id: 999,
+                screen_rect: Rect {
+                    x: 100,
+                    y: 50,
+                    width: 3200,
+                    height: 1800,
+                },
+                image_width: 1600,
+                image_height: 900,
+                scale_x: 2.0,
+                scale_y: 2.0,
+            },
+        ));
         assert_eq!(
             to_screen(10.0, 20.0, "image", Some(999)).unwrap(),
             (120, 90)

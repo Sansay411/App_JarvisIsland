@@ -28,7 +28,7 @@ export function UpdateCard() {
                 ? pct != null
                   ? `Скачиваю обновление — ${pct}%`
                   : "Скачиваю обновление…"
-                : `Доступно обновление · сейчас ${next.current}`}
+                : `Есть обновление, сейчас ${next.current}`}
           </span>
         </div>
         {!busy && (

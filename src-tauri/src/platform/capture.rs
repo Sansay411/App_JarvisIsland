@@ -31,7 +31,7 @@ use crate::error::{AppError, AppResult};
 pub const MAX_SIDE: u32 = 1600;
 const PW_RENDERFULLCONTENT: u32 = 2;
 
-pub use super::data_capture::Frame;
+pub use super::data_capture::{enlarge, Frame};
 
 pub use super::data_capture::EncodedCapture;
 

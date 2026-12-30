@@ -2,49 +2,42 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SKIN, normalizeSkin, SKINS, skinCssVars, skinMeta } from "./types";
 
 describe("skins", () => {
-  it("defaults to amber and exposes every skin with Russian labels", () => {
-    expect(DEFAULT_SKIN).toBe("amber");
-    expect(SKINS.map((s) => s.id)).toEqual([
-      "amber",
-      "pixel",
-      "silk",
-      "mochi",
-      "synapse",
-      "eclipse",
-      "mercury",
-      "plasma",
-    ]);
-    expect(SKINS.map((s) => s.label)).toEqual([
-      "Янтарь",
-      "Пиксель",
-      "Шёлк",
-      "Моти",
-      "Синапс",
-      "Затмение",
-      "Ртуть",
-      "Плазма",
+  it("defaults to the octopus and exposes every skin with Russian labels", () => {
+    expect(DEFAULT_SKIN).toBe("octopus");
+    expect(SKINS.map((s) => [s.id, s.label])).toEqual([
+      ["octopus", "Осьминог"],
+      ["fox", "Лис"],
+      ["whale", "Кит"],
+      ["mushroom", "Гриб"],
+      ["cactus", "Кактус"],
+      ["moon", "Месяц"],
+      ["amber", "Янтарь"],
+      ["pixel", "Изумруд"],
+      ["mercury", "Ртуть"],
     ]);
     expect(SKINS.every((s) => s.desc.trim().length > 0)).toBe(true);
   });
 
-  it("normalizes unknown, empty or missing skin ids to amber", () => {
-    expect(normalizeSkin(undefined)).toBe("amber");
-    expect(normalizeSkin(null)).toBe("amber");
-    expect(normalizeSkin("")).toBe("amber");
-    expect(normalizeSkin("neon-purple")).toBe("amber");
+  it("normalizes unknown, empty or missing skin ids to the default", () => {
+    expect(normalizeSkin(undefined)).toBe("octopus");
+    expect(normalizeSkin(null)).toBe("octopus");
+    expect(normalizeSkin("")).toBe("octopus");
+    expect(normalizeSkin("neon-purple")).toBe("octopus");
     // Looks that were removed fall back to the default.
-    expect(normalizeSkin("orb")).toBe("amber");
-    expect(normalizeSkin("ice")).toBe("amber");
-    expect(normalizeSkin("minimal")).toBe("amber");
+    expect(normalizeSkin("orb")).toBe("octopus");
+    expect(normalizeSkin("ice")).toBe("octopus");
+    expect(normalizeSkin("minimal")).toBe("octopus");
+    expect(normalizeSkin("sky")).toBe("octopus");
+    expect(normalizeSkin("plasma")).toBe("octopus");
     for (const s of SKINS) {
       expect(normalizeSkin(s.id)).toBe(s.id);
     }
   });
 
-  it("produces matching CSS variables and preserves amber defaults", () => {
+  it("produces matching CSS variables and keeps the classic amber", () => {
     const amberVars = skinCssVars("amber") as Record<string, string>;
-    expect(amberVars["--skin-accent"]).toBe("#ffb23f");
-    expect(amberVars["--skin-rgb"]).toBe("255, 178, 63");
+    expect(amberVars["--skin-accent"]).toBe("#ffc700");
+    expect(amberVars["--skin-rgb"]).toBe("255, 199, 0");
 
     for (const s of SKINS) {
       const vars = skinCssVars(s.id) as Record<string, string>;

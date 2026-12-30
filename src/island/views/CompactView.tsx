@@ -144,7 +144,7 @@ function VideoLeft({ w }: { w: Watching }) {
 /** The next calendar block inside the reminder window: «12 мин». */
 function SoonRight({ u }: { u: Upcoming }) {
   return (
-    <span className="compact-soon" title={`${u.event.title} · ${u.event.start.slice(11, 16)}`}>
+    <span className="compact-soon" title={`${u.event.title}, ${u.event.start.slice(11, 16)}`}>
       <Icon name="calendar" size={11} />
       {u.minutes} мин
     </span>

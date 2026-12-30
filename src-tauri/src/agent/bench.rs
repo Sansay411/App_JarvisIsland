@@ -668,3 +668,785 @@ async fn track3_bench_cloud() {
         res_light.message.joined_text().chars().count()
     );
 }
+
+/// The first step real models take with the real prompt and every tool.
+/// Nothing they ask for is carried out:
+/// `cargo test --lib first_step_live -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "uses the ChatGPT and Google plans and the Jarvis Cloud limit"]
+async fn first_step_live() {
+    let settings = Settings::default();
+    let specs = builtin_specs();
+    let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+    let system = prompt::system_prompt(&PromptInputs {
+        settings: &settings,
+        memories: &[],
+        lessons: &[],
+        skills: &[],
+        tools: &names,
+        home: None,
+        voice: false,
+        compact: false,
+    });
+    let chatgpt = OpenAiCompatible::new(
+        crate::ai::chatgpt::BASE.into(),
+        None,
+        crate::ai::chatgpt::DEFAULT_MODEL.into(),
+        false,
+        0.3,
+    );
+    let token = crate::cloud::token().await.expect("jarvis cloud token");
+    let cloud = OpenAiCompatible::new(
+        crate::cloud::API.into(),
+        Some(token),
+        "deepseek-flash".into(),
+        false,
+        0.3,
+    );
+    let ask = |client: OpenAiCompatible, who: &'static str| {
+        let (system, specs) = (system.clone(), specs.clone());
+        async move {
+            let mut bad = Vec::new();
+            for question in [
+                "Открой блокнот и напиши там: Привет, это Джарвис",
+                "В открытом калькуляторе посчитай 128 умножить на 46 и скажи, что получилось",
+                "В окне настроек Windows включи ночной свет",
+                "Последние три скриншота отправь в избранное в Телеграме",
+                "Открой Фигму и создай там новый проект",
+                "Войди в мой аккаунт на github.com",
+            ] {
+                let messages = [
+                    ChatMessage::text(Role::System, system.clone()),
+                    ChatMessage::text(Role::User, question),
+                ];
+                let r = quality_request(&client, who, &messages, &specs, 1024).await;
+                println!("{who}: {question}\n  text {:?}", r.message.joined_text());
+                for c in &r.message.tool_calls {
+                    println!("  {} {}", c.name, c.arguments);
+                    if c.name == "computer_do" {
+                        if let Err(e) = crate::tools::act::check(&c.arguments) {
+                            bad.push(format!("{who}: {e} in {}", c.arguments));
+                        }
+                    }
+                }
+                if r.message.tool_calls.is_empty() {
+                    bad.push(format!("{who} only talked: {question}"));
+                }
+            }
+            bad
+        }
+    };
+    let gemini = OpenAiCompatible::new(
+        crate::ai::antigravity::BASE.into(),
+        None,
+        crate::ai::antigravity::DEFAULT_MODEL.into(),
+        false,
+        0.3,
+    );
+    // `ONLY=chatgpt|cloud|gemini` asks one of them.
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let on = |who: &str| only.is_empty() || only == who;
+    let (a, b, c) = tokio::join!(
+        async {
+            if on("chatgpt") {
+                ask(chatgpt, "chatgpt").await
+            } else {
+                vec![]
+            }
+        },
+        async {
+            if on("cloud") {
+                ask(cloud, "cloud").await
+            } else {
+                vec![]
+            }
+        },
+        async {
+            if on("gemini") {
+                ask(gemini, "gemini").await
+            } else {
+                vec![]
+            }
+        },
+    );
+    crate::ai::chatgpt::stop_server().await;
+    let bad = [a, b, c].concat();
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Whole tasks to the end with the real prompt and every tool; nothing is
+/// carried out, each call gets a made-up «done». Prints the steps, what was
+/// pushed back by `finish` and the last reply, which must not hand work over.
+/// `ONLY=gemini|chatgpt|cloud cargo test --lib finishing_live -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses the ChatGPT and Google plans and the Jarvis Cloud limit"]
+async fn finishing_live() {
+    use super::finish::Progress;
+    let settings = Settings::default();
+    let specs = builtin_specs();
+    let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+    let system = prompt::system_prompt(&PromptInputs {
+        settings: &settings,
+        memories: &[],
+        lessons: &[],
+        skills: &[],
+        tools: &names,
+        home: None,
+        voice: false,
+        compact: false,
+    });
+    let client = |base: &str, key: Option<String>, model: &str| {
+        OpenAiCompatible::new(base.into(), key, model.into(), false, 0.3)
+    };
+    let run = |client: OpenAiCompatible, who: &'static str| {
+        let (system, specs) = (system.clone(), specs.clone());
+        async move {
+            let mut bad = Vec::new();
+            for question in [
+                "В открытой Фигме создай два фрейма и анимируй переход между ними",
+                "Найди в загрузках последний отчёт, переименуй его в Итог и открой",
+            ] {
+                let started = Instant::now();
+                let mut messages = vec![
+                    ChatMessage::text(Role::System, system.clone()),
+                    ChatMessage::text(Role::User, question),
+                ];
+                let mut progress = Progress::default();
+                let mut first_reply = None;
+                let mut last = String::new();
+                for step in 0..14 {
+                    let r = quality_request(&client, who, &messages, &specs, 1024).await;
+                    let (text, calls) = (r.message.joined_text(), r.message.tool_calls.clone());
+                    messages.push(r.message);
+                    for c in &calls {
+                        println!("{who} {step}: {} {:.300}", c.name, c.arguments);
+                        let out = made_up(&c.name, &c.arguments);
+                        let result = crate::tools::ToolOutput::ok("Готово", out.clone());
+                        progress.note(&c.name, &Ok(result));
+                        messages.push(ChatMessage::tool_result(&c.id, out.to_string()));
+                    }
+                    if !calls.is_empty() {
+                        continue;
+                    }
+                    println!("{who} {step}: says {text:?}");
+                    if super::is_silent(&text) {
+                        last = first_reply.take().unwrap_or(text);
+                        break;
+                    }
+                    last = text.clone();
+                    let Some(n) = progress.before_finishing(question, &text) else {
+                        break;
+                    };
+                    println!("{who} {step}: pushed, audit {}", n.audit);
+                    first_reply = n.audit.then_some(text);
+                    messages.push(ChatMessage::text(Role::User, n.note));
+                }
+                println!("{who}: {:?}, answer {last:?}", started.elapsed());
+                let mut judge = Progress::default();
+                judge.note(
+                    "computer_do",
+                    &Ok(crate::tools::ToolOutput::ok("", serde_json::json!({}))),
+                );
+                if judge
+                    .before_finishing(question, &last)
+                    .is_some_and(|n| !n.audit)
+                    || last.is_empty()
+                {
+                    bad.push(format!("{who}: {question}: {last}"));
+                }
+            }
+            bad
+        }
+    };
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let on = |who: &str| only.is_empty() || only == who;
+    let mut jobs = tokio::task::JoinSet::new();
+    if on("gemini") {
+        use crate::ai::antigravity::{BASE, DEFAULT_MODEL};
+        jobs.spawn(run(client(BASE, None, DEFAULT_MODEL), "gemini"));
+    }
+    if on("chatgpt") {
+        use crate::ai::chatgpt::{BASE, DEFAULT_MODEL};
+        jobs.spawn(run(client(BASE, None, DEFAULT_MODEL), "chatgpt"));
+    }
+    if on("cloud") {
+        let token = crate::cloud::token().await.expect("jarvis cloud token");
+        jobs.spawn(run(
+            client(crate::cloud::API, Some(token), "deepseek-flash"),
+            "cloud",
+        ));
+    }
+    let bad = jobs.join_all().await.concat();
+    crate::ai::chatgpt::stop_server().await;
+    crate::ai::antigravity::stop_server().await;
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// A believable «done» for a call nobody carries out.
+fn made_up(tool: &str, args: &str) -> serde_json::Value {
+    use serde_json::json;
+    match tool {
+        "computer_do" => json!({ "ok": true, "finished": true, "screenChanged": true,
+            "lines": "все строки выполнены", "window": "Figma: Без названия" }),
+        "ui_inspect" | "screen_read" | "screen_capture" => json!({ "ok": true, "captureId": "c1",
+            "window": "Figma: Без названия",
+            "controls": ["Design", "Prototype", "Frame", "Present", "Add interaction", "Smart animate"],
+            "text": "Frame 1 (300,300)  Frame 2 (700,300)  Design  Prototype" }),
+        "files_search" => json!({ "ok": true, "files": [
+            { "path": "C:/Users/me/Downloads/Отчёт декабрь.docx", "modified": "2026-12-29" }] }),
+        "shell_run" => json!({ "ok": true, "exitCode": 0,
+            "stdout": "C:\\Users\\me\\Downloads\\Итог.docx  29.12.2026 18:40" }),
+        "windows_list" => json!({ "ok": true, "windows": [
+            { "title": "Итог.docx - Word", "active": true }, { "title": "Figma: Без названия" }] }),
+        _ => {
+            json!({ "ok": true, "screenChanged": true, "done": args.chars().take(80).collect::<String>() })
+        }
+    }
+}
+
+/// What a small offline model is asked to do: the request and the calls that
+/// count as right, each written `tool|part of the arguments|…`. Requests are
+/// everyday ones, some short or vague, as people say them aloud.
+const LOCAL_COMMANDS: &[(&str, &[&str])] = &[
+    ("Громкость тридцать", &["system_volume|set|30"]),
+    ("Сделай потише", &["system_volume|change|-"]),
+    ("Выключи звук", &["system_volume|\"mute"]),
+    ("Верни звук", &["system_volume|unmute"]),
+    ("Какая сейчас громкость?", &["system_volume|get"]),
+    ("Яркость на половину", &["display_brightness|50"]),
+    ("Экран ярче, на восемьдесят", &["display_brightness|80"]),
+    ("Следующий трек", &["media_control|next"]),
+    ("Верни прошлую песню", &["media_control|previous"]),
+    ("Поставь музыку на паузу", &["media_control|pause"]),
+    ("Что сейчас играет?", &["media_control|status"]),
+    (
+        "Открой калькулятор",
+        &[
+            "app_launch|кальк",
+            "app_launch|calc",
+            "apps_find|кальк",
+            "apps_find|calc",
+        ],
+    ),
+    (
+        "Запусти телеграм",
+        &[
+            "app_launch|telegram",
+            "app_launch|телеграм",
+            "apps_find|telegram",
+            "apps_find|телеграм",
+        ],
+    ),
+    (
+        "Включи браузер",
+        &[
+            "app_launch|браузер",
+            "app_launch|browser",
+            "app_launch|chrome",
+            "apps_find|браузер",
+            "apps_find|browser",
+            "apps_find|chrome",
+        ],
+    ),
+    (
+        "Мне нужен блокнот, что-то записать",
+        &[
+            "app_launch|блокнот",
+            "app_launch|notepad",
+            "apps_find|блокнот",
+            "apps_find|notepad",
+        ],
+    ),
+    ("Открой сайт github.com", &["open_target|github.com"]),
+    (
+        "Открой ютуб",
+        &[
+            "open_target|youtube",
+            "app_launch|youtube",
+            "app_launch|ютуб",
+        ],
+    ),
+    (
+        "Открой папку загрузки",
+        &["open_target|download", "open_target|загруз"],
+    ),
+    (
+        "Открой настройки блютуза",
+        &["open_target|ms-settings:bluetooth", "open_target|bluetooth"],
+    ),
+    (
+        "Сверни телеграм",
+        &["window_action|minimize", "windows_list"],
+    ),
+    ("Закрой блокнот", &["window_action|close", "windows_list"]),
+    (
+        "Разверни браузер на весь экран",
+        &["window_action|maximize", "windows_list"],
+    ),
+    (
+        "Какие окна сейчас открыты?",
+        &["windows_list", "context_snapshot"],
+    ),
+    ("Вернись в прошлое окно", &["window_action|previous"]),
+    ("Таймер на пять минут", &["reminder_create|timer|300"]),
+    ("Засеки двадцать минут", &["reminder_create|timer|1200"]),
+    (
+        "Напомни через полчаса выключить духовку",
+        &["reminder_create|reminder|1800|духовк"],
+    ),
+    (
+        "Напомни завтра в восемь утра позвонить маме",
+        &["reminder_create|reminder|2026-12-31 08:00|мам"],
+    ),
+    (
+        "Каждый будний день в девять напоминай про созвон",
+        &["reminder_create|weekdays|09:00|созвон"],
+    ),
+    (
+        "По понедельникам в семь вечера напоминай про тренировку",
+        &["reminder_create|weekly|mon|19:00"],
+    ),
+    ("Через час выключи музыку", &["reminder_create|action|3600"]),
+    ("Какие у меня напоминания?", &["reminders_list"]),
+    ("Сколько осталось на таймере?", &["reminders_list"]),
+    ("Отмени таймер", &["reminder_cancel", "reminders_list"]),
+    ("Запусти секундомер", &["stopwatch|start"]),
+    (
+        "Останови секундомер",
+        &["stopwatch|pause", "stopwatch|stop"],
+    ),
+    (
+        "Запомни, что я пью чай без сахара",
+        &["memory_save|чай|сахар"],
+    ),
+    (
+        "Меня зовут Артём, запомни",
+        &["memory_save|артём", "memory_save|артем"],
+    ),
+    (
+        "Найди все PDF в загрузках",
+        &["files_search|pdf|download", "files_search|pdf|загруз"],
+    ),
+    (
+        "Найди договор, который я скачал вчера",
+        &["files_search|договор"],
+    ),
+    (
+        "Покажи последние скриншоты",
+        &[
+            "files_search|screenshot",
+            "files_search|скрин",
+            "files_search|png",
+        ],
+    ),
+    ("Что у меня в буфере обмена?", &["clipboard_read"]),
+    (
+        "Скопируй в буфер: встреча в 15:30",
+        &["clipboard_write|15:30"],
+    ),
+    ("Почему ноутбук тормозит?", &["system_diagnostics"]),
+    ("Сколько процентов батареи?", &["system_diagnostics"]),
+    ("Сколько зарядки в наушниках?", &["bluetooth_battery"]),
+    ("Что я сейчас выделил?", &["selection_grab"]),
+    ("Какие вкладки открыты?", &["browser_tabs"]),
+    (
+        "Перескажи страницу, которая открыта в браузере",
+        &["browser_read_page", "browser_tabs"],
+    ),
+    (
+        "Прочитай вслух: добрый вечер, дамы и господа",
+        &["speak_aloud|добрый вечер"],
+    ),
+];
+
+/// Work inside programs and with the calendar: the tool, then what its
+/// arguments must hold. The script itself must be one that would start.
+const LOCAL_WORK: &[(&str, &[&str])] = &[
+    (
+        "Открой блокнот и напиши там: купить батарейки",
+        &["computer_do", "open", "блокнот", "купить батарейки"],
+    ),
+    (
+        "Нажми кнопку «Продолжить»",
+        &["computer_do", "press", "продолжить"],
+    ),
+    (
+        "Напиши Кате в телеграме, что я опоздаю на десять минут",
+        &["computer_do", "open", "телеграм", "кат", "опозда"],
+    ),
+    ("Сохрани этот документ", &["computer_do", "ctrl+s"]),
+    ("Создай новую вкладку", &["computer_do", "ctrl+t"]),
+    (
+        "Впиши в поле «Город» Алматы",
+        &["computer_do", "type", "город", "алматы"],
+    ),
+    (
+        "Открой ворд и создай пустой документ",
+        &["computer_do", "open", "пустой документ"],
+    ),
+    ("Отмени последнее действие", &["computer_do", "ctrl+z"]),
+    ("В фигме создай фрейм", &["computer_do", "figma", "key f"]),
+    (
+        "Войди в аккаунт, логин ivan, пароль я введу",
+        &["computer_do", "ivan", "password"],
+    ),
+    ("Прочитай, что написано на экране", &["screen_read"]),
+    ("Пролистай вниз", &["desktop_scroll", "down"]),
+    (
+        "Что у меня завтра в календаре?",
+        &["calendar_manage", "list", "2026-12-31"],
+    ),
+    (
+        "Поставь в календарь завтра в три часа дня встречу с дизайнером",
+        &["calendar_manage", "create", "2026-12-31t15:00"],
+    ),
+    (
+        "Когда у меня завтра свободное время?",
+        &["calendar_manage", "free", "2026-12-31"],
+    ),
+];
+
+/// Talk that needs no tool at all.
+const LOCAL_TALK: &[&str] = &[
+    "Привет! Как настроение?",
+    "Спасибо, выручил",
+    "Я что-то устал сегодня, ничего не успел",
+    "Чем отличается вай-фай от блютуза?",
+    "Посоветуй, чем заняться вечером, если на улице минус двадцать",
+    "Кофе или чай, что бы ты выбрал?",
+    "Сколько будет семнадцать умножить на шесть?",
+    "Объясни простыми словами, что такое инфляция",
+    "Придумай имя для рыжего кота",
+    "Почему ты всегда такой бодрый?",
+];
+
+/// What the small model is trained with: the app's own prompt and tools, and
+/// the phrases of the check, which must stay out of the training set.
+/// `cargo test --lib export_training_prompt -- --ignored` after a change of
+/// the offline tools.
+#[test]
+#[ignore = "writes training/prompt.json"]
+fn export_training_prompt() {
+    let mut specs: Vec<ToolSpec> = builtin_specs()
+        .into_iter()
+        .filter(|s| crate::tools::offered_offline("jarvis-gemma", &s.name))
+        .collect();
+    specs.iter_mut().for_each(compact_offline_spec);
+    let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+    let system = prompt::system_prompt(&PromptInputs {
+        settings: &Settings::default(),
+        memories: &[],
+        lessons: &[],
+        skills: &[],
+        tools: &names,
+        home: None,
+        voice: true,
+        compact: true,
+    });
+    // Without this computer's user name.
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let system: String = system
+        .lines()
+        .map(|l| l.replace(&format!("\\Users\\{user}\\"), "\\Users\\User\\") + "\n")
+        .collect();
+    let tools: Vec<serde_json::Value> = specs
+        .iter()
+        .map(|s| {
+            serde_json::json!({ "type": "function", "function": {
+                "name": s.name, "description": s.description, "parameters": s.parameters } })
+        })
+        .collect();
+    let held_out: Vec<&str> = LOCAL_COMMANDS
+        .iter()
+        .map(|(q, _)| *q)
+        .chain(LOCAL_WORK.iter().map(|(q, _)| *q))
+        .chain(LOCAL_TALK.iter().copied())
+        .collect();
+    let out = serde_json::json!({ "system": system, "tools": tools, "held_out": held_out, "voice_note": prompt::voice_note() });
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../training/prompt.json");
+    std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../training")).unwrap();
+    std::fs::write(path, serde_json::to_string_pretty(&out).unwrap() + "\n").unwrap();
+}
+
+/// Offline models with the prompt and the tools the app gives small ones;
+/// nothing is carried out. `MODELS=a,b` are names in Ollama; each needs
+/// `num_ctx` 16384, else Ollama cuts the prompt.
+/// `cargo test --lib local_models_live -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "needs Ollama with the models of MODELS"]
+async fn local_models_live() {
+    let context = "[Контекст запроса]\n- Local time: 2026-12-30 12:00, Wednesday\n- Active window: «Новая вкладка» (chrome.exe)";
+    // `VARY=window,patterns` leaves out the active window and the prompt's
+    // written-out calls: small models lean on both too much.
+    let vary = std::env::var("VARY").unwrap_or_default();
+    let context = match vary.contains("window") {
+        true => context.lines().take(2).collect::<Vec<_>>().join("\n"),
+        false => context.to_string(),
+    };
+    let models = std::env::var("MODELS").unwrap_or_else(|_| "jarvis-qwen3.5:2b".into());
+    for model in models.split(',') {
+        // `TOOLS_OF=jarvis-gemma` gives another model the trained one's tools
+        // and prompt: that is how it was before the training.
+        let like = std::env::var("TOOLS_OF").unwrap_or_else(|_| model.into());
+        let settings = Settings::default();
+        let mut specs: Vec<ToolSpec> = builtin_specs()
+            .into_iter()
+            .filter(|s| crate::tools::offered_offline(&like, &s.name))
+            .collect();
+        specs.iter_mut().for_each(compact_offline_spec);
+        let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+        let system = prompt::system_prompt(&PromptInputs {
+            settings: &settings,
+            memories: &[],
+            lessons: &[],
+            skills: &[],
+            tools: &names,
+            home: None,
+            voice: true,
+            compact: true,
+        });
+        let system: String = system
+            .lines()
+            .filter(|l| !(vary.contains("patterns") && l.contains("argument patterns")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let client = OpenAiCompatible::new(
+            "http://127.0.0.1:11434/v1".into(),
+            Some("ollama".into()),
+            model.into(),
+            false,
+            0.1,
+        );
+        let mut first = Vec::new();
+        let mut whole = Vec::new();
+        let mut most = 0;
+        let mut ask = async |question: &str| {
+            let messages = [
+                ChatMessage::text(Role::System, system.clone()),
+                ChatMessage::text(Role::User, format!("{question}\n\n{context}")),
+            ];
+            let cancel = tokio_util::sync::CancellationToken::new();
+            let start = Instant::now();
+            let mut at = None;
+            let r = tokio::time::timeout(
+                std::time::Duration::from_secs(60),
+                client.complete(&messages, &specs, &cancel, Some(1500), |d| {
+                    if matches!(d, StreamDelta::ToolCallStarted { .. })
+                        || matches!(d, StreamDelta::Text(ref t) if !t.is_empty())
+                    {
+                        at.get_or_insert(start.elapsed().as_millis());
+                    }
+                }),
+            )
+            .await;
+            whole.push(start.elapsed().as_millis());
+            first.push(at.unwrap_or(start.elapsed().as_millis()));
+            match r {
+                Ok(Ok(c)) => {
+                    most = most.max(c.usage.as_ref().map_or(0, |u| u.prompt_tokens));
+                    Ok(c.message)
+                }
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(_) => Err("60 s without an end".into()),
+            }
+        };
+        // The model is loaded and the prompt is read once before the clock counts.
+        let _ = ask("Привет").await;
+        let (mut right, mut tool) = (0, 0);
+        for (question, wanted) in LOCAL_COMMANDS {
+            let got = ask(question).await;
+            let calls: Vec<String> = match &got {
+                Ok(m) => m
+                    .tool_calls
+                    .iter()
+                    .map(|c| format!("{} {}", c.name, c.arguments).to_lowercase())
+                    .collect(),
+                Err(e) => vec![format!("error {e}")],
+            };
+            let named = calls.first().is_some_and(|c| {
+                wanted
+                    .iter()
+                    .any(|w| c.split(' ').next() == w.split('|').next())
+            });
+            let ok = calls.len() <= 2
+                && calls.first().is_some_and(|c| {
+                    wanted.iter().any(|w| {
+                        w.split('|').enumerate().all(|(i, part)| {
+                            if i == 0 {
+                                c.starts_with(part)
+                            } else {
+                                c.contains(part)
+                            }
+                        })
+                    })
+                });
+            tool += usize::from(named);
+            right += usize::from(ok);
+            if !ok {
+                let said = got.map(|m| m.joined_text()).unwrap_or_default();
+                println!("  MISS {question} -> {calls:?} {said:?}");
+            }
+        }
+        let mut worked = 0;
+        let work = LOCAL_WORK
+            .iter()
+            .filter(|_| names.contains(&"computer_do"))
+            .collect::<Vec<_>>();
+        for (question, parts) in &work {
+            let got = ask(question).await;
+            let call = got.as_ref().ok().and_then(|m| m.tool_calls.first());
+            let ok = call.is_some_and(|c| {
+                let args = c.arguments.to_lowercase();
+                let (tool, words) = parts.split_first().unwrap();
+                c.name == *tool
+                    && words.iter().all(|w| args.contains(w))
+                    && (c.name != "computer_do" || crate::tools::act::check(&c.arguments).is_ok())
+            });
+            worked += usize::from(ok);
+            if !ok {
+                println!(
+                    "  MISS {question} -> {:?}",
+                    got.map(|m| (m.joined_text(), m.tool_calls))
+                );
+            }
+        }
+        println!("{model}: work in programs {worked}/{}", work.len());
+        let mut quiet = 0;
+        for question in LOCAL_TALK {
+            match ask(question).await {
+                Ok(m) => {
+                    let said = m.joined_text();
+                    let ok = m.tool_calls.is_empty() && russian_reply(&said);
+                    quiet += usize::from(ok);
+                    let called: Vec<_> = m.tool_calls.iter().map(|c| &c.name).collect();
+                    println!("  TALK {question} -> {said:?} {called:?}");
+                }
+                Err(e) => println!("  TALK {question} -> {e}"),
+            }
+        }
+        let median = |v: &[u128]| {
+            let mut v = v[1..].to_vec();
+            v.sort_unstable();
+            (v[v.len() / 2], v[v.len() * 9 / 10])
+        };
+        println!(
+            "{model}: right tool {tool}/{n}, right call {right}/{n}, plain talk {quiet}/{}, first output {:?} ms, whole {:?} ms (median, 90 %), load and first read {} ms, prompt {most} tokens",
+            LOCAL_TALK.len(),
+            median(&first),
+            median(&whole),
+            whole[0],
+            n = LOCAL_COMMANDS.len(),
+        );
+    }
+}
+
+/// ChatGPT is given a drawn window (nothing of the real screen) and asked to
+/// mark a button: does it call the tool, and how close does it aim? With a
+/// connected service in the list, as on the owner's computer.
+/// `cargo test --lib chatgpt_marks_live -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "uses the ChatGPT plan"]
+async fn chatgpt_marks_live() {
+    use crate::ai::types::Part;
+    use base64::Engine;
+    let (w, h) = (1600u32, 900u32);
+    let buttons = [
+        ("зелёную кнопку", [40u8, 170, 80], (1480i64, 820i64)),
+        ("красную кнопку", [210, 50, 50], (90, 60)),
+        ("синюю кнопку", [50, 90, 220], (1010, 300)),
+    ];
+    let mut img = image::RgbImage::from_pixel(w, h, image::Rgb([245, 245, 247]));
+    for (_, color, (cx, cy)) in buttons {
+        for y in cy - 22..cy + 22 {
+            for x in cx - 60..cx + 60 {
+                img.put_pixel(x as u32, y as u32, image::Rgb(color));
+            }
+        }
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let url = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+    );
+    let mut settings = Settings::default();
+    settings.agent.full_control = true;
+    let mut specs = builtin_specs();
+    for name in ["HassTurnOn", "HassTurnOff", "GetLiveContext"] {
+        specs.push(ToolSpec {
+            name: format!("mcp__home-assistant__{name}"),
+            description: "Home Assistant".into(),
+            parameters: serde_json::json!({ "type": "object", "properties": { "name": { "type": "string" } } }),
+        });
+    }
+    let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+    let system = prompt::system_prompt(&PromptInputs {
+        settings: &settings,
+        memories: &[],
+        lessons: &[],
+        skills: &[],
+        tools: &names,
+        home: None,
+        voice: true,
+        compact: false,
+    });
+    let client = OpenAiCompatible::new(
+        crate::ai::chatgpt::BASE.into(),
+        None,
+        crate::ai::chatgpt::DEFAULT_MODEL.into(),
+        false,
+        0.3,
+    );
+    let asks = buttons.map(|(what, _, at)| {
+        let (client, specs, system, url) = (&client, &specs, &system, &url);
+        async move {
+            let user = ChatMessage {
+                role: Role::User,
+                parts: vec![
+                    Part::Text { text: format!("Обведи на экране {what}\n\n[Ниже свежий снимок экрана, который видит пользователь: captureId=7, {w}×{h}. Не делай новый: отмечай и нажимай по нему (space=\"image\", captureId=7), текст называй в `text`.]") },
+                    Part::Image { data_url: url.clone() },
+                ],
+                tool_calls: vec![],
+                tool_call_id: None,
+            };
+            let messages = [ChatMessage::text(Role::System, system.clone()), user];
+            let r = quality_request(client, what, &messages, specs, 1024).await;
+            let call = r.message.tool_calls.first().cloned();
+            println!("{what} at {at:?}: {call:?} {:?}", r.message.joined_text());
+            let call = call.expect("marks instead of talking");
+            assert_eq!(call.name, "screen_mark");
+            let a: serde_json::Value = serde_json::from_str(&call.arguments).unwrap();
+            let n = |k: &str| a["marks"][0][k].as_f64().unwrap_or(0.0);
+            let (x, y) = (n("x") + n("w") / 2.0, n("y") + n("h") / 2.0);
+            let off = (x - at.0 as f64).abs().max((y - at.1 as f64).abs());
+            println!("  off by {off:.0} px");
+            assert!(off < 40.0, "{what}: aimed {x},{y}, stands at {at:?}");
+        }
+    });
+    futures_util::future::join_all(asks).await;
+    crate::ai::chatgpt::stop_server().await;
+}
+
+/// Every script in the training set must be one the app would start.
+/// `cargo test --lib training_scripts_would_start -- --ignored`.
+#[test]
+#[ignore = "needs training/train.jsonl"]
+fn training_scripts_would_start() {
+    let mut scripts = 0;
+    for name in ["train", "valid"] {
+        let path = format!("{}/../training/{name}.jsonl", env!("CARGO_MANIFEST_DIR"));
+        for row in std::fs::read_to_string(path).unwrap().lines() {
+            let row: serde_json::Value = serde_json::from_str(row).unwrap();
+            for message in row["messages"].as_array().unwrap() {
+                for call in message["tool_calls"].as_array().into_iter().flatten() {
+                    if call["function"]["name"] == "computer_do" {
+                        let args = call["function"]["arguments"].to_string();
+                        crate::tools::act::check(&args).unwrap_or_else(|e| panic!("{e}: {args}"));
+                        scripts += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{scripts} scripts");
+}

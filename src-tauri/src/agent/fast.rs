@@ -488,6 +488,13 @@ fn command_with(text: &str, has_player: bool) -> Option<Fast> {
     let question = text.trim().ends_with('?');
     let owned = bare(text);
     let s = owned.as_str();
+    if !question {
+        let recording = crate::recipes::live::recording();
+        let shown = crate::recipes::names();
+        if let Some((name, args)) = crate::recipes::phrases::command(s, text, recording, &shown) {
+            return Some(Fast::Call(call(name, args)));
+        }
+    }
     if let Some(reply) = local_time_or_date(s, chrono::Local::now().naive_local()) {
         return Some(Fast::Reply(reply));
     }
@@ -1011,6 +1018,10 @@ pub fn offline_web_request(text: &str) -> bool {
 /// An exact device command (player, volume, brightness): it runs locally, so
 /// the voice gate may take it without the name right after a reply.
 pub fn device_command(text: &str) -> bool {
+    // «Готово» after showing a task needs no name in front.
+    if crate::recipes::live::recording() && crate::recipes::phrases::ends_recording(text) {
+        return true;
+    }
     match command(text) {
         Some(Fast::Call(c)) => matches!(
             c.name.as_str(),

@@ -293,7 +293,7 @@ export function Artwork({
         )}
       </div>
       {showBadge && media && (
-        <SourceBadge aumid={media.sourceApp} site={media.site} size={Math.max(14, Math.round(size * 0.26))} />
+        <SourceBadge aumid={media.sourceApp} site={media.site} size={Math.max(14, Math.round(size * 0.27))} />
       )}
     </div>
   );
@@ -428,55 +428,57 @@ export function MediaCard({ media }: { media: MediaState }) {
   };
 
   const source = mediaSourceName(media.sourceApp, media.site);
-  const subtitle = error ?? ([media.artist, media.album || source].filter(Boolean).join(" · ") || source);
+  const subtitle = error ?? (media.artist || media.album || source);
 
   return (
-    <div className={`nook-media is-live${playing ? " is-playing" : ""}`} onWheel={wheelVolume.onWheel}>
+    <div className={`pk-media${playing ? " is-playing" : ""}`} onWheel={wheelVolume.onWheel}>
       {wheelVolume.pill}
-      <div className="nook-media-top">
-        <Artwork size={68} radius={14} showBadge nudge={nudge} />
-        <div className="nook-media-info" key={media.trackKey}>
-          <div className="media-title-row">
-            <div className="media-title" title={media.title}>
-              {media.title || "Без названия"}
-            </div>
-            <EqualizerBars playing={playing} />
-          </div>
-          <div className="media-artist" title={subtitle}>
-            {subtitle}
-          </div>
-          <div className="nook-transport">
-            <button
-              className="transport-btn"
-              aria-label="Предыдущий трек"
-              disabled={!media.canPrevious || busy !== null}
-              onClick={() => void run("previous")}
-            >
-              <Icon name="previous" size={14} />
-            </button>
-            <button
-              className="transport-btn is-primary"
-              aria-label={playing ? "Пауза" : "Воспроизвести"}
-              disabled={!media.canToggle || busy !== null}
-              onClick={() => void run("play_pause")}
-            >
-              <Icon name={playing ? "pause" : "play"} size={16} />
-            </button>
-            <button
-              className="transport-btn"
-              aria-label="Следующий трек"
-              disabled={!media.canNext || busy !== null}
-              onClick={() => void run("next")}
-            >
-              <Icon name="next" size={14} />
-            </button>
-          </div>
+      <Artwork size={112} radius={26} showBadge nudge={nudge} />
+      <div className="pk-media-info" key={media.trackKey}>
+        <div className="pk-title" title={media.title}>
+          {media.title || "Без названия"}
         </div>
+        <div className="pk-artist" title={subtitle}>
+          {subtitle}
+        </div>
+        {!error && media.artist && media.album && media.album !== media.title && (
+          <div className="pk-album" title={media.album}>
+            {media.album}
+          </div>
+        )}
+        <div className="pk-transport">
+          <button
+            type="button"
+            className="pk-play"
+            aria-label="Предыдущий трек"
+            disabled={!media.canPrevious || busy !== null}
+            onClick={() => void run("previous")}
+          >
+            <Icon name="previous" size={19} />
+          </button>
+          <button
+            type="button"
+            className="pk-play is-main"
+            aria-label={playing ? "Пауза" : "Воспроизвести"}
+            disabled={!media.canToggle || busy !== null}
+            onClick={() => void run("play_pause")}
+          >
+            <Icon name={playing ? "pause" : "play"} size={23} />
+          </button>
+          <button
+            type="button"
+            className="pk-play"
+            aria-label="Следующий трек"
+            disabled={!media.canNext || busy !== null}
+            onClick={() => void run("next")}
+          >
+            <Icon name="next" size={19} />
+          </button>
+        </div>
+        {pos !== null && media.durationMs && media.durationMs > 0 ? (
+          <ScrubTimeline posMs={pos} durationMs={media.durationMs} />
+        ) : null}
       </div>
-
-      {pos !== null && media.durationMs && media.durationMs > 0 ? (
-        <ScrubTimeline posMs={pos} durationMs={media.durationMs} />
-      ) : null}
     </div>
   );
 }
@@ -495,7 +497,7 @@ export function IdlePlayer() {
     try {
       const out = await ipc.media.control("play");
       if (out.state.available) useSystem.setState({ media: out.state });
-      else setNote("Плеер закрыт — включите музыку в нём");
+      else setNote("Плеер закрыт. Включите музыку в нём");
     } catch (e) {
       setNote(errorMessage(e));
     } finally {

@@ -14,6 +14,17 @@
 репозитории под тегом её версии. Код самого Джарвиса по-прежнему можно брать по
 MIT, если не включать в сборку TinyASR.
 
+## Pokka (Apache-2.0)
+
+Голос без интернета. Движок [Pokka](https://github.com/bgub/pokka) вкомпилирован
+в приложение: `src-tauri/vendor/pokka-core` (коммит
+`2a3e42b859165804536a8299b20c634f89fbf79a`, без частей для видеокарт), текст
+лицензии: [`src-tauri/vendor/pokka-core/LICENSE`](src-tauri/vendor/pokka-core/LICENSE).
+Модель Pokka Mini скачивается отдельно, тоже под Apache-2.0. Оба русских голоса
+сделаны из записей FLEURS-R (CC BY 4.0), словари ударений и произношения взяты из
+ruaccent (MIT) и misaki (Apache-2.0). Подробности лежат рядом с моделью:
+`voices/ATTRIBUTION.md` и `assets/LICENSES.md`.
+
 ## opensky (MIT)
 
 Набор команд без нейросети (прокрутка, вкладки, номера на кнопках, «где
@@ -22,10 +33,26 @@ Copyright (c) 2026 Saad Kamal and Opensky contributors, лицензия MIT. К
 `src-tauri/src/agent/desktop.rs` и `src-tauri/src/tools/quick.rs` написан для
 Джарвиса заново.
 
+## freefall (MIT)
+
+Работа сериями шагов с проверкой после каждого (`computer_do`) и подключение
+подписки ChatGPT через Codex `app-server` сделаны по идеям
+[freefall](https://github.com/walidboulanouar/freefall), лицензия MIT. Код в
+`src-tauri/src/tools/act.rs`, `src-tauri/src/agent/finish.rs` и
+`src-tauri/src/ai/chatgpt.rs` написан для Джарвиса заново.
+
+## Логотипы сервисов (MIT)
+
+Контуры логотипов в `src/ui/BrandMark.tsx` взяты из набора
+[lobehub/icons](https://github.com/lobehub/lobe-icons)
+(`@lobehub/icons-static-svg` 1.107.0, лицензия MIT, Copyright (c) LobeHub).
+Сами знаки принадлежат их владельцам и показывают только, к какому сервису
+относится блок настроек.
+
 ## Модели
 
 Модели скачиваются отдельно по кнопке в настройках и в установщик не входят:
-TinyASR, GigaAM v4 (Сбер), Silero VAD, Supertonic 3. Адреса и контрольные суммы:
+TinyASR, GigaAM v4 (Сбер), Silero VAD, Pokka Mini, Supertonic 3. Адреса и контрольные суммы:
 `src-tauri/src/voice/models.rs`. У каждой модели своя лицензия автора.
 
 ---

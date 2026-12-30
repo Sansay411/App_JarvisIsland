@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import type { WeatherKind } from "../store/weather";
 
-const SUN = "#ffb23f";
+const SUN = "#ffc700";
 
 function Sun({ small = false }: { small?: boolean }) {
   const c = small ? { cx: 7.5, cy: 7.5, r: 2.8 } : { cx: 10, cy: 10, r: 3.6 };

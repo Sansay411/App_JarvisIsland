@@ -11,7 +11,7 @@ export function NoticeView() {
   const { announce } = useLiveAnnouncer();
   const r = alerts[0];
   const title = r ? (r.kind === "timer" ? (r.text ? `Таймер «${r.text}»` : "Таймер") : "Напоминание") : "";
-  const body = r ? (r.kind === "timer" ? `Время вышло · ${localTime(r.dueAt)}` : r.text) : "";
+  const body = r ? (r.kind === "timer" ? `Время вышло, ${localTime(r.dueAt)}` : r.text) : "";
 
   useEffect(() => {
     if (!r) return;

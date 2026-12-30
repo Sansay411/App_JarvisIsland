@@ -4,11 +4,22 @@
 # with latest.json — the file the app's auto-updater reads. Runs on a version
 # tag (git tag v0.2.0 && git push --tags) or by hand from the Actions tab
 # (then it only builds; publishing needs a tag).
+#
+# A tag can only read caches made on main. So when the dependencies change on
+# main, this runs there too and leaves compiled ones for the next tag: without
+# it every release compiled five hundred crates from nothing.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths:
+      - src-tauri/Cargo.lock
+      - src-tauri/Cargo.toml
+      - src-tauri/.cargo/**
+      - installer/Cargo.lock
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
@@ -50,6 +61,8 @@ jobs:
           workspaces: |
             src-tauri
             installer
+          shared-key: release-windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Drop sherpa-onnx build output whose libraries the cache pruned
         shell: bash
@@ -126,7 +139,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ${{ matrix.target }}
+          shared-key: release-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Drop sherpa-onnx build output whose libraries the cache pruned
         shell: bash

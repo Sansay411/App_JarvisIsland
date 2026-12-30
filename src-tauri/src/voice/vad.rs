@@ -12,6 +12,7 @@ use std::path::Path;
 
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
+use super::conditioner;
 use super::models::native_path;
 use crate::error::{AppError, AppResult};
 
@@ -53,6 +54,11 @@ pub enum VadEvent {
     Progress(Vec<f32>),
     /// A short phrase followed by a short pause: maybe a whole command.
     Quick(Vec<f32>),
+    /// A short pause after a phrase of any length: the audio `Ended` will
+    /// bring unless the voice goes on (`Resumed`), so it can be recognised
+    /// while the longer silence is still being waited out.
+    Pause(Vec<f32>),
+    Resumed,
 }
 
 /// Progress decodes start this long into an utterance and repeat this often.
@@ -130,9 +136,53 @@ impl Floor {
     }
 }
 
+/// Lifts what the detector hears to one level, so a whisper right after normal
+/// speech is noticed from its first word: the microphone's own gain needs time
+/// to follow, and Silero passed over whole phrases meanwhile (measured with
+/// `live_whisper_is_understood`). Only the detector hears this copy; loudness
+/// checks and recognition use the untouched sound.
+pub(super) struct Lift {
+    /// Level of the last loud stretch, falling slowly.
+    env_db: f32,
+    gain: f32,
+    pub on: bool,
+}
+
+const LIFT_TO_DB: f32 = -26.0;
+const LIFT_MAX_DB: f32 = 24.0;
+/// Per 32 ms chunk: half a second from normal speech to a whisper.
+const LIFT_FALL_DB: f32 = 1.5;
+
+impl Lift {
+    pub fn new() -> Self {
+        Lift {
+            env_db: -120.0,
+            gain: 1.0,
+            on: true,
+        }
+    }
+
+    pub fn apply(&mut self, chunk: &[f32]) -> Vec<f32> {
+        self.env_db = chunk_db(chunk).max(self.env_db - LIFT_FALL_DB);
+        let want = if self.on {
+            conditioner::db_to_lin((LIFT_TO_DB - self.env_db).clamp(0.0, LIFT_MAX_DB))
+        } else {
+            1.0
+        };
+        let (from, n) = (self.gain, chunk.len().max(1) as f32);
+        self.gain = want;
+        chunk
+            .iter()
+            .enumerate()
+            .map(|(i, x)| conditioner::soft_limit(x * (from + (want - from) * (i + 1) as f32 / n)))
+            .collect()
+    }
+}
+
 #[derive(Clone, Copy)]
 struct VadFlags {
     quick_preview: bool,
+    pause_preview: bool,
     echo_guard: bool,
     wake_preview: bool,
     endpoint_preview: bool,
@@ -140,6 +190,7 @@ struct VadFlags {
 
 struct VadState {
     quick_sent: bool,
+    pause_sent: bool,
     /// Consecutive non-speech samples accumulated after an utterance was
     /// accepted; drives `VadEvent::Quick` (`QUICK_SILENCE_S`) and
     /// `VadEvent::Ended` (`END_SILENCE_S`) from a single Silero session.
@@ -168,6 +219,7 @@ impl VadState {
     fn new() -> Self {
         Self {
             quick_sent: false,
+            pause_sent: false,
             silence_samples: 0,
             seg_start: None,
             seg_end: 0,
@@ -186,6 +238,15 @@ impl VadState {
         self.in_speech && self.accepted
     }
 
+    /// How long the voice has been going without a pause, in ms.
+    fn voiced_ms(&self) -> u64 {
+        if !self.in_speech || !self.accepted || self.silence_samples > 0 {
+            return 0;
+        }
+        let seen = self.history_base + self.history.len();
+        (seen.saturating_sub(self.utterance_start) / 16) as u64
+    }
+
     fn reset(&mut self) {
         self.history.clear();
         self.stt_history.clear();
@@ -193,6 +254,7 @@ impl VadState {
         self.in_speech = false;
         self.accepted = false;
         self.quick_sent = false;
+        self.pause_sent = false;
         self.silence_samples = 0;
         self.seg_start = None;
         self.seg_end = 0;
@@ -202,15 +264,11 @@ impl VadState {
 
     fn close_utterance(&mut self, seen: usize, last_segment_start: &mut usize) -> VadEvent {
         let start = self.seg_start.unwrap_or(self.utterance_start);
-        let end = if self.seg_end > start {
-            self.seg_end
-        } else {
-            seen.saturating_sub(self.silence_samples).max(start)
-        };
         *last_segment_start = start.saturating_sub(PAD_BEFORE).max(self.history_base);
-        let audio = self.padded_range(&self.stt_history, start, end);
+        let audio = self.phrase(seen);
         self.accepted = false;
         self.quick_sent = false;
+        self.pause_sent = false;
         self.silence_samples = 0;
         self.seg_start = None;
         self.seg_end = 0;
@@ -280,6 +338,19 @@ impl VadState {
                 self.quick_sent = true;
                 events.push(VadEvent::Quick(self.utterance_so_far(&self.stt_history)));
             }
+            if self.accepted
+                && !detected
+                && self.silence_samples >= QUICK_SILENCE_SAMPLES
+                && flags.pause_preview
+                && !flags.echo_guard
+                && !self.pause_sent
+            {
+                self.pause_sent = true;
+                events.push(VadEvent::Pause(self.phrase(seen)));
+            }
+            if detected && std::mem::take(&mut self.pause_sent) {
+                events.push(VadEvent::Resumed);
+            }
         }
 
         if detected {
@@ -348,6 +419,17 @@ impl VadState {
             .collect()
     }
 
+    /// What `Ended` hands over if the phrase is over at `seen`.
+    fn phrase(&self, seen: usize) -> Vec<f32> {
+        let start = self.seg_start.unwrap_or(self.utterance_start);
+        let end = if self.seg_end > start {
+            self.seg_end
+        } else {
+            seen.saturating_sub(self.silence_samples).max(start)
+        };
+        self.padded_range(&self.stt_history, start, end)
+    }
+
     fn utterance_so_far(&self, buf: &VecDeque<f32>) -> Vec<f32> {
         let from = self
             .utterance_start
@@ -361,6 +443,8 @@ pub struct Vad {
     det: VoiceActivityDetector,
     /// Send `Quick` for short phrases.
     pub quick_preview: bool,
+    /// Send `Pause` and `Resumed`.
+    pub pause_preview: bool,
     /// JARVIS is speaking: apply the echo guard.
     pub echo_guard: bool,
     pub wake_preview: bool,
@@ -370,6 +454,9 @@ pub struct Vad {
     /// included) — subtitles of transcribed files.
     pub last_segment_start: usize,
     state: VadState,
+    lift: Lift,
+    #[cfg(test)]
+    no_lift: bool,
 }
 
 pub(super) fn silero_detector(model: &Path, silence: f32) -> AppResult<VoiceActivityDetector> {
@@ -398,12 +485,21 @@ impl Vad {
         Ok(Vad {
             det: silero_detector(model, QUICK_SILENCE_S)?,
             quick_preview: false,
+            pause_preview: false,
             echo_guard: false,
             wake_preview: false,
             endpoint_preview: false,
             last_segment_start: 0,
             state: VadState::new(),
+            lift: Lift::new(),
+            #[cfg(test)]
+            no_lift: false,
         })
+    }
+
+    #[cfg(test)]
+    pub fn without_lift(&mut self) {
+        self.no_lift = true;
     }
 
     pub fn floor_db(&self) -> f32 {
@@ -419,6 +515,12 @@ impl Vad {
         self.state.is_active()
     }
 
+    /// See `VadState::voiced_ms`. The detector itself lets go of a sound
+    /// `QUICK_SILENCE_S` after it ended, so a cough counts for about 0.4 s.
+    pub fn voiced_ms(&self) -> u64 {
+        self.state.voiced_ms()
+    }
+
     pub fn push(&mut self, chunk: &[f32]) -> Vec<VadEvent> {
         self.push_pair(chunk, chunk)
     }
@@ -427,7 +529,14 @@ impl Vad {
     /// Detection decisions and `Preview` use `vad_chunk`; `Ended`, `Progress`
     /// and `Quick` return audio sliced from the parallel `stt_chunk` history.
     pub fn push_pair(&mut self, vad_chunk: &[f32], stt_chunk: &[f32]) -> Vec<VadEvent> {
-        self.det.accept_waveform(vad_chunk);
+        // Over JARVIS's own voice only what is loud by itself counts.
+        self.lift.on = !self.echo_guard;
+        #[cfg(test)]
+        {
+            self.lift.on &= !self.no_lift;
+        }
+        let heard = self.lift.apply(vad_chunk);
+        self.det.accept_waveform(&heard);
         let mut closed_segments = Vec::new();
         while let Some(seg) = self.det.front() {
             closed_segments.push((seg.start().max(0) as usize, seg.samples().len()));
@@ -436,6 +545,7 @@ impl Vad {
         let detected = self.det.detected();
         let flags = VadFlags {
             quick_preview: self.quick_preview,
+            pause_preview: self.pause_preview,
             echo_guard: self.echo_guard,
             wake_preview: self.wake_preview,
             endpoint_preview: self.endpoint_preview,
@@ -460,6 +570,30 @@ impl Vad {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whisper_after_speech_reaches_the_detector_at_a_working_level() {
+        let tone = |db: f32| -> Vec<f32> {
+            let a = conditioner::db_to_lin(db) * std::f32::consts::SQRT_2;
+            (0..512).map(|i| a * (i as f32 * 0.3).sin()).collect()
+        };
+        let mut l = Lift::new();
+        for _ in 0..30 {
+            assert!((chunk_db(&l.apply(&tone(-20.0))) + 20.0).abs() < 4.0);
+        }
+        // A breath of a pause, then 25 dB quieter.
+        for _ in 0..20 {
+            l.apply(&tone(-70.0));
+        }
+        let first = chunk_db(&l.apply(&tone(-45.0)));
+        assert!(first > -30.0, "{first}");
+        // Shouting into the lifted ear is not blown up.
+        l.apply(&tone(-10.0));
+        assert!(chunk_db(&l.apply(&tone(-10.0))) < -8.0);
+        l.on = false;
+        l.apply(&tone(-45.0));
+        assert!((chunk_db(&l.apply(&tone(-45.0))) + 45.0).abs() < 0.5);
+    }
 
     #[test]
     fn floor_tracks_room_and_guards_echo() {
@@ -517,11 +651,39 @@ mod tests {
 
     fn test_flags(quick_preview: bool, echo_guard: bool) -> VadFlags {
         VadFlags {
+            pause_preview: false,
             quick_preview,
             echo_guard,
             wake_preview: false,
             endpoint_preview: false,
         }
+    }
+
+    #[test]
+    fn a_pause_hands_over_what_the_end_will_unless_the_voice_goes_on() {
+        let (mut st, mut last) = (VadState::new(), 0);
+        let flags = VadFlags {
+            pause_preview: true,
+            ..test_flags(false, false)
+        };
+        let (speech, quiet) = (vec![0.15f32; 512], vec![0.0f32; 512]);
+        let mut run = |on: bool, n: usize| -> Vec<VadEvent> {
+            let pcm = if on { &speech } else { &quiet };
+            (0..n)
+                .flat_map(|_| st.step(on, &[], pcm, pcm, flags, &mut last))
+                .collect()
+        };
+        run(true, 100);
+        assert!(matches!(run(false, 12).as_slice(), [VadEvent::Pause(_)]));
+        assert_eq!(run(true, 40), vec![VadEvent::Resumed]);
+        let paused = run(false, 12);
+        let ended = run(false, 14);
+        let ([VadEvent::Pause(early)], [VadEvent::Ended(whole)]) = (&paused[..], &ended[..]) else {
+            panic!("{} {}", paused.len(), ended.len());
+        };
+        // The same words: only trailing silence may differ.
+        assert!(whole.len().abs_diff(early.len()) <= PAD_AFTER);
+        assert_eq!(early[..], whole[..early.len()]);
     }
 
     #[test]
@@ -543,11 +705,14 @@ mod tests {
         }
         assert_eq!(started, 1);
         assert!(st.is_active());
+        // Long enough to stop a reply; the first quiet chunk ends the count.
+        assert!((600..=900).contains(&st.voiced_ms()), "{}", st.voiced_ms());
 
         // 8 silent chunks (4096 samples < QUICK_SILENCE_SAMPLES = 4480): no Quick yet.
         for _ in 0..8 {
             let evs = st.step(false, &[], &quiet, &quiet, flags, &mut last_start);
             assert!(evs.is_empty(), "unexpected early event: {evs:?}");
+            assert_eq!(st.voiced_ms(), 0);
             assert!(st.is_active(), "must stay active during trailing silence");
         }
 

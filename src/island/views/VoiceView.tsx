@@ -1,5 +1,6 @@
 // Voice conversation, built around the face: the eyes stay in the centre of
-// the brow and the sound spreads from them as two short wings.
+// the brow, the sound spreads from them as two short wings and lights the
+// lower edge of the island.
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
@@ -11,6 +12,7 @@ import { type Reminder, useNextTimer } from "../../store/reminders";
 import { clock, elapsedMs, useStopwatch, useTick } from "../../store/stopwatch";
 import { inputLevel, outputLevel, useVoice, type VoiceState } from "../../store/voice";
 import { Icon } from "../../ui/Icon";
+import { VoiceGlow } from "../../ui/VoiceGlow";
 
 const WING = 4;
 const LABEL: Record<VoiceState, string> = {
@@ -169,6 +171,10 @@ export function VoiceView() {
 
   return (
     <div className="view view-voice">
+      <VoiceGlow
+        energy={state === "thinking" || state === "connecting" ? 0.55 : 0.12}
+        level={state === "speaking" ? outputLevel : state === "error" ? null : inputLevel}
+      />
       <div className="brow">
         <span className={`brow-name${state === "error" ? " is-error" : ""}`}>{LABEL[state]}</span>
         <Wings state={state} />

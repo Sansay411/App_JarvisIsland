@@ -144,7 +144,7 @@ export function VoiceCards({
         icon="laptop"
         name="На компьютере"
         tag="Без сети"
-        text="Supertonic говорит прямо здесь: интернет не нужен, текст ответа остаётся на компьютере."
+        text="Pokka начинает говорить почти сразу и прямо здесь: интернет не нужен, текст ответа остаётся на компьютере."
         onPick={() => onPick(OFFLINE_VOICES[0].id)}
       >
         {offlineReady ? chips(OFFLINE_VOICES, true) : download}

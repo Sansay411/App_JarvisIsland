@@ -10,6 +10,8 @@ export const SHOULDER = 14;
 export const BROW_H = 36;
 /** Height of the resting island over maximised windows. */
 export const LIP_H = 10;
+/** The chat line under every deck. */
+export const ASK_H = 54;
 
 /** Shoulders shrink with very short shapes so the lip stays a clean tab. */
 export function shoulderFor(h: number): number {
@@ -38,6 +40,13 @@ export interface Dims {
 
 export function shellReady(w: number, h: number, targetW: number, targetH: number): boolean {
   return Math.abs(w - targetW) <= 12 && Math.abs(h - targetH) <= 8;
+}
+
+/** The shell has made enough room for what is inside it. While it grows the
+ *  content comes along with it instead of waiting for the end. */
+export function roomFor(w: number, h: number, targetW: number, targetH: number): boolean {
+  if (shellReady(w, h, targetW, targetH)) return true;
+  return h <= targetH && h >= targetH * 0.55 && w >= targetW * 0.86 && w <= targetW + 12;
 }
 
 export interface NotchGeometry {
@@ -88,6 +97,8 @@ export interface DimsContext {
   voiceClock?: boolean;
   /** A circled/picked screen area chip in the voice view. */
   voiceArea?: boolean;
+  /** Measured height of the chat over its line; without it a deck is shown. */
+  askH?: number;
   /** Measured height of the file card. */
   filesH?: number;
   /** Measured height of the clipboard panel. */
@@ -123,18 +134,15 @@ function baseDimsFor(mode: IslandMode, ctx: DimsContext): Dims {
       const W = 640;
       const stripRows = ctx.jobRows + (ctx.clockRows ?? 0) + (ctx.missionActive ? 1 : 0);
       const extraH = stripRows * 28;
-      switch (ctx.peekDeck ?? "nook") {
-        case "tray":
-          return { w: W, h: 200 + extraH };
-        case "sound":
-          return { w: W, h: 262 + extraH };
-        default:
-          // «Обзор»: player and week, with the command line under them.
-          return { w: W, h: 256 + extraH };
+      if (ctx.askH !== undefined) {
+        const talk = Math.min(400, Math.max(64, Math.round(ctx.askH)));
+        return { w: W, h: BROW_H + talk + ASK_H + extraH };
       }
+      // «Обзор» is as tall as «Полка»: switching tabs moves nothing.
+      return { w: W, h: (ctx.peekDeck === "sound" ? 262 : 226) + ASK_H + extraH };
     }
     case "voice":
-      return { w: 408, h: 98 + (ctx.voiceClock ? 34 : 0) + (ctx.voiceArea ? 34 : 0) + (ctx.confirm ? 48 : 0) };
+      return { w: 420, h: 112 + (ctx.voiceClock ? 34 : 0) + (ctx.voiceArea ? 34 : 0) + (ctx.confirm ? 48 : 0) };
     case "drop":
       return { w: 468, h: 144 };
     case "notice":
@@ -152,14 +160,14 @@ function baseDimsFor(mode: IslandMode, ctx: DimsContext): Dims {
     case "secret":
       return { w: 468, h: Math.min(420, Math.max(210, Math.round(ctx.secretH ?? 248))) };
     case "workspace":
-      return { w: 528, h: 492 };
+      return { w: 640, h: 600 };
   }
 }
 
 export function bottomRadius(h: number): number {
-  // Compact is a crisp hardware capsule; taller decks settle on a calm 24px squircle.
+  // Compact is a crisp hardware capsule; taller decks settle on a calm 30px squircle.
   if (h <= BROW_H + 2) return Math.min(h / 2, 16);
-  return Math.min(24, 16 + (h - BROW_H) * 0.08);
+  return Math.min(30, 16 + (h - BROW_H) * 0.1);
 }
 
 /**

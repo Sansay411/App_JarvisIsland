@@ -11,6 +11,7 @@ import { ipc, isTauri, on } from "../lib/ipc";
 import { useAgenda } from "../store/agenda";
 import { useAgent, useAgentMood } from "../store/agent";
 import { useArea } from "../store/area";
+import { useAsk, useAskAnswers } from "../store/ask";
 import { useBluetooth } from "../store/bluetooth";
 import { closeClips, toggleClips, useClips } from "../store/clips";
 import { activityOf, dismissGreet, emote, useEmote } from "../store/emote";
@@ -42,8 +43,8 @@ import {
   type NotchGeometry,
   notchLayout,
   notchPath,
+  roomFor,
   shapeRect,
-  shellReady,
   shoulderFor,
 } from "./geometry";
 import { skinCssVars } from "./skins/types";
@@ -139,6 +140,7 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
           clipsOpen: false,
           clipsKeyboard: false,
           inputFocused: false,
+          answerOpen: false,
         });
       }),
     );
@@ -241,7 +243,7 @@ function useIslandController(nativeGeometry: NotchGeometry | null) {
         } else if (useTts.getState().speaking) {
           void useTts.getState().stop();
         } else if (s.clipsOpen) closeClips();
-        else if (s.hovered) set({ hovered: false });
+        else if (s.hovered || s.answerOpen) set({ hovered: false, answerOpen: false });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -403,6 +405,7 @@ export function Island() {
   }, []);
   const notch = notchLayout(notchGeometry);
   useIslandController(notchGeometry);
+  useAskAnswers();
   const visible = useIsland((s) => s.visible);
   const hovered = useIsland((s) => s.hovered);
   const topCovered = useIsland((s) => s.topCovered);
@@ -413,6 +416,8 @@ export function Island() {
   const clipsOpen = useIsland((s) => s.clipsOpen);
   const pinned = useIsland((s) => s.pinned);
   const inputFocused = useIsland((s) => s.inputFocused);
+  const answerOpen = useIsland((s) => s.answerOpen);
+  const askH = useAsk((s) => (s.from === null ? undefined : s.height));
   const setIsland = useIsland((s) => s.set);
   const withMedia = useSystem((s) => hasActiveMedia(s.media));
   const mediaPlaying = useSystem((s) => s.media?.status === "playing");
@@ -458,6 +463,7 @@ export function Island() {
     dragOver,
     clipsOpen,
     pinned,
+    answerOpen,
     inputFocused,
   });
   const weatherCard = useWeather((s) => s.card !== null);
@@ -506,7 +512,7 @@ export function Island() {
         hasFocus: focusActive,
         thinking: agentThinking,
         ttsSpeaking,
-        missionActive: mode === "peek" && missionActive,
+        missionActive: mode === "peek" && missionActive && askH === undefined,
         peekDeck,
         jobRows,
         clockRows,
@@ -514,6 +520,7 @@ export function Island() {
         voiceArea: pendingArea,
         lip: topCovered,
         confirm: confirmPending,
+        askH,
         filesH,
         clipsH,
         secretH,
@@ -532,6 +539,7 @@ export function Island() {
       ttsSpeaking,
       missionActive,
       confirmPending,
+      askH,
       filesH,
       clipsH,
       secretH,
@@ -573,7 +581,7 @@ export function Island() {
   const reveal = reduced || mode === "compact" || revealedMode === mode;
   const { w: targetW, h: targetH } = dims;
   useEffect(() => {
-    const ready = () => shellReady(w.get(), h.get(), targetW, targetH);
+    const ready = () => roomFor(w.get(), h.get(), targetW, targetH);
     if (reduced || mode === "compact" || ready()) {
       setRevealedMode(mode);
       return;
@@ -645,6 +653,7 @@ export function Island() {
                 <motion.div
                   key={mode}
                   className="island-content"
+                  data-on={reveal || undefined}
                   style={{ width: dims.w, height: dims.h - (mode === "compact" ? 0 : notch.top) }}
                   inert={!reveal}
                   initial={reduced ? false : { opacity: 0, scale: mode === "compact" ? 1 : 0.975 }}
@@ -716,7 +725,7 @@ export function Island() {
           </motion.div>
 
           <motion.div
-            className={`island-eyes${companionOut && !lip ? " is-hidden" : ""}${mode === "peek" && peekDeck === "nook" ? " is-monochrome" : ""}`}
+            className={`island-eyes${companionOut && !lip ? " is-hidden" : ""}`}
             initial={false}
             animate={{ height: lip || (mode === "compact" && notch.compactHeight) ? dims.h : BROW_H }}
             transition={reduced ? instant : springs.shell}

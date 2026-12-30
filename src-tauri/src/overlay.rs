@@ -116,6 +116,10 @@ pub struct VirtualCursorState {
     pub label: Option<String>,
     pub state: String,
     pub click_seq: u64,
+    /// How long the flight to `(x, y)` takes: the overlay draws exactly that,
+    /// so the press lands together with the real click.
+    #[serde(default)]
+    pub travel_ms: u64,
 }
 
 /// Snapshot returned to the overlay frontend once it finishes mounting.
@@ -784,6 +788,7 @@ pub fn clear(app: &tauri::AppHandle) -> crate::error::AppResult<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_cursor_state(
     inner: &mut OverlayInner,
     monitors: &[MonitorInfo],
@@ -792,6 +797,7 @@ fn update_cursor_state(
     label: Option<&str>,
     mode: &str,
     click: bool,
+    travel_ms: u64,
 ) -> (VirtualCursorState, OverlayMonitor) {
     let now = Instant::now();
     inner.items.retain(|it| it.alive(now));
@@ -809,6 +815,7 @@ fn update_cursor_state(
         label: clean_label,
         state: mode.to_string(),
         click_seq: inner.cursor_seq,
+        travel_ms,
     };
     inner.cursor = Some(cursor.clone());
     let picked = choose_monitor(monitors, Some((x, y)), None, None);
@@ -833,11 +840,12 @@ fn emit_cursor(
     label: Option<&str>,
     mode: &str,
     click: bool,
+    travel_ms: u64,
 ) -> AppResult<()> {
     let monitors = display::list_monitors();
     let (cursor, mon) = {
         let mut inner = state().inner.lock();
-        update_cursor_state(&mut inner, &monitors, x, y, label, mode, click)
+        update_cursor_state(&mut inner, &monitors, x, y, label, mode, click, travel_ms)
     };
     ensure_window(app)?;
     show_on(app, mon);
@@ -868,13 +876,14 @@ pub fn cursor_show(
     y: i32,
     label: Option<&str>,
     mode: &str,
+    travel_ms: u64,
 ) -> AppResult<()> {
-    emit_cursor(app, x, y, label, mode, false)
+    emit_cursor(app, x, y, label, mode, false, travel_ms)
 }
 
 /// Animate a click ripple on Jarvis's virtual cursor at physical `(x, y)`.
 pub fn cursor_click(app: &AppHandle, x: i32, y: i32, label: Option<&str>) -> AppResult<()> {
-    emit_cursor(app, x, y, label, "click", true)
+    emit_cursor(app, x, y, label, "click", true, 0)
 }
 
 /// Hide Jarvis's virtual cursor and hide the overlay if no other items remain.
@@ -884,10 +893,24 @@ pub fn cursor_hide(app: &AppHandle) {
         let mut inner = state().inner.lock();
         clear_cursor_state(&mut inner)
     };
+    if empty {
+        update_tracker(Some(app), false, 1.0, Some(Vec::new()));
+    }
     if had_window {
         let _ = app.emit_to(LABEL, EVT_CURSOR, json!({ "cursor": Value::Null }));
         if empty {
-            hide(app);
+            // Let it fade out first; a new request in between keeps the window.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(240));
+                let still_empty = {
+                    let inner = state().inner.lock();
+                    inner.items.is_empty() && inner.cursor.is_none()
+                };
+                if still_empty {
+                    hide(&app);
+                }
+            });
         }
     }
 }
@@ -952,7 +975,8 @@ pub fn overlay_ready() -> OverlaySnapshot {
 pub fn overlay_set_interactive_rects(app: AppHandle, rects: Vec<HitRect>) {
     let (visible, scale) = {
         let inner = state().inner.lock();
-        (inner.visible, inner.monitor.scale)
+        // The stop button stands on the screen with the cursor alone.
+        (inner.visible || inner.cursor.is_some(), inner.monitor.scale)
     };
     update_tracker(Some(&app), visible, scale, Some(rects));
 }
@@ -964,7 +988,7 @@ pub fn overlay_set_interactive_rects(app: AppHandle, rects: Vec<HitRect>) {
 pub fn overlay_dismiss_item(app: AppHandle, id: Option<String>, empty: bool) {
     // The frontend starts its timers on receipt, a little after ours.
     let at = Instant::now() + Duration::from_millis(150);
-    let (items_empty, now_empty) = {
+    let now_empty = {
         let mut inner = state().inner.lock();
         if let Some(target) = id.as_deref() {
             inner.items.retain(|it| it.id() != Some(target));
@@ -973,17 +997,20 @@ pub fn overlay_dismiss_item(app: AppHandle, id: Option<String>, empty: bool) {
             inner.items.retain(|it| it.alive(at));
         }
         inner.visible = !inner.items.is_empty();
-        (
-            inner.items.is_empty(),
-            inner.items.is_empty() && inner.cursor.is_none(),
-        )
+        inner.items.is_empty() && inner.cursor.is_none()
     };
-    if items_empty {
-        update_tracker(Some(&app), false, 1.0, Some(Vec::new()));
-    }
     if now_empty {
         let _ = clear(&app);
     }
+}
+
+/// The stop button on the pill: the same as the user's Esc, and the turn that
+/// moved the mouse ends with it.
+#[tauri::command]
+pub fn overlay_stop_control(app: AppHandle, agent: tauri::State<'_, Arc<crate::agent::Agent>>) {
+    crate::tools::control::stop();
+    agent.cancel();
+    cursor_hide(&app);
 }
 
 /// The close button on a waiting teach step: stop the guide.
@@ -1278,7 +1305,9 @@ mod tests {
             Some("Кнопка «Файл»"),
             "moving",
             false,
+            320,
         );
+        assert_eq!(c1.travel_ms, 320);
         assert_eq!(m1.origin_x, 1920);
         assert_eq!(c1.click_seq, 0);
         assert_eq!(c1.label.as_deref(), Some("Кнопка «Файл»"));
@@ -1291,6 +1320,7 @@ mod tests {
             Some("Кнопка «Файл»"),
             "click",
             true,
+            0,
         );
         assert_eq!(c2.click_seq, 1);
         assert_eq!(c2.state, "click");

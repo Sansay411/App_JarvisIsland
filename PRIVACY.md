@@ -1,8 +1,8 @@
 # Конфиденциальность
 
 Джарвис работает на вашем компьютере. У проекта нет аккаунтов, телеметрии и
-аналитики. Единственный сервер проекта — **Jarvis Cloud** (Cloudflare Worker,
-код в папке `cloud/` этого репозитория). Через него идут запросы к модели, пока
+аналитики. Единственный сервер, с которым говорит приложение, — **Jarvis Cloud**
+(Cloudflare Worker, код в папке `cloud/` этого репозитория). Через него идут запросы к модели, пока
 вы не указали свой ключ. Он ничего не сохраняет из содержимого: в базе лежат
 только дневные счётчики (сколько запросов на случайный номер устройства и
 сколько новых устройств с IP-адреса за день). Версии до 0.13.0 отправляли туда
@@ -18,7 +18,15 @@
   `~/Library`).
 * **Ключи API** — в диспетчере учётных данных Windows (на macOS — в связке
   ключей). В базу, журналы и интерфейс они не попадают.
-* **Снимки экрана и звук** на диск не сохраняются.
+* **Снимки экрана и звук** на диск не сохраняются. Исключение одно, дела,
+  которые вы показали.
+* **Дела, которые вы показали** («смотри, как я делаю»), лежат в папке
+  `recipes` рядом с настройками: названия окон и кнопок, набранный текст,
+  движения мыши и маленькие кусочки картинки вокруг мест, куда вы нажимали.
+  Запись идёт только после вашей просьбы и пока видна плашка внизу экрана.
+  Пароли, коды, номера карт и набранное в терминале не сохраняются. Когда вы
+  просите модель повторить дело или поправить его, она видит его шаги и текст.
+  Удалить: Настройки → «Действия» → «Сценарии».
 * **Наставник** смотрит заголовок активного окна и, на YouTube, Instagram и
   VK, адрес открытой вкладки — только чтобы считать минуты коротких видео.
   Это остаётся на компьютере: в базе лежат минуты по сайтам, а не история
@@ -36,7 +44,7 @@
 | Когда | Куда | Что |
 |---|---|---|
 | Вы просите что-то у Джарвиса без своего ключа (по умолчанию) | Jarvis Cloud → DeepSeek | То же, что ниже для провайдера; сервер пересылает запрос и считает его в дневном лимите |
-| Вы просите что-то у Джарвиса, и в настройках есть ключ модели | Провайдер, которого вы выбрали: DeepSeek, Google Gemini, Qwen (Alibaba Cloud Model Studio), OpenAI, OpenRouter или свой OpenAI-совместимый адрес | Текст просьбы и разговора, местное время, город (если он уже известен), заголовки активного и недавних окон. Снимок экрана — когда для вашей просьбы нужно посмотреть на экран |
+| Вы просите что-то у Джарвиса, и в настройках есть ключ модели | Провайдер, которого вы выбрали: DeepSeek, Google Gemini, Qwen (Alibaba Cloud Model Studio), OpenAI, Anthropic, OpenRouter, свой OpenAI-совместимый адрес или ваш аккаунт ChatGPT либо Google (через установленные у вас Codex CLI и Antigravity CLI, по их условиям) | Текст просьбы и разговора, местное время, город (если он уже известен), заголовки активного и недавних окон. Снимок экрана — когда для вашей просьбы нужно посмотреть на экран |
 | Выбран локальный Ollama или LM Studio на этом компьютере | Никуда | Просьба обрабатывается локальным сервером на этом же компьютере |
 | Вы скачиваете локальную модель через Ollama | Серверы Ollama | Скачиваются файлы модели; содержимое просьб туда не отправляется |
 | Выбран голосовой режим Gemini Live | Google Gemini | Звук с микрофона во время разговора |
@@ -57,6 +65,15 @@
 правила конфиденциальности: Cloudflare (Jarvis Cloud), DeepSeek, Google, Alibaba Cloud, Microsoft, Ollama,
 ipwho.is, Open-Meteo, GitHub.
 
+## Официальный бот в Telegram
+
+[@desk_voice_bot](https://t.me/desk_voice_bot) не связан с приложением и ничего
+о нём не знает. Это отдельный Cloudflare Worker (код в папке `bot/`). Он хранит
+ваш номер, имя и ник в Telegram, язык, систему (если вы её указали), подписку на
+новости, обращения к автору с ответами и последние вопросы Джарвису. Вопросы и
+голосовые сообщения обрабатывает Cloudflare Workers AI, звук не сохраняется.
+Стереть всё сразу: «Настройки → Стереть мои данные» в боте.
+
 ## Как удалить всё
 
 Удалите Джарвиса («Параметры → Приложения» или ярлык удаления) и отметьте
@@ -68,7 +85,7 @@ ipwho.is, Open-Meteo, GitHub.
 ## Privacy (English)
 
 Jarvis runs on your computer. The project has no accounts, telemetry or
-analytics. Its only server is Jarvis Cloud (a Cloudflare Worker, source in
+analytics. The only server the app talks to is Jarvis Cloud (a Cloudflare Worker, source in
 `cloud/`), which forwards model requests while the user has no key
 of their own and stores nothing but daily usage counters per random device id
 (and new devices per IP address per day).
@@ -77,6 +94,11 @@ This program will not transfer any information to other networked systems
 unless specifically requested by the user or the person installing or
 operating it. Speech is recognised on the computer (TinyASR or GigaAM) and
 microphone audio is not sent anywhere, except in the optional Gemini Live mode.
+Tasks you show once ("watch how I do this") are recorded only when you ask and
+kept on the computer: window and button names, typed text, mouse movements and
+small pictures around the places you clicked. Passwords, codes, card numbers and
+text typed into terminals are left out. The AI provider sees the steps of a task
+when you ask it to repeat or change that task.
 Without an own key, requests go through Jarvis Cloud to DeepSeek. Otherwise
 requests go only to the
 services the user configures: the AI provider for which the user saved an API
@@ -96,3 +118,11 @@ count short-video minutes; it stores minutes per site, not a watch history.
 The app checks this repository on GitHub for updates every six hours;
 this can be turned off in the settings. Uninstalling with «Настройки, история
 и ключи API» checked removes all local data and stored keys.
+
+The official Telegram bot [@desk_voice_bot](https://t.me/desk_voice_bot) is
+separate from the app and knows nothing about it (a Cloudflare Worker, source in
+`bot/`). It stores your Telegram id, name and username, language, system (if you
+chose one), news subscription, letters to the author with the answers, and your
+last questions to the assistant. Questions and voice messages are processed by
+Cloudflare Workers AI; audio is not stored. "Settings → Erase my data" in the
+bot deletes all of it at once.

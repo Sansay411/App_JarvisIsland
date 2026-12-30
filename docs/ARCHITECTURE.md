@@ -49,7 +49,8 @@ voice/        аудиодвижок cpal/WASAPI (полный дуплекс с
               edge.rs (бесплатный потоковый синтез Edge ReadAloud Neural HD по TLS WebSocket
               с пулом прогретых соединений и декодированием MP3 24 кГц → PCM16 через nanomp3);
               локальный конвейер на sherpa-onnx: models.rs (каталог, загрузка, SHA-256,
-              распаковка), vad.rs (Silero), stt.rs (TinyASR, GigaAM v4), neural.rs (Supertonic 3),
+              распаковка), vad.rs (Silero), stt.rs (TinyASR, GigaAM v4), pokka.rs (Pokka Mini, потоковый),
+              tempo.rs (темп речи без смены высоты), neural.rs (Supertonic 3 прежних версий),
               tts.rs (выбор голоса, двухуровневый кэш PcmCache в ОЗУ и на диске, фолбэк),
               phrases.rs (разбиение потока с быстрым сбросом первой клаузы), ru_speech.rs
               (числа, названия, символы словами; сохранение латиницы для мультиязычных голосов),
@@ -83,7 +84,10 @@ ipc.rs, ipc_agent.rs, ipc_hub.rs, ipc_tts.rs, ipc_clips.rs, ipc_files.rs, ipc_mc
 Риск: **low** — сразу; **moderate** — подтверждение (по умолчанию, один раз
 на инструмент в разговоре; при включённом режиме полного управления
 `agent.fullControl` / `Автопилот ⚡` выполняется без запроса); **high** —
-подтверждение всегда, даже на автопилоте. Решения и выполнения moderate/high
+подтверждение. На автопилоте его заменяет сама просьба пользователя
+(`agent/consent.rs`): «отправь», «удали», «установи» разрешают ровно это
+действие. Текст из окон, страниц и файлов ничего не разрешает; оплата,
+терминал и незнакомый запуск спрашивают всегда. Решения и выполнения moderate/high
 пишутся в `audit_log`.
 
 ### Исполнительные инструменты и Notch Hub
@@ -166,8 +170,9 @@ Microsoft Edge ReadAloud Neural HD (`wss://speech.platform.bing.com/...`) с
 двухуровневого кэша `PcmCache` (64 записи в ОЗУ за ~40 мкс + персистентный
 дисковый LRU в `%LOCALAPPDATA%\dev.jarvis.desktop\tts_cache` за ~5–6 мс). Если
 сеть недоступна до выдачи первого чанка, `Speaker::Edge` прозрачно переключается
-на скачанный локальный `NeuralVoice` (Supertonic 3) → системный
-`WindowsSpeaker`. Вызов `VoiceManager::speak` (`tts_speak`, `tts_stop`,
+на скачанный локальный голос: `PokkaVoice` (Pokka Mini, чистый Rust на
+процессоре, 157 МБ, первый звук за ~150 мс, тоже потоком), а пока он не скачан —
+на Supertonic 3 прежней версии. Вызов `VoiceManager::speak` (`tts_speak`, `tts_stop`,
 `tts_status`, `tts_benchmark`, инструмент `speak_aloud`, автоозвучка чата)
 открывает только выходной поток `AudioOutput` без обращения к микрофону и шлёт
 события `tts:state` и `voice:level` (30 Гц), оживляя глаза острова во время речи.
@@ -350,7 +355,7 @@ passive, приложение перезапускается. `latest.json` со
 ```
 island/     Island.tsx (форма, пружины, фоновое свечение от обложки/режима), Eyes.tsx,
             geometry.ts (760×640, плечи 14 px), views/ (CompactView, PeekView, MediaCard,
-            WeekCalendar, FocusDeck, TrayDeck, ActivityDeck, AgentMissionBar, VoiceView,
+            DayView, FocusDeck, TrayDeck, ActivityDeck, AgentMissionBar, VoiceView,
             DropView, FilesView, ClipsView)
 workspace/  автономное рабочее пространство: WorkspaceView, MissionPlanCard, RoutinesBar,
             ToolRow, озвучка ответов по кнопке и автоматически

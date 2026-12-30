@@ -1,0 +1,9 @@
+{
+  "name": "jarvis-landing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs"
+  }
+}

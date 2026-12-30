@@ -112,9 +112,9 @@ export function BarsChart({ block }: { block: BarsBlock }) {
       <svg className="jcard-svg" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="var(--amber-lo)" />
-            <stop offset="0.6" stopColor="var(--amber)" />
-            <stop offset="1" stopColor="var(--amber-hi)" />
+            <stop offset="0" stopColor="var(--live-lo)" />
+            <stop offset="0.6" stopColor="var(--live)" />
+            <stop offset="1" stopColor="var(--live-hi)" />
           </linearGradient>
         </defs>
 
@@ -170,7 +170,7 @@ export function BarsChart({ block }: { block: BarsBlock }) {
   );
 }
 
-const LINE_COLORS = ["var(--amber)", "var(--bone)", "var(--ok)", "var(--text-3)"] as const;
+const LINE_COLORS = ["var(--live)", "var(--bone)", "var(--ok)", "var(--text-3)"] as const;
 const LINE_DASHES = [undefined, "6 3", "2 2.5", "8 3 2 3"] as const;
 type MarkerKind = "circle" | "square" | "diamond" | "triangle";
 const LINE_MARKERS: readonly MarkerKind[] = ["circle", "square", "diamond", "triangle"];
@@ -348,8 +348,8 @@ export function LineChart({ block }: { block: LineBlock }) {
       <svg className="jcard-svg" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
         <defs>
           <linearGradient id={areaGrad} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--amber)" stopOpacity={0.26} />
-            <stop offset="1" stopColor="var(--amber)" stopOpacity={0.01} />
+            <stop offset="0" stopColor="var(--live)" stopOpacity={0.26} />
+            <stop offset="1" stopColor="var(--live)" stopOpacity={0.01} />
           </linearGradient>
         </defs>
 
@@ -481,7 +481,7 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="rgba(255, 178, 63, 0.72)" />
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="rgba(108, 199, 255, 0.72)" />
           </marker>
         </defs>
 
@@ -490,7 +490,7 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
             <motion.path
               d={edge.path}
               fill="none"
-              stroke={edge.backEdge ? "rgba(255, 178, 63, 0.35)" : "rgba(255, 255, 255, 0.28)"}
+              stroke={edge.backEdge ? "rgba(108, 199, 255, 0.35)" : "rgba(255, 255, 255, 0.28)"}
               strokeWidth={1.35}
               strokeDasharray={edge.backEdge ? "4 3" : undefined}
               markerEnd={`url(#${arrowId})`}
@@ -536,7 +536,7 @@ export function FlowDiagram({ block }: { block: FlowBlock }) {
           const fill = node.tone === "accent" ? "#2a2015" : node.tone === "muted" ? "#121215" : "#1a1a1f";
           const stroke =
             node.tone === "accent"
-              ? "rgba(255, 178, 63, 0.52)"
+              ? "rgba(108, 199, 255, 0.52)"
               : node.tone === "muted"
                 ? "rgba(255, 255, 255, 0.09)"
                 : "rgba(255, 255, 255, 0.16)";

@@ -1,0 +1,68 @@
+/* Daylight: the settings. White glass over the still sky, ink
+   text, black for the user's own actions, a deeper sky for JARVIS so that it
+   reads on white. Goes together with `data-theme="light"`. */
+[data-theme="light"][data-surface="sky"] {
+  color: var(--text-1);
+  color-scheme: light;
+  /* Ink for quiet fills, glass for cards, the shade under them. */
+  --ink-rgb: 24, 48, 104;
+  --glass-rgb: 255, 255, 255;
+  --shade-rgb: 40, 70, 150;
+  --raised: #ffffff;
+  --pick: rgba(255, 255, 255, 0.9);
+  --pick-soft: rgba(255, 255, 255, 0.5);
+  --bubble: rgba(240, 240, 243, 0.94);
+  --ok-rgb: 20, 128, 74;
+  --danger-rgb: 200, 50, 31;
+  --warn-rgb: 190, 130, 0;
+
+  --obsidian-deep: #ffffff;
+  --obsidian: #f6f9ff;
+  --graphite-1: rgba(255, 255, 255, 0.66);
+  --graphite-2: rgba(255, 255, 255, 0.82);
+  --graphite-3: rgba(24, 48, 104, 0.07);
+  --graphite-4: rgba(24, 48, 104, 0.14);
+
+  --line: rgba(24, 48, 104, 0.09);
+  --line-strong: rgba(24, 48, 104, 0.52);
+  --line-card: rgba(24, 48, 104, 0.1);
+  --rim: rgba(255, 255, 255, 0.9);
+
+  --text-1: #0b0e14;
+  --text-2: #3c4353;
+  --text-3: #4c5466;
+  --text-4: #565e70;
+
+  --live: #1a73e8;
+  --live-hi: #0d56b8;
+  --live-lo: #0b4aa3;
+  --live-rgb: 47, 141, 242;
+  --live-glow: rgba(47, 141, 242, 0.38);
+  --live-soft: rgba(47, 141, 242, 0.13);
+  --live-line: rgba(47, 141, 242, 0.34);
+  --live-ink: #0b5fc0;
+  --on-live: #ffffff;
+  --skin-accent: var(--live);
+  --skin-accent-hi: var(--live-hi);
+  --skin-accent-lo: var(--live-lo);
+  --skin-rgb: var(--live-rgb);
+  --skin-glow: var(--live-glow);
+
+  --bone: #0b0c10;
+  --bone-hi: #262a33;
+  --on-bone: #ffffff;
+  --focus-ring-color: #1a73e8;
+
+  --heat-0: rgba(24, 48, 104, 0.07);
+  --heat-1: #cfe5ff;
+  --heat-2: #93c8ff;
+  --heat-3: #4aa0f7;
+  --heat-4: #1a66d1;
+
+  --ok: #14804a;
+  --ok-hi: #0d6338;
+  --danger: #c8321f;
+  --danger-hi: #a32514;
+  --warn: #8f6200;
+  --warn-hi: #6f4b00;
+}

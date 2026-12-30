@@ -135,6 +135,12 @@ const paths = {
       <circle cx="10" cy="10" r="2.2" />
     </>
   ),
+  record: (
+    <>
+      <circle cx="10" cy="10" r="6.6" />
+      <circle cx="10" cy="10" r="2.6" fill="currentColor" />
+    </>
+  ),
   bolt: <path d="M11 2.8 4.8 11h4.6L9 17.2 15.2 9h-4.6Z" />,
   chevron: <path d="m8 5.5 4.5 4.5L8 14.5" />,
   chevronLeft: <path d="m12 5.5-4.5 4.5 4.5 4.5" />,
@@ -165,9 +171,10 @@ const paths = {
   trash: (
     <path d="M4.5 6h11M8 6V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M5.8 6l.7 9.2a1.2 1.2 0 0 0 1.2 1.1h4.6a1.2 1.2 0 0 0 1.2-1.1L14.2 6M8.6 9v4.2M11.4 9v4.2" />
   ),
+  /* A sun over the line of the day: what is on now. */
   nook: (
     <>
-      <path d="M5.2 16.5h9.6M7.6 16.5 9 11.2M12.8 4.4 7.4 7.8l3.8 3.8 3.4-5.4a1.2 1.2 0 0 0-1.8-1.8Z" />
+      <path d="M5.6 12.6a4.4 4.4 0 0 1 8.8 0M3 15.8h14M10 3.4v1.9M3.9 6.5l1.35 1.35M16.1 6.5l-1.35 1.35" />
     </>
   ),
   tray: (

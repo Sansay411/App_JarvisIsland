@@ -262,7 +262,7 @@ export function MicCheck({
                   aria-label="Усиление микрофона"
                   onChange={(e) => onChange({ micGainDb: Number(e.target.value) }, "debounced")}
                 />
-                <span className="slider-readout mono">{formatGain(value.micGainDb)}</span>
+                <span className="slider-readout">{formatGain(value.micGainDb)}</span>
               </div>
             </Row>
           </motion.div>
@@ -290,7 +290,7 @@ export function MicCheck({
             Что слышит Джарвис
             {meter?.device && !meter.error && <span className="mic-check-device">{meter.device}</span>}
           </span>
-          <span className="mic-check-read mono">
+          <span className="mic-check-read">
             {meter?.error ? (
               <span className="mic-check-err">{meter.error}</span>
             ) : (
@@ -374,21 +374,21 @@ export function MicCheck({
               <div className="mic-result-grid">
                 <div>
                   <span>Шум комнаты</span>
-                  <b className="mono">{formatDb(result.noiseFloorDb)}</b>
+                  <b>{formatDb(result.noiseFloorDb)}</b>
                 </div>
                 <div>
                   <span>Речь</span>
-                  <b className="mono">{formatDb(result.speechLevelDb)}</b>
+                  <b>{formatDb(result.speechLevelDb)}</b>
                 </div>
                 <div>
                   <span>Сигнал/шум</span>
-                  <b className="mono">
+                  <b>
                     {Math.round(result.snrDb)} дБ <em>{snrWord(result.snrDb)}</em>
                   </b>
                 </div>
                 <div>
                   <span>Усиление</span>
-                  <b className="mono">{formatGain(result.appliedGainDb)}</b>
+                  <b>{formatGain(result.appliedGainDb)}</b>
                 </div>
               </div>
               <div className="mic-result-heard">

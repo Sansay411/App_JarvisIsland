@@ -14,7 +14,7 @@ import OverlayApp from "./overlay/OverlayApp";
 import type { OverlayCursorState, OverlayItem, OverlayMonitor } from "./overlay/types";
 import { LiveAnnouncer } from "./ui/LiveAnnouncer";
 
-type SceneId = "ring" | "guide" | "arrow" | "card" | "cursor" | "done" | "mark" | "numbers";
+type SceneId = "ring" | "guide" | "arrow" | "card" | "cursor" | "done" | "mark" | "numbers" | "recording";
 
 interface Box {
   x: number;
@@ -25,7 +25,7 @@ interface Box {
 
 function parseScene(): SceneId {
   const s = new URLSearchParams(location.search).get("scene");
-  const known: SceneId[] = ["ring", "guide", "arrow", "card", "cursor", "done", "mark", "numbers"];
+  const known: SceneId[] = ["ring", "guide", "arrow", "card", "cursor", "done", "mark", "numbers", "recording"];
   if (known.includes(s as SceneId)) return s as SceneId;
   return "guide";
 }
@@ -120,6 +120,7 @@ function QaOverlayHarness() {
   });
 
   const items: OverlayItem[] = useMemo(() => {
+    if (scene === "recording") return [{ kind: "recording", id: "recording", steps: 7, persistent: true }];
     if (scene === "mark") {
       return [
         { kind: "mark", id: "qa-mark-1", ...toPhys(boxes.export), shape: "box", label: "Твоё", persistent: true },
@@ -261,18 +262,32 @@ function QaOverlayHarness() {
     ];
   }, [scene, boxes, dpi, guideIdx, cardClosed]);
 
+  // Click anywhere in the scene: the cursor flies there and presses.
+  // `?typing=1` shows it at work with the keyboard.
+  const typing = new URLSearchParams(window.location.search).get("typing") === "1";
+  const [cursorAt, setCursorAt] = useState<{ x: number; y: number; pressed: number; label: string } | null>(null);
   const cursor: OverlayCursorState | null = useMemo(() => {
     if (scene !== "cursor") return null;
     const r = toPhys(boxes.export);
+    const at = cursorAt ?? {
+      x: (r.x + r.w * 0.52) / dpi,
+      y: (r.y + r.h * 0.56) / dpi,
+      pressed: 0,
+      label: "Экспорт PDF",
+    };
     return {
       visible: true,
-      x: r.x + Math.round(r.w * 0.52),
-      y: r.y + Math.round(r.h * 0.56),
-      label: "Экспорт PDF",
-      state: pulseSeq > 0 ? "click" : "moving",
-      clickSeq: pulseSeq + 1,
+      x: Math.round(at.x * dpi),
+      y: Math.round(at.y * dpi),
+      label: typing ? "Печатаю" : at.label,
+      state: typing ? "typing" : at.pressed > 0 ? "click" : "moving",
+      clickSeq: Math.max(at.pressed, pulseSeq),
     };
-  }, [scene, boxes.export, dpi, pulseSeq]);
+  }, [scene, boxes.export, dpi, pulseSeq, cursorAt, typing]);
+  const flyTo = (x: number, y: number, label: string) => {
+    setCursorAt({ x, y, pressed: 0, label });
+    window.setTimeout(() => setCursorAt({ x, y, pressed: Date.now(), label }), 600);
+  };
 
   const handleTargetClick = (which: "settings" | "sync" | "export") => {
     if (scene !== "guide") return;
@@ -297,6 +312,10 @@ function QaOverlayHarness() {
         padding: "64px 48px 84px",
       }}
       onClick={(e) => {
+        if (scene === "cursor") {
+          const el = e.target as HTMLElement;
+          flyTo(e.clientX, e.clientY, el.closest("button")?.textContent?.trim() || "");
+        }
         if (scene === "guide" && e.target === e.currentTarget) {
           setPulseSeq((n) => n + 1);
         }
@@ -328,8 +347,8 @@ function QaOverlayHarness() {
             width: 9,
             height: 9,
             borderRadius: "50%",
-            background: "#ffb23f",
-            boxShadow: "0 0 10px rgba(255,178,63,0.6)",
+            background: "#6cc7ff",
+            boxShadow: "0 0 10px rgba(108,199,255,0.6)",
           }}
         />
         <span
@@ -337,8 +356,8 @@ function QaOverlayHarness() {
             width: 9,
             height: 9,
             borderRadius: "50%",
-            background: "#ffb23f",
-            boxShadow: "0 0 10px rgba(255,178,63,0.6)",
+            background: "#6cc7ff",
+            boxShadow: "0 0 10px rgba(108,199,255,0.6)",
           }}
         />
       </div>
@@ -458,7 +477,7 @@ function QaOverlayHarness() {
           <div>
             <div style={{ fontSize: 16, fontWeight: 650 }}>Параметры документа</div>
             <div style={{ fontSize: 12, color: "#687082", marginTop: 2 }}>
-              Светлая поверхность приложения позволяет проверить контраст янтарной подсветки.
+              Светлая поверхность приложения позволяет проверить контраст подсветки.
             </div>
           </div>
 
@@ -557,17 +576,19 @@ function QaOverlayHarness() {
           zIndex: 100,
         }}
       >
-        {(["ring", "guide", "arrow", "card", "cursor", "done", "mark", "numbers"] as SceneId[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setScene(s)}
-            className={`btn ${scene === s ? "btn-solid" : "btn-quiet"}`}
-            style={{ height: 26, padding: "0 10px", fontSize: 11 }}
-          >
-            {s}
-          </button>
-        ))}
+        {(["ring", "guide", "arrow", "card", "cursor", "done", "mark", "numbers", "recording"] as SceneId[]).map(
+          (s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setScene(s)}
+              className={`btn ${scene === s ? "btn-solid" : "btn-quiet"}`}
+              style={{ height: 26, padding: "0 10px", fontSize: 11 }}
+            >
+              {s}
+            </button>
+          ),
+        )}
 
         <span style={{ width: 1, height: 18, background: "rgba(255,255,255,0.12)", margin: "0 4px" }} />
 

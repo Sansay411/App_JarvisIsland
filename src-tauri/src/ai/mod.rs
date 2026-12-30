@@ -1,8 +1,11 @@
-//! AI provider layer. Today every supported provider speaks the
-//! OpenAI-compatible Chat Completions protocol; the agent depends only on
-//! [`types`], so adding a provider with a different wire format means a new
-//! adapter next to [`openai`].
+//! AI provider layer. Most providers speak the OpenAI-compatible Chat
+//! Completions protocol; Claude ([`anthropic`]), the ChatGPT subscription
+//! ([`chatgpt`]) and Gemini by account ([`antigravity`]) have adapters of their own behind the same client, chosen by
+//! its address. The agent depends only on [`types`].
 
+pub mod anthropic;
+pub mod antigravity;
+pub mod chatgpt;
 pub mod gemini;
 pub mod openai;
 pub mod probe;
@@ -180,6 +183,12 @@ pub fn resolve_key_for_url(
             return Ok(Some(k));
         }
     }
+    // So does Claude.
+    if preset.id == "anthropic" && anthropic::is_anthropic_url(base_url) {
+        if let Some(k) = anthropic::key() {
+            return Ok(Some(k));
+        }
+    }
     let _edit = LLM_KEY_EDIT.lock();
     let (key, stored_origin) = read_llm_key_binding(store)?;
     let origin = origin_of(base_url);
@@ -221,7 +230,7 @@ pub fn client_from_settings(s: &Settings, store: &Store) -> AppResult<OpenAiComp
         )
     {
         return Err(AppError::invalid(
-            "Выберите провайдера для режима «Свои ключи»",
+            "Выберите провайдера для режима «Свой аккаунт»",
         ));
     }
     if s.provider.preset == "auto" {
@@ -337,6 +346,15 @@ pub(crate) fn gemini_vision_client(
             active.with_model(vision_model)
         }
     })
+}
+
+/// Services whose every model takes pictures: a request about the screen can
+/// start with one already attached.
+pub fn sees_pictures(base_url: &str) -> bool {
+    gemini::is_gemini_url(base_url)
+        || chatgpt::is_chatgpt_url(base_url)
+        || antigravity::is_antigravity_url(base_url)
+        || anthropic::is_anthropic_url(base_url)
 }
 
 pub(crate) fn vision_model(settings: &Settings) -> &str {

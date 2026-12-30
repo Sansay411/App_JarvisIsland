@@ -116,6 +116,15 @@ export interface OverlayNumberItem {
   persistent?: boolean;
 }
 
+/** The user is showing a task: how much is remembered, and how to end it. */
+export interface OverlayRecordingItem {
+  kind: "recording";
+  id?: string;
+  steps: number;
+  seconds?: number;
+  persistent?: boolean;
+}
+
 /** What the companion says, in a bubble next to it. */
 export interface OverlayBubbleItem {
   kind: "bubble";
@@ -133,7 +142,8 @@ export type OverlayItem =
   | OverlayCardItem
   | OverlayMarkItem
   | OverlayBubbleItem
-  | OverlayNumberItem;
+  | OverlayNumberItem
+  | OverlayRecordingItem;
 
 export type OverlayCursorMode = "moving" | "click" | "typing" | "busy";
 
@@ -144,6 +154,8 @@ export interface OverlayCursorState {
   label?: string | null;
   state: OverlayCursorMode;
   clickSeq: number;
+  /** How long the flight to this point takes; the click comes right after. */
+  travelMs?: number;
 }
 
 export interface OverlayCursorPayload {

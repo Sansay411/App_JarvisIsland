@@ -137,7 +137,7 @@ mod tests {
         let client = crate::ai::OpenAiCompatible::new(
             OPENAI_BASE.into(),
             key(),
-            "gemini-3.1-flash-lite".into(),
+            std::env::var("MODEL").unwrap_or_else(|_| "gemini-helium".into()),
             false,
             0.3,
         );

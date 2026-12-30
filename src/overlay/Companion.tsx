@@ -1,8 +1,8 @@
 // The companion: a small JARVIS (the island's face in its current look)
 // that flies out of the island to where it is needed. It draws hand-made
 // marks around things (the pen tip and the companion move together), says
-// short explanations in a bubble, rides along the virtual second cursor
-// while JARVIS clicks and types, and flies back into the island when done.
+// short explanations in a bubble and flies back into the island when done.
+// While JARVIS works with the mouse only his cursor is out (`SecondCursor`).
 //
 // Everything that moves each frame is written straight to the DOM from one
 // rAF loop; React renders only when items or the cursor change.
@@ -19,7 +19,7 @@ import {
   nextDelayedWakeAt,
   readCachedBubbleSize,
 } from "./companionLoop";
-import { physicalToCssPoint, physicalToCssRect, type ViewportSize } from "./coords";
+import { physicalToCssRect, type ViewportSize } from "./coords";
 import {
   type Box,
   cumulative,
@@ -34,14 +34,7 @@ import {
   pointAt,
   seedOf,
 } from "./marks";
-import type {
-  OverlayBubbleItem,
-  OverlayCursorState,
-  OverlayMarkItem,
-  OverlayMonitor,
-  OverlayTone,
-  Point2D,
-} from "./types";
+import type { OverlayBubbleItem, OverlayMarkItem, OverlayMonitor, OverlayTone, Point2D } from "./types";
 
 export interface CompanionMark {
   key: string;
@@ -56,7 +49,6 @@ export interface CompanionBubble {
 interface Props {
   marks: CompanionMark[];
   bubbles: CompanionBubble[];
-  cursor: OverlayCursorState | null;
   monitor: OverlayMonitor;
   viewport: ViewportSize;
   reducedMotion: boolean;
@@ -78,7 +70,7 @@ export function inkOf(tone: OverlayTone | undefined): string {
     case "danger":
       return "var(--danger)";
     default:
-      return "var(--amber)";
+      return "var(--live)";
   }
 }
 
@@ -109,7 +101,7 @@ type Phase =
   | { kind: "draw"; key: string; t0: number }
   | { kind: "hold"; key: string; t0: number };
 
-export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMotion }: Props) {
+export function Companion({ marks, bubbles, monitor, viewport, reducedMotion }: Props) {
   const buddyRef = useRef<HTMLDivElement | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const pathRefs = useRef(new Map<string, SVGPathElement>());
@@ -211,12 +203,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
     return () => ro.disconnect();
   }, [bubbleText]);
 
-  const cursorVisible = Boolean(cursor && cursor.visible);
-  const cursorCss = cursorVisible && cursor ? physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor) : null;
-  const cursorRef = useRef<Point2D | null>(null);
-  cursorRef.current = cursorCss;
-  const cursorMode = cursor?.state;
-
   // Forget the progress of marks that are gone.
   useEffect(() => {
     const keys = new Set(marks.map((m) => m.key));
@@ -248,82 +234,72 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
       let target: Point2D | null = null;
       let snap = false;
 
-      // 1. The virtual cursor: ride along it, to its left (or right near the edge).
-      const cur = cursorRef.current;
-      if (cur) {
-        const left = cur.x > BUDDY_W + 40;
-        target = { x: cur.x + (left ? -BUDDY_W / 2 - 14 : 34), y: cur.y + 22 };
-        lastBusy.current = now;
-        rest.current = null;
-        setM(cursorMode === "click" ? "happy" : cursorMode === "typing" ? "thinking" : "attentive");
-      } else {
-        // 2. Marks, one after another.
-        let p = phase.current;
-        if (p.kind === "idle") {
-          const next = prepared.find((m) => (progress.current.get(m.key) ?? 0) < 1 && m.startAt <= now);
-          if (next) {
-            const from = visible.current ? { ...pos.current } : home;
-            p = phase.current = {
-              kind: "fly",
-              key: next.key,
-              from,
-              t0: now,
-              dur: reducedMotion ? 1 : flightMs(from, next.pts[0]!),
-            };
-          }
-        }
-        const m = p.kind === "idle" ? undefined : prepared.find((x) => x.key === p.key);
-        if (p.kind !== "idle" && !m) {
-          phase.current = { kind: "idle" };
-        } else if (m && p.kind === "fly") {
-          const t = Math.min(1, (now - p.t0) / p.dur);
-          const e = ease(t);
-          const to = m.pts[0]!;
-          // A small hop up mid-flight: it flies, not slides.
-          const arc = Math.sin(t * Math.PI) * Math.min(60, Math.hypot(to.x - p.from.x, to.y - p.from.y) * 0.12);
-          target = {
-            x: p.from.x + (to.x - p.from.x) * e + PEN_OFFSET.x,
-            y: p.from.y + (to.y - p.from.y) * e - arc + PEN_OFFSET.y,
+      // 1. Marks, one after another.
+      let p = phase.current;
+      if (p.kind === "idle") {
+        const next = prepared.find((m) => (progress.current.get(m.key) ?? 0) < 1 && m.startAt <= now);
+        if (next) {
+          const from = visible.current ? { ...pos.current } : home;
+          p = phase.current = {
+            kind: "fly",
+            key: next.key,
+            from,
+            t0: now,
+            dur: reducedMotion ? 1 : flightMs(from, next.pts[0]!),
           };
-          snap = true;
-          setM("attentive");
-          if (t >= 1) phase.current = { kind: "draw", key: m.key, t0: now };
-        } else if (m && p.kind === "draw") {
-          const t = Math.min(1, (now - p.t0) / m.drawDur);
-          progress.current.set(m.key, t);
-          const pt = pointAt(m.pts, m.cum, t);
-          target = { x: pt.x + PEN_OFFSET.x, y: pt.y + PEN_OFFSET.y };
-          snap = true;
-          setM("thinking");
-          if (t >= 1) {
-            // Step out of the way. After an arrow: back to its tail, the tip
-            // must stay visible. Otherwise: outward from the mark's middle.
-            const c = m.pts.reduce((a, q) => ({ x: a.x + q.x / m.pts.length, y: a.y + q.y / m.pts.length }), {
-              x: 0,
-              y: 0,
-            });
-            const from = m.arrow ? m.pts[0]! : pt;
-            const dx = from.x - c.x;
-            const dy = from.y - c.y;
-            const n = Math.hypot(dx, dy) || 1;
-            const reach = m.arrow ? 30 : 44;
-            rest.current = {
-              x: Math.max(BUDDY_W, Math.min(viewport.width - BUDDY_W, from.x + (dx / n) * reach)),
-              y: Math.max(BUDDY_H, Math.min(viewport.height - BUDDY_H, from.y + (dy / n) * reach)),
-            };
-            phase.current = { kind: "hold", key: m.key, t0: now };
-          }
-        } else if (m && p.kind === "hold") {
-          progress.current.set(m.key, 1);
-          target = rest.current ? { ...rest.current } : { ...pos.current };
-          snap = true;
-          setM("happy");
-          if (now - p.t0 > HOLD_MS) phase.current = { kind: "idle" };
         }
-        if (target) lastBusy.current = now;
       }
+      const m = p.kind === "idle" ? undefined : prepared.find((x) => x.key === p.key);
+      if (p.kind !== "idle" && !m) {
+        phase.current = { kind: "idle" };
+      } else if (m && p.kind === "fly") {
+        const t = Math.min(1, (now - p.t0) / p.dur);
+        const e = ease(t);
+        const to = m.pts[0]!;
+        // A small hop up mid-flight: it flies, not slides.
+        const arc = Math.sin(t * Math.PI) * Math.min(60, Math.hypot(to.x - p.from.x, to.y - p.from.y) * 0.12);
+        target = {
+          x: p.from.x + (to.x - p.from.x) * e + PEN_OFFSET.x,
+          y: p.from.y + (to.y - p.from.y) * e - arc + PEN_OFFSET.y,
+        };
+        snap = true;
+        setM("attentive");
+        if (t >= 1) phase.current = { kind: "draw", key: m.key, t0: now };
+      } else if (m && p.kind === "draw") {
+        const t = Math.min(1, (now - p.t0) / m.drawDur);
+        progress.current.set(m.key, t);
+        const pt = pointAt(m.pts, m.cum, t);
+        target = { x: pt.x + PEN_OFFSET.x, y: pt.y + PEN_OFFSET.y };
+        snap = true;
+        setM("thinking");
+        if (t >= 1) {
+          // Step out of the way. After an arrow: back to its tail, the tip
+          // must stay visible. Otherwise: outward from the mark's middle.
+          const c = m.pts.reduce((a, q) => ({ x: a.x + q.x / m.pts.length, y: a.y + q.y / m.pts.length }), {
+            x: 0,
+            y: 0,
+          });
+          const from = m.arrow ? m.pts[0]! : pt;
+          const dx = from.x - c.x;
+          const dy = from.y - c.y;
+          const n = Math.hypot(dx, dy) || 1;
+          const reach = m.arrow ? 30 : 44;
+          rest.current = {
+            x: Math.max(BUDDY_W, Math.min(viewport.width - BUDDY_W, from.x + (dx / n) * reach)),
+            y: Math.max(BUDDY_H, Math.min(viewport.height - BUDDY_H, from.y + (dy / n) * reach)),
+          };
+          phase.current = { kind: "hold", key: m.key, t0: now };
+        }
+      } else if (m && p.kind === "hold") {
+        progress.current.set(m.key, 1);
+        target = rest.current ? { ...rest.current } : { ...pos.current };
+        snap = true;
+        setM("happy");
+        if (now - p.t0 > HOLD_MS) phase.current = { kind: "idle" };
+      }
+      if (target) lastBusy.current = now;
 
-      // 3. A bubble: stay put and talk.
+      // 2. A bubble: stay put and talk.
       const bub = [...bubbleList].reverse().find((b) => b.showAt <= now) ?? null;
       const text = bub ? bub.text : null;
       if (text !== lastBubbleRef.current) {
@@ -338,11 +314,11 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
               ? { ...rest.current }
               : { ...pos.current }
             : { x: home.x, y: home.y + 70 };
-          if (!cur) setM("speaking");
+          setM("speaking");
         }
       }
 
-      // 4. Nothing to do for a while: fly home into the island and vanish.
+      // 3. Nothing to do for a while: fly home into the island and vanish.
       let scale = 1;
       let opacity = 1;
       if (!target) {
@@ -424,7 +400,6 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
     const now = Date.now();
     if (
       hasImmediateCompanionWork({
-        cursorVisible,
         visible: visible.current,
         phaseKind: phase.current.kind,
         hasRenderedBubble: lastBubbleRef.current !== null,
@@ -440,7 +415,7 @@ export function Companion({ marks, bubbles, cursor, monitor, viewport, reducedMo
     }
     return () => driver.dispose();
     // `visible` survives effect restarts; the unmount effect below tells the island.
-  }, [prepared, bubbleList, viewport, reducedMotion, cursorVisible, cursorMode, lookX]);
+  }, [prepared, bubbleList, viewport, reducedMotion, lookX]);
 
   useEffect(() => () => announce(false), []);
 

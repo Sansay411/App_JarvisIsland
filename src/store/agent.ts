@@ -59,6 +59,8 @@ export type ChatItem =
       progress?: string[];
       /** Normalized explanation card payload attached to `explain_card`. */
       card?: unknown;
+      /** The screen as he saw it after the step. Only the newest one is kept. */
+      preview?: string;
     }
   | {
       kind: "notice";
@@ -807,8 +809,11 @@ export function applyAgentEvent(ev: AgentEvent) {
                 summary: ev.summary,
                 error: ev.error,
                 card: ev.card ?? it.card,
+                preview: ev.preview,
               }
-            : it,
+            : ev.preview && it.kind === "tool" && it.preview
+              ? { ...it, preview: undefined }
+              : it,
         );
         return { items, ...deriveToolScalars(items, s.runningTool) };
       });

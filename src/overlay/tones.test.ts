@@ -16,7 +16,7 @@ describe("overlay status color tokens", () => {
     expect(toneColors("ok")).toEqual({ ink: "var(--ok)", hi: "var(--ok-hi)", glow: "var(--ok-glow)" });
     expect(toneColors("warn")).toEqual({ ink: "var(--warn)", hi: "var(--warn-hi)", glow: "var(--warn-glow)" });
     expect(toneColors("danger")).toEqual({ ink: "var(--danger)", hi: "var(--danger-hi)", glow: "var(--danger-glow)" });
-    expect(toneColors("amber")).toEqual({ ink: "var(--amber)", hi: "var(--amber-hi)", glow: "var(--amber-glow)" });
+    expect(toneColors("amber")).toEqual({ ink: "var(--live)", hi: "var(--live-hi)", glow: "var(--live-glow)" });
   });
 
   it("uses CSS custom properties for Companion inkOf with zero hardcoded hex literals", () => {
@@ -26,6 +26,6 @@ describe("overlay status color tokens", () => {
     expect(inkOf("ok")).toBe("var(--ok)");
     expect(inkOf("warn")).toBe("var(--warn)");
     expect(inkOf("danger")).toBe("var(--danger)");
-    expect(inkOf(undefined)).toBe("var(--amber)");
+    expect(inkOf(undefined)).toBe("var(--live)");
   });
 });

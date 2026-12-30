@@ -78,7 +78,6 @@
   fill: none;
   stroke: var(--tone);
   stroke-linecap: round;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tone) 30%, transparent));
 }
 .bt-ring-glyph {
   position: relative;
@@ -156,10 +155,8 @@
 .bt-stats dt,
 .bt-single-caption {
   color: var(--text-3);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 500;
 }
 .bt-pod-label {
   margin-top: 6px;
@@ -304,7 +301,6 @@
 }
 .bt-facts-status.is-on .bt-dot {
   background: var(--ok);
-  box-shadow: 0 0 6px rgba(124, 217, 146, 0.55);
 }
 .bt-facts-sub {
   margin-top: 1px;
@@ -425,7 +421,6 @@
   font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .brow-headset:hover {
@@ -460,13 +455,13 @@
   fill: currentColor;
 }
 .brow-right .pin-btn.is-on {
-  color: var(--amber);
-  background: rgba(255, 178, 63, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 178, 63, 0.28);
+  color: var(--live);
+  background: rgba(var(--live-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px rgba(var(--live-rgb), 0.28);
 }
 .brow-right .pin-btn.is-on:hover {
-  color: var(--amber-hi);
-  background: rgba(255, 178, 63, 0.16);
+  color: var(--live-hi);
+  background: rgba(var(--live-rgb), 0.16);
 }
 
 /* «connected» / «running low» card */
@@ -569,7 +564,7 @@
   color: var(--text-2);
   font-size: var(--fs-12);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--graphite-2);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .hello-btn:hover {
@@ -579,7 +574,6 @@
 .hello-btn.is-primary {
   background: var(--bone);
   color: var(--on-bone);
-  box-shadow: none;
 }
 .hello-btn.is-primary:hover {
   background: var(--bone-hi);
@@ -598,7 +592,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  background: rgba(255, 178, 63, 0.14);
-  box-shadow: inset 0 0 0 1.5px rgba(255, 178, 63, 0.45);
-  color: var(--amber-hi);
+  background: rgba(var(--live-rgb), 0.14);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--live-rgb), 0.45);
+  color: var(--live-hi);
 }

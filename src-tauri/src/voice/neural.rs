@@ -1,4 +1,4 @@
-//! The offline voice: Supertonic 3 (multi-speaker, 31 languages including
+//! The offline voice of earlier versions: Supertonic 3 (multi-speaker, 31 languages including
 //! Russian) through sherpa-onnx. Voice ids: `supertonic-3:<speaker>`.
 
 use std::collections::HashMap;

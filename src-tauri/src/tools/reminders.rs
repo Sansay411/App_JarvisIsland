@@ -305,7 +305,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "reminders_list",
-            description: "List active timers, reminders and scheduled actions (id, kind, text, local due time, repeat rule, whether it already fired). Optional kind filters to timer, reminder or action.",
+            description: "List active timers, reminders and scheduled actions with ids. Optional kind: timer, reminder or action.",
             // Keep the allowed values in the description rather than an enum:
             // Qwen's XML tool parser in Ollama can emit malformed markup for
             // this otherwise parameterless optional enum call, and the backend
@@ -319,7 +319,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "reminder_cancel",
-            description: "Cancel a timer, reminder or the entire repeating series by id from reminders_list; without id — the running timer that ends first.",
+            description: "Cancel by id from reminders_list (a whole series too); without id the running timer that ends first.",
             schema: object(json!({ "id": { "type": "integer" } }), &[]),
             risk: low,
             title: |_| "Отменить напоминание".into(),
@@ -329,7 +329,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "reminder_skip",
-            description: "Skip only the next occurrence of a repeating reminder or scheduled action by id, keeping the rest of the series.",
+            description: "Skip only the next occurrence of a repeating item by id.",
             schema: object(json!({ "id": { "type": "integer" } }), &["id"]),
             risk: low,
             title: |_| "Пропустить напоминание".into(),

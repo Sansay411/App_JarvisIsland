@@ -25,12 +25,20 @@ const SKIP_DIRS: &[&str] = &[
     ".venv",
 ];
 
-fn folder_alias(name: &str) -> Option<PathBuf> {
+pub(crate) fn folder_alias(name: &str) -> Option<PathBuf> {
     match name.to_lowercase().as_str() {
         "desktop" | "рабочий стол" => dirs::desktop_dir(),
         "downloads" | "загрузки" => dirs::download_dir(),
         "documents" | "документы" => dirs::document_dir(),
         "pictures" | "изображения" => dirs::picture_dir(),
+        "screenshots" | "скриншоты" | "снимки экрана" | "скрины" => {
+            dirs::picture_dir().and_then(|p| {
+                ["Screenshots", "Снимки экрана"]
+                    .iter()
+                    .map(|n| p.join(n))
+                    .find(|p| p.is_dir())
+            })
+        }
         "videos" | "видео" => dirs::video_dir(),
         "music" | "музыка" => dirs::audio_dir(),
         "home" => dirs::home_dir(),
@@ -565,7 +573,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "files_search",
-            description: "Find files by name `query`, `extensions`, `folders` (desktop/downloads/documents/home/path), `modified_within_hours`.",
+            description: "Find files by name `query`, `extensions`, `folders` (desktop/downloads/documents/pictures/screenshots/home/path), `modified_within_hours`. Newest first.",
             schema: object(
                 json!({
                     "query": { "type": "string", "description": "Words in file name" },

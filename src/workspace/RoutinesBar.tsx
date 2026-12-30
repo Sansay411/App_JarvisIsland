@@ -7,7 +7,6 @@
 import { useEffect, useState } from "react";
 import { type RoutineItem, useWorkspaceRoutines, workspaceIpc } from "../lib/workspace-ipc";
 import { useAgent } from "../store/agent";
-import { usePrefs } from "../store/prefs";
 import { formatNextDue, type Reminder, reminderCancel, useScheduledJobs } from "../store/reminders";
 import { routineIconName, WsIcon } from "./WorkspaceIcons";
 
@@ -67,7 +66,6 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
   const saveRoutine = useWorkspaceRoutines((s) => s.save);
   const activeTurn = useAgent((s) => s.activeTurn);
   const send = useAgent((s) => s.send);
-  const fullControl = usePrefs((s) => s.fullControl);
   const scheduled = useScheduledJobs();
 
   const [creating, setCreating] = useState(false);
@@ -226,14 +224,7 @@ export function RoutinesBar({ variant = "empty" }: { variant?: "empty" | "strip"
   return (
     <div className="ws-empty-deck">
       <div className="ws-empty-head">
-        <div className="ws-empty-badge">
-          <span className={`ws-mode-dot${fullControl ? " is-autopilot" : ""}`} />
-          <span>{fullControl ? "Автопилот активен · Полное управление" : "Готов к поручениям"}</span>
-        </div>
         <h2 className="ws-empty-title">Чем займёмся?</h2>
-        <p className="ws-empty-sub">
-          Запустите готовый исполнительный сценарий в один клик или опишите задачу своими словами.
-        </p>
       </div>
 
       <div className="routines-grid">

@@ -13,17 +13,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  frontend:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Check LF line endings
-        shell: bash
         run: |
           bad=$(git ls-files --eol | awk -F'\t' '$1 ~ /^i\/(crlf|mixed) / && tolower($2) !~ /\.(bat|cmd|ps1)$/')
           if [ -n "$bad" ]; then
@@ -37,21 +32,31 @@ jobs:
           node-version: 22
           cache: npm
 
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
-        if: runner.os != 'Windows'
-        with:
-          workspaces: src-tauri
-
-      - uses: Swatinem/rust-cache@v2
-        if: runner.os == 'Windows'
         with:
           workspaces: |
             src-tauri
             installer
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Drop sherpa-onnx build output whose libraries the cache pruned
         shell: bash
@@ -60,33 +65,21 @@ jobs:
             rm -rf src-tauri/target/sherpa-onnx-prebuilt src-tauri/target/*/build/sherpa-onnx-sys-* src-tauri/target/*/*/build/sherpa-onnx-sys-*
           fi
 
-      - run: npm ci
-
-      - run: npm run lint
-
-      - run: npm run format:check
-
-      - run: npm test
-
-      - run: npm run build
+      # The app embeds dist/ at compile time; the checks need any page there.
+      - name: Stand-in frontend
+        shell: bash
+        run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
 
       - name: Check Rust formatting
         run: |
           cargo fmt --manifest-path src-tauri/Cargo.toml --check
           cargo fmt --manifest-path installer/Cargo.toml --check
 
-      - run: cargo check --all-targets
-        working-directory: src-tauri
-
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
 
       - run: cargo test --lib
         working-directory: src-tauri
-
-      - name: Check the Windows setup window
-        if: runner.os == 'Windows'
-        run: cargo check --manifest-path installer/Cargo.toml
 
       - name: Test the Windows installer
         if: runner.os == 'Windows'
@@ -104,6 +97,7 @@ jobs:
           cache-dependency-path: |
             cloud/package-lock.json
             site/package-lock.json
+            bot/package-lock.json
 
       - name: Install cloud Worker dependencies
         run: npm ci
@@ -121,3 +115,11 @@ jobs:
       - name: Typecheck site Worker
         run: npm run typecheck
         working-directory: site
+
+      - name: Install Telegram bot Worker dependencies
+        run: npm ci
+        working-directory: bot
+
+      - name: Typecheck Telegram bot Worker
+        run: npm run typecheck
+        working-directory: bot

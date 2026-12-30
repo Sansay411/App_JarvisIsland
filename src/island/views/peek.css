@@ -1,0 +1,350 @@
+/* The opened island. Black, one row of quiet icons, and only what the hand
+   needs: the cover and the day, or folders and pictures. */
+
+.pk-brow {
+  height: 36px;
+  padding: 0 14px;
+  margin-top: 0;
+}
+.pk-brow .brow-left {
+  gap: 2px;
+}
+.pk-tab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 27px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.pk-tab:hover,
+.pk-tab.is-active {
+  color: #fff;
+}
+.pk-tab > svg {
+  position: relative;
+  transition: scale var(--dur-med) var(--ease-out);
+}
+.pk-tab:active > svg {
+  scale: 0.86;
+}
+.pk-tab-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #2b2b2f;
+}
+.pk-tab-badge {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: var(--r-pill);
+  background: var(--live);
+  color: var(--on-live);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pk-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 27px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), opacity
+    var(--dur-fast) var(--ease-out);
+}
+.pk-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.pk-pin {
+  opacity: 0;
+}
+.brow-right:hover .pk-pin,
+.pk-pin:focus-visible,
+.pk-pin.is-on {
+  opacity: 1;
+}
+.pk-pin.is-on {
+  color: var(--live);
+}
+
+/* ---------- «Обзор» ---------- */
+
+.pk-nook {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  gap: 26px;
+  padding: 8px 22px 12px;
+}
+.pk-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.pk-clock {
+  font-size: 74px;
+  line-height: 0.95;
+  font-weight: 540;
+  letter-spacing: -0.065em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.pk-clock + .idle-track {
+  margin-top: 14px;
+}
+.pk-media {
+  position: relative;
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+.pk-media .artwork-wrap {
+  transition: scale 520ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pk-media:not(.is-playing) .artwork-wrap {
+  scale: 0.93;
+}
+/* The music's own colour lies softly behind its cover. */
+.pk-media .artwork-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  z-index: -1;
+  border-radius: 40px;
+  background: rgb(var(--art));
+  filter: blur(26px);
+  opacity: 0;
+  transition: opacity 600ms var(--ease-out);
+}
+.pk-media.is-playing .artwork-wrap::before {
+  opacity: 0.55;
+}
+.pk-media .source-badge {
+  right: -7px;
+  bottom: -7px;
+}
+.pk-media-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  animation: pk-track 420ms var(--ease-out);
+}
+@keyframes pk-track {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.pk-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: #fff;
+  font-size: 16.5px;
+  font-weight: 680;
+  letter-spacing: -0.022em;
+  line-height: 1.16;
+}
+.pk-artist,
+.pk-album {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 560;
+  line-height: 1.36;
+  letter-spacing: -0.012em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-artist {
+  margin-top: 2px;
+  color: #a3a3a9;
+}
+.pk-album {
+  color: #77777f;
+}
+.pk-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0 0 -8px;
+}
+.pk-play {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  border-radius: 11px;
+  color: #b9b9bf;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), scale
+    var(--dur-fast) var(--ease-out);
+}
+.pk-play.is-main {
+  color: #fff;
+}
+.pk-play:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.pk-play:active:not(:disabled) {
+  scale: 0.86;
+}
+.pk-play:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+/* The timeline is there for the hand, not for the eye. */
+.pk-media .media-scrub-row {
+  position: absolute;
+  left: 142px;
+  right: 0;
+  bottom: -11px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.pk-media:hover .media-scrub-row,
+.pk-media:focus-within .media-scrub-row {
+  opacity: 1;
+}
+
+/* What is on a deck comes up once, in reading order, as the island opens. Held
+   back until the shell has made room (`data-on`). */
+.rise,
+.pk-media .artwork-wrap,
+.pk-clock,
+.day-head,
+.agenda-row {
+  animation: rise 440ms cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+.island-content:not([data-on]) :is(.rise, .artwork-wrap, .pk-clock, .pk-media-info, .day-head, .agenda-row) {
+  animation-play-state: paused;
+}
+.pk-media-info {
+  animation-delay: 50ms;
+}
+.day-head {
+  animation-delay: 40ms;
+}
+.agenda-row:nth-child(1) {
+  animation-delay: 70ms;
+}
+.agenda-row:nth-child(2) {
+  animation-delay: 100ms;
+}
+.agenda-row:nth-child(3) {
+  animation-delay: 130ms;
+}
+.agenda-row:nth-child(n + 4) {
+  animation-delay: 160ms;
+}
+.fd:nth-child(2) {
+  animation-delay: 35ms;
+}
+.fd:nth-child(3) {
+  animation-delay: 70ms;
+}
+.fd:nth-child(4) {
+  animation-delay: 105ms;
+}
+.fd:nth-child(5) {
+  animation-delay: 140ms;
+}
+.sh-bar {
+  animation-delay: 130ms;
+}
+.rc-row {
+  animation-delay: 170ms;
+}
+
+/* ---------- voice ---------- */
+
+.view-voice {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+.view-voice > :not(.voice-glow) {
+  position: relative;
+}
+.view-voice .brow-name {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.view-voice .brow-name.is-error {
+  color: var(--danger-hi);
+}
+.stop-ring {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  color: #000;
+  background: #fff;
+  transition: scale var(--dur-fast) var(--ease-out);
+}
+.stop-ring:hover {
+  scale: 1.08;
+}
+.stop-ring:active {
+  scale: 0.92;
+}
+.voice-line {
+  margin: 9px 0 0;
+  padding: 0 26px;
+  min-height: 42px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -0.018em;
+  line-height: 21px;
+  color: #fff;
+}
+.voice-line.is-user .word {
+  color: #c2cbd8;
+}
+.voice-line .word.is-new {
+  color: #fff;
+  animation: word-in 320ms var(--ease-out);
+}
+.voice-hint {
+  color: #c2cbd8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.rise, .artwork-wrap, .pk-clock, .pk-media-info, .day-head, .agenda-row, .voice-line .word) {
+    animation: none !important;
+  }
+}
+.stage[data-motion="reduce"]
+  :is(.rise, .artwork-wrap, .pk-clock, .pk-media-info, .day-head, .agenda-row, .voice-line .word) {
+  animation: none !important;
+}
+.stage[data-motion="reduce"] .artwork-wrap {
+  transition: none;
+}

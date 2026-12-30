@@ -162,7 +162,7 @@ fn card_schema() -> Value {
     object(
         json!({
             "title": { "type": "string", "description": "Heading <=120 chars" },
-            "subtitle": { "type": "string", "description": "Optional subtitle" },
+            "subtitle": { "type": "string" },
             "keep": { "type": "boolean", "description": "Keep existing cards" },
             "anchor": {
                 "type": "object",

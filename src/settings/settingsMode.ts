@@ -5,14 +5,14 @@ export type AssistantMode = "cloud" | "own" | "local";
 
 export const MODES = [
   { id: "cloud", label: "Jarvis Cloud" },
-  { id: "own", label: "Свои ключи" },
+  { id: "own", label: "Свой аккаунт" },
   { id: "local", label: "На компьютере" },
 ] as const;
 
 export const MODE_HINTS: Record<AssistantMode, string> = {
   cloud:
     "Модель через Jarvis Cloud, ключи не нужны. Речь распознаётся на компьютере, голос на выбор: онлайн или с компьютера.",
-  own: "Модель по своему ключу. Речь распознаётся на компьютере, голос на выбор: онлайн или с компьютера.",
+  own: "Своя подписка ChatGPT или свой API-ключ: Claude, Gemini, OpenAI и другие. Речь распознаётся на компьютере, голос на выбор: онлайн или с компьютера.",
   local:
     "Модель, распознавание и озвучка на этом компьютере. Скачивание, поиск, обновления и подключённые сервисы по-прежнему требуют сети.",
 };
@@ -56,6 +56,25 @@ export function presetsForMode<T extends Preset>(presets: readonly T[], mode?: A
   if (mode === "local") return presets.filter((p) => p.id === "ollama" || p.id === "lmstudio");
   if (mode === "own") return presets.filter((p) => !["auto", "jarvis-cloud", "ollama", "lmstudio"].includes(p.id));
   return [...presets];
+}
+
+export type AccountId = "chatgpt" | "antigravity" | "anthropic";
+
+/** Switches the answers to a connected account; the voice stays as it is. */
+export function pickAccount(
+  provider: Settings["provider"],
+  id: AccountId,
+  presets: readonly Preset[],
+): Settings["provider"] {
+  return {
+    ...provider,
+    // Installs from before the modes keep their backup in Jarvis Cloud.
+    ...(provider.mode ? { mode: "own" as const } : {}),
+    preset: id,
+    baseUrl: "",
+    model: presets.find((p) => p.id === id)?.defaultModel ?? "",
+    visionModel: "",
+  };
 }
 
 export function chooseMode<T extends Pick<Settings, "provider" | "voice">>(

@@ -1,0 +1,148 @@
+// Every word on the landing. Keep both languages in the same shape.
+// House rule: no long dashes, no middle dots between facts.
+export const copy = {
+  ru: {
+    title: "Джарвис: голосовой помощник для Windows и macOS",
+    description:
+      "Скажи, и Джарвис сделает: откроет программу, разложит окна, поставит таймер, покажет, где нажать. Бесплатно, с открытым кодом.",
+    skip: "К содержанию",
+    other: { label: "EN", name: "English version", href: "/en/", lang: "en" },
+    nav: { label: "Джарвис", download: "Скачать", home: "К началу страницы" },
+    hero: {
+      h1: "Джарвис, голосовой помощник",
+      line: "Скажи, и он сделает.",
+      lead: "Голосовой помощник для компьютера. Открывает программы, раскладывает окна и показывает, где нажать.",
+      bee: "Джарвис в виде механической пчелы с чёрным стеклянным лицом",
+      cta: "Скачать для Windows",
+      ctaMac: "Скачать для macOS",
+      ctaPhone: "Отправить на компьютер",
+      copied: "Ссылка скопирована",
+      others: "Для Mac и без установки",
+    },
+    story: {
+      steps: ["Джарвис, где экспорт в PDF?", "Он уже нашёл.", "Нажимаешь ты."],
+      app: { title: "Квартальный отчёт", side: ["Обзор", "Таблицы", "Диаграммы", "Параметры"], share: "Поделиться", target: "Экспорт PDF" },
+    },
+    parts: {
+      h2: "Что у него внутри.",
+      list: [
+        { t: "Спрашивает", p: "Перед удалением, покупкой и отправкой формы ждёт твоего разрешения." },
+        { t: "Помнит", p: "Твои предпочтения и привычки. Всё можно посмотреть и стереть." },
+        { t: "Думает", p: "С облачной моделью или со своей, через Ollama." },
+        { t: "Делает", p: "Двигает мышь, печатает и проверяет, что получилось. Esc останавливает всё." },
+        { t: "Слышит", p: "Речь распознаётся на твоём компьютере, без интернета." },
+      ],
+    },
+    ask: {
+      h2: "На опасное спросит.",
+      lead: "Пока ты не нажал «Разрешить», ничего не происходит. Попробуй сам.",
+      card: { t: "Удалить папку «Старые сборки»", p: "1,2 ГБ, 214 файлов", deny: "Отклонить", allow: "Разрешить", denied: "Хорошо, папка на месте.", allowed: "Папка удалена, место освободилось.", again: "Ещё раз" },
+    },
+    phrases: {
+      h2: "Говори коротко.",
+      lead: "Громкость, прокрутка, вкладки и номера кнопок работают без языковой модели, поэтому ответ приходит сразу.",
+      list: [
+        { id: "tile", say: "Поставь редактор и браузер рядом", does: "Два открытых окна делят экран пополам." },
+        { id: "numbers", say: "Покажи номера", does: "Кнопки получают номера. Скажи «нажми три», и Джарвис кликнет." },
+        { id: "scroll", say: "Прокрути вниз", does: "Страница едет в том окне, где ты был. Мышь не нужна." },
+        { id: "volume", say: "Сделай громкость 30%", does: "Звук меняется сразу, даже без интернета." },
+        { id: "timer", say: "Поставь таймер на 25 минут", does: "Остров показывает отсчёт и напомнит, когда время выйдет." },
+      ],
+      scene: { label: "Рисунок рабочего стола с двумя окнами", buttons: ["Отмена", "Поделиться", "Экспорт", "Ещё"] },
+      note: "Команды мышью и клавиатурой работают на Windows.",
+    },
+    download: {
+      h2: "Джарвис",
+      from: "Выпуск от",
+      platforms: {
+        windows: { t: "Windows 10 и 11", p: "Установщик x64" },
+        portable: { t: "Windows без установки", p: "Один файл, нужен WebView2" },
+        "mac-arm": { t: "Mac на Apple Silicon", p: "M1 и новее" },
+        "mac-intel": { t: "Mac на Intel", p: "x64" },
+      },
+      yours: "Твоя система",
+      notes: "Что нового",
+      more: "Показать всё",
+      history: "Прошлые версии",
+      all: "Все выпуски на GitHub",
+      check: "Проверка файла",
+      checkText:
+        "Установщик пока не подписан сертификатом издателя, поэтому Windows может показать предупреждение. Скачивай только отсюда или с GitHub и при желании сверь SHA-256 установщика для Windows:",
+      fresh: "Вышла новая версия, страница обновилась.",
+    },
+    release: { version: "Версия", free: "бесплатно", mb: "МБ", shaElsewhere: "опубликован в файле SHA256SUMS.txt на странице выпуска" },
+    footer: { source: "Исходный код", privacy: "Приватность", bug: "Сообщить об ошибке", top: "Наверх", license: "Код под лицензией MIT. Готовые сборки распространяются по GPL-3.0." },
+  },
+  en: {
+    title: "Jarvis: a voice assistant for Windows and macOS",
+    description:
+      "Say it and Jarvis does it: opens apps, arranges windows, sets timers, points at the right button. Free and open source.",
+    skip: "Skip to content",
+    other: { label: "RU", name: "Русская версия", href: "/", lang: "ru" },
+    nav: { label: "Jarvis", download: "Download", home: "Back to the top" },
+    hero: {
+      h1: "Jarvis, a voice assistant",
+      line: "Say it, and it’s done.",
+      lead: "A voice assistant for your computer. It opens apps, arranges windows and shows you where to click.",
+      bee: "Jarvis as a mechanical bee with a black glass face",
+      cta: "Download for Windows",
+      ctaMac: "Download for macOS",
+      ctaPhone: "Send to your computer",
+      copied: "Link copied",
+      others: "For Mac, or without installing",
+    },
+    story: {
+      steps: ["Jarvis, where is PDF export?", "Already found it.", "You press the button."],
+      app: { title: "Quarterly report", side: ["Overview", "Tables", "Charts", "Settings"], share: "Share", target: "Export PDF" },
+    },
+    parts: {
+      h2: "What’s inside.",
+      list: [
+        { t: "Asks", p: "Waits for your permission before deleting, buying or sending a form." },
+        { t: "Remembers", p: "Your preferences and habits. You can see and erase all of it." },
+        { t: "Thinks", p: "With a cloud model, or your own through Ollama." },
+        { t: "Acts", p: "Moves the mouse, types and checks the result. Esc stops everything." },
+        { t: "Hears", p: "Speech is recognised on your computer, no internet needed." },
+      ],
+    },
+    ask: {
+      h2: "It asks before anything risky.",
+      lead: "Until you press Allow, nothing happens. Try it yourself.",
+      card: { t: "Delete the “Old builds” folder", p: "1.2 GB, 214 files", deny: "Deny", allow: "Allow", denied: "All right, the folder stays.", allowed: "Folder deleted, space freed.", again: "Try again" },
+    },
+    phrases: {
+      h2: "Keep it short.",
+      lead: "Volume, scrolling, tabs and button numbers work without a language model, so the answer comes right away.",
+      list: [
+        { id: "tile", say: "Put the editor and browser side by side", does: "Two open windows split the screen in half." },
+        { id: "numbers", say: "Show numbers", does: "Buttons get numbers. Say “click three” and Jarvis clicks it." },
+        { id: "scroll", say: "Scroll down", does: "The page moves in the window you were in. No mouse needed." },
+        { id: "volume", say: "Set the volume to 30%", does: "The sound changes at once, even without internet." },
+        { id: "timer", say: "Set a timer for 25 minutes", does: "The island counts down and tells you when time is up." },
+      ],
+      scene: { label: "Drawing of a desktop with two windows", buttons: ["Cancel", "Share", "Export", "More"] },
+      note: "Mouse and keyboard commands work on Windows.",
+    },
+    download: {
+      h2: "Jarvis",
+      from: "Released",
+      platforms: {
+        windows: { t: "Windows 10 and 11", p: "x64 installer" },
+        portable: { t: "Windows, no install", p: "One file, needs WebView2" },
+        "mac-arm": { t: "Mac with Apple Silicon", p: "M1 and later" },
+        "mac-intel": { t: "Mac with Intel", p: "x64" },
+      },
+      yours: "Your system",
+      notes: "What’s new (in Russian)",
+      more: "Show everything",
+      history: "Earlier versions",
+      all: "All releases on GitHub",
+      check: "Verify the file",
+      checkText:
+        "The installer is not signed with a publisher certificate yet, so Windows may show a warning. Download it only here or from GitHub, and check the SHA-256 of the Windows installer if you like:",
+      fresh: "A new version is out, the page has updated.",
+    },
+    release: { version: "Version", free: "free", mb: "MB", shaElsewhere: "published in SHA256SUMS.txt on the release page" },
+    footer: { source: "Source code", privacy: "Privacy", bug: "Report a bug", top: "Back to top", license: "Code under the MIT licence. Builds are distributed under GPL-3.0." },
+  },
+};

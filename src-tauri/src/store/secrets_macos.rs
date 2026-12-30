@@ -2,6 +2,8 @@ use crate::error::{AppError, AppResult};
 pub const LLM_API_KEY: &str = "JARVIS/llm-api-key";
 /// Google AI Studio key: Gemini chat models and Gemini Live.
 pub const GEMINI_KEY: &str = "JARVIS/gemini-key";
+/// Claude Console key.
+pub const ANTHROPIC_KEY: &str = "JARVIS/anthropic-key";
 /// Keys of voice services earlier versions used; only ever deleted now.
 pub const RETIRED: [&str; 4] = [
     "JARVIS/azure-speech-key",

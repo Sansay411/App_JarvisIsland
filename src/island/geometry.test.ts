@@ -5,6 +5,7 @@ import {
   NOTCH_WINGS,
   type NotchGeometry,
   notchLayout,
+  roomFor,
   shapeRect,
   shellReady,
 } from "./geometry";
@@ -22,9 +23,18 @@ describe("notch geometry", () => {
     expect(shellReady(w, h, w, h)).toBe(true);
   });
 
+  it("lets the content in while the shell is still growing, not while it shrinks", () => {
+    const { w, h } = dimsFor("peek", ctx);
+    expect(roomFor(w * 0.5, h * 0.7, w, h)).toBe(false);
+    expect(roomFor(w * 0.9, h * 0.4, w, h)).toBe(false);
+    expect(roomFor(w * 0.9, h * 0.6, w, h)).toBe(true);
+    expect(roomFor(w, h + 60, w, h)).toBe(false);
+    expect(roomFor(w + 80, h, w, h)).toBe(false);
+  });
+
   it("preserves Windows and missing-geometry dimensions", () => {
     expect(dimsFor("compact", ctx)).toEqual({ w: 174, h: 36 });
-    expect(dimsFor("peek", ctx)).toEqual({ w: 640, h: 256 });
+    expect(dimsFor("peek", ctx)).toEqual({ w: 640, h: 280 });
     expect(dimsFor("compact", { ...ctx, notch: null })).toEqual(dimsFor("compact", ctx));
   });
 
@@ -62,6 +72,12 @@ describe("notch geometry", () => {
     expect(dimsFor("peek", { ...ctx, clockRows: 2 }).h).toBe(nook.h + 56);
     // A block about to start widens the compact island like any activity.
     expect(dimsFor("compact", { ...ctx, hasActivity: true }).w).toBe(228);
+  });
+
+  it("grows with the conversation up to a limit", () => {
+    expect(dimsFor("peek", { ...ctx, askH: 120 }).h).toBe(36 + 120 + 54);
+    expect(dimsFor("peek", { ...ctx, askH: 4000 }).h).toBeLessThanOrEqual(490);
+    expect(dimsFor("peek", { ...ctx, askH: 0 }).h).toBe(36 + 64 + 54);
   });
 
   it("uses menu-bar height only for notchless macOS compact mode", () => {

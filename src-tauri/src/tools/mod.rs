@@ -4,6 +4,7 @@
 //! returns a *verified* [`ToolOutput`]. Tools of the MCP servers the user
 //! connected ([`crate::mcp`]) are listed and run through the same registry.
 
+pub mod act;
 mod apps;
 mod brain;
 mod browser;
@@ -14,23 +15,26 @@ mod dev;
 pub mod executive;
 mod explain;
 pub(crate) mod file_actions;
-mod files;
+pub(crate) mod files;
 mod learn;
 mod memory;
 mod overlay;
 mod planner;
 pub mod quick;
+pub mod recipes;
 mod reminders;
 pub mod screen;
 mod shell;
 mod skills;
 mod system;
 mod weather;
-mod web;
+pub(crate) mod web;
 
+pub use act::{key_effects, point_effects, script_effects, type_effects};
 pub use dev::{claude_exe, codex_entry, vscode_exe, vscode_recent};
 pub use files::image_data_url;
 pub use screen::sensitive_text;
+pub use shell::only_looks;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -114,6 +118,8 @@ pub struct ToolCtx {
     /// Paths the user attached to the current conversation turn.
     pub attachments: Arc<Vec<String>>,
     pub(crate) vision: Option<ToolVision>,
+    /// What the user has already agreed to in this turn.
+    pub consent: crate::agent::consent::Grants,
     /// Streams progress lines (e.g. process output) to the UI.
     pub progress: crate::platform::supervisor::LineSink,
 }
@@ -212,6 +218,21 @@ pub const COMPACT_OFFLINE_TOOLS: &[&str] = &[
     "browser_read_page",
 ];
 
+/// What the model trained for JARVIS (`training/`) gets on top: working in
+/// programs, the screen's text and the calendar. A small model that was not
+/// taught them only gets lost there.
+pub const TRAINED_OFFLINE_TOOLS: &[&str] = &[
+    "computer_do",
+    "screen_read",
+    "desktop_scroll",
+    "calendar_manage",
+];
+
+pub fn offered_offline(model: &str, tool: &str) -> bool {
+    COMPACT_OFFLINE_TOOLS.contains(&tool)
+        || crate::store::settings::is_trained_model(model) && TRAINED_OFFLINE_TOOLS.contains(&tool)
+}
+
 fn strip_schema_meta(v: &mut Value) {
     rewrite_schema_meta(v, None);
 }
@@ -304,6 +325,10 @@ pub fn compact_offline_spec(spec: &mut ToolSpec) {
         "reminders_list" => "List active timers, reminders and actions. Optional kind: timer, reminder or action.".into(),
         "reminder_cancel" => "Cancel by id from reminders_list; without id cancel the running timer that ends first.".into(),
         "reminder_skip" => "Skip only the next occurrence of a repeating reminder by id, keeping the series.".into(),
+        "computer_do" => "Work inside programs by a script of lines: open \"App|URL\"; focus \"Window\"; press \"Name\"; double_press \"Name\"; type \"text\" (at the cursor) or type \"Field\" \"text\"; key ctrl+s; scroll down 5; wait_for \"text\" 10; password \"Field\"; code \"Field\". Stops at the first line that fails and returns the controls on screen.".into(),
+        "screen_read" => "Read the text on screen; `find` looks for exact words, `wait_s` waits until they appear.".into(),
+        "desktop_scroll" => "Scroll the active window: down>0 down, down<0 up, or to=top|bottom.".into(),
+        "calendar_manage" => "User's calendar: list (date or from/to YYYY-MM-DD), create (title, start, end as YYYY-MM-DDTHH:MM), move/update/delete by id from list, free (date).".into(),
         "speak_aloud" => "Read the supplied text aloud with the configured voice.".into(),
         _ => spec.description.clone(),
     };
@@ -321,6 +346,13 @@ pub fn compact_offline_spec(spec: &mut ToolSpec) {
     }
 }
 
+/// Tools the model may call. Two answer exact phrases only; `input_sequence`
+/// does nothing that a `computer_do` script does not, and two ways to do the
+/// same made weaker models hesitate.
+pub fn offered(name: &str) -> bool {
+    !matches!(name, "desktop_click" | "desktop_point" | "input_sequence")
+}
+
 /// Every built-in tool, in registration order.
 fn builtin_tools() -> Vec<Tool> {
     system::tools()
@@ -333,6 +365,9 @@ fn builtin_tools() -> Vec<Tool> {
         .chain(learn::tools())
         .chain(screen::tools())
         .chain(control::tools())
+        .chain(act::tools())
+        .chain(act::replay::tools())
+        .chain(recipes::tools())
         .chain(quick::tools())
         .chain(dev::tools())
         .chain(browser::tools())

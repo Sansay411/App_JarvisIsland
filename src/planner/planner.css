@@ -21,11 +21,11 @@ body.planner-window {
   --pl-ink-3: var(--ink-3);
   --pl-hover: var(--surface-hover);
   --pl-press: var(--surface-press);
-  --pl-amber: var(--amber);
-  --pl-amber-ink: var(--amber-ink);
-  --pl-amber-soft: var(--amber-soft);
-  --pl-amber-soft-hover: rgba(255, 178, 63, 0.24);
-  --pl-amber-text: var(--amber-ink);
+  --pl-amber: var(--live);
+  --pl-amber-ink: var(--live-ink);
+  --pl-amber-soft: var(--live-soft);
+  --pl-amber-soft-hover: rgba(var(--live-rgb), 0.24);
+  --pl-amber-text: var(--live-ink);
   --pl-blue: #8ab4f8;
   --pl-blue-soft: rgba(138, 180, 248, 0.24);
   --pl-blue-tint: rgba(138, 180, 248, 0.14);
@@ -62,9 +62,9 @@ body.planner-window {
   --pl-blue-tint: #e9eef6;
   --pl-blue-ink: #001d35;
   --pl-red: #ea4335;
-  --pl-amber-soft: #fff4e0;
-  --pl-amber-soft-hover: #ffe9c2;
-  --pl-amber-text: #6b3d00;
+  --pl-amber-soft: #e3f3ff;
+  --pl-amber-soft-hover: #cfe9ff;
+  --pl-amber-text: #0a3d73;
   --pl-shadow-1: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
   --pl-shadow-2: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
 }
@@ -88,7 +88,9 @@ body.planner-window {
   padding: 0 6px 0 8px;
 }
 .pl-header-left {
+  flex: none;
   width: 248px;
+  min-width: max-content;
   gap: 6px;
 }
 .planner.no-sidebar .pl-header-left {
@@ -221,13 +223,13 @@ body.planner-window {
   height: 34px;
   padding: 0 14px;
   border-radius: 17px;
-  background: var(--amber);
-  color: var(--on-amber);
+  background: var(--live);
+  color: var(--on-live);
   font-size: 14px;
   font-weight: 600;
 }
 .pl-plan-go:hover {
-  background: var(--amber-hi);
+  background: var(--live-hi);
 }
 .pl-plan-btn.is-busy svg {
   animation: pl-pulse 1.2s ease-in-out infinite;
@@ -573,7 +575,7 @@ body.planner-window {
   gap: 12px;
   padding: 10px 12px 10px 18px;
   background: var(--pl-amber-soft);
-  border-bottom: 1px solid var(--amber-line);
+  border-bottom: 1px solid var(--live-line);
   color: var(--pl-amber-text);
   font-size: 13.5px;
 }
@@ -1486,7 +1488,7 @@ body.planner-window {
 .pl-chip-btn.is-accent {
   background: var(--pl-amber-soft);
   box-shadow: none;
-  color: #6b3d00;
+  color: var(--pl-amber-text);
 }
 .pl-chip-btn.is-accent svg {
   color: var(--pl-amber-ink);

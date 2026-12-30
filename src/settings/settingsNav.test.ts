@@ -1,37 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { filterNavGroups, NAV_GROUPS, SECTIONS } from "./settingsNav";
+import { PAGES, pageOf, SECTIONS, sectionById } from "./settingsNav";
+import { filterSections, SECTION_IDS } from "./settingsNavigation";
 
-describe("settingsNav", () => {
-  it("groups all 12 sections into the 4 labeled categories", () => {
-    const groups = filterNavGroups("");
-    expect(groups.map((g) => g.id)).toEqual(["core", "automation", "integrations", "data"]);
-    expect(groups.map((g) => g.label)).toEqual(["Основы", "Автоматизация", "Интеграции", "Данные"]);
-    const total = groups.reduce((acc, g) => acc + g.sections.length, 0);
-    expect(total).toBe(SECTIONS.length);
-    expect(NAV_GROUPS).toHaveLength(4);
+describe("settings pages", () => {
+  it("puts every section on exactly one page, so old links keep working", () => {
+    const placed = PAGES.flatMap((p) => p.sections);
+    expect([...placed].sort()).toEqual([...SECTION_IDS].sort());
+    expect(SECTIONS.map((s) => s.id).sort()).toEqual([...SECTION_IDS].sort());
+    for (const id of SECTION_IDS) {
+      expect(pageOf(id).sections).toContain(id);
+      expect(sectionById(id).id).toBe(id);
+    }
   });
 
-  it("places Autopilot and unified Routines & Skills under Automation", () => {
-    const groups = filterNavGroups("");
-    const automation = groups.find((g) => g.id === "automation");
-    expect(automation?.sections.map((s) => s.id)).toEqual(["behaviour", "skills"]);
+  it("stays short", () => {
+    expect(PAGES.length).toBeLessThanOrEqual(7);
   });
 
-  it("filters sections by label, hint, and keywords", () => {
-    const byLabel = filterNavGroups("Приватность");
-    expect(byLabel).toHaveLength(1);
-    expect(byLabel[0]?.sections.map((s) => s.id)).toEqual(["privacy"]);
-
-    const byHint = filterNavGroups("сочетания клавиш");
-    expect(byHint).toHaveLength(1);
-    expect(byHint[0]?.sections.map((s) => s.id)).toEqual(["general"]);
-
-    const byKeyword = filterNavGroups("микрофон");
-    expect(byKeyword).toHaveLength(1);
-    expect(byKeyword[0]?.sections.map((s) => s.id)).toEqual(["voice"]);
-  });
-
-  it("returns an empty array when nothing matches", () => {
-    expect(filterNavGroups("несуществующий-раздел-xyz")).toEqual([]);
+  it("finds sections by what people call them", () => {
+    const find = (q: string) => filterSections(SECTIONS, q).map((s) => s.id);
+    expect(find("микрофон")).toEqual(["voice"]);
+    expect(find("горячие клавиши")).toEqual(["general"]);
+    expect(find("автопилот")).toEqual(["behaviour"]);
+    expect(find("буфер обмена")).toEqual(["privacy"]);
+    expect(find("облик")).toEqual(["persona"]);
+    expect(find("второй курсор")).toEqual(["behaviour"]);
+    expect(find("нет такого раздела")).toEqual([]);
   });
 });

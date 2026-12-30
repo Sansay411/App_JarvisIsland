@@ -4,38 +4,18 @@
 
 import { usePrefs } from "../../store/prefs";
 import { AmberSkin } from "./AmberSkin";
-import { EclipseSkin } from "./EclipseSkin";
+import { HeroSkin } from "./HeroSkin";
 import { MercurySkin } from "./MercurySkin";
-import { MochiSkin } from "./MochiSkin";
 import { PixelSkin } from "./PixelSkin";
-import { PlasmaSkin } from "./PlasmaSkin";
-import { SilkSkin } from "./SilkSkin";
-import { SynapseSkin } from "./SynapseSkin";
 import { type EyesProps, normalizeSkin } from "./types";
 import { useSteadyActivity } from "./useSteadyActivity";
 
 export function JarvisFace(input: EyesProps) {
   const prefSkin = usePrefs((s) => s.skin);
   const skin = input.skin ? normalizeSkin(input.skin) : prefSkin;
-  const activity = useSteadyActivity(input.activity);
-  const props: EyesProps = { ...input, activity };
-  switch (skin) {
-    case "pixel":
-      return <PixelSkin {...props} />;
-    case "silk":
-      return <SilkSkin {...props} />;
-    case "mochi":
-      return <MochiSkin {...props} />;
-    case "synapse":
-      return <SynapseSkin {...props} />;
-    case "eclipse":
-      return <EclipseSkin {...props} />;
-    case "mercury":
-      return <MercurySkin {...props} />;
-    case "plasma":
-      return <PlasmaSkin {...props} />;
-    case "amber":
-    default:
-      return <AmberSkin {...props} />;
-  }
+  const props = { ...input, activity: useSteadyActivity(input.activity) };
+  if (skin === "amber") return <AmberSkin {...props} />;
+  if (skin === "pixel") return <PixelSkin {...props} />;
+  if (skin === "mercury") return <MercurySkin {...props} />;
+  return <HeroSkin {...props} hero={skin} />;
 }

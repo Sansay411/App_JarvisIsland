@@ -3,6 +3,7 @@ use super::{handler, low, object, str_arg, Tool, ToolCtx, ToolOutput};
 use crate::{
     ai,
     error::{AppError, AppResult},
+    state::AppState,
 };
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -97,10 +98,39 @@ fn source_url(text: &str) -> Option<String> {
     Some(url.into())
 }
 
+/// Gemini has no search on its OpenAI endpoint (and grounding is not in the
+/// free quota), so its users search through Jarvis Cloud; without this the
+/// model answered «what's in the news» from memory. The same for Claude and
+/// ChatGPT: one search with one set of rules.
+pub(crate) fn can_search(client: &ai::OpenAiCompatible) -> bool {
+    client.supports_web()
+        || ai::gemini::is_gemini_url(&client.base_url)
+        || ai::anthropic::is_anthropic_url(&client.base_url)
+        || ai::chatgpt::is_chatgpt_url(&client.base_url)
+        || ai::antigravity::is_antigravity_url(&client.base_url)
+}
+
+fn search_client(state: &AppState) -> AppResult<ai::OpenAiCompatible> {
+    let settings = state.store.settings();
+    let client = ai::client_from_settings(&settings, &state.store)?;
+    if client.supports_web() || !can_search(&client) {
+        return Ok(client);
+    }
+    Ok(ai::OpenAiCompatible::new(
+        crate::cloud::API.into(),
+        None,
+        crate::store::settings::preset("jarvis-cloud")
+            .default_model
+            .into(),
+        false,
+        settings.provider.temperature,
+    ))
+}
+
 async fn web_search(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let body = search_request(&args)?;
     let state = ctx.state();
-    let client = ai::client_from_settings(&state.store.settings(), &state.store)?;
+    let client = search_client(&state)?;
     let response = client.deepseek_tool("search", body, &ctx.cancel).await?;
     let results = response
         .get("results")
@@ -135,7 +165,7 @@ async fn web_search(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 async fn web_fetch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let body = fetch_request(&args)?;
     let state = ctx.state();
-    let client = ai::client_from_settings(&state.store.settings(), &state.store)?;
+    let client = search_client(&state)?;
     let response = client
         .deepseek_tool("fetch", body.clone(), &ctx.cancel)
         .await?;

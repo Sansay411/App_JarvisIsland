@@ -8,13 +8,16 @@
 
 #[cfg(test)]
 mod bench;
+pub(crate) mod consent;
 pub mod desktop;
 pub mod events;
 pub(crate) mod fast;
+mod finish;
 mod loop_guard;
 pub(crate) mod prompt;
+mod verdict;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,20 +29,22 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::ai::types::{ChatMessage, Part, Role, StreamDelta, ToolCall};
+use self::consent::{Effect, Grants};
+use crate::ai::types::{ChatMessage, Completion, Part, Role, StreamDelta, ToolCall};
 use crate::ai::{self, OpenAiCompatible};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::store::{settings::Settings, Store};
 use crate::tools::{
     compact_offline_spec, compact_online_spec, Registry, Risk, ToolCtx, ToolOutput, ToolVision,
-    COMPACT_OFFLINE_TOOLS,
 };
 use events::{AgentEvent, EVT_AGENT};
 
 /// Messages of history sent to the model (older ones stay in SQLite).
 const HISTORY_WINDOW: usize = 24;
 const HISTORY_BLOCK: usize = 8;
+/// Steps a turn may take in «Полное управление».
+const AUTONOMOUS_STEPS: u32 = 60;
 
 /// Result given to tool calls that never ran (the turn was cancelled or
 /// failed first), so the model does not take them for done — it once told
@@ -132,6 +137,9 @@ fn answer_dangling_calls(msgs: Vec<ChatMessage>) -> Vec<ChatMessage> {
 }
 /// Tool results larger than this are cut before going back to the model.
 const MAX_TOOL_RESULT: usize = 5_000;
+/// A reply to a command is held back until it is complete, up to this many
+/// characters; what is longer is a text the user asked for.
+const HELD_REPLY: usize = 600;
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Shrinks a finished turn in RAM so subsequent turns keep a compact, cache-stable
@@ -214,6 +222,26 @@ pub struct HistoryItem {
 struct ActiveTurn {
     turn_id: String,
     cancel: CancellationToken,
+    /// A tool has been called: starting over would do things twice.
+    acted: bool,
+    /// What the user said while the turn runs, and whether it was surely to
+    /// JARVIS. `None`: the turn is giving its answer and takes no more.
+    added: Option<Vec<(String, bool)>>,
+}
+
+/// Sent to a voice turn's `deltas` when the model gets the words the user
+/// added meanwhile: what it said before that is no longer worth saying.
+pub const WORDS_ADDED: &str = "\u{1}";
+
+/// How words said during a task are given to the model.
+const MEANWHILE: &str = "[Во время работы]";
+
+fn meanwhile(text: &str, sure: bool) -> String {
+    if sure {
+        format!("{MEANWHILE} Пользователь добавил: «{text}». Учти это и продолжай начатое, ничего не начиная заново. Если это отдельная просьба, выполни и её.")
+    } else {
+        format!("{MEANWHILE} Прозвучало без имени: «{text}». Если это о задаче, учти; если сказано не тебе, не упоминай. Продолжай работу.")
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -448,6 +476,9 @@ struct Turn {
     /// Optional human-readable label shown in chat and task history instead of
     /// the internal execution prompt sent to the model.
     display_text: Option<String>,
+    /// What the user's own words have already agreed to.
+    /// Grows when the user adds a request while the turn runs.
+    grants: Mutex<Grants>,
 }
 
 /// How sure the voice pipeline is that a spoken phrase was meant for JARVIS.
@@ -517,7 +548,7 @@ impl SilenceGate {
 }
 
 /// The model's reply means «not for me».
-fn is_silent(text: &str) -> bool {
+pub(crate) fn is_silent(text: &str) -> bool {
     text.trim().starts_with(SILENT)
 }
 
@@ -530,7 +561,8 @@ fn ext_of(p: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Which high-risk tool calls still require confirmation in «Полное управление».
+/// Which high-risk tool calls may still need a confirmation in «Полное
+/// управление»; `Agent::effects_of` then says whether this one does.
 fn still_confirmed(tool: &str, args: &Value) -> bool {
     // An MCP tool is high only when its server calls it destructive. Sending
     // a file to Telegram leaves the computer, so it is always asked about.
@@ -541,6 +573,8 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
             | "input_click"
             | "input_type"
             | "input_sequence"
+            | "computer_do"
+            | "recipe_run"
             | "desktop_click"
             | "screen_numbers"
             | "ui_act"
@@ -555,14 +589,130 @@ fn still_confirmed(tool: &str, args: &Value) -> bool {
                 || crate::tools::file_actions::open_requires_high_risk(args)))
 }
 
+/// What a high-risk call that is not about the screen does. `None`: nothing
+/// said earlier covers it, the user is always asked.
+fn effects_off_screen(tool: &str, args: &Value) -> Option<BTreeSet<Effect>> {
+    match tool {
+        "shell_run" | "terminal_open" => args
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|c| crate::tools::only_looks(c))
+            .map(|_| BTreeSet::new()),
+        "file_action" if args.get("action").and_then(Value::as_str) == Some("telegram") => {
+            Some(BTreeSet::from([Effect::Send]))
+        }
+        _ => mcp_effects(tool.strip_prefix(crate::mcp::PREFIX)?),
+    }
+}
+
+/// A tool its server calls destructive, judged by its name. Only plain work
+/// on documents and what the name says outright can be covered by the
+/// request; locks, payments and names that say nothing are asked about.
+fn mcp_effects(name: &str) -> Option<BTreeSet<Effect>> {
+    const CHANGES: &[&str] = &[
+        "write", "edit", "create", "update", "move", "rename", "copy", "append", "add",
+    ];
+    const DOCUMENTS: &[&str] = &[
+        "file",
+        "files",
+        "directory",
+        "folder",
+        "document",
+        "doc",
+        "note",
+        "page",
+        "block",
+        "entities",
+        "relations",
+        "observations",
+    ];
+    // `<server>__<tool>`: the server's name says nothing about the action.
+    let tool = name.split_once("__").map_or(name, |(_, t)| t);
+    let words: Vec<String> = tool
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_string)
+        .collect();
+    let effects = consent::effects_of_label(tool);
+    if !effects.is_empty() {
+        return Some(effects);
+    }
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+    (has(CHANGES) && has(DOCUMENTS)).then(BTreeSet::new)
+}
+
+/// Names of the elements a `ui_act` call presses, in the single action and
+/// in every step of a batch.
+fn acted_on(args: &Value) -> Vec<String> {
+    let snapshot = args.get("snapshot_id").and_then(Value::as_u64).unwrap_or(0);
+    let steps = args.get("steps").and_then(Value::as_array);
+    std::iter::once(args)
+        .chain(steps.into_iter().flatten())
+        .filter(|s| {
+            !matches!(
+                s.get("action").and_then(Value::as_str),
+                Some("focus" | "scroll_into_view")
+            )
+        })
+        .filter_map(|s| s.get("element_id").and_then(Value::as_u64))
+        .filter_map(|e| crate::platform::uia::element_name(snapshot, e as usize))
+        .collect()
+}
+
+/// The user's previous request and JARVIS's reply to it.
+fn last_exchange(history: &[ChatMessage]) -> Option<(&str, &str)> {
+    fn text(m: &ChatMessage) -> Option<&str> {
+        m.parts.iter().find_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+    }
+    let reply = history.last().filter(|m| m.role == Role::Assistant)?;
+    let asked = history
+        .iter()
+        .rev()
+        .filter(|m| m.role == Role::User)
+        .filter_map(text)
+        .find(|t| !t.starts_with('['))?;
+    Some((asked, text(reply)?))
+}
+
 /// Keep memory bounded in long conversations. Only the last `HISTORY_WINDOW`
 /// messages are sent; older ones are dropped in whole blocks, so the window
 /// `context` builds (aligned to `HISTORY_BLOCK`) stays the same messages.
 fn trim_history(h: &mut Vec<ChatMessage>) {
     if h.len() > HISTORY_WINDOW * 4 {
         let drop = (h.len() - HISTORY_WINDOW * 2) / HISTORY_BLOCK * HISTORY_BLOCK;
+        // A long task outlives the window, but not what was asked for.
+        let request = h.iter().rposition(is_request).filter(|i| *i < drop);
+        let request = request.map(|i| h[i].clone());
         h.drain(..drop);
+        if let Some(m) = request {
+            h.insert(0, m);
+        }
     }
+}
+
+/// The user's own message, not pictures handed over by tools.
+fn is_request(m: &ChatMessage) -> bool {
+    let text = m.joined_text();
+    m.role == Role::User && !text.starts_with("[tool-image]") && !text.starts_with(MEANWHILE)
+}
+
+/// Which messages the model gets: the request of the running turn when the
+/// turn has grown past the window, and where the rest begins (never at a tool
+/// result whose call was left out).
+fn history_window(h: &[ChatMessage], window: usize, block: usize) -> (Option<usize>, usize) {
+    let mut start = h.len().saturating_sub(window) / block * block;
+    let request = h.iter().rposition(is_request).filter(|i| *i < start);
+    let begins = |m: &ChatMessage| match request {
+        Some(_) => m.role != Role::Tool,
+        None => m.role == Role::User,
+    };
+    while start < h.len() && !begins(&h[start]) {
+        start += 1;
+    }
+    (request, start)
 }
 
 fn build_user_message(
@@ -584,7 +734,7 @@ fn build_user_message(
             .map(|t| format!(" (окно «{t}»)"))
             .unwrap_or_default();
         body.push_str(&format!(
-            "\n\n[Прикреплена выделенная область экрана {}×{}{title_note} — изображение приложено ниже, отвечай по нему напрямую.]",
+            "\n\n[Прикреплена выделенная область экрана {}×{}{title_note} — изображение приложено ниже. Если вопрос про то, что на экране, отвечай по нему; если вопрос о другом, не обращай на изображение внимания и отвечай на вопрос.]",
             a.width, a.height
         ));
     }
@@ -628,6 +778,47 @@ async fn build_user_message_async(
             ChatMessage::text(Role::User, fallback_text)
         }
     }
+}
+
+/// A request that can only be answered by looking at the screen.
+/// A retold task loses what was asked for: «обведи кнопку» came as «describe
+/// where the button is» (live 2026-12-29), so the user's words go along.
+fn with_own_words(task: String, words: &str) -> String {
+    let words = words.trim();
+    if words.is_empty() || task.contains(words) {
+        return task;
+    }
+    format!("{task}\n\n[Дословно сказано вслух, это главнее пересказа: «{words}»]")
+}
+
+fn looks_at_screen(text: &str) -> bool {
+    const CUES: &[&str] = &[
+        "на экране",
+        "на мониторе",
+        "обвед",
+        "обвест",
+        "куда нажать",
+        "куда мне нажать",
+        "куда жать",
+        "где нажать",
+        "где кнопк",
+        "где тут",
+        "где здесь",
+        "что тут",
+        "что здесь",
+        "в этом окне",
+        "на этой странице",
+        "on screen",
+        "on the screen",
+        "the screen",
+        "покажи где",
+        "покажи мне где",
+        "покажи куда",
+        "покажи мне куда",
+        "where to click",
+    ];
+    let text = text.to_lowercase().replace('ё', "е").replace(',', "");
+    CUES.iter().any(|cue| text.contains(cue))
 }
 
 struct HistoryPersist {
@@ -1184,19 +1375,24 @@ impl Agent {
 
     /// Run a full agent turn for a task and wait for its verified final answer
     /// (used by the voice session for multi-step work).
+    ///
+    /// The task was written down earlier (a scheduled errand), so it agrees to
+    /// nothing in advance.
     pub async fn delegate(self: &Arc<Self>, task: String) -> AppResult<String> {
-        self.delegate_cancellable(task, CancellationToken::new())
+        self.delegate_cancellable(task, String::new(), CancellationToken::new())
             .await
     }
 
+    /// `words`: what the user said, when `task` is another model's retelling.
     pub async fn delegate_cancellable(
         self: &Arc<Self>,
         task: String,
+        words: String,
         cancel: CancellationToken,
     ) -> AppResult<String> {
         let (tx, rx) = oneshot::channel();
         self.start_turn_with_settings(
-            task,
+            with_own_words(task, &words),
             Vec::new(),
             Some(tx),
             true,
@@ -1208,6 +1404,7 @@ impl Agent {
             None,
             cancel,
             None,
+            Some(words),
         )?;
         rx.await
             .map_err(|_| AppError::internal("Задача агента прервалась"))?
@@ -1243,6 +1440,7 @@ impl Agent {
             None,
             CancellationToken::new(),
             None,
+            None,
         )?;
         rx.await
             .map_err(|_| AppError::internal("Задача агента прервалась"))?
@@ -1272,6 +1470,74 @@ impl Agent {
         self.inner.lock().active.is_some()
     }
 
+    /// The running turn has already called a tool.
+    pub fn turn_acted(&self) -> bool {
+        self.inner.lock().active.as_ref().is_some_and(|t| t.acted)
+    }
+
+    /// Give the running turn what the user has just said, without stopping
+    /// it: the model reads it with its next step. `false`: too late, the turn
+    /// is over.
+    pub fn add_to_turn(&self, text: &str, sure: bool) -> bool {
+        let mut i = self.inner.lock();
+        match i.active.as_mut().and_then(|t| t.added.as_mut()) {
+            Some(list) => {
+                list.push((text.trim().to_string(), sure));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Words added since the last step. With `last`, when there are none the
+    /// turn takes no more of them: it is about to end.
+    fn take_added(&self, last: bool) -> Vec<(String, bool)> {
+        let mut i = self.inner.lock();
+        let Some(t) = i.active.as_mut() else {
+            return Vec::new();
+        };
+        let list = t.added.as_mut().map(std::mem::take).unwrap_or_default();
+        if last && list.is_empty() {
+            t.added = None;
+        }
+        list
+    }
+
+    /// Hands words the user added to the model. `true` when there were any.
+    async fn hand_added(
+        &self,
+        turn: &Turn,
+        conversation_id: &str,
+        request: &mut String,
+        last: bool,
+    ) -> bool {
+        let added = self.take_added(last);
+        if added.is_empty() {
+            return false;
+        }
+        tracing::info!(turn = %turn.id, phrases = added.len(), "words added to the running turn");
+        for (text, sure) in added {
+            if sure {
+                turn.grants.lock().allow_also(&text);
+                request.push_str(". ");
+                request.push_str(&text);
+            }
+            self.push_history_with_stored(
+                conversation_id,
+                ChatMessage::text(Role::User, meanwhile(&text, sure)),
+                Some(ChatMessage::text(Role::User, text)),
+                None,
+                None,
+                turn.settings.privacy.store_history && sure,
+            )
+            .await;
+        }
+        if let Some(tx) = &turn.deltas {
+            let _ = tx.send(WORDS_ADDED.into());
+        }
+        true
+    }
+
     /// Execute one tool call on behalf of the live voice model with the
     /// same risk policy, confirmations and audit as text turns. Returns the
     /// JSON result the model reads.
@@ -1279,12 +1545,14 @@ impl Agent {
         &self,
         name: &str,
         arguments: &str,
+        words: &str,
         cancel: CancellationToken,
     ) -> String {
         let store = self.state().store.clone();
         let settings = tokio::task::spawn_blocking(move || store.settings())
             .await
             .unwrap_or_default();
+        let grants = Grants::from_request(settings.agent.full_control, words, None);
         let turn = Turn {
             id: format!("voice-{}", uuid::Uuid::new_v4().simple()),
             cancel,
@@ -1295,6 +1563,7 @@ impl Agent {
             deltas: None,
             heard: Heard::Addressed,
             display_text: None,
+            grants: Mutex::new(grants),
         };
         let call = ToolCall {
             id: uuid::Uuid::new_v4().to_string(),
@@ -1374,6 +1643,7 @@ impl Agent {
             turn_id,
             CancellationToken::new(),
             display_text,
+            None,
         )
     }
 
@@ -1392,6 +1662,7 @@ impl Agent {
             settings,
             None,
             CancellationToken::new(),
+            None,
             None,
         )
     }
@@ -1460,7 +1731,46 @@ impl Agent {
             None,
             CancellationToken::new(),
             display_text,
+            None,
         )
+    }
+
+    /// Add a picture of the user's screen to the request just made, so the
+    /// model sees what is asked about in its first step instead of finding
+    /// out it cannot and capturing it in a second one. Kept in memory only.
+    async fn glance_at_screen(&self) {
+        let island = self.state().island.hwnd();
+        let shot = crate::platform::blocking(move || crate::tools::screen::glance(island)).await;
+        let shots = match shot {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("screen glance failed: {e}");
+                return;
+            }
+        };
+        let several = shots.len() > 1;
+        let last = shots.len();
+        let mut i = self.inner.lock();
+        let Some(msg) = i.history.iter_mut().rev().find(|m| m.role == Role::User) else {
+            return;
+        };
+        for (n, (shot, map)) in shots.into_iter().enumerate() {
+            let what = match (several, n + 1 == last) {
+                (false, _) => "экрана, который видит пользователь",
+                (true, true) => "монитора, на котором мышь",
+                (true, false) => "монитора с активным окном",
+            };
+            let note = format!(
+                "\n\n[Ниже свежий снимок {what}: captureId={id}, {}×{}. Не делай новый: отмечай и нажимай по нему (space=\"image\", captureId={id}), текст называй в `text`.]",
+                map.image_width,
+                map.image_height,
+                id = map.id,
+            );
+            msg.parts.push(Part::Text { text: note });
+            msg.parts.push(Part::Image {
+                data_url: shot.data_url,
+            });
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1478,6 +1788,7 @@ impl Agent {
         turn_id: Option<uuid::Uuid>,
         cancel: CancellationToken,
         display_text: Option<String>,
+        words: Option<String>,
     ) -> AppResult<SendResult> {
         if cancel.is_cancelled() {
             return Err(AppError::Cancelled);
@@ -1528,7 +1839,18 @@ impl Agent {
                     "Джарвис уже выполняет задачу — дождитесь или остановите её",
                 ));
             }
+            // Overheard words, other programs and saved routines agree to
+            // nothing in advance; a prompt with a label counts as its label.
+            let full = settings.agent.full_control;
+            let grants = if heard.may_be_silent() || autonomy_override.is_some() {
+                Grants::nothing(full)
+            } else {
+                let own = words.or_else(|| display_text.clone());
+                let own = own.as_deref().unwrap_or(&text);
+                Grants::from_request(full, own, last_exchange(&i.history))
+            };
             let t = Turn {
+                grants: Mutex::new(grants),
                 id: turn_id.unwrap_or_else(uuid::Uuid::new_v4).to_string(),
                 cancel,
                 attachments: Arc::new(attachments),
@@ -1542,6 +1864,8 @@ impl Agent {
             i.active = Some(ActiveTurn {
                 turn_id: t.id.clone(),
                 cancel: t.cancel.clone(),
+                acted: false,
+                added: Some(Vec::new()),
             });
             if let Some(w) = waiter {
                 i.waiters.insert(t.id.clone(), w);
@@ -1583,14 +1907,8 @@ impl Agent {
         } else {
             (HISTORY_WINDOW, HISTORY_BLOCK)
         };
-        let mut start = h.len().saturating_sub(window) / block * block;
-        while start < h.len() && h[start].role != Role::User {
-            start += 1;
-        }
-        let current_turn_start = h
-            .iter()
-            .rposition(|m| m.role == Role::User && !m.joined_text().starts_with("[tool-image]"))
-            .unwrap_or(h.len());
+        let (request, start) = history_window(h, window, block);
+        let current_turn_start = h.iter().rposition(is_request).unwrap_or(h.len());
         let keep_imgs: Vec<usize> = h
             .iter()
             .enumerate()
@@ -1599,7 +1917,8 @@ impl Agent {
             .collect();
         let keep_tail: Vec<usize> = keep_imgs.into_iter().rev().take(2).collect();
         let mut out = vec![ChatMessage::text(Role::System, system)];
-        for (idx, m) in h.iter().enumerate().skip(start) {
+        let sent = request.into_iter().chain(start..h.len());
+        for (idx, m) in sent.map(|i| (i, &h[i])) {
             if m.has_images() && !keep_tail.contains(&idx) {
                 let mut m = m.clone();
                 m.parts.retain(|p| matches!(p, Part::Text { .. }));
@@ -1611,12 +1930,14 @@ impl Agent {
                 out.push(m.clone());
             }
         }
-        if let Some(request) = out
-            .iter_mut()
-            .rposition(|m| m.role == Role::User && !m.joined_text().starts_with("[tool-image]"))
-        {
-            out[request].parts.push(Part::Text {
-                text: format!("\n\n{turn_context}"),
+        if let Some(at) = out.iter().rposition(is_request) {
+            let cut = if request.is_some() {
+                "\n\n[Первые шаги этой задачи уже выполнены и здесь не показаны. Не начинай заново, продолжай с последнего результата.]"
+            } else {
+                ""
+            };
+            out[at].parts.push(Part::Text {
+                text: format!("{cut}\n\n{turn_context}"),
             });
         }
         answer_dangling_calls(out)
@@ -1741,6 +2062,17 @@ impl Agent {
         let outcome = self
             .turn_loop(&turn, &conversation_id, &client, &mut steps)
             .await;
+        // Words added in the last instant of a turn that took a short path.
+        let mut outcome = outcome;
+        while matches!(outcome, Ok(false))
+            && self
+                .hand_added(&turn, &conversation_id, &mut String::new(), true)
+                .await
+        {
+            outcome = self
+                .turn_loop(&turn, &conversation_id, &client, &mut steps)
+                .await;
+        }
         let ignored = matches!(outcome, Ok(true));
         if ignored {
             // Not meant for JARVIS: forget the words as if never heard.
@@ -1828,13 +2160,7 @@ impl Agent {
         let (pending, pending_msgs, waiter) = {
             let mut i = self.inner.lock();
             if !ignored {
-                let turn_start = i
-                    .history
-                    .iter()
-                    .rposition(|m| {
-                        m.role == Role::User && !m.joined_text().starts_with("[tool-image]")
-                    })
-                    .unwrap_or(0);
+                let turn_start = i.history.iter().rposition(is_request).unwrap_or(0);
                 compact_completed_turn(&mut i.history, turn_start);
             }
             i.active = None;
@@ -1912,7 +2238,7 @@ impl Agent {
     ) -> AppResult<bool> {
         let persist = turn.settings.privacy.store_history;
         let compact_offline = crate::store::settings::is_compact_offline_model(&client.model);
-        let request = self
+        let mut request = self
             .inner
             .lock()
             .history
@@ -2103,17 +2429,28 @@ impl Agent {
         let mut client = client.clone();
         let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
         let mut on_backup = false;
+        crate::tools::screen::aim_for_model(&client);
         let mut specs = self.registry.specs();
         // Only the instant commands aim by the cursor or by a spoken name.
-        specs.retain(|s| !matches!(s.name.as_str(), "desktop_click" | "desktop_point"));
-        if !client.supports_web() {
+        specs.retain(|s| crate::tools::offered(&s.name));
+        if !crate::tools::web::can_search(&client) {
             specs.retain(|s| !matches!(s.name.as_str(), "web_search" | "web_fetch"));
         }
         if crate::brain::root(&turn.settings).is_none() {
             specs.retain(|s| !s.name.starts_with("brain_"));
         }
+        // Only a spoken request: a typed one has the Jarvis chat in front.
+        if turn.voice
+            && turn.area.is_none()
+            && turn.attachments.is_empty()
+            && turn.settings.privacy.allow_screen
+            && ai::sees_pictures(&client.base_url)
+            && looks_at_screen(&request)
+        {
+            self.glance_at_screen().await;
+        }
         if compact_offline {
-            specs.retain(|s| COMPACT_OFFLINE_TOOLS.contains(&s.name.as_str()));
+            specs.retain(|s| crate::tools::offered_offline(&client.model, &s.name));
             for spec in &mut specs {
                 compact_offline_spec(spec);
             }
@@ -2188,6 +2525,22 @@ impl Agent {
         if let Some(line) = self.morning_brief(turn).await {
             extra.push_str(&line);
         }
+        {
+            let front = crate::platform::winmgr::foreground_window()
+                .map(|w| w.title)
+                .unwrap_or_default();
+            let asked = {
+                let i = self.inner.lock();
+                i.history
+                    .iter()
+                    .rev()
+                    .find(|m| m.role == Role::User)
+                    .map(|m| m.joined_text())
+                    .unwrap_or_default()
+            };
+            extra.push_str(prompt::program_guide(&asked, &front));
+            extra.push_str(&crate::ask::pointed_block());
+        }
         let turn_context = prompt::turn_context(
             &turn.settings,
             &self.state().history,
@@ -2200,7 +2553,13 @@ impl Agent {
             .state::<Arc<crate::skills::SkillStore>>()
             .index_entries();
         let vision_model = ai::vision_model(&turn.settings);
-        let max_steps = turn.settings.agent.max_steps.max(1);
+        // On its own, JARVIS may take a long road; circles are caught by
+        // `LoopGuard` long before this.
+        let max_steps = if turn.settings.agent.full_control && !compact_offline {
+            turn.settings.agent.max_steps.max(AUTONOMOUS_STEPS)
+        } else {
+            turn.settings.agent.max_steps.max(1)
+        };
         let memories = {
             let store = self.state().store.clone();
             tokio::task::spawn_blocking(move || store.memories().unwrap_or_default())
@@ -2232,6 +2591,11 @@ impl Agent {
         let mut last_failed: Option<(String, String)> = None;
         let mut guard = loop_guard::LoopGuard::default();
         let mut stuck = false;
+        let mut progress = finish::Progress::default();
+        // Told to the model with the next step only, never kept.
+        let mut note: Option<String> = None;
+        // The reply being checked against the request, not given to the user yet.
+        let mut audited: Option<ChatMessage> = None;
 
         let mut has_explanation_crop = false;
         loop {
@@ -2243,6 +2607,14 @@ impl Agent {
             }
             let wrapping_up = *steps >= max_steps || stuck;
             *steps += 1;
+            if self
+                .hand_added(turn, conversation_id, &mut request, false)
+                .await
+            {
+                // The reply being checked knows nothing of the new words.
+                audited = None;
+                note = None;
+            }
             self.emit(AgentEvent::Phase {
                 turn_id: turn.id.clone(),
                 phase: "thinking",
@@ -2254,12 +2626,15 @@ impl Agent {
                     Role::User,
                     "[Служебное завершение] Одни и те же вызовы повторяются с тем же результатом — дальше так ничего не изменится. Не вызывай инструменты: коротко скажи, что получилось, что нет и почему, и что можно сделать иначе.",
                 ));
+            } else if let Some(note) = note.take().filter(|_| !wrapping_up) {
+                messages.push(ChatMessage::text(Role::User, note));
             } else if wrapping_up {
                 messages.push(ChatMessage::text(
                     Role::User,
                     "[Служебное завершение] Достигнут лимит шагов. Не вызывай инструменты: коротко подведи итог — что уже выполнено, а что осталось сделать.",
                 ));
             }
+            let auditing = audited.is_some();
             let has_images = messages.iter().any(ChatMessage::has_images);
             let use_vision = !vision_model.is_empty() && has_images;
             if has_images
@@ -2309,11 +2684,21 @@ impl Agent {
                 Some(512)
             } else if wrapping_up {
                 Some(600)
+            } else if finish::is_command(&request) {
+                // Room for a letter, a table or a drawing in a tool call:
+                // cut off in the middle, the whole call is lost.
+                Some(8192)
             } else if turn.voice {
                 Some(1024)
             } else {
                 Some(2560)
             };
+            // Asked to do something, the model may answer with a refusal or
+            // with advice: that is not said before it has been judged
+            // (`finish`). A long text goes out as it comes.
+            let held: Arc<Mutex<String>> = Arc::default();
+            let holds_reply =
+                !compact_offline && !turn.heard.may_be_silent() && finish::is_command(&request);
             let completion = loop {
                 let model = if use_vision && !on_backup {
                     client.with_model(vision_model)
@@ -2328,6 +2713,9 @@ impl Agent {
                     (turn.heard.may_be_silent() && *steps == 1).then(SilenceGate::default);
                 let produced = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let produced_in = produced.clone();
+                held.lock().clear();
+                let held_in = held.clone();
+                let mut holding = holds_reply;
                 let res = model
                     .complete(
                         &messages,
@@ -2344,6 +2732,17 @@ impl Agent {
                                 if t.is_empty() {
                                     return;
                                 }
+                                let t = if holding {
+                                    let mut h = held_in.lock();
+                                    h.push_str(&t);
+                                    if auditing || h.chars().count() <= HELD_REPLY {
+                                        return;
+                                    }
+                                    holding = false;
+                                    std::mem::take(&mut *h)
+                                } else {
+                                    t
+                                };
                                 if let Some(tx) = &deltas {
                                     let _ = tx.send(t.clone());
                                 }
@@ -2372,6 +2771,17 @@ impl Agent {
                     .await;
                 match res {
                     Ok(c) => break c,
+                    // The work is done and answered; only the check of it has
+                    // failed. The answer goes out as it was.
+                    Err(e) if auditing && !turn.cancel.is_cancelled() => {
+                        tracing::warn!("the check before the answer failed: {e}");
+                        break Completion {
+                            message: ChatMessage::text(Role::Assistant, SILENT),
+                            usage: None,
+                            finish_reason: None,
+                            first_token_ms: None,
+                        };
+                    }
                     Err(AppError::Unsupported(_))
                         if has_images
                             && has_explanation_crop
@@ -2418,6 +2828,7 @@ impl Agent {
                         self.fallback_notice(&label);
                         client = next;
                         on_backup = true;
+                        crate::tools::screen::aim_for_model(&client);
                     }
                     Err(AppError::Provider(msg))
                         if has_images && msg.to_lowercase().contains("vision")
@@ -2442,6 +2853,25 @@ impl Agent {
             };
             let mut msg = completion.message;
             let original_calls = msg.tool_calls.clone();
+            let held = std::mem::take(&mut *held.lock());
+            if let Some(checked) = audited.take() {
+                let text = msg.joined_text();
+                if original_calls.is_empty() && (text.trim().is_empty() || is_silent(&text)) {
+                    // Nothing was left to do: the reply stands. A reply in
+                    // words is a better one and takes its place below.
+                    let text = checked.joined_text();
+                    self.stream_text(turn, &text);
+                    self.persist_only(conversation_id, checked, persist).await;
+                    if self
+                        .hand_added(turn, conversation_id, &mut request, true)
+                        .await
+                    {
+                        continue;
+                    }
+                    return Ok(false);
+                }
+                tracing::info!(turn = %turn.id, "the check found work left to do");
+            }
             let mut calls = original_calls.clone();
             retain_offered_calls(&mut calls, active_specs);
             if turn.heard.may_be_silent()
@@ -2456,11 +2886,59 @@ impl Agent {
                 // Silence after acting (or with tools) is no answer to keep.
                 msg.parts.retain(|p| !matches!(p, Part::Text { .. }));
             }
+            let reply = msg.joined_text();
+            if original_calls.is_empty() {
+                let sure = !turn.heard.may_be_silent() || progress.acted();
+                let may_push = !active_specs.is_empty() && *steps < max_steps && sure;
+                let mut nudge = None;
+                if may_push && !held.is_empty() && progress.wants_look(&request, &reply) {
+                    let eyes = if !on_backup && !vision_model.is_empty() {
+                        client.with_model(vision_model)
+                    } else {
+                        client.clone()
+                    };
+                    match self.look_at_result(turn, &eyes, &request, &reply).await {
+                        verdict::Verdict::Missing(what) => nudge = Some(progress.refute(&what)),
+                        verdict::Verdict::Seen => progress.seen(),
+                        verdict::Verdict::Unclear => {}
+                    }
+                    if turn.cancel.is_cancelled() {
+                        return Err(AppError::Cancelled);
+                    }
+                }
+                if may_push && nudge.is_none() {
+                    nudge = progress.before_finishing(&request, &reply);
+                }
+                // What was not said yet stays unsaid, and out of the chat.
+                let unsaid = !held.is_empty() && nudge.is_some();
+                if unsaid && nudge.as_ref().is_some_and(|n| n.audit) {
+                    audited = Some(msg.clone());
+                }
+                let checked = nudge.as_ref().is_some_and(|n| n.audit && !unsaid);
+                if !unsaid {
+                    self.stream_text(turn, &held);
+                }
+                self.push_history(conversation_id, msg, None, None, persist && !unsaid)
+                    .await;
+                // Already said: too late for a silent check of it.
+                if let Some(n) = nudge.filter(|_| !checked) {
+                    tracing::info!(turn = %turn.id, audit = n.audit, "the work is not confirmed, one more look");
+                    note = Some(n.note);
+                    continue;
+                }
+                if self
+                    .hand_added(turn, conversation_id, &mut request, true)
+                    .await
+                {
+                    continue;
+                }
+                return Ok(false);
+            }
+            self.stream_text(turn, &held);
             self.push_history(conversation_id, msg, None, None, persist)
                 .await;
-
-            if original_calls.is_empty() {
-                return Ok(false);
+            if let Some(t) = self.inner.lock().active.as_mut() {
+                t.acted = true;
             }
             self.emit(AgentEvent::Phase {
                 turn_id: turn.id.clone(),
@@ -2521,6 +2999,7 @@ impl Agent {
             let mut images = Vec::new();
             let mut step_results: Vec<(String, String, String)> = Vec::with_capacity(results.len());
             for (call, res) in &results {
+                progress.note(&call.name, res);
                 let key = (call.name.clone(), call.arguments.clone());
                 let repeat_count = {
                     let entry = call_counts.entry(key.clone()).or_insert(0);
@@ -2592,8 +3071,14 @@ impl Agent {
                     .iter()
                     .map(|(n, a, r)| (n.as_str(), a.as_str(), r.as_str())),
             ) {
-                tracing::warn!(turn = %turn.id, "same calls keep returning the same results, winding the turn up");
-                stuck = true;
+                note = progress.recover();
+                if note.is_some() {
+                    tracing::warn!(turn = %turn.id, "same calls keep returning the same results, trying another way");
+                    guard.forgive();
+                } else {
+                    tracing::warn!(turn = %turn.id, "still going in circles, winding the turn up");
+                    stuck = true;
+                }
             }
 
             if !images.is_empty() {
@@ -2624,6 +3109,58 @@ impl Agent {
             // whether the request needs more steps ("open X *and* compute Y").
             // The UI already shows each verified result the moment it lands.
         }
+    }
+
+    /// Is what the reply claims really on the screen? Asked of a request that
+    /// has not seen the work (`verdict`).
+    async fn look_at_result(
+        &self,
+        turn: &Turn,
+        eyes: &OpenAiCompatible,
+        request: &str,
+        reply: &str,
+    ) -> verdict::Verdict {
+        let sees =
+            ai::sees_pictures(&eyes.base_url) || !ai::vision_model(&turn.settings).is_empty();
+        if !sees || !turn.settings.privacy.allow_screen {
+            return verdict::Verdict::Unclear;
+        }
+        let island = self.state().island.hwnd();
+        let pictures =
+            crate::platform::blocking(move || Ok(crate::tools::control::evidence(island)))
+                .await
+                .unwrap_or_default();
+        verdict::ask(eyes, request, reply, pictures, &turn.cancel).await
+    }
+
+    /// Reply text for the user: spoken, and shown on the island and in the chat.
+    fn stream_text(&self, turn: &Turn, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if let Some(tx) = &turn.deltas {
+            let _ = tx.send(text.to_string());
+        }
+        self.emit(AgentEvent::TextDelta {
+            turn_id: turn.id.clone(),
+            text: text.to_string(),
+        });
+    }
+
+    /// Write a message that is in memory already to the chat's history.
+    async fn persist_only(&self, conversation_id: &str, message: ChatMessage, persist: bool) {
+        if !persist {
+            return;
+        }
+        let work = HistoryPersist {
+            deferred: self.inner.lock().deferred_user.take(),
+            conversation_id: conversation_id.to_string(),
+            message,
+            tool_title: None,
+            tool_ok: None,
+        };
+        let store = self.state().store.clone();
+        let _ = tokio::task::spawn_blocking(move || persist_history_blocking(&store, work)).await;
     }
 
     /// Fast, low-token path for pure knowledge questions and small talk
@@ -2882,6 +3419,15 @@ impl Agent {
                 let shown = crate::filekit::SHOWN.lock().clone();
                 file_action_effective_risk(scope, base, &turn.attachments, &shown)
             }
+            // «Смотри, как я делаю» is the consent itself, in every mode; a
+            // model that thinks of it alone has to ask.
+            "recipe_manage" if args["action"] == "start" => {
+                if turn.grants.lock().asks_for(Effect::Watch) {
+                    Risk::Low
+                } else {
+                    Risk::High
+                }
+            }
             "clipboard_read" if turn.settings.privacy.allow_clipboard_read => Risk::Low,
             // Reading the history is reading the clipboard; pasting types into
             // a window, so it stays confirmed.
@@ -2996,34 +3542,88 @@ impl Agent {
             "ui_act" => {
                 // Pressing a control whose name says "Send", "Delete", "Buy"…
                 // in the single action or anywhere in a batch of steps.
-                let snapshot = args.get("snapshot_id").and_then(Value::as_u64).unwrap_or(0);
-                let mut actions: Vec<(u64, &str)> = Vec::new();
-                if let Some(e) = args.get("element_id").and_then(Value::as_u64) {
-                    actions.push((e, args.get("action").and_then(Value::as_str).unwrap_or("")));
-                }
-                for s in args
-                    .get("steps")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
+                if acted_on(args)
+                    .iter()
+                    .any(|n| crate::tools::sensitive_text(n))
                 {
-                    if let Some(e) = s.get("element_id").and_then(Value::as_u64) {
-                        actions.push((e, s.get("action").and_then(Value::as_str).unwrap_or("")));
-                    }
-                }
-                let sensitive = actions.iter().any(|(e, act)| {
-                    *act != "focus"
-                        && *act != "scroll_into_view"
-                        && crate::platform::uia::element_name(snapshot, *e as usize)
-                            .is_some_and(|n| crate::tools::sensitive_text(&n))
-                });
-                if sensitive {
                     Risk::High
                 } else {
                     base
                 }
             }
             _ => base,
+        }
+    }
+
+    /// What a call does outside the program it is made in, read off the live
+    /// screen for mouse and keyboard. `None`: always ask the user.
+    async fn effects_of(&self, tool: &str, args: &Value, full: bool) -> Option<BTreeSet<Effect>> {
+        use crate::platform::{input, uia};
+        use crate::tools::{self, screen};
+        match tool {
+            "computer_do" => Some(tools::script_effects(args)),
+            "recipe_manage" => Some(match args["action"].as_str() {
+                Some("start") => BTreeSet::from([Effect::Watch]),
+                Some("delete") => BTreeSet::from([Effect::Delete]),
+                _ => BTreeSet::new(),
+            }),
+            "recipe_run" => Some(tools::act::replay::run_effects(args, full).unwrap_or_default()),
+            "screen_numbers" => {
+                let name = args
+                    .get("number")
+                    .and_then(Value::as_u64)
+                    .and_then(tools::quick::badge_name)?;
+                Some(consent::effects_of_label(&name))
+            }
+            "ui_act" => Some(
+                acted_on(args)
+                    .into_iter()
+                    .flat_map(|name| consent::effects_of_label(&name))
+                    .collect(),
+            ),
+            "input_key" | "input_type" | "input_click" | "desktop_click" | "input_sequence" => {
+                let (tool, args) = (tool.to_string(), args.clone());
+                crate::platform::blocking(move || {
+                    let target = screen::resolve_target_window(&args);
+                    let text = |v: &Value, k: &str| {
+                        v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+                    };
+                    let at = |p: Option<(i32, i32)>| {
+                        let names = p.and_then(|(x, y)| uia::names_at_point(x, y));
+                        tools::point_effects(names.as_deref(), full)
+                    };
+                    Ok(match tool.as_str() {
+                        "input_key" => {
+                            // The focus is known only for the window in front.
+                            let front = crate::platform::winmgr::foreground_window();
+                            let same = front.map(|w| w.hwnd) == target.as_ref().map(|w| w.hwnd);
+                            let focus = same.then(uia::focused).flatten();
+                            tools::key_effects(
+                                &text(&args, "keys"),
+                                target.as_ref(),
+                                focus.as_ref(),
+                                full,
+                            )
+                        }
+                        "input_type" => {
+                            tools::type_effects(&text(&args, "text"), target.as_ref(), full)
+                        }
+                        "input_click" => {
+                            let mut e = at(screen::click_point(&args));
+                            e.extend(consent::effects_of_label(&text(
+                                &args,
+                                "target_description",
+                            )));
+                            e
+                        }
+                        "desktop_click" => at(input::cursor_pos().ok()),
+                        _ => screen::sequence_effects(&args, target.as_ref(), full),
+                    })
+                })
+                .await
+                .ok()
+            }
+            _ => effects_off_screen(tool, args),
         }
     }
 
@@ -3172,6 +3772,20 @@ impl Agent {
                 );
             }
         }
+        if call.name == "computer_do" {
+            if let Some(lines) = args.get("lines").and_then(Value::as_array) {
+                details = lines
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
+        }
+        if call.name == "recipe_run" {
+            if let Some((t, d)) = crate::tools::act::replay::run_details(args) {
+                (title, details) = (t, d);
+            }
+        }
         if call.name == "connect_service" {
             if let Some(text) = crate::tools::connect::confirmation_details(args) {
                 details = text;
@@ -3291,8 +3905,20 @@ impl Agent {
         let args_text = truncate_chars(&args.to_string(), 4000);
 
         let full = turn.settings.agent.full_control;
+        // Enter may press a button that is in focus: worth a look even when
+        // the window itself is harmless.
+        let looks_closer = full && call.name == "input_key";
+        let effects = if risk == Risk::High && still_confirmed(&tool.name, &args) || looks_closer {
+            self.effects_of(&tool.name, &args, full).await
+        } else {
+            Some(BTreeSet::new())
+        };
+        let agreed = effects
+            .as_ref()
+            .is_some_and(|e| turn.grants.lock().missing(e).is_empty());
         let needs_confirm = match risk {
-            Risk::High => !full || still_confirmed(&tool.name, &args),
+            Risk::High => !full || !agreed,
+            _ if looks_closer => !agreed,
             Risk::Moderate => {
                 !full
                     && turn.settings.agent.confirm_moderate
@@ -3310,6 +3936,7 @@ impl Agent {
                         summary: "Действие отменено".into(),
                         error: None,
                         card: None,
+                        preview: None,
                     });
                     return Err(AppError::Cancelled);
                 }
@@ -3342,6 +3969,7 @@ impl Agent {
                     summary: "Отклонено пользователем".into(),
                     error: None,
                     card: None,
+                    preview: None,
                 });
                 return Ok(ToolOutput::fail(
                     "Пользователь отклонил это действие — не повторяй его без новой просьбы",
@@ -3371,6 +3999,14 @@ impl Agent {
             task_id: turn.id.clone(),
             attachments: turn.attachments.clone(),
             vision: vision.cloned(),
+            consent: if needs_confirm {
+                turn.grants
+                    .lock()
+                    .clone()
+                    .confirmed(effects.unwrap_or_default())
+            } else {
+                turn.grants.lock().clone()
+            },
             progress: Arc::new(move |line: &str| {
                 let _ = app.emit(
                     EVT_AGENT,
@@ -3437,13 +4073,44 @@ impl Agent {
             summary,
             error,
             card,
+            preview: res
+                .as_ref()
+                .ok()
+                .and_then(|out| screen_preview(&call.name, out)),
         });
         res
     }
 }
 
+/// What the chat shows of the screen after a step: the last picture of a tool
+/// that looks at the screen or works on it. Pictures out of files and the
+/// clipboard are not the screen and stay out.
+fn screen_preview(tool: &str, out: &ToolOutput) -> Option<String> {
+    const MAX: usize = 3_000_000;
+    let screen = ["screen_capture", "computer_do", "input_", "desktop_", "ui_"]
+        .iter()
+        .any(|p| tool.starts_with(p));
+    let picture = out.images.last()?;
+    (screen && picture.len() <= MAX && picture.starts_with("data:image/")).then(|| picture.clone())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_chat_sees_the_screen_and_nothing_else() {
+        let mut out = crate::tools::ToolOutput::ok("", serde_json::json!({}));
+        assert!(super::screen_preview("screen_capture", &out).is_none());
+        out.images = vec![
+            "data:image/jpeg;base64,A".into(),
+            "data:image/jpeg;base64,B".into(),
+        ];
+        assert!(super::screen_preview("screen_capture", &out)
+            .unwrap()
+            .ends_with('B'));
+        assert!(super::screen_preview("input_click", &out).is_some());
+        assert!(super::screen_preview("clipboard_history", &out).is_none());
+    }
+
     use super::{
         answer_dangling_calls, external_tool_output, file_action_confirmation_details,
         file_action_effective_risk, parse_tool_arguments, retain_offered_calls, still_confirmed,
@@ -3453,6 +4120,45 @@ mod tests {
     use crate::tools::{Risk, ToolOutput};
     use serde_json::{json, Value};
     use tokio_util::sync::CancellationToken;
+
+    #[test]
+    fn a_retold_task_keeps_what_the_user_said() {
+        let t = super::with_own_words(
+            "Describe where the send button is".into(),
+            " Обведи кнопку ",
+        );
+        assert!(
+            t.starts_with("Describe") && t.contains("«Обведи кнопку»"),
+            "{t}"
+        );
+        assert_eq!(
+            super::with_own_words("Обведи кнопку".into(), "Обведи кнопку"),
+            "Обведи кнопку"
+        );
+        assert_eq!(super::with_own_words("Сводка".into(), ""), "Сводка");
+    }
+
+    #[test]
+    fn only_questions_about_the_screen_take_a_picture_of_it() {
+        for text in [
+            "покажи на экране, где кнопка отправки сообщения",
+            "покажи пользователю где включить музыку на экране",
+            "Обведи, куда нажать",
+            "а что тут происходит?",
+            "Покажи мне, где отправить сообщение",
+            "Scan the screen for a send button and describe its location.",
+        ] {
+            assert!(super::looks_at_screen(text), "{text}");
+        }
+        for text in [
+            "покажи задачи на сегодня",
+            "включи музыку",
+            "что это за песня",
+            "сделай звук потише",
+        ] {
+            assert!(!super::looks_at_screen(text), "{text}");
+        }
+    }
 
     #[test]
     fn cancelled_tool_batch_keeps_completed_results_from_both_waves() {
@@ -3522,6 +4228,62 @@ mod tests {
         );
         retain_offered_calls(&mut calls, &[]);
         assert!(calls.is_empty());
+    }
+
+    #[test]
+    fn a_long_turn_keeps_its_request() {
+        use super::{history_window, trim_history, ChatMessage, Role};
+        let step = |i: usize| {
+            [
+                ChatMessage::text(Role::Assistant, format!("шаг {i}")),
+                ChatMessage::tool_result("c", "{}".to_string()),
+            ]
+        };
+        let mut h = vec![
+            ChatMessage::text(Role::User, "старое"),
+            ChatMessage::text(Role::Assistant, "ответ"),
+            ChatMessage::text(Role::User, "сделай всё"),
+        ];
+        assert_eq!(history_window(&h, 24, 8), (None, 0));
+        h.extend((0..60).flat_map(step));
+        let (request, start) = history_window(&h, 24, 8);
+        assert_eq!(h[request.unwrap()].joined_text(), "сделай всё");
+        assert_eq!(h[start].role, Role::Assistant);
+        assert!(h.len() - start <= 32);
+        trim_history(&mut h);
+        assert_eq!(h[0].joined_text(), "сделай всё");
+        assert!(h.len() <= 60);
+    }
+
+    #[test]
+    fn full_control_asks_only_about_what_the_request_does_not_cover() {
+        use super::{effects_off_screen, Effect};
+        let shell = |c: &str| effects_off_screen("shell_run", &serde_json::json!({ "command": c }));
+        assert_eq!(
+            shell("Get-Process | Where-Object { $_.CPU -gt 10 }"),
+            Some(Default::default())
+        );
+        assert_eq!(shell("Remove-Item -Recurse C:\\tmp"), None);
+        let send = Some([Effect::Send].into());
+        assert_eq!(
+            effects_off_screen("file_action", &serde_json::json!({ "action": "telegram" })),
+            send
+        );
+        let mcp = |t: &str| effects_off_screen(&format!("mcp__{t}"), &serde_json::json!({}));
+        assert_eq!(mcp("files__write_file"), Some(Default::default()));
+        assert_eq!(mcp("slack__send_message"), send);
+        assert_eq!(mcp("files__delete_file"), Some([Effect::Delete].into()));
+        for asked in [
+            "home__HassTurnOn",
+            "send__do_it",
+            "bank__create_payment",
+            "x__run",
+        ] {
+            assert_eq!(mcp(asked), None, "{asked}");
+        }
+        for tool in ["connect_service", "skill_install", "open_target"] {
+            assert_eq!(effects_off_screen(tool, &serde_json::json!({})), None);
+        }
     }
 
     #[test]

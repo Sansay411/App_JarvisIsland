@@ -218,6 +218,7 @@ pub fn needed_tokens_for(
     let settings = state.store.settings();
     let memories = state.store.memories().unwrap_or_default();
     let mut specs = registry.specs();
+    specs.retain(|s| crate::tools::offered(&s.name));
     let supports_web = super::origin_of(base_url) == "https://api.deepseek.com"
         || crate::cloud::is_cloud(base_url);
     if !supports_web {
@@ -225,7 +226,7 @@ pub fn needed_tokens_for(
     }
     let compact = settings::is_compact_offline_model(model);
     if compact {
-        specs.retain(|s| crate::tools::COMPACT_OFFLINE_TOOLS.contains(&s.name.as_str()));
+        specs.retain(|s| crate::tools::offered_offline(model, &s.name));
         for spec in &mut specs {
             crate::tools::compact_offline_spec(spec);
         }
@@ -1134,6 +1135,48 @@ pub async fn list_models(
     if base_url.is_empty() {
         return Err(AppError::invalid("Укажите адрес API сервера"));
     }
+    // Accounts: models of the subscription or the key, all of them fit.
+    let known = match preset_id {
+        "chatgpt" => Some(
+            super::chatgpt::models()
+                .await?
+                .into_iter()
+                .map(|(id, ..)| id)
+                .collect::<Vec<_>>(),
+        ),
+        "antigravity" => Some(
+            super::antigravity::models()
+                .await?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
+        ),
+        "anthropic" => {
+            let key = super::resolve_key_for_url(preset_id, base_url, &state.store, true)?
+                .unwrap_or_default();
+            Some(
+                super::anthropic::models(&key)
+                    .await?
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect(),
+            )
+        }
+        _ => None,
+    };
+    if let Some(ids) = known {
+        let models = ids
+            .into_iter()
+            .map(|id| {
+                let yes = Capability::Yes;
+                evaluate_option(id, yes, yes, None, None, None, false, 0)
+            })
+            .collect();
+        return Ok(ModelsListResult {
+            server_kind: ServerKind::OpenAi,
+            models,
+        });
+    }
     let full_needed = needed_tokens_for(state, registry, base_url, "");
     let compact_needed = needed_tokens_for(state, registry, base_url, "jarvis-qwen");
     let needed_for_model = |model: &str| {
@@ -1505,7 +1548,7 @@ mod tests {
         // As a turn sends them: the notes tools only come with a notes folder.
         let specs: Vec<_> = crate::tools::builtin_specs()
             .into_iter()
-            .filter(|s| !s.name.starts_with("brain_"))
+            .filter(|s| !s.name.starts_with("brain_") && crate::tools::offered(&s.name))
             .collect();
         let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         let settings = Settings::default();

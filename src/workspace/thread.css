@@ -1,0 +1,292 @@
+/* The thread of an agent at work: dots and a word, a thin line with the steps
+   on it, the screen in a frame. The same on the island and in the chat. */
+
+.th {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+.th-head {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--text-1);
+  font-size: var(--th-size, 14px);
+  letter-spacing: -0.008em;
+}
+.th-head:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.th:not(.is-live) .th-head {
+  color: var(--text-3);
+}
+.th:not(.is-live) .th-head:hover {
+  color: var(--text-1);
+}
+.th-chevron {
+  display: grid;
+  color: var(--text-3);
+  margin-left: -4px;
+  transition: rotate var(--dur-med) var(--ease-out);
+}
+.th-chevron.is-open {
+  rotate: 90deg;
+}
+
+.th-dots {
+  flex: none;
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+.th-dots i {
+  position: absolute;
+  width: 3.4px;
+  height: 3.4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.th-dots i:nth-child(1) {
+  left: 0;
+  top: 9px;
+}
+.th-dots i:nth-child(2) {
+  left: 5.2px;
+  top: 5.6px;
+}
+.th-dots i:nth-child(3) {
+  left: 10.4px;
+  top: 2.2px;
+}
+.th-dots.is-live i {
+  animation: th-dot 1.25s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+.th-dots.is-live i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.th-dots.is-live i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+@keyframes th-dot {
+  0%,
+  70%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-5px) scale(1.12);
+  }
+}
+
+/* Light runs over the word while he works. */
+.is-shimmer {
+  color: transparent;
+  background: linear-gradient(100deg, var(--text-1) 38%, var(--live) 50%, var(--text-1) 62%) 0 0 / 260% 100%;
+  background-clip: text;
+  animation: th-shimmer 2.4s linear infinite;
+}
+@keyframes th-shimmer {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -30% 0;
+  }
+}
+
+.th-list {
+  position: relative;
+  margin-left: -3px;
+  padding-left: 27px;
+  overflow: hidden;
+}
+.th-list::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 3px;
+  bottom: 3px;
+  width: 1px;
+  background: var(--line-card);
+}
+.stage .th-list::before {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- a step ---------- */
+
+.tool-row {
+  position: relative;
+  animation: th-step 320ms var(--ease-out) backwards;
+}
+@keyframes th-step {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.tool-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--th-row, 30px);
+  text-align: left;
+  color: var(--text-3);
+  font-size: calc(var(--th-size, 14px) - 0.5px);
+}
+.tool-line:hover {
+  color: var(--text-1);
+}
+.tool-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-row.is-running .tool-title {
+  color: var(--text-1);
+}
+.tool-row.is-declined .tool-title {
+  text-decoration: line-through;
+}
+.tool-why {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--danger);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-failed {
+  flex: none;
+  display: grid;
+  color: var(--danger);
+}
+
+/* A program or a site he took up stands on the line itself, with its icon. */
+.tool-row.is-place .tool-line {
+  color: var(--text-1);
+}
+.tool-place {
+  position: absolute;
+  z-index: 1;
+  left: -26px;
+  top: calc((var(--th-row, 30px) - 17px) / 2);
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  color: #fff;
+  background: #2f3036;
+}
+
+.tool-details {
+  margin: 0 0 6px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--graphite-2);
+  font-size: 12px;
+  color: var(--text-2);
+  user-select: text;
+}
+.tool-details pre {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text-3);
+}
+.tool-details p {
+  margin: 0;
+}
+.tool-detail-error {
+  color: var(--danger);
+}
+.tool-progress {
+  margin: 0 0 6px;
+  max-height: 66px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-3);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.tool-inline-card {
+  max-width: 460px;
+  margin: 5px 0 4px;
+}
+
+/* ---------- the screen ---------- */
+
+.th-shot {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  max-height: var(--th-shot, 230px);
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 14px;
+  outline: 1px solid rgba(255, 255, 255, 0.14);
+  outline-offset: -1px;
+  animation: th-shot-in 420ms var(--ease-out);
+  transition: max-height 380ms var(--ease-out);
+}
+.th-shot.is-big {
+  max-height: 460px;
+}
+.th-shot:focus-visible {
+  outline-color: var(--text-1);
+}
+.th-shot img {
+  display: block;
+  width: 100%;
+}
+.th-shot.is-live {
+  outline-color: rgba(var(--live-rgb), 0.75);
+}
+.th-shot-key {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.72);
+  transition: scale var(--dur-med) var(--ease-out);
+}
+.th-shot:hover .th-shot-key {
+  scale: 1.1;
+}
+@keyframes th-shot-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .th-dots i,
+  .is-shimmer,
+  .tool-row,
+  .th-shot {
+    animation: none !important;
+  }
+}
+.stage[data-motion="reduce"] :is(.th-dots i, .is-shimmer, .tool-row, .th-shot) {
+  animation: none !important;
+}

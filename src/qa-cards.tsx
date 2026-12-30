@@ -434,9 +434,9 @@ function QaCardsApp() {
             borderRadius: 999,
             fontSize: 11.5,
             fontWeight: 560,
-            background: compact ? "rgba(255, 178, 63, 0.18)" : "rgba(255, 255, 255, 0.06)",
-            color: compact ? "#ffd88f" : "#a4a4aa",
-            border: compact ? "1px solid rgba(255, 178, 63, 0.45)" : "1px solid transparent",
+            background: compact ? "rgba(255, 199, 0, 0.18)" : "rgba(255, 255, 255, 0.06)",
+            color: compact ? "#ffe27a" : "#a4a4aa",
+            border: compact ? "1px solid rgba(255, 199, 0, 0.45)" : "1px solid transparent",
           }}
         >
           {compact ? "Режим: в чате (compact)" : "Режим: поверх экрана"}

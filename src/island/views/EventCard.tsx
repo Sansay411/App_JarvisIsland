@@ -69,7 +69,7 @@ export function EventCard() {
   if (!card) return null;
   const e = card.event;
   const span = `${e.start.slice(11, 16)}–${e.end.slice(11, 16)}`;
-  const meta = [span, CATEGORY_LABEL[e.category], e.location].filter(Boolean).join(" · ");
+  const meta = [span, CATEGORY_LABEL[e.category], e.location].filter(Boolean).join(", ");
   const canFocus = focusable(e) && !focusActive;
   const open = () => {
     if (isTauri()) void invoke("planner_open", { date: e.start.slice(0, 10) });

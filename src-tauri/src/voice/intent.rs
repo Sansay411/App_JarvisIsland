@@ -108,6 +108,11 @@ pub struct Context {
     /// JARVIS asked for the command («Слушаю») or the user opened the
     /// conversation themselves: the words count as addressed.
     pub invited: bool,
+    /// In the middle of a conversation: the user has just called JARVIS, or
+    /// (in headphones) has just heard his answer. What they say next goes to
+    /// the model whatever its shape; a dropped sentence is what closed the
+    /// island on the user four times in five minutes (live 2026-12-30).
+    pub engaged: bool,
 }
 
 /// Stop words (any number, with greetings and the name) and what follows.
@@ -246,6 +251,112 @@ pub fn quick_final(text: &str) -> bool {
     };
     let rest = &text[at..];
     player_command(rest).is_some() || crate::agent::fast::device_command(rest) || is_stop(rest)
+}
+
+/// Words nobody ends a sentence with: something is still to come.
+const OPEN_ENDED: &[&str] = &[
+    "и",
+    "а",
+    "но",
+    "или",
+    "что",
+    "чтобы",
+    "чтоб",
+    "если",
+    "когда",
+    "потому",
+    "поэтому",
+    "который",
+    "которая",
+    "которое",
+    "которые",
+    "где",
+    "куда",
+    "как",
+    "в",
+    "во",
+    "на",
+    "с",
+    "со",
+    "к",
+    "ко",
+    "для",
+    "из",
+    "от",
+    "до",
+    "по",
+    "за",
+    "под",
+    "над",
+    "про",
+    "о",
+    "об",
+    "у",
+    "без",
+    "через",
+    "между",
+    "ну",
+    "типа",
+    "короче",
+    "то",
+    "есть",
+    "мой",
+    "моя",
+    "мою",
+    "этот",
+    "эту",
+    "очень",
+    "самый",
+    "ещё",
+    "еще",
+    "также",
+    "плюс",
+];
+/// Alone they ask «what?»: the rest of the request is on its way.
+const NEEDS_OBJECT: &[&str] = &[
+    "открой",
+    "включи",
+    "выключи",
+    "напиши",
+    "найди",
+    "поставь",
+    "покажи",
+    "создай",
+    "сделай",
+    "запусти",
+    "закрой",
+    "нажми",
+    "отправь",
+    "скажи",
+    "добавь",
+    "удали",
+    "перенеси",
+    "напомни",
+];
+
+/// The phrase stops in the middle of a thought: «создай мне в Фигме…»,
+/// «Джарвис, вообще стал настолько умный, что», «открой». People think
+/// between words longer than the pause that ends a phrase.
+pub fn unfinished(text: &str) -> bool {
+    let t = text.trim_end();
+    if t.ends_with(['?', '!']) {
+        return false;
+    }
+    let w = wake::spans(t);
+    let skip = w
+        .iter()
+        .take_while(|(_, x)| LEADS.contains(&x.as_str()) || wake::is_name(x))
+        .count();
+    let rest = &w[skip.min(w.len())..];
+    match rest {
+        [] => false,
+        [(_, one)] => NEEDS_OBJECT.contains(&one.as_str()),
+        [.., (_, last)] => {
+            t.ends_with(['…', ',', '-', ':'])
+                || t.ends_with("...")
+                || OPEN_ENDED.contains(&last.as_str())
+        }
+    }
 }
 
 /// «…, Джарвис, хватит.», «… Стоп.»: the phrase ends by cutting JARVIS off
@@ -547,7 +658,7 @@ fn follow_up(text: &str, ctx: &Context) -> Intent {
     if ctx.media_playing {
         return Intent::Ignore;
     }
-    if looks_addressed(text, ctx.asked) {
+    if looks_addressed(text, ctx.asked) || (ctx.engaged && !is_backchannel(text)) {
         return Intent::Ambient {
             text: text.to_string(),
             cut: false,
@@ -637,12 +748,27 @@ pub fn classify(text: &str, ctx: &Context) -> Intent {
             Intent::Ignore
         };
     }
-    // Headphones: no echo of JARVIS, but the room is still there — the
-    // model judges plain words.
-    if ctx.headphones && !ctx.turn_active {
+    // Headphones: no echo of JARVIS, so whoever speaks over him is heard at
+    // once, and the model judges plain words. «Угу» is listening, not cutting
+    // in: the reply goes on.
+    if ctx.headphones && ctx.speaking {
+        return if is_backchannel(text) {
+            Intent::Ignore
+        } else if matches!(steering(text), Some(Steer::Hold)) {
+            Intent::Call
+        } else {
+            Intent::Ambient {
+                text: text.to_string(),
+                cut: true,
+            }
+        };
+    }
+    // Silent work: only what is built like a request to JARVIS, and it is
+    // added to the task, never put in its place.
+    if ctx.headphones && looks_addressed(text, false) {
         return Intent::Ambient {
             text: text.to_string(),
-            cut: true,
+            cut: false,
         };
     }
     // Talking over a spoken answer: an interruption has a recognisable
@@ -658,6 +784,112 @@ pub fn classify(text: &str, ctx: &Context) -> Intent {
         };
     }
     Intent::Ignore
+}
+
+/// «Угу», «ага, понятно»: the user is listening.
+fn is_backchannel(text: &str) -> bool {
+    const YES: &[&str] = &[
+        "угу",
+        "ага",
+        "да",
+        "так",
+        "ну",
+        "хм",
+        "мм",
+        "м",
+        "э",
+        "а",
+        "о",
+        "ок",
+        "окей",
+        "ясно",
+        "понятно",
+        "понял",
+        "поняла",
+        "прикольно",
+        "круто",
+        "классно",
+        "интересно",
+        "хорошо",
+        "продолжай",
+    ];
+    let w = plain_words(text);
+    !w.is_empty()
+        && w.len() <= 3
+        && !text.trim_end().ends_with('?')
+        && w.iter()
+            .all(|w| YES.contains(&w.as_str()) || w.chars().all(|c| matches!(c, 'м' | 'э' | 'х')))
+}
+
+/// What the user's words do to the task that is running.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MidTask {
+    /// «Громче», «пауза»: done on the side, the task goes on.
+    Aside,
+    /// «Нет, не то», «подожди»: what is being done is wrong, drop it.
+    Correct,
+    /// Anything else is added to the task.
+    Add,
+}
+
+/// Words to JARVIS while he works. Only a clear «no» stops the work: until
+/// 2026-12-30 any word cancelled the task and it began anew.
+pub fn mid_task(text: &str) -> MidTask {
+    let w = wake::spans(text);
+    let words: Vec<&str> = w
+        .iter()
+        .map(|(_, w)| w.as_str())
+        .skip_while(|w| {
+            wake::is_name(w)
+                || LEADS.contains(w)
+                || FILLER_LEADS.contains(w)
+                || wake::SHORT.contains(w)
+        })
+        .collect();
+    let Some(&first) = words.first() else {
+        return MidTask::Add;
+    };
+    let at = w[w.len() - words.len()].0;
+    let rest = &text[at..];
+    if crate::agent::fast::media_action(rest).is_some() || crate::agent::fast::device_command(rest)
+    {
+        return MidTask::Aside;
+    }
+    const NO: &[&str] = &[
+        "нет",
+        "отмени",
+        "отмена",
+        "наоборот",
+        "брось",
+        "забудь",
+        "вместо",
+    ];
+    // «Не то», «не туда», but not «не забудь сохранить».
+    const NOT_SO: &[&str] = &[
+        "то",
+        "так",
+        "туда",
+        "там",
+        "тот",
+        "та",
+        "ту",
+        "те",
+        "это",
+        "эту",
+        "этот",
+        "эта",
+        "надо",
+        "нужно",
+        "в",
+    ];
+    if NO.contains(&first)
+        || HOLD_WORDS.contains(&first)
+        || STOP_WORDS.contains(&first)
+        || (first == "не" && words.get(1).is_some_and(|x| NOT_SO.contains(x)))
+    {
+        return MidTask::Correct;
+    }
+    MidTask::Add
 }
 
 /// «Подожди», «погоди» alone: stop talking and listen.
@@ -793,6 +1025,21 @@ const VERBS: &[&str] = &[
     "посоветуй",
     "придумай",
     "нарисуй",
+    "анимируй",
+    "соедини",
+    "раскрась",
+    "перекрась",
+    "покрась",
+    "передвинь",
+    "перенеси",
+    "переименуй",
+    "оформи",
+    "настрой",
+    "собери",
+    "скачай",
+    "загрузи",
+    "опубликуй",
+    "заполни",
     "сравни",
     "опиши",
     "запомни",
@@ -838,6 +1085,14 @@ const VERBS: &[&str] = &[
     "протестируй",
     "сверстай",
 ];
+
+/// How many things a request asks for, by its verbs.
+pub fn verbs_in(text: &str) -> usize {
+    plain_words(text)
+        .iter()
+        .filter(|w| VERBS.contains(&w.as_str()))
+        .count()
+}
 
 /// Words that turn any phrase into a request: «мне нужно…», «можешь…».
 const ASKS: &[&str] = &[
@@ -1006,6 +1261,31 @@ mod tests {
     }
     fn unsure(t: &str) -> Intent {
         Intent::Unsure(t.to_string())
+    }
+
+    #[test]
+    fn a_thought_cut_in_the_middle_is_not_finished() {
+        for t in [
+            "Джарвис вообще стал настолько умный, что",
+            "Создай мне макет сайта для",
+            "Джарвис, открой.",
+            "Открой браузер и…",
+        ] {
+            assert!(unfinished(t), "{t}");
+        }
+        for t in [
+            "Джарвис.",
+            "Открой браузер.",
+            "Громче.",
+            "А что?",
+            "Да.",
+            "Ну и что?",
+            "Стоп.",
+            "Создай макет сайта в Фигме.",
+            "",
+        ] {
+            assert!(!unfinished(t), "{t}");
+        }
     }
 
     #[test]
@@ -1308,6 +1588,86 @@ mod tests {
             ..working()
         };
         assert_eq!(classify("Не могу найти.", &phones_working), Intent::Ignore);
+    }
+
+    /// Live 2026-12-30: four sentences of 16 to 34 words said right after the
+    /// name, or in the middle of a talk, were taken for the room, and the
+    /// island closed on the user.
+    #[test]
+    fn a_conversation_under_way_does_not_need_the_name_again() {
+        let talk = Context {
+            engaged: true,
+            headphones: true,
+            ..idle()
+        };
+        for t in [
+            "Мне кажется, тут лучше сделать три карточки в ряд, и чтобы они по очереди выезжали снизу, когда страница открывается.",
+            "Я вчера начал собирать лендинг и остановился на первом экране.",
+            "Это надо сюда положить.",
+        ] {
+            assert_eq!(classify(t, &talk), amb(t));
+            assert_eq!(classify(t, &idle()), Intent::Ignore, "no conversation: {t}");
+        }
+        // Not everything: another assistant, or a nod.
+        assert_eq!(classify("Алиса, включи свет.", &talk), Intent::Ignore);
+        assert_eq!(classify("Ага, понятно.", &talk), Intent::Ignore);
+    }
+
+    #[test]
+    fn a_nod_in_headphones_does_not_cut_the_answer() {
+        let phones = Context {
+            headphones: true,
+            ..speaking()
+        };
+        for t in ["Угу.", "Ага.", "Да, понятно.", "Ммм"] {
+            assert_eq!(classify(t, &phones), Intent::Ignore, "{t}");
+        }
+        assert_eq!(classify("Подожди.", &phones), Intent::Call);
+        // He talks while he works: the user still comes first.
+        let both = Context {
+            turn_active: true,
+            ..phones
+        };
+        assert_eq!(
+            classify("Сделай фон синим.", &both),
+            cut("Сделай фон синим.")
+        );
+    }
+
+    #[test]
+    fn words_during_a_task_are_added_and_only_a_no_stops_it() {
+        for t in [
+            "Джарвис, и сделай фон синим.",
+            "Джарвис, ещё добавь кнопку.",
+            "Джарвис, не забудь сохранить.",
+            "Джарвис, открой ютуб.",
+            "Там ещё нужна кнопка справа",
+        ] {
+            assert_eq!(mid_task(t), MidTask::Add, "{t}");
+        }
+        for t in ["Джарвис, громче.", "Сделай погромче.", "Джарвис, пауза."]
+        {
+            assert_eq!(mid_task(t), MidTask::Aside, "{t}");
+        }
+        for t in [
+            "Джарвис, нет, не то.",
+            "Нет, открой другой файл.",
+            "Джарвис, подожди.",
+            "Не туда, левее.",
+            "Джарвис, отмени это.",
+        ] {
+            assert_eq!(mid_task(t), MidTask::Correct, "{t}");
+        }
+        // Unnamed over silent work in headphones: a request counts, talk does not.
+        let phones = Context {
+            headphones: true,
+            ..working()
+        };
+        assert_eq!(
+            classify("Добавь ещё кнопку.", &phones),
+            amb("Добавь ещё кнопку.")
+        );
+        assert_eq!(classify("Я сейчас приду.", &phones), Intent::Ignore);
     }
 
     #[test]

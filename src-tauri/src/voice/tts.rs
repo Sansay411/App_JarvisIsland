@@ -4,8 +4,9 @@
 //! 1. online: Microsoft neural voices, streamed without a key
 //!    (`edge:ru-RU-DmitryNeural`, `edge:ru-RU-SvetlanaNeural`), first sound in
 //!    ~160–260 ms over a warm WebSocket pool;
-//! 2. on this computer: Supertonic 3 through sherpa-onnx (`supertonic-3:*`),
-//!    which also takes over when the network fails.
+//! 2. on this computer: Pokka Mini (`pokka-mini:*`), streamed as well, which
+//!    also takes over when the network fails or is slow (`ONLINE_PATIENCE`). Supertonic 3 (`supertonic-3:*`)
+//!    of earlier versions still speaks until Pokka is downloaded.
 //!
 //! Includes a 2-tier RAM (64 entries, up to 140 chars) + persistent disk LRU cache
 //! in `%LOCALAPPDATA%\dev.jarvis.desktop\tts_cache` keyed by SHA-256 of
@@ -16,10 +17,12 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::audio::Resampler;
 use super::models;
 use super::neural::NeuralVoice;
+use super::pokka::{self, PokkaVoice};
 use crate::error::{AppError, AppResult};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -252,8 +255,8 @@ impl CachedSpeaker {
             })
     }
 
-    /// Like `synthesize`, but the online voice hands over audio chunks as
-    /// frames arrive; `sink` returns `false` to stop.
+    /// Like `synthesize`, but streaming voices hand over audio chunks as
+    /// they are ready; `sink` returns `false` to stop.
     pub fn synthesize_stream(
         &self,
         text: &str,
@@ -263,7 +266,7 @@ impl CachedSpeaker {
             sink(&pcm);
             return Ok(());
         }
-        if !matches!(self.speaker, Speaker::Edge(..)) {
+        if matches!(self.speaker, Speaker::Neural(_)) {
             let pcm = self.synthesize(text)?;
             sink(&pcm);
             return Ok(());
@@ -280,6 +283,144 @@ impl CachedSpeaker {
         }
         Ok(())
     }
+}
+
+/// The first sound of the online voice has to come within this, or the offline
+/// voice speaks. On 2026-12-30 the service answered after 9 to 14 s or broke
+/// the connection (its reference client got the same), and every reply began
+/// with six seconds of silence.
+const ONLINE_PATIENCE: Duration = Duration::from_millis(1200);
+/// How often a voice that failed is tried again, unheard, in the background.
+const PROBE_EVERY: Duration = Duration::from_secs(60);
+/// The voice does not change in the middle of a talk: back online only after
+/// a silence this long.
+const SAME_TALK: Duration = Duration::from_secs(45);
+
+/// What is known about the online voice.
+#[derive(Default)]
+struct Online {
+    /// It failed, and the offline voice speaks since.
+    failed: bool,
+    /// A background try has worked since then.
+    recovered: bool,
+    probed: Option<Instant>,
+    spoke: Option<Instant>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Say {
+    Online,
+    Offline { probe: bool },
+}
+
+impl Online {
+    const fn new() -> Self {
+        Online {
+            failed: false,
+            recovered: false,
+            probed: None,
+            spoke: None,
+        }
+    }
+
+    /// Who says the phrase asked for now.
+    fn next(&mut self, now: Instant) -> Say {
+        let since = |t: Option<Instant>| t.map(|t| now.saturating_duration_since(t));
+        let new_talk = since(self.spoke).is_none_or(|d| d >= SAME_TALK);
+        self.spoke = Some(now);
+        if self.failed && self.recovered && new_talk {
+            self.failed = false;
+        }
+        if !self.failed {
+            return Say::Online;
+        }
+        let probe = !self.recovered && since(self.probed).is_none_or(|d| d >= PROBE_EVERY);
+        if probe {
+            self.probed = Some(now);
+        }
+        Say::Offline { probe }
+    }
+
+    fn fail(&mut self, now: Instant) {
+        self.failed = true;
+        self.recovered = false;
+        self.probed = Some(now);
+    }
+
+    fn probe_done(&mut self, worked: bool) {
+        if self.failed {
+            self.recovered = worked;
+        } else if !worked {
+            self.failed = true;
+            self.recovered = false;
+        }
+    }
+}
+
+static ONLINE: Mutex<Online> = Mutex::new(Online::new());
+
+/// Runs the online voice beside the caller, so that waiting for it can stop
+/// at any time. `Ok(false)`: no sound in time.
+fn say_online(
+    edge: &Arc<super::edge::EdgeVoice>,
+    text: &str,
+    patience: Duration,
+    sink: &mut dyn FnMut(&[i16]) -> bool,
+) -> AppResult<bool> {
+    let (tx, rx) = std::sync::mpsc::channel::<AppResult<Vec<i16>>>();
+    let (voice, text) = (edge.clone(), text.to_string());
+    std::thread::Builder::new()
+        .name("jarvis-online-voice".into())
+        .spawn(move || {
+            let res = voice.stream(&text, &mut |pcm| tx.send(Ok(pcm.to_vec())).is_ok());
+            if let Err(e) = res {
+                let _ = tx.send(Err(e));
+            }
+        })
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    let deadline = Instant::now() + patience;
+    let mut started = false;
+    loop {
+        let next = if started {
+            rx.recv().ok()
+        } else {
+            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(m) => Some(m),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return Ok(false),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+            }
+        };
+        match next {
+            Some(Ok(pcm)) => {
+                started = true;
+                if !sink(&pcm) {
+                    return Ok(true);
+                }
+            }
+            Some(Err(e)) => return Err(e),
+            None => return Ok(true),
+        }
+    }
+}
+
+/// Tries the online voice without a sound and remembers whether it works.
+/// `after` runs when it does not.
+fn probe_online(edge: Arc<super::edge::EdgeVoice>, after: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("jarvis-voice-probe".into())
+        .spawn(move || {
+            let mut heard = false;
+            let res = say_online(&edge, "Проверка.", ONLINE_PATIENCE, &mut |_| {
+                heard = true;
+                true
+            });
+            let worked = heard && res.is_ok();
+            tracing::info!(worked, "online voice tried in the background");
+            ONLINE.lock().probe_done(worked);
+            if !worked {
+                after();
+            }
+        });
 }
 
 pub struct SpeechEngine {
@@ -299,6 +440,8 @@ impl Default for SpeechEngine {
 impl SpeechEngine {
     pub fn invalidate(&self) {
         *self.slot.lock() = None;
+        // A change in Settings tries the online voice again at once.
+        *ONLINE.lock() = Online::new();
     }
 
     pub fn get(&self, voice: &str, rate: f32) -> AppResult<Arc<CachedSpeaker>> {
@@ -333,6 +476,13 @@ impl SpeechEngine {
             speaker,
             cache: self.cache.clone(),
         });
+        // Known before the first reply, not found out by it.
+        if let Speaker::Edge(edge, ..) = &cached.speaker {
+            let ready = cached.clone();
+            probe_online(edge.clone(), move || {
+                ready.speaker.offline();
+            });
+        }
         *slot = Some((effective, rate_bits, cached.clone()));
         Ok(cached)
     }
@@ -346,20 +496,6 @@ pub struct TtsVoice {
     pub language: String,
 }
 
-/// Supertonic 3 speakers (sid → name), default first.
-pub const SUPERTONIC_SPEAKERS: &[(i32, &str)] = &[
-    (6, "Мужской 7, низкий"),
-    (9, "Мужской 10, низкий"),
-    (5, "Мужской 6"),
-    (7, "Мужской 8"),
-    (8, "Мужской 9"),
-    (0, "Женский 1"),
-    (1, "Женский 2"),
-    (2, "Женский 3"),
-    (3, "Женский 4"),
-    (4, "Женский 5"),
-];
-
 /// Voices for Settings: the online ones, then the downloaded offline ones.
 pub fn voices() -> AppResult<Vec<TtsVoice>> {
     let mut out: Vec<TtsVoice> = super::edge::VOICES
@@ -370,9 +506,9 @@ pub fn voices() -> AppResult<Vec<TtsVoice>> {
             language: lang.to_string(),
         })
         .collect();
-    if models::asset(OFFLINE).is_some_and(|a| a.installed()) {
-        out.extend(SUPERTONIC_SPEAKERS.iter().map(|(sid, name)| TtsVoice {
-            id: format!("{OFFLINE}:{sid}"),
+    if installed(pokka::ID) {
+        out.extend(pokka::SPEAKERS.iter().map(|(id, name)| TtsVoice {
+            id: format!("{}:{id}", pokka::ID),
             name: name.to_string(),
             language: "ru-RU".into(),
         }));
@@ -380,8 +516,12 @@ pub fn voices() -> AppResult<Vec<TtsVoice>> {
     Ok(out)
 }
 
-/// Model id of the offline voice; its voice ids are `supertonic-3:<speaker>`.
+/// The offline voice of earlier versions; ids are `supertonic-3:<speaker>`.
 const OFFLINE: &str = "supertonic-3";
+
+fn installed(id: &str) -> bool {
+    models::asset(id).is_some_and(|a| a.installed())
+}
 
 /// True for voices whose synthesis sends the text to a network service.
 /// Edge is keyless, but it is still cloud synthesis rather than offline speech.
@@ -391,19 +531,23 @@ pub fn is_cloud_voice(voice: &str) -> bool {
 
 /// The voice to use for an id saved by any version. Voices that are gone move
 /// to the same side: cloud ones to the online voice, Piper, SAPI and Windows
-/// ones to the offline voice.
+/// ones to the offline voice, Supertonic ones to Pokka of the same sex.
 pub fn current_voice(saved: &str) -> String {
     let id = saved.trim();
     let known = id.is_empty()
         || id == "local:auto"
         || id
-            .strip_prefix("supertonic-3:")
-            .is_some_and(|n| n.parse::<i32>().is_ok())
+            .strip_prefix("pokka-mini:")
+            .is_some_and(|v| pokka::SPEAKERS.iter().any(|(k, _)| *k == v))
         || id
             .strip_prefix(super::edge::PREFIX)
             .is_some_and(|v| super::edge::VOICES.iter().any(|(k, ..)| *k == v));
     if known {
         id.to_string()
+    } else if let Some(n) = id.strip_prefix("supertonic-3:") {
+        // Speakers 0 to 4 are women.
+        let woman = n.parse::<i32>().is_ok_and(|n| n < 5);
+        format!("{}:{}", pokka::ID, pokka::SPEAKERS[usize::from(woman)].0)
     } else if ["edge:", "yandex:", "eleven:", "azure:", "gemini:"]
         .iter()
         .any(|p| id.starts_with(p))
@@ -435,17 +579,33 @@ pub fn default_voice() -> String {
 
 /// The offline voice when no speaker is picked.
 pub fn local_voice() -> String {
-    format!("{OFFLINE}:{}", SUPERTONIC_SPEAKERS[0].0)
+    format!("{}:{}", pokka::ID, pokka::SPEAKERS[0].0)
 }
 
+/// The voice that can speak for `voice` now: itself, or Supertonic of the same
+/// sex while only that one is on the disk.
+fn available(voice: &str, pokka: bool, supertonic: bool) -> Option<String> {
+    if pokka {
+        Some(voice.to_string())
+    } else if supertonic {
+        let woman = voice.ends_with(pokka::SPEAKERS[1].0);
+        Some(format!("{OFFLINE}:{}", if woman { 0 } else { 6 }))
+    } else {
+        None
+    }
+}
+
+/// One or two exist at a time, so their size does not matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Speaker {
     /// Online voice; the offline one, loaded on first need, speaks when the
     /// network fails.
     Edge(
-        super::edge::EdgeVoice,
+        Arc<super::edge::EdgeVoice>,
         std::sync::OnceLock<Option<Box<Speaker>>>,
         f64,
     ),
+    Pokka(PokkaVoice),
     Neural(NeuralVoice),
 }
 
@@ -455,15 +615,17 @@ impl Speaker {
         let voice = voice_for_model(voice, false);
         if let Some(id) = voice.strip_prefix(super::edge::PREFIX) {
             return Ok(Speaker::Edge(
-                super::edge::EdgeVoice::new(id, rate)?,
+                Arc::new(super::edge::EdgeVoice::new(id, rate)?),
                 std::sync::OnceLock::new(),
                 rate,
             ));
         }
-        if !models::asset(OFFLINE).is_some_and(|a| a.installed()) {
-            return Err(AppError::unsupported(
-                "Офлайн-голос не скачан — откройте Настройки → Голос",
-            ));
+        let voice =
+            available(&voice, installed(pokka::ID), installed(OFFLINE)).ok_or_else(|| {
+                AppError::unsupported("Офлайн-голос не скачан — откройте Настройки → Голос")
+            })?;
+        if voice.starts_with(pokka::ID) {
+            return Ok(Speaker::Pokka(PokkaVoice::load(&voice, rate as f32)?));
         }
         Ok(Speaker::Neural(NeuralVoice::load(&voice, rate as f32)?))
     }
@@ -471,14 +633,28 @@ impl Speaker {
     pub fn name(&self) -> String {
         match self {
             Speaker::Edge(e, ..) => e.label.clone(),
+            Speaker::Pokka(v) => v.name.clone(),
             Speaker::Neural(v) => v.name.clone(),
         }
+    }
+
+    /// The voice on this computer that stands in for an online one, of the
+    /// same sex; loaded on first need.
+    fn offline(&self) -> Option<&Speaker> {
+        let Speaker::Edge(edge, fallback, speed) = self else {
+            return None;
+        };
+        let woman = edge.voice.contains("Svetlana");
+        let id = format!("{}:{}", pokka::ID, pokka::SPEAKERS[usize::from(woman)].0);
+        fallback
+            .get_or_init(|| Speaker::new(&id, *speed).ok().map(Box::new))
+            .as_deref()
     }
 
     /// Synthesise `text` to PCM16 mono at `out_rate` (`SPEAKER_RATE` for playback).
     pub fn synthesize(&self, text: &str, out_rate: u32) -> AppResult<Vec<i16>> {
         let (rate, mono) = match self {
-            Speaker::Edge(..) => {
+            Speaker::Edge(..) | Speaker::Pokka(_) => {
                 let mut all = Vec::new();
                 self.synthesize_stream(text, &mut |pcm| {
                     all.extend_from_slice(pcm);
@@ -507,30 +683,66 @@ impl Speaker {
         text: &str,
         sink: &mut dyn FnMut(&[i16]) -> bool,
     ) -> AppResult<()> {
-        let Speaker::Edge(edge, fallback, speed) = self else {
-            sink(&self.synthesize(text, 24_000)?);
-            return Ok(());
+        let edge = match self {
+            Speaker::Edge(edge, ..) => edge,
+            Speaker::Pokka(v) => {
+                let text = super::ru_speech::normalize_for_voice(text, "Multilingual");
+                return v.stream(&text, &mut |x| {
+                    let pcm: Vec<i16> = x
+                        .iter()
+                        .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+                        .collect();
+                    sink(&pcm)
+                });
+            }
+            Speaker::Neural(_) => {
+                sink(&self.synthesize(text, 24_000)?);
+                return Ok(());
+            }
+        };
+        let turn = ONLINE.lock().next(Instant::now());
+        if let Say::Offline { probe } = turn {
+            if probe {
+                probe_online(edge.clone(), || ());
+            }
+            if let Some(local) = self.offline() {
+                return local.synthesize_stream(text, sink);
+            }
+        }
+        // With nobody to step in, a slow voice is better than none.
+        let patience = if installed(pokka::ID) || installed(OFFLINE) {
+            ONLINE_PATIENCE
+        } else {
+            Duration::from_secs(10)
         };
         let normalized = super::ru_speech::normalize_for_voice(text, &edge.voice);
         let mut started = false;
-        let res = edge.stream(&normalized, &mut |pcm| {
+        let res = say_online(edge, &normalized, patience, &mut |pcm| {
             started = true;
             sink(pcm)
+        })
+        .and_then(|in_time| {
+            if in_time {
+                Ok(())
+            } else {
+                Err(AppError::Timeout("нет звука вовремя".into()))
+            }
         });
         match res {
             Err(err) if !started => {
+                ONLINE.lock().fail(Instant::now());
                 tracing::warn!("online voice unavailable ({err}); the offline voice speaks");
-                match fallback
-                    .get_or_init(|| Speaker::new(&local_voice(), *speed).ok().map(Box::new))
-                {
-                    Some(local) => {
-                        sink(&local.synthesize(text, 24_000)?);
-                        Ok(())
-                    }
+                match self.offline() {
+                    Some(local) => local.synthesize_stream(text, sink),
                     None => Err(err),
                 }
             }
-            other => other,
+            // Broken off in the middle: the rest of the reply is offline.
+            Err(err) => {
+                ONLINE.lock().fail(Instant::now());
+                Err(err)
+            }
+            Ok(()) => Ok(()),
         }
     }
 }
@@ -610,6 +822,59 @@ fn trim_leading_silence(s: &[f32], rate: u32) -> &[f32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_online_voice_comes_back_only_between_talks() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut o = Online::new();
+        assert_eq!(o.next(at(0)), Say::Online);
+        o.fail(at(1));
+        assert_eq!(o.next(at(2)), Say::Offline { probe: false });
+        assert_eq!(o.next(at(62)), Say::Offline { probe: true });
+        assert_eq!(
+            o.next(at(63)),
+            Say::Offline { probe: false },
+            "one try at a time"
+        );
+        o.probe_done(true);
+        // It works again, but the talk is going on: the same voice stays.
+        assert_eq!(o.next(at(70)), Say::Offline { probe: false });
+        assert_eq!(o.next(at(100)), Say::Offline { probe: false });
+        assert_eq!(o.next(at(146)), Say::Online);
+        // Found broken before anybody spoke.
+        let mut o = Online::new();
+        o.probe_done(false);
+        assert_eq!(o.next(at(0)), Say::Offline { probe: true });
+    }
+
+    /// What a reply costs with the network as it is now.
+    /// `cargo test --lib live_reply_starts -- --ignored --nocapture`
+    #[test]
+    #[ignore = "network, loads the offline voice"]
+    fn live_reply_starts() {
+        let engine = SpeechEngine {
+            cache: Arc::new(PcmCache::memory_only()),
+            slot: Mutex::new(None),
+        };
+        let sp = engine.get(&default_voice(), 1.1).unwrap();
+        for i in 0..5 {
+            let t = Instant::now();
+            let mut first = None;
+            sp.synthesize_stream(
+                &format!("Готово, номер {i}, всё на месте."),
+                &mut |_| {
+                    first.get_or_insert(t.elapsed().as_millis());
+                    true
+                },
+            )
+            .unwrap();
+            println!(
+                "phrase {i}: first sound {first:?} ms, whole {} ms",
+                t.elapsed().as_millis()
+            );
+        }
+    }
 
     #[test]
     fn repeated_phrases_up_to_140_chars_use_2tier_cache_and_persist_to_disk() {
@@ -727,8 +992,27 @@ mod tests {
             assert_eq!(voice_for_model(cloud, true), local_voice());
             assert!(is_cloud_voice(&voice_for_model(cloud, false)));
         }
-        assert_eq!(voice_for_model("supertonic-3:9", true), "supertonic-3:9");
-        assert!(!is_cloud_voice("supertonic-3:6"));
+        assert_eq!(voice_for_model("pokka-mini:ru-f", true), "pokka-mini:ru-f");
+        assert!(!is_cloud_voice("pokka-mini:ru"));
+    }
+
+    #[test]
+    fn the_old_offline_voice_speaks_until_the_new_one_is_there() {
+        assert_eq!(
+            available("pokka-mini:ru-f", true, true).unwrap(),
+            "pokka-mini:ru-f"
+        );
+        assert_eq!(
+            available("pokka-mini:ru-f", false, true).unwrap(),
+            "supertonic-3:0"
+        );
+        assert_eq!(
+            available("pokka-mini:ru", false, true).unwrap(),
+            "supertonic-3:6"
+        );
+        assert_eq!(available("pokka-mini:ru", false, false), None);
+        assert_eq!(current_voice("supertonic-3:6"), "pokka-mini:ru");
+        assert_eq!(current_voice("supertonic-3:0"), "pokka-mini:ru-f");
     }
 
     #[test]
@@ -746,6 +1030,7 @@ mod tests {
             "piper-ruslan",
             "windows:",
             "sapi:0",
+            "pokka-mini:zh",
             "HKEY_LOCAL_MACHINE\\x",
         ] {
             assert_eq!(current_voice(gone), "local:auto", "{gone}");
@@ -753,7 +1038,8 @@ mod tests {
         for kept in [
             "",
             "local:auto",
-            "supertonic-3:6",
+            "pokka-mini:ru",
+            "pokka-mini:ru-f",
             "edge:ru-RU-SvetlanaNeural",
         ] {
             assert_eq!(current_voice(kept), kept);
@@ -765,7 +1051,7 @@ mod tests {
         let all = voices().unwrap();
         assert_eq!(all[0].id, default_voice());
         assert_eq!(all[1].id, "edge:ru-RU-SvetlanaNeural");
-        assert!(all[2..].iter().all(|v| v.id.starts_with("supertonic-3:")));
+        assert!(all[2..].iter().all(|v| v.id.starts_with("pokka-mini:")));
         assert!(all.iter().all(|v| current_voice(&v.id) == v.id));
     }
 
@@ -809,5 +1095,79 @@ mod tests {
         let mut s = vec![0.0f32; 16_000];
         s.extend(std::iter::repeat_n(0.2, 100));
         assert_eq!(trim_leading_silence(&s, 16_000).len(), 480 + 100);
+    }
+
+    /// Both offline voices say the same phrases; the precise recogniser writes
+    /// them down. Needs both voices and GigaAM on the disk:
+    /// `cargo test --lib offline_voices_live -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "loads three models"]
+    fn offline_voices_live() {
+        let ear =
+            crate::voice::stt::Recognizer::load(&models::asset(models::PRECISE).unwrap().path())
+                .unwrap();
+        let words = |t: &str| -> Vec<String> {
+            super::super::ru_speech::normalize(t)
+                .to_lowercase()
+                .replace('ё', "е")
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        for id in ["pokka-mini:ru", "pokka-mini:ru-f", "supertonic-3:6"] {
+            let t = Instant::now();
+            let voice = if id.starts_with(OFFLINE) {
+                Speaker::Neural(NeuralVoice::load(id, 1.1).unwrap())
+            } else {
+                Speaker::new(id, 1.1).unwrap()
+            };
+            println!("{id}: loaded in {:?} as {}", t.elapsed(), voice.name());
+            let (mut lost, mut total, mut first, mut whole, mut sound) = (0, 0, 0.0, 0.0, 0.0);
+            let phrases = [
+                "Готово.",
+                "Открыл Telegram, все три скрина ушли в избранное.",
+                "Слушай, встречу перенесли на 15:30, так что пообедать успеешь спокойно.",
+                "Не вышло войти: сайт просит код из сообщения.",
+                "Ты правда думал, что я забуду про твой день рождения?",
+                "На улице минус 12 градусов, ветер слабый. Шапку всё-таки надень!",
+                "Создал проект «Лендинг» и открыл его в VS Code.",
+                "Громкость 30%.",
+                "Замок на двери закрыт, свет на кухне выключен.",
+            ];
+            for p in phrases {
+                let t = Instant::now();
+                let (mut pcm, mut at) = (Vec::new(), None);
+                voice
+                    .synthesize_stream(p, &mut |x| {
+                        at.get_or_insert_with(|| t.elapsed());
+                        pcm.extend_from_slice(x);
+                        true
+                    })
+                    .unwrap();
+                first += at.unwrap().as_secs_f64() * 1000.0;
+                whole += t.elapsed().as_secs_f64() * 1000.0;
+                sound += pcm.len() as f64 / 24_000.0;
+                let x: Vec<f32> = pcm.iter().map(|s| *s as f32 / 32768.0).collect();
+                let mut y = vec![0.0; 1_600];
+                Resampler::new(24_000, 16_000).process(&x, &mut y);
+                y.extend([0.0; 4_800]);
+                let heard = ear.transcribe(&y).unwrap().text;
+                let (want, got) = (words(p), words(&heard));
+                let miss = want.iter().filter(|w| !got.contains(w)).count();
+                if miss > 0 {
+                    println!("  {p} -> {heard}");
+                }
+                lost += miss;
+                total += want.len();
+            }
+            let n = phrases.len() as f64;
+            println!(
+                "  first sound {:.0} ms, phrase {:.0} ms, {:.1} s of speech, words lost {lost}/{total}",
+                first / n,
+                whole / n,
+                sound
+            );
+        }
     }
 }

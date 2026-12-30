@@ -21,6 +21,7 @@ export function Row({
   wide,
   htmlFor,
   group,
+  mark,
 }: {
   label: ReactNode;
   hint?: ReactNode;
@@ -28,6 +29,8 @@ export function Row({
   wide?: boolean;
   htmlFor?: string;
   group?: boolean;
+  /** A logo before the words. */
+  mark?: ReactNode;
 }) {
   const baseId = useId();
   const controlId = htmlFor ?? `${baseId}-control`;
@@ -38,7 +41,8 @@ export function Row({
   const hasControl = content !== null && content !== undefined && content !== false;
 
   return (
-    <div className={`row${wide ? " is-wide" : ""}`}>
+    <div className={`row${wide ? " is-wide" : ""}${mark ? " has-mark" : ""}`}>
+      {mark && <span className="block-mark">{mark}</span>}
       <div className="row-text">
         {isSingleControl ? (
           <label className="row-label" id={labelId} htmlFor={controlId}>

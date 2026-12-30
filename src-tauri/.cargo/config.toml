@@ -4,3 +4,5 @@
 # removes the VC++ Redistributable dependency from the installer.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+# LLVM's linker comes with Rust and links the app in a fraction of the time.
+linker = "rust-lld.exe"

@@ -17,10 +17,10 @@ export function ShortcutConflictCard() {
     problems.length === 1
       ? first.shortcut
         ? `${first.shortcut} занято`
-        : `Конфликт · ${first.label}`
+        : `Сочетание занято: ${first.label}`
       : `Конфликт клавиш (${problems.length})`;
   const subtitle = problems.length === 1 ? first.label : problems.map((p) => p.shortcut || p.label).join(", ");
-  const fullDetail = problems.map((p) => `${p.label}: ${p.reason}`).join(" · ");
+  const fullDetail = problems.map((p) => `${p.label}: ${p.reason}`).join("; ");
 
   return (
     <div className="view view-hello view-shortcut-conflict" role="status">

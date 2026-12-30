@@ -99,6 +99,25 @@ describe("quotaLimit helpers", () => {
     expect(option?.nextSettings.provider).toMatchObject({ mode: "local", preset: "ollama", model: "qwen3.5:2b" });
   });
 
+  it("offers a connected account: ChatGPT as the chosen backup, Claude with its key", () => {
+    const account = { baseUrl: "", needsKey: false, dashscope: false };
+    const presets = [
+      ...PRESETS,
+      { ...account, id: "chatgpt", label: "ChatGPT — своя подписка", defaultModel: "gpt-6.3-astra" },
+      { ...account, id: "anthropic", label: "Claude — свой ключ", defaultModel: "claude-opus-5-6" },
+    ];
+    expect(pickQuickSwitchProvider(baseSnapshot({ presets }))).toBeNull();
+    const claude = pickQuickSwitchProvider(baseSnapshot({ presets, hasAnthropicKey: true }));
+    expect(claude?.label).toBe("Claude");
+    expect(claude?.nextSettings.provider).toMatchObject({ mode: "own", preset: "anthropic", model: "claude-opus-5-6" });
+    const view = baseSnapshot({ presets });
+    view.settings.provider.fallbacks = [{ preset: "chatgpt", model: "" }];
+    expect(pickQuickSwitchProvider(view)?.nextSettings.provider).toMatchObject({
+      preset: "chatgpt",
+      model: "gpt-6.3-astra",
+    });
+  });
+
   it("picks Gemini when a Gemini key is saved and no fallback is configured", () => {
     const option = pickQuickSwitchProvider(baseSnapshot({ hasGeminiKey: true }));
     expect(option?.label).toBe("Gemini");

@@ -1,0 +1,10 @@
+/* The project's fixed colours: bee yellow, white, black. See docs/DESIGN.md, «Цвета проекта».
+   Anything else on the page is one of these, or black/white at reduced strength. */
+:root {
+  --honey: #ffc700;
+  --white: #ffffff;
+  --black: #000000;
+  --smoke: #5a5a5a; /* quiet text on white */
+  --ash: #b4b4b4; /* quiet text on black */
+  --soot: #333333; /* hairlines on black */
+}

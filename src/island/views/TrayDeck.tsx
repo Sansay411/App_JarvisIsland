@@ -1,20 +1,12 @@
-// `Полка`: what the user put aside — files, text snippets, links — as a row of
-// tiles with real previews. A file tile can be dragged out of the island into
-// Explorer or any window; the big tile on the right sends the chosen file to
-// Telegram «Избранное». Everything animates once per event, never in idle.
+// `Полка`: folder cards and recent pictures (`FolderDeck`); the first card opens
+// into what the user put aside: files, texts, links as a row of tiles with real
+// previews. A file tile can be dragged out of the island into any window; the
+// tile on the right sends the chosen file to Telegram «Избранное». Everything
+// animates once per event, never in idle.
 
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
-import {
-  type FormEvent,
-  type MouseEvent as RMouseEvent,
-  type PointerEvent as RPointerEvent,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type WheelEvent,
-} from "react";
+import { type FormEvent, type MouseEvent as RMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ipc, isSafeHttpUrl, isTauri } from "../../lib/ipc";
 import {
   buildBatchChatPayload,
@@ -30,44 +22,20 @@ import {
   telegramTargets,
 } from "../../lib/shelf";
 import type { ShelfItem } from "../../lib/types";
-import { useAgent } from "../../store/agent";
 import { runFileAction, showFiles } from "../../store/files";
 import { useHub } from "../../store/hub";
-import { islandInputHandlers, useIsland } from "../../store/island";
+import { islandInputHandlers } from "../../store/island";
 import { Icon } from "../../ui/Icon";
 import { InteractiveCard } from "../../ui/InteractiveCard";
-import { beginDragOut, endDragOut, rowCapturesWheel } from "../dragGuard";
-import { middleTruncate } from "../motion";
+import { DECK_SPRING, deckFadeVariants, deckVariants, middleTruncate } from "../motion";
 import { useShelfThumb } from "../shelfThumbs";
+import { useDragOut } from "./dragOut";
+import { FolderDeck } from "./FolderDeck";
+import { useRowWheel } from "./rowWheel";
+import { sendBatchToChat } from "./shelfChat";
 
 const TILE_SPRING = { type: "spring", stiffness: 520, damping: 34 } as const;
 const MotionInteractiveCard = motion.create(InteractiveCard);
-
-const GHOSTS: Array<{ icon: "file" | "globe" | "clipboard"; label: string }> = [
-  { icon: "file", label: "Файл" },
-  { icon: "globe", label: "Ссылка" },
-  { icon: "clipboard", label: "Текст" },
-];
-
-function sendBatchToChat(items: readonly ShelfItem[]) {
-  const { files, textPrompt } = buildBatchChatPayload(items);
-  if (files.length === 0 && !textPrompt) return;
-  const island = useIsland.getState();
-  if (textPrompt) {
-    island.set({ workspaceOpen: true });
-    if (!useAgent.getState().activeTurn) {
-      void useAgent.getState().send(
-        textPrompt,
-        files.map((f) => f.path),
-      );
-    } else if (files.length > 0) {
-      island.addAttachments(files);
-    }
-  } else {
-    island.addAttachments(files);
-    island.set({ workspaceOpen: true });
-  }
-}
 
 function sendToChat(item: ShelfItem) {
   sendBatchToChat([item]);
@@ -89,40 +57,6 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
-}
-
-/** Starts the native drag once the pointer moved 4 px with the button down. */
-function useDragOut(item: ShelfItem, dragPaths: string[]) {
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const pathsRef = useRef(dragPaths);
-  pathsRef.current = dragPaths;
-  const canDrag = item.kind === "file" && item.exists && dragPaths.length > 0;
-  return {
-    onPointerDown: (e: RPointerEvent) => {
-      if (!canDrag || e.button !== 0) return;
-      start.current = { x: e.clientX, y: e.clientY };
-    },
-    onPointerMove: (e: RPointerEvent) => {
-      const s = start.current;
-      if (!s || (e.buttons & 1) === 0) {
-        start.current = null;
-        return;
-      }
-      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 4) return;
-      start.current = null;
-      const paths = pathsRef.current;
-      if (!isTauri() || paths.length === 0) return;
-      beginDragOut(paths);
-      void ipc.hub
-        .shelfDragOut(paths)
-        .catch(() => undefined)
-        // Events queued during the modal drag loop may still arrive just after it.
-        .finally(() => window.setTimeout(endDragOut, 400));
-    },
-    onPointerUp: () => {
-      start.current = null;
-    },
-  };
 }
 
 function ShelfTile({
@@ -148,7 +82,7 @@ function ShelfTile({
 }) {
   const missing = item.kind === "file" && !item.exists;
   const thumb = useShelfThumb(item.kind === "file" && item.exists ? item.value : null);
-  const drag = useDragOut(item, dragPaths);
+  const drag = useDragOut(item.kind === "file" && item.exists ? dragPaths : []);
   const reduced = useReducedMotion();
   const isFolder = item.kind === "file" && item.sizeBytes == null && !/\.[a-z0-9]{1,5}$/i.test(item.label);
   const canOpenUrl = item.kind === "url" && isSafeHttpUrl(item.value);
@@ -238,14 +172,12 @@ function ShelfTile({
           </div>
         ) : (
           <div className="shelf-tile-glyph">
-            <Icon name={isFolder ? "folder" : "file"} size={26} />
+            <Icon name={isFolder ? "folder" : "file"} size={24} />
+            {!isFolder && extOf(item.label) && <span>{extOf(item.label)}</span>}
           </div>
         )}
       </div>
 
-      {selectionBadge === null && item.kind === "file" && !thumb && !isFolder && extOf(item.label) && (
-        <span className="shelf-tile-ext">{extOf(item.label)}</span>
-      )}
       <span className="shelf-tile-label">{middleTruncate(item.label, 13)}</span>
 
       <div
@@ -283,7 +215,6 @@ function ShelfTile({
         )}
         <button
           type="button"
-          className="icon-btn"
           title="Передать в чат Джарвису"
           aria-label="В чат"
           disabled={missing}
@@ -297,7 +228,6 @@ function ShelfTile({
         {item.kind === "file" && (
           <button
             type="button"
-            className="icon-btn"
             title="Показать в папке"
             aria-label="Показать в папке"
             disabled={missing}
@@ -306,12 +236,11 @@ function ShelfTile({
               revealInFolder(item);
             }}
           >
-            <Icon name="folder" size={11} />
+            <Icon name="folder" size={12} />
           </button>
         )}
         <button
           type="button"
-          className="icon-btn"
           title="Убрать с полки"
           aria-label="Убрать"
           onClick={(e) => {
@@ -332,11 +261,9 @@ function TelegramTile({ targets }: { targets: ShelfItem[] }) {
   const enabled = targets.length > 0;
   const reduced = useReducedMotion();
   const [scope, animate] = useAnimate();
-  const [ripple, setRipple] = useState(0);
   const send = async () => {
     if (!enabled || !isTauri()) return;
     const paths = targets.map((t) => t.value);
-    setRipple((n) => n + 1);
     if (!reduced && scope.current) {
       // The plane takes off up-right, then the file card takes over.
       await animate(
@@ -350,9 +277,9 @@ function TelegramTile({ targets }: { targets: ShelfItem[] }) {
   };
   const caption =
     targets.length === 0
-      ? "Нет файла"
+      ? "Выберите файл"
       : targets.length === 1
-        ? middleTruncate(targets[0]!.label, 18)
+        ? middleTruncate(targets[0]!.label, 15)
         : formatFileCount(targets.length);
   const tooltip =
     targets.length > 1
@@ -361,42 +288,53 @@ function TelegramTile({ targets }: { targets: ShelfItem[] }) {
   return (
     <motion.button
       type="button"
-      className={`shelf-send${enabled ? " is-ready" : ""}`}
+      className="shelf-send"
       disabled={!enabled}
       title={tooltip}
       onClick={() => void send()}
       whileHover={enabled && !reduced ? "hover" : undefined}
       whileTap={enabled && !reduced ? { scale: 0.96 } : undefined}
     >
-      <AnimatePresence>
-        {ripple > 0 && (
-          <motion.span
-            key={ripple}
-            className="shelf-send-ripple"
-            initial={{ scale: 0.3, opacity: 0.55 }}
-            animate={{ scale: 2.4, opacity: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-          />
-        )}
-      </AnimatePresence>
-      <span className="shelf-send-icon">
-        <motion.span
-          ref={scope}
-          style={{ display: "grid" }}
-          variants={{ hover: { x: 2, y: -2, rotate: -10 } }}
-          transition={{ type: "spring", stiffness: 420, damping: 18 }}
-        >
-          <Icon name="plane" size={20} />
-        </motion.span>
+      <motion.span
+        ref={scope}
+        style={{ display: "grid" }}
+        variants={{ hover: { x: 2, y: -2, rotate: -10 } }}
+        transition={{ type: "spring", stiffness: 420, damping: 18 }}
+      >
+        <Icon name="plane" size={20} />
+      </motion.span>
+      <span>
+        <strong>В Telegram</strong>
+        <span className="shelf-send-caption">{caption}</span>
       </span>
-      <strong>В Telegram</strong>
-      <span className="shelf-send-caption">{caption}</span>
     </motion.button>
   );
 }
 
 export function TrayDeck() {
+  const [aside, setAside] = useState(false);
+  const reduced = useReducedMotion();
+  const dir = aside ? 1 : -1;
+  return (
+    <AnimatePresence mode="popLayout" initial={false} custom={dir}>
+      <motion.div
+        key={aside ? "aside" : "desk"}
+        className="sh-pane"
+        custom={dir}
+        variants={reduced ? deckFadeVariants : deckVariants}
+        initial="enter"
+        animate="center"
+        exit="exit"
+        transition={DECK_SPRING}
+      >
+        {aside ? <Aside onBack={() => setAside(false)} /> : <FolderDeck onShelf={() => setAside(true)} />}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+/** Everything put aside, with what can be done to it. */
+function Aside({ onBack }: { onBack: () => void }) {
   const shelf = useHub((s) => s.shelf);
   const shelfAddText = useHub((s) => s.shelfAddText);
   const shelfRemove = useHub((s) => s.shelfRemove);
@@ -417,7 +355,6 @@ export function TrayDeck() {
   const selectedItems = useMemo(() => selectedShelfItems(shelf, effectiveSel.ids), [shelf, effectiveSel.ids]);
   const tgTargets = useMemo(() => telegramTargets(shelf, effectiveSel.ids), [shelf, effectiveSel.ids]);
   const selectedCount = selectedItems.length;
-  const allSelected = shelf.length > 0 && selectedCount === shelf.length;
   const batchChatPayload = useMemo(() => buildBatchChatPayload(selectedItems), [selectedItems]);
   const canBatchChat = batchChatPayload.files.length > 0 || batchChatPayload.textPrompt !== null;
 
@@ -453,18 +390,14 @@ export function TrayDeck() {
     void Promise.all(ids.map((id) => shelfRemove(id)));
   };
 
-  const rowRef = useRef<HTMLDivElement>(null);
-  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
-    const el = rowRef.current;
-    if (!el || !rowCapturesWheel(el.scrollWidth, el.clientWidth)) return;
-    // The row scrolls; the deck swipe in PeekView must not see this wheel.
-    e.stopPropagation();
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
-  };
+  const row = useRowWheel();
 
   return (
     <div className="tray-deck">
       <div className="tray-head">
+        <button type="button" className="pk-btn" aria-label="К папкам" title="К папкам" onClick={onBack}>
+          <Icon name="chevronLeft" size={14} />
+        </button>
         <form className="tray-quick-input" onSubmit={(e) => void onAddText(e)}>
           <Icon name="plus" size={11} />
           <input
@@ -477,59 +410,46 @@ export function TrayDeck() {
           />
         </form>
 
-        {selectedCount >= 2 && (
-          <div className="tray-batch-bar" role="group" aria-label="Действия с выбранными">
-            <span className="tray-batch-count" title={`Выбрано: ${selectedCount}`}>
-              {selectedCount}
-            </span>
+        {selectedCount >= 2 ? (
+          <>
+            <span className="tray-count">Выбрано: {selectedCount}</span>
             <button
               type="button"
-              className="tray-batch-btn"
+              className="tray-btn is-main"
               title="Передать выбранное в чат Джарвису"
-              aria-label="Передать выбранное в чат"
               disabled={!canBatchChat}
               onClick={() => sendBatchToChat(selectedItems)}
             >
-              <Icon name="chat" size={11} />
-              <span>В чат</span>
+              <Icon name="chat" size={13} />В чат
             </button>
             <button
               type="button"
-              className="tray-batch-btn is-icon"
+              className="tray-btn is-icon"
               title="Убрать выбранное с полки"
               aria-label="Убрать выбранное"
               onClick={handleRemoveSelected}
             >
-              <Icon name="trash" size={11} />
+              <Icon name="trash" size={13} />
             </button>
             <button
               type="button"
-              className="tray-batch-btn is-icon"
+              className="tray-btn is-icon"
               title="Снять выделение"
               aria-label="Снять выделение"
               onClick={() => setSelection(clearShelfSelection())}
             >
-              <Icon name="close" size={10} />
+              <Icon name="close" size={12} />
             </button>
-          </div>
-        )}
-
-        {shelf.length > 0 && (
-          <>
-            {selectedCount < 2 || !allSelected ? (
-              <button
-                type="button"
-                className="tray-select-btn"
-                title={allSelected ? "Снять выделение" : "Выбрать все элементы на полке"}
-                onClick={() => setSelection(allSelected ? clearShelfSelection() : selectAllShelf(shelf))}
-              >
-                {allSelected ? "Снять" : "Все"}
+          </>
+        ) : (
+          shelf.length > 1 && (
+            <>
+              <button type="button" className="tray-btn" onClick={() => setSelection(selectAllShelf(shelf))}>
+                Выбрать все
               </button>
-            ) : null}
-            {selectedCount < 2 && (
               <button
                 type="button"
-                className="tray-clear-btn"
+                className="tray-btn"
                 onClick={() => {
                   setSelection(clearShelfSelection());
                   void shelfClear();
@@ -537,43 +457,19 @@ export function TrayDeck() {
               >
                 Очистить
               </button>
-            )}
-          </>
+            </>
+          )
         )}
       </div>
 
       {shelf.length === 0 ? (
-        <div className="shelf-body">
-          <div className="shelf-row is-empty">
-            {GHOSTS.map((g, i) => (
-              <motion.div
-                key={g.label}
-                className="shelf-ghost"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.04 * i, duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <motion.span
-                  style={{ display: "grid" }}
-                  initial={{ y: 0 }}
-                  animate={{ y: [0, -5, 0] }}
-                  transition={{ delay: 0.25 + 0.08 * i, duration: 0.5, ease: "easeOut" }}
-                >
-                  <Icon name={g.icon} size={18} />
-                </motion.span>
-                <span>{g.label}</span>
-              </motion.div>
-            ))}
-            <div className="shelf-empty-copy">
-              <strong>Полка пуста</strong>
-              <span>Перетащите файл на остров или вставьте текст и ссылку выше</span>
-            </div>
-          </div>
-          <TelegramTile targets={[]} />
+        <div className="shelf-empty">
+          <strong>Пока ничего не отложено</strong>
+          Перетащите файл на остров или вставьте текст или ссылку выше
         </div>
       ) : (
         <div className="shelf-body">
-          <div className="shelf-row" ref={rowRef} onWheel={onWheel}>
+          <div className="shelf-row" {...row}>
             <AnimatePresence mode="popLayout">
               {shelf.map((item, i) => (
                 <ShelfTile

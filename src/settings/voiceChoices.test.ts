@@ -7,16 +7,16 @@ describe("voice choices", () => {
     const chosen = (value: string, offline = false) => all.filter((id) => isVoiceChosen(id, value, offline));
     expect(chosen("")).toEqual(["edge:ru-RU-DmitryNeural"]);
     expect(chosen("edge:ru-RU-SvetlanaNeural")).toEqual(["edge:ru-RU-SvetlanaNeural"]);
-    expect(chosen("local:auto")).toEqual(["supertonic-3:6"]);
+    expect(chosen("local:auto")).toEqual(["pokka-mini:ru"]);
     // Local mode never shows an online voice as the one that speaks.
-    expect(chosen("edge:ru-RU-SvetlanaNeural", true)).toEqual(["supertonic-3:6"]);
-    expect(chosen("supertonic-3:0", true)).toEqual(["supertonic-3:0"]);
+    expect(chosen("edge:ru-RU-SvetlanaNeural", true)).toEqual(["pokka-mini:ru"]);
+    expect(chosen("pokka-mini:ru-f", true)).toEqual(["pokka-mini:ru-f"]);
   });
 
-  it("names voices, including a speaker picked in an earlier version", () => {
+  it("names voices", () => {
     expect(voiceName("")).toBe("Дмитрий");
     expect(voiceName("local:auto")).toBe("Мужской, на компьютере");
-    expect(voiceName("supertonic-3:3")).toBe("Supertonic, голос 4");
+    expect(voiceName("pokka-mini:ru-f")).toBe("Женский, на компьютере");
   });
 
   it("falls back to the downloaded recogniser", () => {

@@ -531,6 +531,31 @@ impl Store {
         Ok(())
     }
 
+    /// One-time changes to settings saved by older versions.
+    pub fn migrate_settings(&self) -> AppResult<()> {
+        // Circling with the cursor was on for everyone and attached
+        // screenshots out of ordinary mouse movement: it is opt-in now.
+        if self.kv_get("voice.circle_opt_in").is_none() {
+            let mut s = self.settings();
+            if s.voice.circle_to_ask {
+                s.voice.circle_to_ask = false;
+                self.save_settings(&s)?;
+            }
+            self.kv_set("voice.circle_opt_in", "1")?;
+        }
+        // The plush heroes took over from the amber eyes. A look
+        // the user picked on purpose stays.
+        if self.kv_get("appearance.sky").is_none() {
+            let mut s = self.settings();
+            if s.appearance.skin == "amber" {
+                s.appearance.skin = settings::SKINS[0].into();
+                self.save_settings(&s)?;
+            }
+            self.kv_set("appearance.sky", "1")?;
+        }
+        Ok(())
+    }
+
     pub fn kv_get(&self, key: &str) -> Option<String> {
         self.conn
             .lock()
@@ -1139,6 +1164,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn circling_is_switched_off_once_for_existing_installs() {
+        let s = Store::in_memory().unwrap();
+        s.kv_set(
+            "settings",
+            r#"{"voice":{"circleToAsk":true,"wakeWord":true}}"#,
+        )
+        .unwrap();
+        s.migrate_settings().unwrap();
+        assert!(!s.settings().voice.circle_to_ask);
+        assert!(s.settings().voice.wake_word);
+        // Switched on again by hand: it stays on.
+        let mut cfg = s.settings();
+        cfg.voice.circle_to_ask = true;
+        s.save_settings(&cfg).unwrap();
+        s.migrate_settings().unwrap();
+        assert!(s.settings().voice.circle_to_ask);
+    }
+
+    #[test]
     fn legacy_provider_is_replaced_without_rebinding_its_key_or_losing_preferences() {
         let s = Store::in_memory().unwrap();
         s.kv_set("settings", r#"{"provider":{"preset":"alem","model":"qwen3-8","baseUrl":"https://llm.alem.ai/v1"},"persona":{"userName":"Павел"},"voice":{"wakeWord":true}}"#).unwrap();
@@ -1228,17 +1272,17 @@ mod tests {
         let s = Store::in_memory().unwrap();
         let mut cfg = s.settings();
         assert_eq!(cfg.provider.model, "deepseek-flash");
-        assert_eq!(cfg.appearance.skin, "amber");
+        assert_eq!(cfg.appearance.skin, "octopus");
         cfg.provider.model = "qwen3.8-max".into();
-        cfg.appearance.skin = "silk".into();
+        cfg.appearance.skin = "mercury".into();
         s.save_settings(&cfg).unwrap();
         let loaded = s.settings();
         assert_eq!(loaded.provider.model, "qwen3.8-max");
-        assert_eq!(loaded.appearance.skin, "silk");
+        assert_eq!(loaded.appearance.skin, "mercury");
     }
 
     #[test]
-    fn settings_saved_before_appearance_default_to_amber_skin() {
+    fn settings_saved_before_appearance_get_the_default_skin() {
         let s = Store::in_memory().unwrap();
         s.kv_set(
             "settings",
@@ -1246,7 +1290,7 @@ mod tests {
         )
         .unwrap();
         let cfg = s.settings();
-        assert_eq!(cfg.appearance.skin, "amber");
+        assert_eq!(cfg.appearance.skin, "octopus");
         assert_eq!(cfg.persona.user_name, "Павел");
     }
 
@@ -1273,18 +1317,45 @@ mod tests {
     }
 
     #[test]
-    fn unknown_skin_falls_back_to_amber() {
+    fn unknown_skin_falls_back_to_the_default() {
         let s = Store::in_memory().unwrap();
         s.kv_set("settings", r#"{"appearance":{"skin":"neon"}}"#)
             .unwrap();
-        assert_eq!(s.settings().appearance.skin, "amber");
-        s.kv_set("settings", r#"{"appearance":{"skin":"pixel"}}"#)
-            .unwrap();
+        assert_eq!(s.settings().appearance.skin, "octopus");
+        assert_eq!(s.settings().appearance.theme, "system");
+        s.kv_set(
+            "settings",
+            r#"{"appearance":{"skin":"pixel","theme":"dark"}}"#,
+        )
+        .unwrap();
         assert_eq!(s.settings().appearance.skin, "pixel");
+        assert_eq!(s.settings().appearance.theme, "dark");
         // Removed looks (orb, ice, minimal) go back to the default.
         s.kv_set("settings", r#"{"appearance":{"skin":"orb"}}"#)
             .unwrap();
+        assert_eq!(s.settings().appearance.skin, "octopus");
+    }
+
+    #[test]
+    fn the_old_default_face_becomes_the_new_one_once() {
+        let s = Store::in_memory().unwrap();
+        s.kv_set("settings", r#"{"appearance":{"skin":"amber"}}"#)
+            .unwrap();
+        s.migrate_settings().unwrap();
+        assert_eq!(s.settings().appearance.skin, "octopus");
+        // Chosen again afterwards, the amber eyes stay.
+        let mut cfg = s.settings();
+        cfg.appearance.skin = "amber".into();
+        s.save_settings(&cfg).unwrap();
+        s.migrate_settings().unwrap();
         assert_eq!(s.settings().appearance.skin, "amber");
+
+        let picked = Store::in_memory().unwrap();
+        picked
+            .kv_set("settings", r#"{"appearance":{"skin":"fox"}}"#)
+            .unwrap();
+        picked.migrate_settings().unwrap();
+        assert_eq!(picked.settings().appearance.skin, "fox");
     }
 
     /// The looks the UI offers (`src/island/skins/types.ts`) and the ones the
@@ -1608,7 +1679,7 @@ mod tests {
 
         let refreshed = s.settings();
         assert_eq!(refreshed.mentor.short_minutes, 25);
-        assert_eq!(refreshed.appearance.skin, "amber");
+        assert_eq!(refreshed.appearance.skin, "octopus");
     }
 
     #[test]

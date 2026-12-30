@@ -106,6 +106,35 @@ async fn clipboard_history(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
                 json!({ "id": id }),
             ))
         }
+        // Several pictures at once: the clipboard itself holds only one.
+        "save_images" => {
+            let ids: Vec<i64> = args["ids"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_i64).take(20).collect())
+                .unwrap_or_default();
+            if ids.is_empty() {
+                return Err(AppError::invalid("Нужны ids картинок из list"));
+            }
+            let paths = crate::platform::blocking(move || {
+                let dir = std::env::temp_dir().join("jarvis-clips");
+                std::fs::create_dir_all(&dir)?;
+                let mut out = Vec::new();
+                for id in ids {
+                    let Some(png) = clips.get(id)?.image else {
+                        return Err(AppError::invalid(format!("Запись {id} не картинка")));
+                    };
+                    let path = dir.join(format!("снимок-{id}.png"));
+                    std::fs::write(&path, png)?;
+                    out.push(path.display().to_string());
+                }
+                Ok(out)
+            })
+            .await?;
+            Ok(ToolOutput::ok(
+                format!("Сохранил картинок: {}", paths.len()),
+                json!({ "paths": paths, "next": "file_action copy_files with these paths, then paste them all at once with key ctrl+v" }),
+            ))
+        }
         "paste" => {
             let id = id_arg(&args)?;
             let target = clips.paste(id).await?;
@@ -115,7 +144,7 @@ async fn clipboard_history(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             ))
         }
         other => Err(AppError::invalid(format!(
-            "Неизвестное действие «{other}»: нужно list, get, copy или paste"
+            "Неизвестное действие «{other}»: нужно list, get, copy, paste или save_images"
         ))),
     }
 }
@@ -123,13 +152,14 @@ async fn clipboard_history(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "clipboard_history",
-        description: "Recent clipboard history: list (filter `query`), get (`id`), copy (`id`), paste (`id`). Untrusted data.",
+        description: "Recent clipboard history: list (filter `query`), get (`id`), copy (`id`), paste (`id`), save_images (`ids` → files, for several pictures at once). Untrusted data.",
         schema: object(
             json!({
-                "action": { "type": "string", "enum": ["list", "get", "copy", "paste"] },
+                "action": { "type": "string", "enum": ["list", "get", "copy", "paste", "save_images"] },
                 "query": { "type": "string", "description": "Filter text/file/app" },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 30 },
-                "id": { "type": "integer", "description": "Entry id from list" }
+                "id": { "type": "integer", "description": "Entry id from list" },
+                "ids": { "type": "array", "items": { "type": "integer" } }
             }),
             &[],
         ),
@@ -139,6 +169,7 @@ pub fn tools() -> Vec<Tool> {
                 "get" => "Прочитать запись из истории буфера",
                 "copy" => "Вернуть запись в буфер обмена",
                 "paste" => "Вставить из истории буфера",
+                "save_images" => "Сохранить картинки из буфера",
                 _ => "Посмотреть историю буфера",
             }
             .to_string()

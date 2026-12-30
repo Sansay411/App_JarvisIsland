@@ -1364,6 +1364,9 @@ async fn generate_for(app: &AppHandle, mentor: &Arc<Mentor>, track: &str) -> usi
     let Ok(client) = crate::ai::client_from_settings(&state.store.settings(), &state.store) else {
         return 0;
     };
+    if crate::ai::antigravity::only_talks(&client.base_url) {
+        return 0;
+    }
     let heads = |sql: &str| -> Vec<String> {
         mentor
             .store

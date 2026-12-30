@@ -47,6 +47,8 @@ interface HubStore {
 
   shelfAddFiles: (paths: string[]) => Promise<void>;
   shelfAddText: (text: string) => Promise<void>;
+  /** Puts the copied files or text on the shelf; `false`: there was nothing. */
+  shelfPaste: () => Promise<boolean>;
   shelfRemove: (id: string) => Promise<void>;
   shelfClear: () => Promise<void>;
 }
@@ -343,6 +345,17 @@ export const useHub = create<HubStore>((set, get) => ({
       }));
     } catch {
       void get().refreshAll();
+    }
+  },
+
+  shelfPaste: async () => {
+    if (!isTauri()) return false;
+    try {
+      const added = await ipc.hub.shelfPaste();
+      set((s) => ({ shelf: mergeShelf(s.shelf, added) }));
+      return added.length > 0;
+    } catch {
+      return false;
     }
   },
 

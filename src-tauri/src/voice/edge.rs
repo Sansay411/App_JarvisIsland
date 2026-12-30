@@ -1018,6 +1018,34 @@ mod tests {
 
 #[cfg(test)]
 mod live {
+    /// How steady the service is after pauses of a real conversation: what
+    /// each phrase cost and what failed.
+    /// `cargo test --lib live_edge_steady -- --ignored --nocapture`
+    #[test]
+    #[ignore = "network"]
+    fn live_edge_steady() {
+        let v = super::EdgeVoice::new("ru-RU-DmitryNeural", 1.1).expect("voice");
+        for (i, pause) in [1u64, 3, 8, 14, 17, 2, 0, 0, 0, 12, 0, 1]
+            .into_iter()
+            .enumerate()
+        {
+            std::thread::sleep(std::time::Duration::from_secs(pause));
+            let t = std::time::Instant::now();
+            let mut first = None;
+            let res = v.stream(
+                &format!("Готово, номер {i}, проверка связи прошла нормально."),
+                &mut |_| {
+                    first.get_or_insert(t.elapsed().as_millis());
+                    true
+                },
+            );
+            println!(
+                "after {pause:>2} s: first {first:?} ms, total {} ms, {res:?}",
+                t.elapsed().as_millis()
+            );
+        }
+    }
+
     /// Real network: `JARVIS_TTS_SAMPLE_DIR=<dir> cargo test --lib live_edge_sample -- --ignored --nocapture`
     /// writes one WAV per voice and prints the time to the first sound.
     #[test]

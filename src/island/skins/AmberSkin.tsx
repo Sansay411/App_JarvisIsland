@@ -145,9 +145,9 @@ export function AmberSkin(props: EyesProps) {
     >
       <defs>
         <linearGradient id={ids.fill} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--amber-hi)" />
-          <stop offset="0.5" stopColor="var(--amber)" />
-          <stop offset="1" stopColor="var(--amber-lo)" />
+          <stop offset="0" stopColor="#ffe27a" />
+          <stop offset="0.5" stopColor="#ffc700" />
+          <stop offset="1" stopColor="#d99f00" />
         </linearGradient>
         {/* Side shading: lit from the upper left, so the pill reads round. */}
         <linearGradient id={ids.shade} x1="0" y1="0" x2="1" y2="0">
@@ -159,11 +159,11 @@ export function AmberSkin(props: EyesProps) {
         <linearGradient id={ids.core} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff7e2" stopOpacity="0.95" />
           <stop offset="0.6" stopColor="#ffe3a8" stopOpacity="0.55" />
-          <stop offset="1" stopColor="var(--amber-hi)" stopOpacity="0" />
+          <stop offset="1" stopColor="#ffe27a" stopOpacity="0" />
         </linearGradient>
         <radialGradient id={ids.refl}>
-          <stop offset="0" stopColor="var(--amber)" stopOpacity="0.32" />
-          <stop offset="1" stopColor="var(--amber)" stopOpacity="0" />
+          <stop offset="0" stopColor="#ffc700" stopOpacity="0.32" />
+          <stop offset="1" stopColor="#ffc700" stopOpacity="0" />
         </radialGradient>
         <clipPath id={clipL}>
           <motion.path d={lidPathL} />
@@ -262,7 +262,7 @@ export function AmberSkin(props: EyesProps) {
         <path d={heart(RIGHT_CX)} />
       </motion.g>
 
-      <ActivityGlyph activity={activity} color="var(--amber-hi)" variant="soft" reduced={m.reduced} scale={scale} />
+      <ActivityGlyph activity={activity} color="#ffe27a" variant="soft" reduced={m.reduced} scale={scale} />
     </svg>
   );
 }

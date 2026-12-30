@@ -6,9 +6,9 @@ import type { Activity, Emote } from "../../store/emote";
 
 export type EyeMood = "idle" | "attentive" | "thinking" | "listening" | "speaking" | "happy" | "error" | "sleep";
 
-export type SkinId = "amber" | "pixel" | "silk" | "mochi" | "synapse" | "eclipse" | "mercury" | "plasma";
+export type SkinId = "octopus" | "fox" | "whale" | "mushroom" | "cactus" | "moon" | "amber" | "pixel" | "mercury";
 
-export const DEFAULT_SKIN: SkinId = "amber";
+export const DEFAULT_SKIN: SkinId = "octopus";
 
 export interface SkinMeta {
   id: SkinId;
@@ -23,64 +23,84 @@ export interface SkinMeta {
 
 export const SKINS: SkinMeta[] = [
   {
+    id: "octopus",
+    label: "Осьминог",
+    desc: "Весь слух, и рук хватит на всё",
+    accent: "#a855f7",
+    accentHi: "#dcb8ff",
+    accentLo: "#7422c4",
+    glow: "rgba(168, 85, 247, 0.46)",
+    rgb: "168, 85, 247",
+  },
+  {
+    id: "fox",
+    label: "Лис",
+    desc: "Быстрый и любопытный",
+    accent: "#ff6a1f",
+    accentHi: "#ffc49c",
+    accentLo: "#cf4300",
+    glow: "rgba(255, 106, 31, 0.46)",
+    rgb: "255, 106, 31",
+  },
+  {
+    id: "whale",
+    label: "Кит",
+    desc: "Говорит фонтаном",
+    accent: "#3f8cff",
+    accentHi: "#bcd8ff",
+    accentLo: "#1459c8",
+    glow: "rgba(63, 140, 255, 0.46)",
+    rgb: "63, 140, 255",
+  },
+  {
+    id: "mushroom",
+    label: "Гриб",
+    desc: "Тихий, пока не позовут",
+    accent: "#ff4a42",
+    accentHi: "#ffb9b3",
+    accentLo: "#c21a14",
+    glow: "rgba(255, 74, 66, 0.46)",
+    rgb: "255, 74, 66",
+  },
+  {
+    id: "cactus",
+    label: "Кактус",
+    desc: "Колючий только с виду",
+    accent: "#4fbf3f",
+    accentHi: "#bdeeb0",
+    accentLo: "#2b8520",
+    glow: "rgba(79, 191, 63, 0.46)",
+    rgb: "79, 191, 63",
+  },
+  {
+    id: "moon",
+    label: "Месяц",
+    desc: "Ночной дежурный в тёплой шапке",
+    accent: "#ffc21a",
+    accentHi: "#ffe79c",
+    accentLo: "#cf9200",
+    glow: "rgba(255, 194, 26, 0.46)",
+    rgb: "255, 194, 26",
+  },
+  {
     id: "amber",
     label: "Янтарь",
     desc: "Классические тёплые линзы",
-    accent: "#ffb23f",
-    accentHi: "#ffd88f",
-    accentLo: "#e2861c",
-    glow: "rgba(255, 178, 63, 0.5)",
-    rgb: "255, 178, 63",
+    accent: "#ffc700",
+    accentHi: "#ffe27a",
+    accentLo: "#d99f00",
+    glow: "rgba(255, 199, 0, 0.5)",
+    rgb: "255, 199, 0",
   },
   {
     id: "pixel",
-    label: "Пиксель",
-    desc: "Чёткий ретро-экран и шаговая мимика",
+    label: "Изумруд",
+    desc: "Гранёные глаза, шаговая мимика",
     accent: "#6ff0a6",
     accentHi: "#c8ffe0",
     accentLo: "#2bb56e",
     glow: "rgba(111, 240, 166, 0.44)",
     rgb: "111, 240, 166",
-  },
-  {
-    id: "silk",
-    label: "Шёлк",
-    desc: "Фиолетовые волны из тысяч частиц, дышат голосом",
-    accent: "#a77bff",
-    accentHi: "#e6d8ff",
-    accentLo: "#6a3df0",
-    glow: "rgba(167, 123, 255, 0.5)",
-    rgb: "167, 123, 255",
-  },
-  {
-    id: "mochi",
-    label: "Моти",
-    desc: "Мягкий белый комочек с живыми глазками",
-    accent: "#f4f1ea",
-    accentHi: "#ffffff",
-    accentLo: "#c9c4ba",
-    glow: "rgba(244, 241, 234, 0.4)",
-    rgb: "244, 241, 234",
-  },
-  {
-    id: "synapse",
-    label: "Синапс",
-    desc: "Сфера-нейросеть из светящихся нитей",
-    accent: "#dfe8ff",
-    accentHi: "#ffffff",
-    accentLo: "#8f9cb8",
-    glow: "rgba(223, 232, 255, 0.42)",
-    rgb: "223, 232, 255",
-  },
-  {
-    id: "eclipse",
-    label: "Затмение",
-    desc: "Два чёрных солнца с живой короной",
-    accent: "#ff9cbc",
-    accentHi: "#fff1f5",
-    accentLo: "#d9507e",
-    glow: "rgba(255, 156, 188, 0.46)",
-    rgb: "255, 156, 188",
   },
   {
     id: "mercury",
@@ -91,16 +111,6 @@ export const SKINS: SkinMeta[] = [
     accentLo: "#6f7f94",
     glow: "rgba(195, 210, 228, 0.42)",
     rgb: "195, 210, 228",
-  },
-  {
-    id: "plasma",
-    label: "Плазма",
-    desc: "Шаровые молнии, тянутся к голосу",
-    accent: "#56e4ff",
-    accentHi: "#e2fbff",
-    accentLo: "#7b5cff",
-    glow: "rgba(86, 228, 255, 0.48)",
-    rgb: "86, 228, 255",
   },
 ];
 

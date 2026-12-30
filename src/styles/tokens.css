@@ -1,8 +1,12 @@
+@import "./daylight.css";
+@import "./night.css";
+
 /*
  * JARVIS design tokens.
- * The island is hardware-like and always dark, independent of the Windows
- * theme. Amber belongs to JARVIS's presence (eyes, live states) only —
- * never decoration.
+ * The island and the chat are hardware-like and always black, independent of
+ * the Windows theme. The settings follow the chosen theme: a still sky behind
+ * glass (`[data-surface="sky"]`, `ui/SkyStill.tsx`). Sky blue (`--live`) is
+ * JARVIS's presence: the face, live states, where he is working.
  *
  * Secondary windows (Reset, Planner) consume the shared semantic token layer
  * below via `[data-theme="light"]` or `[data-theme="dark"]`.
@@ -31,22 +35,22 @@
   --text-4: #868692;
 
   /* Presence */
-  --amber: #ffb23f;
-  --amber-hi: #ffd88f;
-  --amber-lo: #e2861c;
-  --amber-glow: rgba(255, 178, 63, 0.48);
+  --live: #6cc7ff;
+  --live-hi: #cdeeff;
+  --live-lo: #2f8df2;
+  --live-rgb: 108, 199, 255;
+  --live-glow: rgba(var(--live-rgb), 0.48);
 
-  /* Active skin presence accent (defaults match Amber pixel for pixel) */
-  --skin-accent: var(--amber);
-  --skin-accent-hi: var(--amber-hi);
-  --skin-accent-lo: var(--amber-lo);
-  --skin-glow: var(--amber-glow);
-  --skin-rgb: 255, 178, 63;
+  /* Active skin presence accent (defaults match «Небо») */
+  --skin-accent: var(--live);
+  --skin-accent-hi: var(--live-hi);
+  --skin-accent-lo: var(--live-lo);
+  --skin-glow: var(--live-glow);
+  --skin-rgb: var(--live-rgb);
 
-  /* The island is monochrome: bone for the user's own primary actions and
-     selections, amber for JARVIS and for what is live right now. No blue,
-     no rainbow task colours (removed 2026-11-18 as noise). */
-  --bone: #ecebe6;
+  /* White for the user's own primary actions and selections, sky for JARVIS
+     and for what is live right now. No rainbow task colours. */
+  --bone: #f4f6fa;
   --bone-hi: #ffffff;
   --on-bone: #0a0a0c;
 
@@ -59,17 +63,17 @@
   --ring-violet: var(--ring-neutral);
 
   /* Focus rings (WCAG 2.2 SC 2.4.7 & SC 1.4.11 >= 3.0:1) */
-  --focus-ring-color: var(--amber);
+  --focus-ring-color: var(--live);
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --focus-ring: var(--focus-ring-width) solid var(--focus-ring-color);
 
-  /* Contribution calendar: graphite to amber */
-  --heat-0: #17161a;
-  --heat-1: #3b2a14;
-  --heat-2: #7a4f15;
-  --heat-3: #c47a1a;
-  --heat-4: #ffb23f;
+  /* Contribution calendar: graphite to sky */
+  --heat-0: #15181d;
+  --heat-1: #17324a;
+  --heat-2: #1f5f94;
+  --heat-3: #3d9be6;
+  --heat-4: #8ad6ff;
 
   /* Type */
   --font-ui: "Onest Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -119,8 +123,8 @@
   --ink-1: #f0f1f5;
   --ink-2: #a8acb8;
   --ink-3: #6f7482;
-  --amber-ink: #ffca73;
-  --on-amber: #1a1204;
+  --live-ink: #9bdcff;
+  --on-live: #03182b;
 
   /* Semantic borders */
   --border-subtle: rgba(255, 255, 255, 0.09);
@@ -135,6 +139,9 @@
   --shadow-dialog: 0 24px 38px 3px rgba(0, 0, 0, 0.45), 0 9px 46px 8px rgba(0, 0, 0, 0.36);
 
   /* Status colors & overlay highlights */
+  --ok-rgb: 124, 217, 146;
+  --danger-rgb: 255, 107, 90;
+  --warn-rgb: 255, 207, 90;
   --ok: #7cd992;
   --ok-hi: #b8f0c5;
   --ok-glow: rgba(124, 217, 146, 0.45);
@@ -151,8 +158,8 @@
   --danger-soft: rgba(240, 101, 91, 0.16);
   --danger-line: rgba(240, 101, 91, 0.26);
 
-  --amber-soft: rgba(255, 178, 63, 0.14);
-  --amber-line: rgba(255, 178, 63, 0.28);
+  --live-soft: rgba(var(--live-rgb), 0.14);
+  --live-line: rgba(var(--live-rgb), 0.28);
 }
 
 /* Shared semantic token layer — light theme (default for Reset & Planner) */
@@ -176,8 +183,8 @@
   --ink-1: #16161a;
   --ink-2: #4a4b52;
   --ink-3: #666870;
-  --amber-ink: #995400;
-  --on-amber: #1d1405;
+  --live-ink: #0b5fc0;
+  --on-live: #03182b;
 
   /* Semantic borders */
   --border-subtle: rgba(22, 22, 26, 0.09);
@@ -199,7 +206,7 @@
   --ok-line: rgba(31, 138, 76, 0.22);
 
   --warn: #b86a07;
-  --warn-hi: #e2861c;
+  --warn-hi: #d99f00;
   --warn-glow: rgba(226, 134, 28, 0.35);
 
   --danger: #c2362b;
@@ -208,6 +215,6 @@
   --danger-soft: rgba(194, 54, 43, 0.09);
   --danger-line: rgba(194, 54, 43, 0.2);
 
-  --amber-soft: rgba(255, 178, 63, 0.14);
-  --amber-line: rgba(255, 178, 63, 0.3);
+  --live-soft: rgba(var(--live-rgb), 0.14);
+  --live-line: rgba(var(--live-rgb), 0.3);
 }

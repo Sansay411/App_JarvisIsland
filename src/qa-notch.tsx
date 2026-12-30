@@ -14,12 +14,13 @@ import "./styles/base.css";
 import { Island } from "./island/Island";
 import { primeShelfThumbs } from "./island/shelfThumbs";
 import { normalizeSkin, SKINS, type SkinId } from "./island/skins/types";
-import { showCommandReply } from "./island/views/CommandBar";
 import type { BtDevice } from "./lib/types";
 import { isoDateTime } from "./planner/dates";
 import { type CalEvent, remember, upcoming, useAgenda } from "./store/agenda";
-import { useAgent } from "./store/agent";
+import { type ChatItem, useAgent } from "./store/agent";
+import { useAsk } from "./store/ask";
 import { useBluetooth } from "./store/bluetooth";
+import { useDesk } from "./store/desk";
 import { ACTIVITIES, type Activity, type Emote, emote as triggerEmote } from "./store/emote";
 import { useFiles } from "./store/files";
 import { EMPTY_FOCUS, localDateIso, useHub } from "./store/hub";
@@ -86,9 +87,10 @@ type PresetId =
   | "compact-live"
   | "nook"
   | "focus"
-  | "command"
   | "tray"
   | "tray-empty"
+  | "ask-work"
+  | "chat"
   | "thinking"
   | "weather"
   | "weather-tomorrow"
@@ -107,18 +109,57 @@ type PresetId =
   | "pinned"
   | "watching"
   | "nook-events"
+  | "ask-actions"
+  | "ask-targets"
+  | "ask-talk"
   | "event-soon"
   | "event-now"
   | "compact-soon"
   | "secret"
-  | "skin-amber"
-  | "skin-pixel"
-  | "skin-silk"
-  | "skin-mochi"
-  | "skin-synapse"
-  | "skin-eclipse"
-  | "skin-mercury"
-  | "skin-plasma";
+  | `skin-${SkinId}`;
+
+/** An agent at work, with the screen as he sees it. */
+function SAMPLE_WORK(): ChatItem[] {
+  const c = document.createElement("canvas");
+  c.width = 960;
+  c.height = 560;
+  const g = c.getContext("2d")!;
+  const sky = g.createLinearGradient(0, 0, 960, 560);
+  sky.addColorStop(0, "#2f8df2");
+  sky.addColorStop(0.6, "#8fd3ff");
+  sky.addColorStop(1, "#e7f6ff");
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 960, 560);
+  g.fillStyle = "#fff";
+  g.beginPath();
+  g.roundRect(150, 80, 640, 420, 20);
+  g.fill();
+  g.fillStyle = "#eef2fb";
+  g.fillRect(150, 122, 150, 378);
+  for (let i = 0; i < 6; i++) {
+    g.fillStyle = ["#6cc7ff", "#3b6ff0", "#ffd166", "#ff7aa8", "#8ee0b0", "#b69bff"][i]!;
+    g.beginPath();
+    g.roundRect(326 + (i % 3) * 150, 150 + Math.floor(i / 3) * 160, 130, 136, 14);
+    g.fill();
+  }
+  const step = (id: string, tool: string, title: string, status: "ok" | "running", preview?: string): ChatItem => ({
+    kind: "tool",
+    id,
+    turnId: "t",
+    tool,
+    title,
+    status,
+    args: { window: "Figma" },
+    preview,
+  });
+  return [
+    { kind: "user", id: "u", text: "Собери из этих картинок обложку в Фигме @Макет", attachments: [] },
+    step("s1", "files_search", "Ищу картинки в «Загрузках»", "ok"),
+    step("s2", "app_launch", "Figma", "ok"),
+    step("s3", "computer_do", "Раскладываю шесть картинок по сетке", "ok", c.toDataURL("image/jpeg", 0.86)),
+    step("s4", "input_type", "Подписываю обложку", "running"),
+  ];
+}
 
 const SAMPLE_TOOL_FOR_ACTIVITY: Record<Activity, { tool: string; title: string }> = {
   search: { tool: "web_search", title: "Ищу в интернете" },
@@ -283,6 +324,37 @@ function qaThumb(a: string, b: string, label: string): string {
   return c.toDataURL("image/png");
 }
 
+/** Everyday folders and fresh pictures for «Полка». */
+function seedDesk() {
+  const at = (h: number, m: number, back = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() - back);
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  };
+  const tones = [
+    ["#6cc7ff", "#1f62d6"],
+    ["#ffd9a0", "#d97a3a"],
+    ["#c9b8ff", "#5a49c9"],
+    ["#a6e3c0", "#2c7f63"],
+    ["#ffb3c8", "#b83a68"],
+    ["#dfe6f3", "#7d8ba8"],
+  ];
+  const paths = Array.from({ length: 14 }, (_, i) => `C:\\qa\\pic-${i}.png`);
+  primeShelfThumbs(
+    Object.fromEntries(paths.map((p, i) => [p, qaThumb(tones[i % 6]![0]!, tones[(i * 5 + 1) % 6]![1]!, "")])),
+  );
+  useDesk.setState({
+    folders: [
+      { id: "screenshots", path: "C:\\qa\\s", count: 25, more: false, changed: at(14, 19), covers: paths.slice(0, 3) },
+      { id: "downloads", path: "C:\\qa\\d", count: 500, more: false, changed: at(12, 9), covers: paths.slice(3, 6) },
+      { id: "desktop", path: "C:\\qa\\t", count: 31, more: false, changed: at(18, 2, 1), covers: paths.slice(6, 8) },
+      { id: "documents", path: "C:\\qa\\m", count: 148, more: false, changed: at(10, 0, 6), covers: [] },
+    ],
+    recent: paths.map((path, i) => ({ path, name: `pic-${i}.png`, changed: at(12, i) })),
+  });
+}
+
 function buildSampleShelf(): ShelfItem[] {
   const nowIso = new Date().toISOString();
   primeShelfThumbs({
@@ -364,9 +436,10 @@ const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "compact-live", label: "2. Compact + Медиа + Фокус" },
   { id: "nook", label: "3. Обзор: Плеер + Календарь (NotchNook)" },
   { id: "focus", label: "4. Обзор: идёт фокус" },
-  { id: "command", label: "5. Обзор: ответ на команду" },
   { id: "tray", label: "6. Deck: Полка (Tray)" },
   { id: "tray-empty", label: "6b. Полка пустая" },
+  { id: "ask-work", label: "Чат: агент за работой" },
+  { id: "chat", label: "Окно чата: агент за работой" },
   { id: "thinking", label: "2b. Думает (компакт)" },
   { id: "weather", label: "12. Погода (карточка)" },
   { id: "weather-tomorrow", label: "12б. Погода на завтра" },
@@ -385,18 +458,14 @@ const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "pinned", label: "15. Закреплённый остров" },
   { id: "watching", label: "17. Компакт: минуты TikTok" },
   { id: "nook-events", label: "18. Обзор: события календаря" },
+  { id: "ask-actions", label: "Чат: действия через /" },
+  { id: "ask-targets", label: "Чат: цели через @" },
+  { id: "ask-talk", label: "Чат: разговор" },
   { id: "event-soon", label: "19. Событие через 6 мин" },
   { id: "event-now", label: "19b. Событие начинается" },
   { id: "compact-soon", label: "19c. Компакт: событие скоро" },
   { id: "secret", label: "24. Подключение: ввод ключа" },
-  { id: "skin-amber", label: "Облик: Янтарь" },
-  { id: "skin-pixel", label: "Облик: Пиксель" },
-  { id: "skin-silk", label: "Облик: Шёлк" },
-  { id: "skin-mochi", label: "Облик: Моти" },
-  { id: "skin-synapse", label: "Облик: Синапс" },
-  { id: "skin-eclipse", label: "Облик: Затмение" },
-  { id: "skin-mercury", label: "Облик: Ртуть" },
-  { id: "skin-plasma", label: "Облик: Плазма" },
+  ...SKINS.map((s) => ({ id: `skin-${s.id}` as const, label: `Облик: ${s.label}` })),
 ];
 
 const SOURCES: Array<{
@@ -539,7 +608,7 @@ function buildBtDevices(variant: "pods" | "single" | "low" | "away"): BtDevice[]
 function QaHarness() {
   const [activePreset, setActivePreset] = useState<PresetId>("nook");
   const [sourceIdx, setSourceIdx] = useState<number>(0);
-  const [activeSkin, setActiveSkin] = useState<SkinId>("amber");
+  const [activeSkin, setActiveSkin] = useState<SkinId>("octopus");
   const [activeActivity, setActiveActivity] = useState<Activity | null>(null);
 
   const selectSkin = (skin: SkinId) => {
@@ -634,6 +703,7 @@ function QaHarness() {
     });
 
     // Seed baseline Hub data for realistic inspection.
+    seedDesk();
     useHub.setState({
       tasks: buildSampleTasks(),
       shelf: id === "tray-empty" ? [] : buildSampleShelf(),
@@ -683,7 +753,7 @@ function QaHarness() {
       loadedAt: Date.now(),
     });
 
-    switch (id) {
+    switch (id.startsWith("skin-") ? "compact" : id) {
       case "weather":
       case "weather-tomorrow":
         useSystem.setState({ media: null, artwork: null });
@@ -735,6 +805,57 @@ function QaHarness() {
         });
         break;
 
+      case "ask-actions":
+      case "ask-targets":
+      case "ask-talk": {
+        seedMedia(srcIndex, true);
+        const talk = id === "ask-talk";
+        useAgent.setState({
+          items: [
+            { kind: "user", id: "a1", text: "какой монитор лучше для макетов?", attachments: [] },
+            {
+              kind: "assistant",
+              id: "a2",
+              turnId: "t",
+              streaming: false,
+              text: "Второй: он светлее и шире. Первый оставь переписке, она и так занимает больше места, чем заслуживает.",
+            },
+          ],
+        });
+        useAsk.setState({ from: talk ? 0 : null, text: talk ? "" : id === "ask-actions" ? "/" : "перенеси @" });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "nook",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: false,
+          clipsOpen: false,
+        });
+        if (!talk) {
+          window.setTimeout(() => {
+            const line = document.querySelector<HTMLInputElement>(".ask-input");
+            line?.focus();
+            line?.setSelectionRange(line.value.length, line.value.length);
+          }, 700);
+        }
+        break;
+      }
+
+      case "ask-work":
+      case "chat":
+        seedMedia(srcIndex, true);
+        useAgent.setState({ items: SAMPLE_WORK(), activeTurn: "t", phase: "acting", runningTool: null });
+        useAsk.setState({ from: id === "ask-work" ? 0 : null, text: "" });
+        useIsland.setState({
+          hovered: true,
+          peekDeck: "nook",
+          dragOver: false,
+          voiceOpen: false,
+          workspaceOpen: id === "chat",
+          clipsOpen: false,
+        });
+        break;
+
       case "event-soon":
       case "event-now":
       case "compact-soon": {
@@ -770,14 +891,6 @@ function QaHarness() {
         break;
 
       case "compact":
-      case "skin-amber":
-      case "skin-pixel":
-      case "skin-silk":
-      case "skin-mochi":
-      case "skin-synapse":
-      case "skin-eclipse":
-      case "skin-mercury":
-      case "skin-plasma":
         if (id.startsWith("skin-")) {
           selectSkin(normalizeSkin(id.slice("skin-".length)));
         }
@@ -818,15 +931,8 @@ function QaHarness() {
         break;
 
       case "focus":
-      case "command":
         seedMedia(srcIndex, true);
-        useHub.setState({ focus: id === "focus" ? activeFocus : EMPTY_FOCUS });
-        if (id === "command") {
-          useAgent.setState({
-            items: [{ kind: "assistant", id: "qa-reply", turnId: "qa", text: "Прокрутил вниз.", streaming: false }],
-          });
-          showCommandReply(0);
-        }
+        useHub.setState({ focus: activeFocus });
         useIsland.setState({
           hovered: true,
           peekDeck: "nook",
@@ -955,6 +1061,22 @@ function QaHarness() {
           workspaceOpen: false,
           clipsOpen: false,
         });
+        // `&kind=password|code`: a sign-in field instead of a service key.
+        if (["password", "code"].includes(new URLSearchParams(location.search).get("kind") ?? "")) {
+          const code = new URLSearchParams(location.search).get("kind") === "code";
+          useMcpPrompt.setState({
+            prompt: {
+              promptId: "qa-secret-2",
+              kind: code ? "code" : "password",
+              serviceId: "github.com",
+              serviceName: "github.com",
+              description: "",
+              note: null,
+              fields: [{ key: "secret", label: code ? "Код из сообщения" : "Пароль", hint: null, link: null }],
+            },
+          });
+          break;
+        }
         useMcpPrompt.setState({
           prompt: {
             promptId: "qa-secret-1",
@@ -1074,6 +1196,7 @@ function QaHarness() {
     seedMedia(idx, true);
   };
 
+  const params = new URLSearchParams(window.location.search);
   return (
     <div style={styles.wallpaper}>
       {/* Simulated physical monitor top bezel line at y = 0 */}
@@ -1083,7 +1206,7 @@ function QaHarness() {
       <Island />
 
       {/* Visual QA State Switcher Dock at bottom */}
-      <div style={styles.dockWrap}>
+      <div style={params.get("dock") === "0" ? { display: "none" } : styles.dockWrap}>
         <div style={styles.dockHeader}>
           <span style={styles.dockTitle}>JARVIS Dynamic Island · Visual QA</span>
           <div style={styles.sourceGroup}>

@@ -21,6 +21,7 @@ export interface QuotaSettingsSnapshot {
   hasLlmKey?: boolean;
   llmKeyOrigin?: string;
   hasGeminiKey?: boolean;
+  hasAnthropicKey?: boolean;
 }
 
 export interface QuickSwitchOption {
@@ -72,12 +73,19 @@ function shortPresetLabel(preset: ProviderPreset): string {
   return preset.label.split(/[—(]/)[0]?.trim() || preset.label;
 }
 
+function ownProvider(settings: QuotaSettingsSnapshot["settings"], preset: string, model: string) {
+  return {
+    ...settings,
+    provider: { ...settings.provider, mode: "own" as const, preset, baseUrl: "", model, visionModel: "" },
+  };
+}
+
 /**
  * Pick a ready-to-use non-cloud provider the user can switch to in one click
  * when Jarvis Cloud hits its daily cap.
  */
 export function pickQuickSwitchProvider(view: QuotaSettingsSnapshot): QuickSwitchOption | null {
-  const { settings, presets, hasGeminiKey, hasLlmKey, llmKeyOrigin } = view;
+  const { settings, presets, hasGeminiKey, hasAnthropicKey, hasLlmKey, llmKeyOrigin } = view;
   const byId = (id: string) => presets.find((p) => p.id === id);
 
   // 1. Prefer an already-configured non-cloud fallback that can serve immediately.
@@ -104,6 +112,11 @@ export function pickQuickSwitchProvider(view: QuotaSettingsSnapshot): QuickSwitc
           },
         },
       };
+    }
+
+    // An account is only a backup once the user has signed in to it.
+    if (preset.id === "chatgpt" || preset.id === "antigravity" || (preset.id === "anthropic" && hasAnthropicKey)) {
+      return { label: shortPresetLabel(preset), nextSettings: ownProvider(settings, preset.id, model) };
     }
 
     if (preset.id === "gemini" && hasGeminiKey) {
@@ -153,11 +166,16 @@ export function pickQuickSwitchProvider(view: QuotaSettingsSnapshot): QuickSwitc
           mode: "own",
           preset: "gemini",
           baseUrl: "",
-          model: gemini?.defaultModel || "gemini-3.1-flash-lite",
+          model: gemini?.defaultModel || "gemini-helium",
           visionModel: "",
         },
       },
     };
+  }
+
+  const claude = byId("anthropic");
+  if (hasAnthropicKey && claude) {
+    return { label: "Claude", nextSettings: ownProvider(settings, claude.id, claude.defaultModel) };
   }
 
   // 3. Otherwise, if a BYOK LLM key is saved for a known preset with a default model, offer it.

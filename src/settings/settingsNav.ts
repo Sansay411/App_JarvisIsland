@@ -1,166 +1,47 @@
-// Grouped Settings navigation IA and live sidebar filtering.
+// The pages of Settings. A page is one entry on the left; the sections inside
+// it are its tabs. Section ids are also deep links (`?section=`, the tray, the
+// agent), so they stay even when a page changes its name.
 
 import type { IconName } from "../ui/Icon";
-
-export type Section =
-  | "general"
-  | "model"
-  | "voice"
-  | "persona"
-  | "behaviour"
-  | "mentor"
-  | "calendar"
-  | "telegram"
-  | "privacy"
-  | "memory"
-  | "skills"
-  | "mcp";
-
-export type NavGroupId = "core" | "automation" | "integrations" | "data";
+import type { Section } from "./settingsNavigation";
 
 export interface NavSection {
   id: Section;
-  group: NavGroupId;
+  label: string;
+  hint: string;
+}
+
+export interface NavPage {
+  id: "jarvis" | "voice" | "model" | "actions" | "services" | "data" | "system";
   label: string;
   icon: IconName;
-  hint: string;
-  keywords?: readonly string[];
+  sections: readonly Section[];
 }
 
-export interface NavGroup {
-  id: NavGroupId;
-  label: string;
-  sections: NavSection[];
-}
-
-export const NAV_GROUPS: readonly { id: NavGroupId; label: string }[] = [
-  { id: "core", label: "Основы" },
-  { id: "automation", label: "Автоматизация" },
-  { id: "integrations", label: "Интеграции" },
-  { id: "data", label: "Данные" },
+export const PAGES: readonly NavPage[] = [
+  { id: "jarvis", label: "Джарвис", icon: "chat", sections: ["persona"] },
+  { id: "voice", label: "Голос", icon: "mic", sections: ["voice"] },
+  { id: "model", label: "Модель", icon: "bolt", sections: ["model"] },
+  { id: "actions", label: "Действия", icon: "target", sections: ["behaviour", "skills"] },
+  { id: "services", label: "Подключения", icon: "globe", sections: ["mcp", "calendar", "telegram", "mentor"] },
+  { id: "data", label: "Память и данные", icon: "clipboard", sections: ["memory", "privacy"] },
+  { id: "system", label: "Система", icon: "settings", sections: ["general"] },
 ];
 
 export const SECTIONS: readonly NavSection[] = [
-  // Основы (Core)
-  {
-    id: "model",
-    group: "core",
-    label: "Режим работы",
-    icon: "bolt",
-    hint: "Где работает модель и куда отправляется речь.",
-    keywords: ["модель", "провайдер", "офлайн", "облако", "ollama", "gemini", "ключи", "пакет"],
-  },
-  {
-    id: "voice",
-    group: "core",
-    label: "Голос",
-    icon: "mic",
-    hint: "Как Джарвис говорит и как слышит.",
-    keywords: ["озвучка", "tts", "микрофон", "динамики", "устройства", "речь", "пакет", "разговор", "скорость"],
-  },
-  {
-    id: "general",
-    group: "core",
-    label: "Основное",
-    icon: "settings",
-    hint: "Запуск, обновления и сочетания клавиш.",
-    keywords: ["автозапуск", "горячие клавиши", "анимация", "обновления", "журнал"],
-  },
-  {
-    id: "persona",
-    group: "core",
-    label: "Характер",
-    icon: "chat",
-    hint: "Облик, обращение и манера разговора.",
-    keywords: ["облик", "скин", "юмор", "мимика", "имя", "обращение"],
-  },
-
-  // Автоматизация (Automation)
-  {
-    id: "behaviour",
-    group: "automation",
-    label: "Самостоятельность",
-    icon: "target",
-    hint: "Что Джарвис делает сам и для чего спрашивает разрешение.",
-    keywords: ["автопилот", "разрешения", "курсор", "сводка дня", "проекты"],
-  },
-  {
-    id: "skills",
-    group: "automation",
-    label: "Сценарии и навыки",
-    icon: "book",
-    hint: "Быстрые сценарии в один клик и пошаговые навыки, которым учится Джарвис.",
-    keywords: ["сценарии", "навыки", "рутины", "плейбук", "инструкции", "обучение", "markdown"],
-  },
-
-  // Интеграции (Integrations)
-  {
-    id: "mentor",
-    group: "integrations",
-    label: "Наставник",
-    icon: "timer",
-    hint: "Короткие видео по минутам, а польза — в награду.",
-    keywords: ["фокус", "youtube", "контроль", "привычки"],
-  },
-  {
-    id: "calendar",
-    group: "integrations",
-    label: "Календарь",
-    icon: "calendar",
-    hint: "Планировщик и синхронизация с Google Календарём.",
-    keywords: ["планировщик", "расписание", "google", "события"],
-  },
-  {
-    id: "telegram",
-    group: "integrations",
-    label: "Telegram",
-    icon: "send",
-    hint: "Свой бот: план утром, итог вечером, Джарвис с телефона.",
-    keywords: ["бот", "телеграм", "уведомления", "телефон"],
-  },
-  {
-    id: "mcp",
-    group: "integrations",
-    label: "Подключения",
-    icon: "globe",
-    hint: "Инструменты других программ по протоколу MCP.",
-    keywords: ["mcp", "серверы", "инструменты", "home assistant", "интеграции"],
-  },
-
-  // Данные (Data & Privacy)
-  {
-    id: "privacy",
-    group: "data",
-    label: "Приватность",
-    icon: "eye",
-    hint: "Что можно видеть и что хранить на этом компьютере.",
-    keywords: ["экран", "буфер обмена", "пароли", "история", "безопасность"],
-  },
-  {
-    id: "memory",
-    group: "data",
-    label: "Память",
-    icon: "clipboard",
-    hint: "Что Джарвис помнит о вас. Любую запись можно стереть.",
-    keywords: ["факты", "уроки", "второй мозг", "задачи", "история"],
-  },
+  { id: "persona", label: "Джарвис", hint: "Как он выглядит, обращается и шутит." },
+  { id: "voice", label: "Голос", hint: "Чем говорит и как слышит." },
+  { id: "model", label: "Модель", hint: "Кто думает: облако, свой аккаунт или этот компьютер." },
+  { id: "behaviour", label: "Разрешения", hint: "Что Джарвис делает сам, а о чём спрашивает." },
+  { id: "skills", label: "Сценарии", hint: "Готовые задания, которые запускаются одним словом." },
+  { id: "mcp", label: "Сервисы", hint: "Программы и сайты, которыми Джарвис умеет пользоваться." },
+  { id: "calendar", label: "Календарь", hint: "Планировщик и Google Календарь." },
+  { id: "telegram", label: "Telegram", hint: "Свой бот: план утром, итог вечером, Джарвис с телефона." },
+  { id: "mentor", label: "Наставник", hint: "Лимит на короткие видео и занятия вместо них." },
+  { id: "memory", label: "Память", hint: "Что Джарвис запомнил. Любую запись можно стереть." },
+  { id: "privacy", label: "Приватность", hint: "Что можно видеть и что хранить на этом компьютере." },
+  { id: "general", label: "Система", hint: "Запуск, обновления и сочетания клавиш." },
 ];
 
-export function filterNavGroups(query: string): NavGroup[] {
-  const q = query.trim().toLowerCase();
-  const groups: NavGroup[] = [];
-  for (const g of NAV_GROUPS) {
-    const sections = SECTIONS.filter((s) => {
-      if (s.group !== g.id) return false;
-      if (!q) return true;
-      if (s.label.toLowerCase().includes(q)) return true;
-      if (s.hint.toLowerCase().includes(q)) return true;
-      if (g.label.toLowerCase().includes(q)) return true;
-      return (s.keywords ?? []).some((k) => k.toLowerCase().includes(q));
-    });
-    if (sections.length > 0) {
-      groups.push({ id: g.id, label: g.label, sections });
-    }
-  }
-  return groups;
-}
+export const sectionById = (id: Section): NavSection => SECTIONS.find((s) => s.id === id)!;
+export const pageOf = (id: Section): NavPage => PAGES.find((p) => p.sections.includes(id))!;

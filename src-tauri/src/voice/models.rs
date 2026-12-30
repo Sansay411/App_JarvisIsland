@@ -1,6 +1,7 @@
 //! Speech models for the local voice, downloaded on demand and checked against
 //! a pinned size and SHA-256: TinyASR from its repository (one gzipped file at
-//! a fixed commit), GigaAM, Silero VAD and Supertonic from the sherpa-onnx
+//! a fixed commit), Pokka from Hugging Face (separate files at a fixed
+//! revision), GigaAM, Silero VAD and Supertonic from the sherpa-onnx
 //! releases on GitHub. Archives are unpacked into the models folder.
 
 use std::io::{Read, Write};
@@ -34,6 +35,16 @@ pub struct Asset {
     pub base: &'static str,
     /// Size after unpacking, for a single gzipped file; 0 otherwise.
     pub unpacked: u64,
+    /// A folder of separate files, each checked by itself; `file` is the
+    /// folder then and `sha256` is empty.
+    pub parts: &'static [Part],
+}
+
+pub struct Part {
+    /// Path inside the folder.
+    pub path: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
 }
 
 impl Asset {
@@ -57,7 +68,7 @@ impl Asset {
 
     pub fn installed(&self) -> bool {
         let p = self.path();
-        if self.is_archive() {
+        if self.is_archive() || !self.parts.is_empty() {
             p.join(".complete").is_file()
         } else {
             let want = if self.is_gzip() {
@@ -76,6 +87,68 @@ const ASR_RELEASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/downlo
 const TTS_RELEASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/";
 const TINYASR: &str = "https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b/models/";
 
+const POKKA: &str =
+    "https://huggingface.co/bgub/pokka/resolve/1d01f1defb43f71f35869675f0dd00be3a366ed1/";
+/// The model with its two Russian voices; the rest of the repository
+/// (other languages) is not needed.
+const POKKA_FILES: &[Part] = &[
+    Part {
+        path: "config.json",
+        size: 1_687,
+        sha256: "315296e750449ce832c087687698a7d61ffd7b29407d9e45d9b91c1812931cdf",
+    },
+    Part {
+        path: "tokenizer-v5.json",
+        size: 961_201,
+        sha256: "631b948cc618319785a833f1d210b2d4c4278e7a2690cc0d559578e771036b46",
+    },
+    Part {
+        path: "assets/ru_stress.json.gz",
+        size: 2_319_790,
+        sha256: "c90d5eb5144d828b1ba92b423ead39d18c765eef3060e3345f5afb5688539901",
+    },
+    Part {
+        path: "assets/en_us.json.gz",
+        size: 1_347_651,
+        sha256: "321b89f9cb51f374bee52c06d29a12af8bace6319266568d37c61185163f99b0",
+    },
+    Part {
+        path: "assets/en_pos.bin.gz",
+        size: 1_217_674,
+        sha256: "bc01b62dbef62ebc5620f0b43671598dd4b2543bba663fc7e4ff4c46a21f5327",
+    },
+    Part {
+        path: "assets/LICENSES.md",
+        size: 1_729,
+        sha256: "d5898d84283c4c819a9fd378bc82f52bda6e7d1181421c2a082b26755b1969c5",
+    },
+    Part {
+        path: "voices/ATTRIBUTION.md",
+        size: 7_961,
+        sha256: "17b1ce618419fe2aa438b66138e4d65997b3bfd3c0bc01f5ea571c72f81e836a",
+    },
+    Part {
+        path: "voices/voices.json",
+        size: 19_620,
+        sha256: "59790571d77d2a0755769f8ffa9c86dd56fbc0e2f5da89b153944ced31081058",
+    },
+    Part {
+        path: "voices/presets/ru.safetensors",
+        size: 8_616,
+        sha256: "dfd2c49b874690cab695c092841577facddf1063d36a2c009642852f34d17783",
+    },
+    Part {
+        path: "voices/presets/ru-f.safetensors",
+        size: 8_624,
+        sha256: "2f5ef3e780ac2237c9b8bbee7a078979db67bf267f956a0d16363f615a2fd3c6",
+    },
+    Part {
+        path: "model.safetensors",
+        size: 151_480_484,
+        sha256: "67bc4bab4f51d418e4252bb4cdacfe4f68e52df6de38977519cc12731d7d869c",
+    },
+];
+
 /// The two recognisers Settings offers.
 pub const TINY: &str = "tinyasr";
 pub const PRECISE: &str = "gigaam-v4";
@@ -90,6 +163,7 @@ pub const ASSETS: &[Asset] = &[
         sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
         base: TINYASR,
         unpacked: 38_257_705,
+        parts: &[],
     },
     Asset {
         id: PRECISE,
@@ -100,6 +174,7 @@ pub const ASSETS: &[Asset] = &[
         sha256: "e4221f872c942dd8b552df3c855eb7a7a01ab11893a0aceae7578bef2b5b2b23",
         base: ASR_RELEASE,
         unpacked: 0,
+        parts: &[],
     },
     Asset {
         id: "silero-vad",
@@ -110,7 +185,20 @@ pub const ASSETS: &[Asset] = &[
         sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
         base: ASR_RELEASE,
         unpacked: 0,
+        parts: &[],
     },
+    Asset {
+        id: super::pokka::ID,
+        kind: Kind::Tts,
+        label: "Pokka Mini",
+        file: "pokka-mini-q8",
+        size: 157_375_037,
+        sha256: "",
+        base: POKKA,
+        unpacked: 0,
+        parts: POKKA_FILES,
+    },
+    // Offered up to 0.14; whoever has it keeps it as the spare voice.
     Asset {
         id: "supertonic-3",
         kind: Kind::Tts,
@@ -120,6 +208,7 @@ pub const ASSETS: &[Asset] = &[
         sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
         base: TTS_RELEASE,
         unpacked: 0,
+        parts: &[],
     },
 ];
 
@@ -182,6 +271,29 @@ pub fn stt_asset(chosen: &str) -> &'static Asset {
     pick_stt(chosen, |a| a.installed())
 }
 
+/// The recogniser for the name, short commands and first glances: the small one
+/// whenever it is there, whatever is chosen for whole requests.
+pub fn quick_stt(chosen: &str) -> &'static Asset {
+    asset(TINY)
+        .filter(|a| a.installed())
+        .unwrap_or_else(|| stt_asset(chosen))
+}
+
+/// The recogniser that reads whole requests once more, for whoever chose the
+/// exact one. Not for everybody: with its vocabulary the small one is as good on
+/// everyday words (3 lost of 192 against 3, 6 against 5 in noise) and the second
+/// reading costs 0.7 s (2026-12-30, `live_desk_words`). GigaAM knows no Ukrainian.
+pub fn exact_stt(chosen: &str, language: &str) -> Option<&'static Asset> {
+    reads_twice(chosen, language)
+        .then(|| asset(PRECISE))
+        .flatten()
+        .filter(|a| a.installed())
+}
+
+fn reads_twice(chosen: &str, language: &str) -> bool {
+    chosen == PRECISE && language != "uk"
+}
+
 fn pick_stt(chosen: &str, installed: impl Fn(&Asset) -> bool) -> &'static Asset {
     let want = asset(chosen)
         .filter(|a| a.kind == Kind::Stt)
@@ -225,31 +337,25 @@ pub fn list() -> Vec<AssetInfo> {
         .collect()
 }
 
-/// Download (and unpack) `a`, reporting `(downloaded, total)` bytes.
-pub async fn download(
-    a: &'static Asset,
-    cancel: CancellationToken,
+/// One file into `part`, kept only when its size and checksum match.
+async fn fetch(
+    client: &reqwest::Client,
+    url: &str,
+    part: &Path,
+    size: u64,
+    sha256: &str,
+    cancel: &CancellationToken,
     progress: impl Fn(u64, u64),
-) -> AppResult<PathBuf> {
-    if a.installed() {
-        return Ok(a.path());
-    }
-    let dir = models_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Storage(format!("Папка моделей: {e}")))?;
-    let part = dir.join(format!("{}.part", a.file));
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| AppError::internal(e.to_string()))?;
+) -> AppResult<()> {
     let resp = client
-        .get(format!("{}{}", a.base, a.file))
+        .get(url)
         .send()
         .await
         .and_then(|r| r.error_for_status())
         .map_err(|e| {
             AppError::Network(format!("Не удалось скачать модель: {}", e.without_url()))
         })?;
-    let mut file = std::fs::File::create(&part)
+    let mut file = std::fs::File::create(part)
         .map_err(|e| AppError::Storage(format!("Не удалось записать модель: {e}")))?;
     let mut hasher = Sha256::new();
     let mut done = 0u64;
@@ -283,28 +389,75 @@ pub async fn download(
                 done += chunk.len() as u64;
                 if last_report.elapsed().as_millis() >= 200 {
                     last_report = Instant::now();
-                    progress(done, a.size);
+                    progress(done, size);
                 }
             }
         }
     };
     drop(file);
     if let Err(e) = result {
-        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_file(part);
         return Err(e);
     }
-    progress(done, a.size);
+    progress(done, size);
     let digest: String = hasher
         .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    if done != a.size || digest != a.sha256 {
-        let _ = std::fs::remove_file(&part);
+    if done != size || digest != sha256 {
+        let _ = std::fs::remove_file(part);
         return Err(AppError::Network(format!(
             "Файл модели повреждён (получено {done} байт, контрольная сумма не совпала) — попробуйте ещё раз"
         )));
     }
+    Ok(())
+}
+
+/// Download (and unpack) `a`, reporting `(downloaded, total)` bytes.
+pub async fn download(
+    a: &'static Asset,
+    cancel: CancellationToken,
+    progress: impl Fn(u64, u64),
+) -> AppResult<PathBuf> {
+    if a.installed() {
+        return Ok(a.path());
+    }
+    let dir = models_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::Storage(format!("Папка моделей: {e}")))?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    if !a.parts.is_empty() {
+        let folder = a.path();
+        let mut before = 0;
+        for p in a.parts {
+            let dest = folder.join(p.path);
+            let io = |e: std::io::Error| AppError::Storage(format!("Папка моделей: {e}"));
+            std::fs::create_dir_all(dest.parent().unwrap_or(&folder)).map_err(io)?;
+            let part = dest.with_extension("part");
+            let url = format!("{}{}/{}", a.base, a.file, p.path);
+            fetch(
+                &client,
+                &url,
+                &part,
+                p.size,
+                p.sha256,
+                &cancel,
+                |done, _| progress(before + done, a.size),
+            )
+            .await?;
+            std::fs::rename(&part, &dest).map_err(io)?;
+            before += p.size;
+        }
+        std::fs::write(folder.join(".complete"), a.base)
+            .map_err(|e| AppError::Storage(e.to_string()))?;
+        return Ok(folder);
+    }
+    let part = dir.join(format!("{}.part", a.file));
+    let url = format!("{}{}", a.base, a.file);
+    fetch(&client, &url, &part, a.size, a.sha256, &cancel, &progress).await?;
     if a.is_archive() {
         let (src, dest) = (part.clone(), dir.clone());
         let res = tokio::task::spawn_blocking(move || unpack(&src, &dest))
@@ -419,8 +572,16 @@ mod tests {
     #[test]
     fn catalog_is_consistent() {
         for a in ASSETS {
-            assert_eq!(a.sha256.len(), 64, "{}", a.id);
             assert!(a.size > 0);
+            if a.parts.is_empty() {
+                assert_eq!(a.sha256.len(), 64, "{}", a.id);
+                continue;
+            }
+            assert_eq!(a.size, a.parts.iter().map(|p| p.size).sum::<u64>());
+            for p in a.parts {
+                assert_eq!(p.sha256.len(), 64, "{}", p.path);
+                assert!(!p.path.contains("..") && !p.path.starts_with('/'));
+            }
         }
         assert!(asset(PRECISE).unwrap().is_archive());
         let tiny = asset(TINY).unwrap();
@@ -434,7 +595,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_two_recognisers_and_one_offline_voice() {
+    fn two_recognisers_and_the_offline_voice_with_its_spare() {
         let ids = |k| {
             ASSETS
                 .iter()
@@ -443,7 +604,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(Kind::Stt), [TINY, PRECISE]);
-        assert_eq!(ids(Kind::Tts), ["supertonic-3"]);
+        assert_eq!(ids(Kind::Tts), [super::super::pokka::ID, "supertonic-3"]);
         // Nothing still in use is ever cleaned away.
         for a in ASSETS {
             let name = a.path().file_name().unwrap().to_string_lossy().to_string();
@@ -458,6 +619,10 @@ mod tests {
         assert_eq!(pick_stt(TINY, |a| a.id == PRECISE).id, PRECISE);
         assert_eq!(pick_stt(PRECISE, |a| a.id == TINY).id, TINY);
         assert_eq!(pick_stt(PRECISE, |_| false).id, PRECISE);
+        // The second reading is only for whoever asked for it.
+        assert!(reads_twice(PRECISE, "ru"));
+        assert!(!reads_twice(TINY, "ru"));
+        assert!(!reads_twice(PRECISE, "uk"));
         assert_eq!(pick_stt("gigaam-v3", |_| false).id, TINY);
         assert_eq!(pick_stt("supertonic-3", |_| true).id, TINY);
     }

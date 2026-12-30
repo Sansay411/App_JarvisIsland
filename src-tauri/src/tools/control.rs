@@ -26,6 +26,30 @@ use crate::platform::display::{self, Rect};
 use crate::platform::{self, capture, input, winmgr};
 use crate::screen_text::{self, Line};
 
+// ---------- what the model has seen ----------
+
+/// Where the model's coordinates may come from.
+#[derive(Clone, Copy)]
+pub enum Look {
+    Picture(CaptureMapping),
+    /// Screen pixels, from `screen_read` or `ui_inspect`.
+    Text,
+}
+
+static LOOK: Mutex<Option<(Instant, Look)>> = Mutex::new(None);
+/// A look this old says nothing about the screen now.
+const LOOK_AGE: Duration = Duration::from_secs(120);
+
+pub fn note_look(look: Look) {
+    *LOOK.lock() = Some((Instant::now(), look));
+}
+
+pub fn last_look() -> Option<Look> {
+    LOOK.lock()
+        .filter(|(at, _)| at.elapsed() < LOOK_AGE)
+        .map(|(_, l)| l)
+}
+
 // ---------- the session and the stop key ----------
 
 struct Session {
@@ -75,7 +99,18 @@ pub fn begin(ctx: &ToolCtx, aimed: Option<CaptureMapping>) -> AppResult<Option<C
 
 /// The turn is over: Esc belongs to the user's programs again.
 pub fn end() {
+    input::release_all();
     *SESSION.lock() = None;
+}
+
+/// The user said stop: with Esc or with the button on the pill.
+pub fn stop() {
+    if let Some(s) = SESSION.lock().take() {
+        tracing::info!("the user stopped the control session");
+        input::set_aborted(true);
+        input::release_all();
+        s.cancel.cancel();
+    }
 }
 
 /// JARVIS is about to press Esc itself: that is not the user's «stop».
@@ -119,11 +154,7 @@ fn watch_stop_key() {
         }
         let down = crate::overlay::escape_down();
         if down && !was_down && is_users_escape(*OWN_ESCAPE.lock(), Instant::now()) {
-            if let Some(s) = SESSION.lock().take() {
-                tracing::info!("the user stopped the control session with Esc");
-                input::set_aborted(true);
-                s.cancel.cancel();
-            }
+            stop();
         }
         was_down = down;
     }
@@ -217,11 +248,133 @@ pub struct Watch {
     before: Option<Sample>,
 }
 
+/// What a step of a series was.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Did {
+    Drag { from: (i32, i32), to: (i32, i32) },
+    Click,
+    Scroll,
+    Other,
+}
+
+/// Watches every step of a series. «The screen changed» for the whole of it
+/// proves nothing: on 2026-12-30 sixteen steps in Figma opened a side panel,
+/// drew nothing, and were reported to the user as a finished site.
+pub struct Steps {
+    area: Rect,
+    mask: Rect,
+    last: Option<Sample>,
+    unseen: Vec<String>,
+}
+
+/// The part of `s` (taken over `area`) that lies in `part`.
+fn changed_in(a: &Sample, b: &Sample, area: Rect, part: Rect) -> usize {
+    if a.luma.len() != b.luma.len() || area.width <= 0 {
+        return usize::MAX;
+    }
+    let row = (area.width as usize).div_ceil(GRID);
+    a.luma
+        .iter()
+        .zip(&b.luma)
+        .enumerate()
+        .filter(|(i, (x, y))| {
+            let (px, py) = ((i % row * GRID) as i32, (i / row * GRID) as i32);
+            x.abs_diff(**y) > LUMA_STEP && part.contains(area.x + px, area.y + py)
+        })
+        .count()
+}
+
+/// The box a drag spans, with room for a border drawn along its edge.
+fn drag_box(from: (i32, i32), to: (i32, i32)) -> Rect {
+    const ROOM: i32 = 12;
+    Rect {
+        x: from.0.min(to.0) - ROOM,
+        y: from.1.min(to.1) - ROOM,
+        width: (from.0 - to.0).abs() + 2 * ROOM,
+        height: (from.1 - to.1).abs() + 2 * ROOM,
+    }
+}
+
+impl Steps {
+    pub fn start(watch: &Watch) -> Self {
+        Steps {
+            area: watch.area,
+            mask: watch.mask,
+            last: watch.before.clone(),
+            unseen: Vec::new(),
+        }
+    }
+
+    /// Looks at what step `n` did. A reason comes back when going on makes no
+    /// sense: the steps after a drag that drew nothing act on something else.
+    pub fn after(&mut self, n: usize, did: Did) -> Option<String> {
+        let before = self.last.take()?;
+        if did == Did::Other {
+            // Tool keys and typing show with the next pointer step; but that
+            // step must not be credited with their effect.
+            self.last = sample(self.area, self.mask);
+            return None;
+        }
+        // The program needs a moment to draw; a slow one gets a second look.
+        let mut now = None;
+        let mut anywhere = 0;
+        for wait in [70, 160, 260] {
+            std::thread::sleep(Duration::from_millis(wait));
+            now = sample(self.area, self.mask);
+            anywhere = now.as_ref().map_or(usize::MAX, |s| differing(&before, s));
+            if anywhere > NOISE || input::aborted() {
+                break;
+            }
+        }
+        let inside = match (did, &now) {
+            (Did::Drag { from, to }, Some(s)) => {
+                changed_in(&before, s, self.area, drag_box(from, to))
+            }
+            _ => usize::MAX,
+        };
+        self.last = now;
+        self.judge(n, did, anywhere, inside)
+    }
+
+    fn judge(&mut self, n: usize, did: Did, anywhere: usize, inside: usize) -> Option<String> {
+        if anywhere > NOISE {
+            if inside == 0 {
+                self.unseen.push(format!(
+                    "{n}: the drag changed nothing between its two ends"
+                ));
+            }
+            return None;
+        }
+        match did {
+            Did::Drag { .. } => {
+                self.unseen.push(format!("{n}: the drag changed nothing"));
+                Some(format!(
+                    "Шаг {n}: перетаскивание ничего не изменило на экране, серия остановлена. Проверь по снимку, тот ли инструмент выбран и та ли это область"
+                ))
+            }
+            Did::Click => {
+                self.unseen.push(format!("{n}: the click changed nothing"));
+                None
+            }
+            Did::Scroll => {
+                self.unseen
+                    .push(format!("{n}: nothing scrolled (the end, or not a list)"));
+                None
+            }
+            Did::Other => None,
+        }
+    }
+
+    pub fn report(self) -> Vec<String> {
+        self.unseen
+    }
+}
+
 /// What the action did to the screen.
 #[derive(Default)]
 pub struct View {
     pub changed: Option<bool>,
-    pub capture: Option<(u64, capture::EncodedCapture)>,
+    pub capture: Option<(screen::CaptureMapping, capture::EncodedCapture)>,
 }
 
 /// The new picture covers the area the model was looking at, unless the
@@ -237,6 +390,43 @@ fn next_area(area: Rect, foreground: Option<Rect>, monitor: Option<Rect>) -> Rec
     } else {
         monitor.unwrap_or(area)
     }
+}
+
+/// What the screen shows now, for a look by somebody who did not do the work:
+/// the monitor of the front window and the one the actions were aimed at.
+/// Nothing is remembered to aim by. Blocking.
+pub fn evidence(island: isize) -> Vec<String> {
+    let front = winmgr::foreground_window()
+        .and_then(|w| display::monitor_for_window(winmgr::to_hwnd(w.hwnd)));
+    let worked = SESSION.lock().as_ref().and_then(|s| s.aimed).and_then(|m| {
+        let (x, y) = m.screen_rect.center();
+        display::monitor_for_point(x, y)
+    });
+    let mut monitors: Vec<display::MonitorInfo> = worked.into_iter().collect();
+    if let Some(f) = front.filter(|f| monitors.iter().all(|m| m.id != f.id)) {
+        monitors.push(f);
+    }
+    monitors
+        .iter()
+        .filter_map(|m| {
+            let frame = capture::capture_rect(m.bounds, Some(island)).ok()?;
+            Some(capture::encode(frame, capture::MAX_SIDE).ok()?.data_url)
+        })
+        .collect()
+}
+
+/// A fresh picture of the monitor the front window is on, for the next
+/// action to aim by. Blocking.
+pub fn picture(island: isize) -> Option<(CaptureMapping, capture::EncodedCapture)> {
+    let w = winmgr::foreground_window()?;
+    let area = display::monitor_for_window(winmgr::to_hwnd(w.hwnd))?.bounds;
+    let frame = capture::capture_rect(area, Some(island)).ok()?;
+    let enc = capture::encode(frame, capture::MAX_SIDE).ok()?;
+    let mapping = screen::remember_capture(&enc);
+    if let Some(s) = SESSION.lock().as_mut() {
+        s.aimed = Some(mapping);
+    }
+    Some((mapping, enc))
 }
 
 impl Watch {
@@ -261,6 +451,11 @@ impl Watch {
 
     /// Wait until the screen is still (at most `SETTLE_MAX`), then report.
     pub fn finish(self) -> View {
+        self.finish_within(SETTLE_MAX)
+    }
+
+    /// The same with less patience: a video in the window never gets still.
+    pub fn finish_within(self, most: Duration) -> View {
         let Some(before) = self.before else {
             std::thread::sleep(Duration::from_millis(160));
             return View::default();
@@ -268,7 +463,7 @@ impl Watch {
         let started = Instant::now();
         std::thread::sleep(Duration::from_millis(60));
         let mut last = sample(self.area, self.mask);
-        while started.elapsed() < SETTLE_MAX && !input::aborted() {
+        while started.elapsed() < most && !input::aborted() {
             std::thread::sleep(SETTLE_POLL);
             let now = sample(self.area, self.mask);
             let still = matches!((&last, &now), (Some(a), Some(b)) if settled(a, b));
@@ -298,7 +493,7 @@ impl Watch {
                 if let Some(s) = SESSION.lock().as_mut() {
                     s.aimed = Some(mapping);
                 }
-                Some((mapping.id, enc))
+                Some((mapping, enc))
             })
             .flatten();
         View { changed, capture }
@@ -314,11 +509,11 @@ impl View {
                 out.data["hint"] = json!("Nothing changed on screen: the action probably missed or needs another way. Do not repeat it unchanged.");
             }
         }
-        if let Some((id, enc)) = self.capture {
+        if let Some((mapping, enc)) = self.capture {
             out.data["after"] = json!({
-                "captureId": id,
-                "imageWidth": enc.image_width,
-                "imageHeight": enc.image_height,
+                "captureId": mapping.id,
+                "imageWidth": mapping.image_width,
+                "imageHeight": mapping.image_height,
                 "note": "The attached image shows the screen after this action; aim the next one with this captureId.",
             });
             out.images.push(enc.data_url);
@@ -402,6 +597,7 @@ async fn screen_read(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let cancel = ctx.cancel.clone();
     let started = Instant::now();
     let wanted = find.clone();
+    note_look(Look::Text);
     let (area, lines, hit) = platform::blocking(move || loop {
         if cancel.is_cancelled() {
             return Err(AppError::Cancelled);
@@ -449,7 +645,7 @@ async fn screen_read(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "screen_read",
-        description: "Read the text on screen with click coordinates (OCR, no vision model needed). With `find`, returns where those words are; add wait_s to wait until they appear (a page loads, a job ends).",
+        description: "Read the text on screen with click coordinates (OCR). `find`: where these words are; `wait_s`: wait until they appear.",
         schema: object(
             json!({
                 "hwnd": { "type": "integer" },
@@ -493,6 +689,62 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_that_draws_nothing_stops_the_series() {
+        let area = Rect {
+            x: -600,
+            y: 0,
+            width: 600,
+            height: 300,
+        };
+        let shot = |paint: Rect| {
+            let mut px = vec![200u8; 600 * 300 * 4];
+            for y in 0..300 {
+                for x in 0..600 {
+                    if paint.contains(x - 600, y) {
+                        let i = ((y * 600 + x) * 4) as usize;
+                        px[i..i + 3].fill(20);
+                    }
+                }
+            }
+            sample_pixels(&px, 600, 300, (-600, 0), Rect::default())
+        };
+        let empty = shot(Rect::default());
+        // A side panel opened on the right while the drag went over the left.
+        let panel = shot(Rect {
+            x: -120,
+            y: 0,
+            width: 120,
+            height: 300,
+        });
+        let did = Did::Drag {
+            from: (-560, 40),
+            to: (-300, 200),
+        };
+        let part = drag_box((-560, 40), (-300, 200));
+        assert_eq!(changed_in(&empty, &panel, area, part), 0);
+        let drawn = shot(Rect {
+            x: -560,
+            y: 40,
+            width: 260,
+            height: 160,
+        });
+        assert!(changed_in(&empty, &drawn, area, part) > 100);
+        let mut steps = Steps {
+            area,
+            mask: Rect::default(),
+            last: None,
+            unseen: vec![],
+        };
+        assert!(steps.judge(1, did, 0, 0).is_some());
+        assert!(steps.judge(2, did, 900, 0).is_none());
+        assert!(steps.judge(3, Did::Click, 1, usize::MAX).is_none());
+        assert!(steps.judge(4, did, 900, 400).is_none());
+        let said = steps.report();
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(said[1].starts_with("2: the drag changed nothing between"));
+    }
+
+    #[test]
     fn a_caret_is_noise_and_a_checkbox_is_a_change() {
         let base = frame(600, 400, 240);
         let mut caret = base.clone();
@@ -501,6 +753,35 @@ mod tests {
         let mut tick = base.clone();
         paint(&mut tick, 600, (100, 100, 18, 18), 20);
         assert!(differing(&shot(&base), &shot(&tick)) > NOISE);
+    }
+
+    /// What a look at the screen costs, and how much moves in it by itself.
+    /// Read-only: `cargo test --lib settle_cost_live -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn settle_cost_live() {
+        for (width, height) in [(520, 430), (1920, 1080)] {
+            let area = Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            let mut last: Option<Sample> = None;
+            for _ in 0..4 {
+                let t = Instant::now();
+                let now = sample(area, Rect::default()).expect("a picture");
+                let took = t.elapsed();
+                let moved = last.as_ref().map(|l| differing(l, &now));
+                println!(
+                    "{width}x{height}: {took:.0?}, moved {moved:?} of {}",
+                    now.luma.len()
+                );
+                last = Some(now);
+                std::thread::sleep(SETTLE_POLL);
+            }
+        }
     }
 
     #[test]
@@ -606,6 +887,13 @@ mod tests {
     #[test]
     #[ignore]
     fn control_act_live() {
+        unsafe {
+            use windows::Win32::UI::HiDpi::{
+                SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            };
+            // Physical pixels, as in the app.
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
         let dir = std::env::temp_dir().join(format!("jarvis-control-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("events.txt");

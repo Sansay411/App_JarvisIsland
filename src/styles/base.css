@@ -71,7 +71,7 @@ textarea {
 }
 
 ::selection {
-  background: rgba(255, 178, 63, 0.28);
+  background: rgba(var(--live-rgb), 0.28);
 }
 
 /* Thin, quiet scrollbars that only show on hover. */
@@ -132,7 +132,7 @@ textarea {
   color: var(--obsidian);
 }
 .btn-solid:hover:not(:disabled) {
-  background: #ffffff;
+  background: var(--bone-hi);
 }
 .btn-quiet {
   color: var(--text-2);

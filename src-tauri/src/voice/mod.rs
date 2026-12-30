@@ -25,8 +25,10 @@ pub mod miclab;
 pub mod models;
 pub mod neural;
 pub mod phrases;
+pub mod pokka;
 pub mod ru_speech;
 pub mod stt;
+mod tempo;
 pub mod tts;
 pub mod vad;
 pub mod wake;
@@ -417,7 +419,7 @@ impl VoiceManager {
     fn set_state(&self, s: VoiceState, error: Option<String>, devices: Option<(&str, &str)>) {
         *self.state.lock() = s;
         if let Some(area) = self.app.try_state::<Arc<crate::area::AreaManager>>() {
-            area.set_voice_listening(matches!(s, VoiceState::Listening | VoiceState::Hearing));
+            area.set_user_speaking(matches!(s, VoiceState::Hearing));
         }
         let _ = self.app.emit(
             EVT_STATE,
@@ -1306,7 +1308,7 @@ impl VoiceManager {
             .voice
             .stt_model;
         let stt = models::asset(&chosen).expect("catalog");
-        let tts = models::asset("supertonic-3").expect("catalog");
+        let tts = models::asset(pokka::ID).expect("catalog");
         let cancel = {
             let mut d = self.download.lock();
             if d.is_some() {

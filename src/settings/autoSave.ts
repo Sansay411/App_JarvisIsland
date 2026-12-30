@@ -128,6 +128,17 @@ export class SettingsAutoSaver<T> {
     });
   }
 
+  /** `flush` for a closing window: a save that hangs must not keep it open. */
+  flushWithin(ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), ms);
+      void this.flush().then((ok) => {
+        clearTimeout(timer);
+        resolve(ok);
+      });
+    });
+  }
+
   /** Retries the last failed save (or flushes any pending edit). */
   retry(): Promise<boolean> {
     if (this.disposed) return Promise.resolve(false);

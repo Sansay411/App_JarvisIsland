@@ -51,6 +51,25 @@ pub fn set_language(code: &str) {
 /// With 2.5 every synthetic «Джарвис» but one came out right, against five
 /// missed without it.
 const NAME_BOOST: f32 = 2.5;
+/// Names of programs and words of the desk that the model takes for ordinary
+/// ones («в Фигме» came out as «в фильме»). Forms as they are said.
+const DESK: &[&str] = &[
+    "Джарвис",
+    "Фигма",
+    "Фигме",
+    "Фигму",
+    "Дискорд",
+    "Телеграм",
+    "Телеграме",
+    "Ютуб",
+    "Хром",
+    "Эксель",
+    "Ворд",
+    "Стим",
+    "Спотифай",
+    "лендинг",
+    "монитор",
+];
 /// Silence (samples before, after) around an utterance. The detector cuts so
 /// close to the first sound that single words came out empty; when the first
 /// try has no words, more room is given once.
@@ -114,17 +133,17 @@ fn load_giga(dir: &Path) -> AppResult<OfflineRecognizer> {
         .ok_or_else(|| AppError::platform("Не удалось загрузить модель распознавания речи"))
 }
 
-fn tiny_text(m: &tinyasr::Models, pcm: &[f32]) -> AppResult<String> {
+fn tiny_text(
+    m: &tinyasr::Models,
+    pcm: &[f32],
+    vocabulary: &[&str],
+    boost: f32,
+) -> AppResult<String> {
     let lang = LANGUAGES[LANGUAGE.load(std::sync::atomic::Ordering::Relaxed)];
-    let name = if lang == "en" {
-        "Jarvis"
-    } else {
-        "Джарвис"
-    };
     for (before, after) in PADDING {
         let mut t = tinyasr::Transcription::new(m, lang, tinyasr::DEFAULT_BEAM)
             .map_err(AppError::platform)?;
-        t.set_context_phrases(&[name], NAME_BOOST);
+        t.set_context_phrases(vocabulary, boost);
         t.push(&vec![0.0; before]);
         t.push(pcm);
         t.push(&vec![0.0; after]);
@@ -168,7 +187,11 @@ impl Recognizer {
     pub fn transcribe(&self, pcm: &[f32]) -> AppResult<Transcript> {
         let t = Instant::now();
         let text = match &self.engine {
-            Engine::Tiny(m) => tiny_text(m, pcm)?,
+            Engine::Tiny(m) => {
+                let lang = LANGUAGES[LANGUAGE.load(std::sync::atomic::Ordering::Relaxed)];
+                let words: &[&str] = if lang == "en" { &["Jarvis"] } else { DESK };
+                tiny_text(m, pcm, words, NAME_BOOST)?
+            }
             Engine::Giga(rec) => {
                 let stream = rec.create_stream();
                 stream.accept_waveform(16_000, pcm);
@@ -179,6 +202,54 @@ impl Recognizer {
         Ok(Transcript {
             text: text.trim().to_string(),
             ms: t.elapsed().as_millis() as u64,
+        })
+    }
+}
+
+/// Letters per second of sound (pauses left out) from which speech is hurried.
+/// Measured on synthetic phrases: 16 to 22 at a normal pace, 22 to 31 when
+/// sped up 1.4 times.
+const HURRIED: f32 = 23.0;
+/// How much a hurried phrase is slowed down for the second decode.
+const SLOWED: f32 = 0.8;
+
+/// Letters of `text` per second of voiced sound in `pcm` (16 kHz).
+pub(super) fn letters_per_second(pcm: &[f32], text: &str) -> f32 {
+    let frames: Vec<f32> = pcm
+        .chunks(320)
+        .map(|f| f.iter().map(|s| s * s).sum::<f32>() / f.len() as f32)
+        .collect();
+    let top = frames.iter().copied().fold(0.0, f32::max);
+    // 30 dB below the loudest frame is a pause.
+    let voiced = frames.iter().filter(|e| **e > top * 1e-3).count();
+    if top <= 0.0 || voiced == 0 {
+        return 0.0;
+    }
+    text.chars().filter(|c| c.is_alphanumeric()).count() as f32 / (voiced as f32 * 0.02)
+}
+
+impl Recognizer {
+    /// `transcribe`, and once more from a slowed-down copy when the speech is
+    /// hurried so words run together: said twice as fast, the name was
+    /// lost by GigaAM in 4 of 8 phrases as it is and in 1 of 8 slowed down.
+    pub fn hear(&self, pcm: &[f32]) -> AppResult<Transcript> {
+        let first = self.transcribe(pcm)?;
+        if letters_per_second(pcm, &first.text) < HURRIED {
+            return Ok(first);
+        }
+        let mut slow = super::tempo::Tempo::new(SLOWED);
+        let mut copy = slow.push(pcm);
+        copy.extend(slow.finish());
+        let second = self.transcribe(&copy)?;
+        let named = |t: &Transcript| super::wake::addressed(&t.text).is_some();
+        let text = if second.text.is_empty() || (named(&first) && !named(&second)) {
+            first.text
+        } else {
+            second.text
+        };
+        Ok(Transcript {
+            text,
+            ms: first.ms + second.ms,
         })
     }
 }
@@ -242,6 +313,178 @@ mod tests {
         }
         for text in ["Стоп!", "Нет.", "Мама", "А какая громкость?"] {
             assert!(is_meaningful(text), "real words discarded: {text}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod live {
+    use super::*;
+    use crate::voice::{conditioner, tts::Speaker};
+
+    const SAID: &[&str] = &[
+        "Джарвис, создай макет простого сайта в Фигме.",
+        "Открой Фигму и сделай новый проект.",
+        "Сделай лендинг для кофейни в Фигме.",
+        "Открой Дискорд на втором мониторе.",
+        "Джарвис, напиши Артёму в Телеграме, что я буду через час.",
+        "Запусти Стим и включи музыку в Спотифай.",
+        "Открой Ютуб и найди обзор видеокарты.",
+        "Закрой Хром и открой Эксель.",
+        "Перенеси окно Ворда на левый монитор.",
+        "Сделай фон в Фотошопе прозрачным.",
+        "Я вчера смотрел фильм, в фильме был смешной момент.",
+        "Включи свет в спальне и открой папку загрузки.",
+        "Посмотри, что не так в этом коде, и почини.",
+        "Покажи последние сообщения в Ватсапе.",
+    ];
+    /// Everyday requests with none of the names from [`DESK`] but his own.
+    const PLAIN: &[&str] = &[
+        "Напомни мне завтра утром забрать посылку с почты.",
+        "Какая погода будет в выходные, стоит ли брать зонт?",
+        "Удали дубликаты фотографий из папки с отпуском.",
+        "Переведи этот абзац на английский и сделай его короче.",
+        "Почему компьютер так шумит, когда я ничего не делаю?",
+        "Составь список покупок на неделю для семьи из четырёх человек.",
+        "Сверни все окна, кроме того, где открыта таблица.",
+        "Расскажи коротко, чем закончилась вчерашняя встреча.",
+        "Поставь громкость потише и выключи уведомления до вечера.",
+        "Найди письмо от бухгалтера про счёт за ноябрь.",
+        "Объясни простыми словами, как работает ипотека.",
+        "Перепиши этот текст так, чтобы он звучал дружелюбнее.",
+    ];
+
+    fn words(t: &str) -> Vec<String> {
+        t.to_lowercase()
+            .replace('ё', "е")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn lost(said: &str, heard: &str) -> usize {
+        let (a, b) = (words(said), words(heard));
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, x) in a.iter().enumerate() {
+            let mut diag = row[0];
+            row[0] = i + 1;
+            for (j, y) in b.iter().enumerate() {
+                let next = (diag + usize::from(x != y))
+                    .min(row[j] + 1)
+                    .min(row[j + 1] + 1);
+                diag = std::mem::replace(&mut row[j + 1], next);
+            }
+        }
+        row[b.len()]
+    }
+
+    /// Requests with the names of programs, said by the offline voices, clean
+    /// and in a noisy room: words lost and the time of a decode.
+    /// `cargo test --lib live_desk_words -- --ignored --nocapture`
+    #[test]
+    #[ignore = "loads the voices and both recognisers"]
+    fn live_desk_words() {
+        let mut clips: Vec<(&str, Vec<f32>)> = Vec::new();
+        for voice in [crate::voice::tts::local_voice().as_str(), "pokka-mini:ru-f"] {
+            let v = match Speaker::new(voice, 1.15) {
+                Ok(v) => v,
+                Err(e) => {
+                    println!("{voice}: {e}");
+                    continue;
+                }
+            };
+            for said in SAID.iter().chain(PLAIN) {
+                let pcm = v.synthesize(said, 16_000).unwrap();
+                clips.push((said, pcm.iter().map(|s| f32::from(*s) / 32768.0).collect()));
+            }
+        }
+        let noisy = |pcm: &[f32]| -> Vec<f32> {
+            let level = (pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len() as f32).sqrt();
+            let (mut seed, mut low) = (7u32, 0.0f32);
+            pcm.iter()
+                .map(|s| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let white = seed as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                    low = low * 0.9 + white * 0.1;
+                    s + low * level * 1.7
+                })
+                .collect()
+        };
+        let tiny = load_tiny(&models::asset("tinyasr").unwrap().path()).unwrap();
+        let giga = load_giga(&models::asset("gigaam-v4").unwrap().path()).unwrap();
+        let engine = std::sync::Arc::new(crate::voice::local::SttEngine::default());
+        engine.warm_exact(Some(models::asset("gigaam-v4").unwrap().path()));
+        let started = Instant::now();
+        while !engine.exact_ready() && started.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        println!("exact one loaded in {} ms", started.elapsed().as_millis());
+        for noise in [false, true] {
+            type Decode<'a> = Box<dyn Fn(&[f32]) -> String + 'a>;
+            let runs: Vec<(String, Decode)> = vec![
+                (
+                    "tiny, name only".into(),
+                    Box::new(|p| tiny_text(&tiny, p, &["Джарвис"], 2.5).unwrap()),
+                ),
+                (
+                    "tiny, desk 2.5".into(),
+                    Box::new(|p| tiny_text(&tiny, p, DESK, 2.5).unwrap()),
+                ),
+                (
+                    "as the app".into(),
+                    Box::new(|p| {
+                        let (tiny, giga) = ("tinyasr", "gigaam-v4");
+                        let path = |id| models::asset(id).unwrap().path();
+                        engine
+                            .hear_request(
+                                &path(tiny),
+                                Some(path(giga)),
+                                p,
+                                false,
+                                &Default::default(),
+                            )
+                            .unwrap()
+                            .text
+                    }),
+                ),
+                (
+                    "gigaam".into(),
+                    Box::new(|p| {
+                        let s = giga.create_stream();
+                        s.accept_waveform(16_000, p);
+                        giga.decode(&s);
+                        s.get_result().map(|r| r.text).unwrap_or_default()
+                    }),
+                ),
+            ];
+            for (name, decode) in &runs {
+                for (set, list) in [("names", SAID), ("plain", PLAIN)] {
+                    let (mut bad, mut all) = (0, 0);
+                    let (mut ms, mut wrong) = (Vec::new(), Vec::new());
+                    for (said, pcm) in clips.iter().filter(|(said, _)| list.contains(said)) {
+                        let pcm = conditioner::peak_normalize(&if noise {
+                            noisy(pcm)
+                        } else {
+                            pcm.clone()
+                        });
+                        let t = Instant::now();
+                        let heard = decode(&pcm);
+                        ms.push(t.elapsed().as_millis() as u64);
+                        let n = lost(said, &heard);
+                        (bad, all) = (bad + n, all + words(said).len());
+                        if n > 0 {
+                            wrong.push(heard);
+                        }
+                    }
+                    ms.sort_unstable();
+                    println!(
+                        "noise {noise} | {set} | {name:16} | lost {bad}/{all} | median {} ms, worst {} | {wrong:?}",
+                        ms[ms.len() / 2],
+                        ms[ms.len() - 1]
+                    );
+                }
+            }
         }
     }
 }

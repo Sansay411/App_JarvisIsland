@@ -1,6 +1,6 @@
 /*
  * JARVIS screen overlay styles.
- * Uses tokens from styles/tokens.css: amber presence ink, dark-glass surfaces,
+ * Uses tokens from styles/tokens.css: sky blue presence ink, dark-glass surfaces,
  * crisp vectors at 100–200% DPI, and full reduced-motion support.
  */
 
@@ -16,9 +16,9 @@ body.overlay-window {
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  --ov-ink: var(--amber);
-  --ov-ink-hi: var(--amber-hi);
-  --ov-ink-glow: var(--amber-glow);
+  --ov-ink: var(--live);
+  --ov-ink-hi: var(--live-hi);
+  --ov-ink-glow: var(--live-glow);
 }
 
 .ov-svg {
@@ -234,20 +234,20 @@ body.overlay-window {
 }
 
 .ov-step-dot--done {
-  background: rgba(255, 178, 63, 0.45);
+  background: rgba(var(--live-rgb), 0.45);
 }
 
 .ov-step-dot--active {
   width: 14px;
-  background: var(--amber);
-  box-shadow: 0 0 10px rgba(255, 178, 63, 0.55);
+  background: var(--live);
+  box-shadow: 0 0 10px rgba(var(--live-rgb), 0.55);
 }
 
 .ov-caption-step {
   font-size: var(--fs-11);
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: var(--amber-hi);
+  color: var(--live-hi);
   font-variant-numeric: tabular-nums;
 }
 
@@ -348,7 +348,7 @@ body.overlay-window {
   cursor: grabbing;
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(255, 178, 63, 0.35);
+    0 0 0 1px rgba(var(--live-rgb), 0.35);
 }
 
 .ov-card-grip {
@@ -392,8 +392,8 @@ body.overlay-window {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 8px var(--amber-glow);
+  background: var(--live);
+  box-shadow: 0 0 8px var(--live-glow);
   flex: 0 0 auto;
 }
 
@@ -453,11 +453,9 @@ body.overlay-window {
   .ov-ring-label,
   .ov-caption,
   .ov-card-shell,
-  .ov-vcursor-ripple {
+  .ov-cursor-arrow,
+  .ov-cursor-caret {
     animation: none !important;
-  }
-  .ov-vcursor {
-    transition: none !important;
   }
   .ov-ring-halo {
     opacity: 0.42;
@@ -473,12 +471,9 @@ body.overlay-window {
 .ov-root[data-reduced-motion="true"] .ov-ring-label,
 .ov-root[data-reduced-motion="true"] .ov-caption,
 .ov-root[data-reduced-motion="true"] .ov-card-shell,
-.ov-root[data-reduced-motion="true"] .ov-vcursor-ripple {
+.ov-root[data-reduced-motion="true"] .ov-cursor-arrow,
+.ov-root[data-reduced-motion="true"] .ov-cursor-caret {
   animation: none !important;
-}
-
-.ov-root[data-reduced-motion="true"] .ov-vcursor {
-  transition: none !important;
 }
 
 .ov-root[data-reduced-motion="true"] .ov-ring-halo {
@@ -486,177 +481,322 @@ body.overlay-window {
   stroke-width: 10px;
 }
 
-/* ---------- JARVIS is at the controls ---------- */
+/* ---------- the pills: JARVIS at the controls, JARVIS watching ---------- */
 
-.ov-control {
+/* Black like the island, low in the middle of the screen. One width, so that
+   the button never moves from under the pointer. */
+.ov-pill {
   position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 20;
-}
-
-/* The light is painted once; only its opacity moves. */
-.ov-control-edge {
-  position: absolute;
-  inset: 0;
-  box-shadow:
-    inset 0 0 0 1.5px rgba(var(--skin-rgb), 0.62),
-    inset 0 0 22px rgba(var(--skin-rgb), 0.3),
-    inset 0 0 90px rgba(var(--skin-rgb), 0.16);
-  animation: ov-control-breathe 3.6s ease-in-out infinite;
-}
-
-@keyframes ov-control-breathe {
-  0%,
-  100% {
-    opacity: 0.68;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.ov-control-pill {
-  position: absolute;
   left: 0;
   right: 0;
-  bottom: 64px;
-  width: max-content;
-  margin: 0 auto;
+  bottom: 52px;
+  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 40px;
-  padding: 0 16px 0 14px;
-  border-radius: var(--r-pill);
-  background: rgba(10, 10, 13, 0.94);
+  height: 58px;
+  margin: 0 auto;
+  border-radius: 29px;
+  background: #000;
+  /* The thin light line keeps the edge on a black wallpaper. */
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 14px 34px rgba(0, 0, 0, 0.5);
-  color: var(--text-1);
-  font: 550 13px/1 var(--font-ui);
+    0 0 0 1px rgba(255, 255, 255, 0.13),
+    0 12px 32px rgba(0, 0, 0, 0.38);
+  color: #fff;
+  font: 500 13px/1 var(--font-ui);
+  pointer-events: none;
+}
+.ov-control {
+  gap: 10px;
+  width: 376px;
+  padding: 0 10px 0 12px;
+}
+.ov-control-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 46px;
+}
+.ov-control-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ov-control-doing {
+  position: relative;
+  height: 20px;
+}
+.ov-control-doing strong {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  line-height: 20px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.ov-control-live {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--skin-accent);
-  box-shadow: 0 0 10px var(--skin-glow);
+.ov-control-time {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
-
-.ov-control-sep {
-  width: 1px;
-  height: 16px;
-  margin: 0 3px;
-  background: var(--rim);
+.ov-control-stop,
+.ov-pill-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 19px;
+  color: #fff;
+  background: #26272d;
+  font: 600 13px/1 var(--font-ui);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 140ms var(--ease-out), color 140ms var(--ease-out), scale 160ms var(--ease-out);
 }
-
 .ov-control-stop {
-  color: var(--text-2);
-  font-weight: 450;
+  padding: 0 8px 0 13px;
+  color: #000;
+  background: #fff;
+}
+.ov-control-stop i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: #e5342b;
+}
+.ov-control-stop kbd {
+  padding: 0 7px;
+  border-radius: 11px;
+  color: #4b4d55;
+  background: #e6e7ea;
+  font: 560 11px/22px var(--font-ui);
+}
+.ov-control-stop:hover:not(:disabled) {
+  color: #fff;
+  background: #e5342b;
+}
+.ov-control-stop:hover:not(:disabled) i {
+  background: #fff;
+}
+.ov-control-stop:hover:not(:disabled) kbd {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.24);
+}
+:is(.ov-control-stop, .ov-pill-btn):active:not(:disabled) {
+  scale: 0.95;
+}
+:is(.ov-control-stop, .ov-pill-btn):disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
+.ov-recording {
+  z-index: 21;
+  gap: 8px;
+  width: 376px;
+  padding: 0 10px 0 22px;
+}
+.ov-recording-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #ff453a;
+  animation: ov-recording-dot 1.6s ease-in-out infinite;
+}
+@keyframes ov-recording-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .ov-control-edge {
+  .ov-recording-dot {
     animation: none;
   }
 }
-
-.ov-root[data-reduced-motion="true"] .ov-control-edge {
-  animation: none;
+.ov-recording-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  white-space: nowrap;
+}
+.ov-recording-text strong {
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  line-height: 20px;
+  text-overflow: ellipsis;
+}
+.ov-recording-text span {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.ov-pill-btn:hover:not(:disabled) {
+  background: #34353c;
+}
+.ov-pill-btn.is-main,
+.ov-pill-btn.is-main:hover:not(:disabled) {
+  color: #000;
+  background: #fff;
 }
 
-/* ---------- Virtual Second Cursor ---------- */
+/* ---------- JARVIS's own cursor ---------- */
 
-.ov-vcursor {
+.ov-cursor {
   position: fixed;
   top: 0;
   left: 0;
+  width: 0;
+  height: 0;
   pointer-events: none;
   z-index: 40;
   will-change: transform;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.42)) drop-shadow(0 0 10px rgba(255, 178, 63, 0.34));
+  transition: opacity 140ms ease-out;
+}
+.ov-cursor.is-gone {
+  opacity: 0;
+  transition-duration: 200ms;
 }
 
-.ov-vcursor-svg {
-  display: block;
-  transform: translate(-3px, -2px);
-  transition: transform 110ms var(--ease-out);
+.ov-cursor-light {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
 }
-
-.ov-vcursor--click .ov-vcursor-svg {
-  transform: translate(-3px, -2px) scale(0.9);
+.ov-cursor-light.is-gone {
+  opacity: 0;
 }
-
-.ov-vcursor-ripple {
+.ov-cursor-halo {
   position: absolute;
-  left: 0;
-  top: 0;
+  left: -30px;
+  top: -28px;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(92, 190, 255, 0.3), rgba(92, 190, 255, 0.1) 45%, transparent 70%);
+}
+
+/* The tip of the arrow is the point it shows; it leans around the tip. */
+.ov-cursor-lean {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  transform-origin: 3px 3px;
+}
+.ov-cursor-arrow {
+  display: block;
   width: 34px;
   height: 34px;
-  margin-left: -17px;
-  margin-top: -17px;
-  border-radius: 50%;
-  border: 2px solid var(--amber);
-  background: rgba(255, 178, 63, 0.22);
-  pointer-events: none;
-  animation: ov-vcursor-pop 420ms var(--ease-out) forwards;
+  overflow: visible;
+  transform-origin: 3px 3px;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4)) drop-shadow(0 5px 9px rgba(0, 0, 0, 0.32));
+}
+.ov-cursor-arrow path {
+  fill: #05070c;
+  stroke: #fff;
+  stroke-width: 3.6;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+.ov-cursor[data-mode="click"] .ov-cursor-arrow {
+  animation: ov-cursor-press 260ms var(--ease-out);
+}
+@keyframes ov-cursor-press {
+  30% {
+    transform: scale(0.78);
+  }
 }
 
-@keyframes ov-vcursor-pop {
-  0% {
-    opacity: 0.95;
-    transform: scale(0.3);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.45);
-  }
-}
-
-.ov-vcursor-tag {
+/* A white line in a blue one: seen on a white page and on a dark one. */
+.ov-cursor-ring {
   position: absolute;
-  left: 16px;
-  top: 16px;
-  display: inline-flex;
+  left: -26px;
+  top: -26px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 2.5px #2a93f0;
+  opacity: 0;
+  animation: ov-cursor-ring 460ms var(--ease-out);
+}
+@keyframes ov-cursor-ring {
+  from {
+    opacity: 1;
+    transform: scale(0.2);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.ov-cursor-label {
+  position: absolute;
+  left: 20px;
+  top: 22px;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 210px;
-  padding: 4px 9px;
-  border-radius: var(--r-pill);
-  background: rgba(10, 10, 14, 0.92);
-  border: 1px solid rgba(255, 178, 63, 0.44);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-  color: var(--text-1);
-  font-size: var(--fs-11);
-  font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
+  gap: 3px;
+  max-width: 200px;
+  width: max-content;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px 11px 11px 11px;
+  background: #000;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  color: #fff;
+  font: 550 12.5px/1 var(--font-ui);
+  transition: opacity 180ms ease-out;
+}
+.ov-cursor-label.is-quiet {
+  opacity: 0;
+}
+.ov-cursor-label > span {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
 }
-
-.ov-vcursor-tag.is-left {
+.ov-cursor-label.is-left {
   left: auto;
-  right: 12px;
+  right: 6px;
+  border-radius: 11px 4px 11px 11px;
 }
-
-.ov-vcursor-tag.is-above {
+.ov-cursor-label.is-above {
   top: auto;
-  bottom: 12px;
+  bottom: 8px;
+  border-radius: 11px;
 }
-
-.ov-vcursor-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  background: var(--amber);
-  box-shadow: 0 0 8px rgba(255, 178, 63, 0.8);
+.ov-cursor-caret {
+  width: 2px;
+  height: 13px;
+  border-radius: 1px;
+  background: var(--live);
+  animation: ov-cursor-caret 1s steps(1) infinite;
+}
+@keyframes ov-cursor-caret {
+  50% {
+    opacity: 0;
+  }
 }
 
 /* ---------- Companion: the island's JARVIS flying out to show things ---------- */
@@ -711,10 +851,10 @@ body.overlay-window {
   place-items: center;
   border-radius: 20px;
   background: #050507;
-  border: 1px solid rgba(255, 178, 63, 0.28);
+  border: 1px solid rgba(var(--live-rgb), 0.28);
   box-shadow:
     0 10px 26px rgba(0, 0, 0, 0.55),
-    0 0 18px rgba(255, 178, 63, 0.22);
+    0 0 18px rgba(var(--live-rgb), 0.22);
   pointer-events: none;
   z-index: 45;
   will-change: transform, opacity;
@@ -730,7 +870,7 @@ body.overlay-window {
   border-radius: 16px;
   background: rgba(14, 14, 18, 0.95);
   color: #f4f1ea;
-  border: 1px solid rgba(255, 178, 63, 0.35);
+  border: 1px solid rgba(var(--live-rgb), 0.35);
   font: 500 14px/1.4 "Inter", system-ui, sans-serif;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
   pointer-events: none;
@@ -764,10 +904,10 @@ body.overlay-window {
   height: 20px;
   padding: 0 5px;
   border-radius: 7px;
-  background: var(--amber);
+  background: var(--live);
   border: 1px solid rgba(0, 0, 0, 0.45);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-  color: #17120a;
+  color: #07122b;
   font: 700 12px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
   pointer-events: none;

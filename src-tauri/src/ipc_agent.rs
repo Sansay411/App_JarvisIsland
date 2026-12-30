@@ -201,6 +201,10 @@ pub struct SettingsView {
     pub llm_key_matches_origin: bool,
     pub llm_key_origin: String,
     pub has_gemini_key: bool,
+    /// Claude Console key.
+    pub has_anthropic_key: bool,
+    /// Claude Code is installed: coding tasks can go there.
+    pub has_claude_code: bool,
     pub gemini_usage: Option<crate::voice::gemini_live::Usage>,
     pub log_path: Option<String>,
     pub data_path: Option<String>,
@@ -235,6 +239,8 @@ fn settings_view(app: &AppHandle, store: &crate::store::Store) -> SettingsView {
         llm_key_matches_origin,
         llm_key_origin: key_origin,
         has_gemini_key: crate::ai::gemini::configured(),
+        has_anthropic_key: crate::ai::anthropic::configured(),
+        has_claude_code: crate::tools::claude_exe().is_some(),
         gemini_usage: app
             .state::<Arc<crate::voice::VoiceManager>>()
             .gemini_usage
@@ -325,6 +331,12 @@ fn save_settings(
     {
         app.state::<Arc<crate::clips::Clips>>().prune_now();
     }
+    if settings.provider.preset == "chatgpt" && old.provider.preset != "chatgpt" {
+        tauri::async_runtime::spawn(ai::chatgpt::warm_up());
+    }
+    if settings.provider.preset == "antigravity" && old.provider.preset != "antigravity" {
+        tauri::async_runtime::spawn(ai::antigravity::warm_up());
+    }
     let voice_changed = voice_refresh_needed(&old, &settings);
     let _ = app.emit("settings:changed", ());
     if voice_changed {
@@ -343,12 +355,15 @@ pub enum SecretKind {
     Llm,
     /// Google AI Studio key: the Gemini chat preset and Gemini Live.
     Gemini,
+    /// Claude Console key: the Claude chat preset.
+    Anthropic,
 }
 
 fn target(kind: &SecretKind) -> &'static str {
     match kind {
         SecretKind::Llm => secrets::LLM_API_KEY,
         SecretKind::Gemini => secrets::GEMINI_KEY,
+        SecretKind::Anthropic => secrets::ANTHROPIC_KEY,
     }
 }
 
@@ -510,6 +525,66 @@ pub async fn models_list(
         ai::probe::ensure_ollama_running(&ai::probe::native_api_root(&url)).await;
     }
     ai::probe::list_models(&state, agent.registry(), &preset, &url).await
+}
+
+// ---------- ChatGPT account ----------
+
+/// Whether ChatGPT is connected on this computer, its plan and limits.
+#[tauri::command]
+pub async fn chatgpt_account() -> AppResult<ai::chatgpt::Account> {
+    Ok(ai::chatgpt::account().await)
+}
+
+/// Opens OpenAI's sign-in page and returns once the user is done there.
+#[tauri::command]
+pub async fn chatgpt_login(app: AppHandle) -> AppResult<ai::chatgpt::Account> {
+    ai::chatgpt::login(|url| crate::platform::apps::shell_open(&url, None, None)).await?;
+    let _ = app.emit("settings:changed", ());
+    Ok(ai::chatgpt::account().await)
+}
+
+#[tauri::command]
+pub async fn chatgpt_login_cancel() -> AppResult<()> {
+    ai::chatgpt::cancel_login();
+    Ok(())
+}
+
+/// Signs Codex on this computer out of ChatGPT.
+#[tauri::command]
+pub async fn chatgpt_logout(app: AppHandle) -> AppResult<()> {
+    ai::chatgpt::logout().await?;
+    let _ = app.emit("settings:changed", ());
+    Ok(())
+}
+
+// ---------- Google account, through Antigravity ----------
+
+/// Whether Gemini is connected by account on this computer, its plan and limits.
+#[tauri::command]
+pub async fn antigravity_account() -> AppResult<ai::chatgpt::Account> {
+    Ok(ai::antigravity::account().await)
+}
+
+/// Antigravity opens Google's sign-in page; returns once the user is done there.
+#[tauri::command]
+pub async fn antigravity_login(app: AppHandle) -> AppResult<ai::chatgpt::Account> {
+    ai::antigravity::login().await?;
+    let _ = app.emit("settings:changed", ());
+    Ok(ai::antigravity::account().await)
+}
+
+#[tauri::command]
+pub async fn antigravity_login_cancel() -> AppResult<()> {
+    ai::antigravity::cancel_login();
+    Ok(())
+}
+
+/// Signs Antigravity CLI on this computer out of Google.
+#[tauri::command]
+pub async fn antigravity_logout(app: AppHandle) -> AppResult<()> {
+    ai::antigravity::logout().await?;
+    let _ = app.emit("settings:changed", ());
+    Ok(())
 }
 
 /// Fetch today's per-device Jarvis Cloud quota usage (`GET /v1/status`).
@@ -1139,7 +1214,7 @@ pub async fn settings_open(
         .inner_size(960.0, 700.0)
         .min_inner_size(780.0, 560.0)
         .center()
-        .theme(Some(tauri::Theme::Dark))
+        // No theme of its own: the page asks for the one of the computer.
         .background_color(tauri::webview::Color(8, 8, 10, 255))
         // Our own title band (TitleBar.tsx) in the page's colour; the
         // shadow keeps Windows' rounded corners and resize edges.

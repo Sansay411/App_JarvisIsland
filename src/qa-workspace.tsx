@@ -32,6 +32,7 @@ type QaScene =
   | "settings-skills"
   | "settings-model"
   | "settings-mode"
+  | "settings-accounts"
   | "settings-persona"
   | "settings-memory";
 
@@ -109,7 +110,7 @@ const QA_SPEECH_MODELS: SpeechModel[] = [
   { id: "tinyasr", kind: "stt", label: "TinyASR", size: 33_400_935, installed: true },
   { id: "gigaam-v4", kind: "stt", label: "GigaAM v4", size: 166_999_918, installed: false },
   { id: "silero-vad", kind: "vad", label: "Silero VAD", size: 1_800_000, installed: true },
-  { id: "supertonic-3", kind: "tts", label: "Supertonic 3", size: 128_774_318, installed: true },
+  { id: "pokka-mini", kind: "tts", label: "Pokka Mini", size: 157_375_037, installed: true },
 ];
 
 const QA_MODEL_MOCK: ModelSectionQaMock = {
@@ -205,6 +206,45 @@ const SAMPLE_ITEMS: ChatItem[] = [
   },
 ];
 
+/** `&text=1`: a reply with everything a model writes, to look at its text. */
+const LONG_REPLY = `# Диагностика ПК
+
+Компьютер в порядке, **одно место** требует внимания: на системном диске осталось мало места.
+
+## Состояние
+
+| Параметр | Состояние | Значение |
+|---|---|---:|
+| Процессор | Ryzen 7 5800X, загрузка обычная | 9% |
+| Память | свободно больше половины | 18,2 ГБ |
+| **Диск C:** | почти заполнен | 21 ГБ |
+| Видеокарта | \`nvidia-smi\` ошибок не видит | 54 °C |
+
+## Что сделать
+
+1. Очистить временные файлы
+   - папка \`%TEMP%\`: 6,4 ГБ
+   - кэш браузера: 2,1 ГБ
+     - профиль «Работа»
+2. Перенести **Загрузки** на диск \`D:\`
+3. Проверить снова через неделю
+
+### Уже готово
+
+- [x] Прочитал журнал системы
+- [x] Проверил обновления
+- [ ] Очистка ждёт вашего слова
+
+> Перед очисткой закройте браузер, иначе часть кэша останется.
+
+\`\`\`powershell
+Get-PSDrive C | Select-Object Used, Free
+\`\`\`
+
+---
+
+Подробнее в [справке Windows](https://support.microsoft.com/windows).`;
+
 const CONFIRM_ITEM: ChatItem = {
   kind: "tool",
   id: "t-confirm",
@@ -295,6 +335,19 @@ const SAMPLE_CONVERSATIONS = [
 ];
 
 function seedActiveWorkspace(withConfirm = false) {
+  if (new URLSearchParams(window.location.search).get("text") === "1") {
+    useAgent.setState({
+      items: [
+        { kind: "user", id: "u-text", text: "Проверь компьютер и скажи, что поправить", attachments: [] },
+        { kind: "assistant", id: "a-text", turnId: "turn-text", text: LONG_REPLY, streaming: false },
+      ],
+      planSteps: [],
+      activeTurn: null,
+      phase: null,
+      historyOpen: false,
+    });
+    return;
+  }
   usePrefs.setState({
     fullControl: true,
     autoSpeakReplies: true,
@@ -515,6 +568,7 @@ function getInitialScene(): QaScene {
     p === "settings-skills" ||
     p === "settings-model" ||
     p === "settings-mode" ||
+    p === "settings-accounts" ||
     p === "settings-persona" ||
     p === "settings-memory" ||
     p === "workspace-active"
@@ -590,6 +644,31 @@ function QaWorkspaceApp() {
           qaInitialProvider={{ mode: "cloud" }}
           qaModelMock={getQaCloudMock()}
         />
+      ) : scene === "settings-accounts" ? (
+        <SettingsApp
+          key={scene}
+          initialSection="model"
+          qaInitialProvider={{ mode: "own", preset: "chatgpt", baseUrl: "", model: "gpt-6.3-astra" }}
+          qaAccounts={{
+            installed: true,
+            signedIn: new URLSearchParams(location.search).get("account") !== "out",
+            email: "user@example.com",
+            plan: "plus",
+            limits: [
+              { usedPercent: 24, windowMins: 300 },
+              { usedPercent: 7, windowMins: 10080 },
+            ],
+          }}
+          qaAntigravity={{
+            installed: new URLSearchParams(location.search).get("agy") !== "none",
+            signedIn: new URLSearchParams(location.search).get("account") !== "out",
+            plan: "Google AI Pro",
+            limits: [
+              { usedPercent: 12, windowMins: 300 },
+              { usedPercent: 3, windowMins: 10080 },
+            ],
+          }}
+        />
       ) : scene === "settings-skills" ? (
         <SettingsApp initialSection="skills" />
       ) : scene === "settings-model" ? (
@@ -643,7 +722,7 @@ function QaWorkspaceApp() {
               ["settings-persona", "7 · Настройки: Облик и Характер"],
               ["settings-memory", "8 · Настройки: Память и уроки"],
               ["settings-mode", "9 · Режим работы"],
-              ["settings-general", "10 · Основное и О программе"],
+              ["settings-accounts", "9 · Аккаунты"],
             ] as [QaScene, string][]
           ).map(([id, label]) => {
             const on = scene === id;
@@ -677,9 +756,9 @@ function QaWorkspaceApp() {
                 borderRadius: 999,
                 fontSize: 11,
                 fontWeight: 560,
-                background: withConfirm ? "rgba(255, 178, 63, 0.18)" : "rgba(255, 255, 255, 0.06)",
-                color: withConfirm ? "#ffd88f" : "#a4a4aa",
-                border: withConfirm ? "1px solid rgba(255, 178, 63, 0.45)" : "1px solid transparent",
+                background: withConfirm ? "rgba(255, 199, 0, 0.18)" : "rgba(255, 255, 255, 0.06)",
+                color: withConfirm ? "#ffe27a" : "#a4a4aa",
+                border: withConfirm ? "1px solid rgba(255, 199, 0, 0.45)" : "1px solid transparent",
               }}
             >
               {withConfirm ? "✓ Карточка разрешения" : "+ Карточка разрешения"}

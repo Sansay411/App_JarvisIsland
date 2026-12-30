@@ -112,6 +112,24 @@ pub async fn hub_shelf_add_text(hub: State<'_, Arc<Hub>>, text: String) -> AppRe
     platform::blocking(move || h.shelf_add_text(text)).await
 }
 
+/// «Вставить» on the shelf: the copied files, else the copied text. Read only
+/// on the user's press of that button.
+#[tauri::command]
+pub async fn hub_shelf_paste(hub: State<'_, Arc<Hub>>) -> AppResult<Vec<ShelfItem>> {
+    let h = hub.inner().clone();
+    platform::blocking(move || {
+        let copied = platform::clipboard::read()?;
+        if !copied.files.is_empty() {
+            return h.shelf_add_files(copied.files);
+        }
+        match copied.text.filter(|t| !t.trim().is_empty()) {
+            Some(text) => Ok(vec![h.shelf_add_text(text)?]),
+            None => Ok(Vec::new()),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn hub_shelf_remove(hub: State<'_, Arc<Hub>>, id: String) -> AppResult<()> {
     let h = hub.inner().clone();
@@ -123,6 +141,12 @@ pub async fn hub_shelf_remove(hub: State<'_, Arc<Hub>>, id: String) -> AppResult
 pub async fn hub_shelf_thumbnail(path: String) -> AppResult<Option<String>> {
     platform::blocking(move || Ok(crate::filekit::shelf_thumbnail(std::path::Path::new(&path))))
         .await
+}
+
+/// The everyday folders and the newest pictures for «Полка».
+#[tauri::command]
+pub async fn hub_desk() -> AppResult<crate::filekit::desk::Desk> {
+    platform::blocking(|| Ok(crate::filekit::desk::desk())).await
 }
 
 /// Drags shelf files out of the island (native shell drag on the UI thread).

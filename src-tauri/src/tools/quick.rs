@@ -95,6 +95,7 @@ pub fn leave_jarvis(history: &winmgr::ForegroundHistory, tool: &str, args: &str)
             | "screen_copy"
             | "screen_numbers"
             | "window_action"
+            | "recipe_run"
     );
     // «Следующее окно» already leaves Jarvis by itself.
     if !acts_on_the_front_window || args.contains("previous") {
