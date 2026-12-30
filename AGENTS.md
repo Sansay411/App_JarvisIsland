@@ -715,3 +715,9 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   Pro/Max limits: don't add it.
 * UI: `src/settings/Accounts.tsx`, texts in `accountText.ts`; QA
   `/qa/workspace-showcase.html?scene=settings-accounts` (`&account=out`).
+
+## README
+
+The blocks between `<!-- downloads:… -->` and `<!-- news:… -->` in both READMEs
+are written by `scripts/update-readme.mjs` (`.github/workflows/readme.yml` runs
+it after each release): edit the script, not the blocks.
