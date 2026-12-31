@@ -98,16 +98,16 @@ MCP-серверы, Home Assistant, Telegram-бот и свои навыки.
 ## Скачать
 
 <!-- downloads:start -->
-Последний релиз: **v0.14.0**, 29 декабря 2026 г.
+Последний релиз: **v0.15.0**, 31 декабря 2026 г.
 
 | Платформа | Скачать | Размер |
 |---|---|---|
-| Windows 10/11, установщик | [Jarvis-0.14.0-Setup.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis-0.14.0-Setup.exe) | 17,5 МБ |
-| Windows, без установки | [jarvis-portable.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/jarvis-portable.exe) | 49,8 МБ |
-| macOS, Apple Silicon | [Jarvis_0.14.0_aarch64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis_0.14.0_aarch64.dmg) | 22,7 МБ |
-| macOS, Intel | [Jarvis_0.14.0_x64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis_0.14.0_x64.dmg) | 24,1 МБ |
+| Windows 10/11, установщик | [Jarvis-0.15.0-Setup.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.0/Jarvis-0.15.0-Setup.exe) | 21,1 МБ |
+| Windows, без установки | [jarvis-portable.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.0/jarvis-portable.exe) | 63,3 МБ |
+| macOS, Apple Silicon | [Jarvis_0.15.0_aarch64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.0/Jarvis_0.15.0_aarch64.dmg) | 27,8 МБ |
+| macOS, Intel | [Jarvis_0.15.0_x64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.0/Jarvis_0.15.0_x64.dmg) | 29,5 МБ |
 
-[Контрольные суммы](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/SHA256SUMS.txt) · [Все релизы](https://github.com/Sansay411/App_JarvisIsland/releases)
+[Контрольные суммы](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.0/SHA256SUMS.txt) · [Все релизы](https://github.com/Sansay411/App_JarvisIsland/releases)
 <!-- downloads:end -->
 
 Установщик Windows пока не подписан издателем, поэтому SmartScreen может предупредить. Скачивайте только из этого репозитория.
@@ -117,21 +117,21 @@ MCP-серверы, Home Assistant, Telegram-бот и свои навыки.
 ## Что нового
 
 <!-- news:start -->
-**v0.14.0** · 29 декабря 2026 г. · [Полное описание](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0)
+**v0.15.0** · 31 декабря 2026 г. · [Полное описание](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.0)
 
-- **Две вкладки вместо пяти**: Остались «Обзор» и «Полка», «Звук» открывается по значку наушников.
-- **Командная строка под «Обзором»**: Напишите, что сделать, или нажмите «Номера» и «Снимок»: клавиатура сначала возвращается в окно, где вы были, потом выполняется команда.
-- **Прокрутка**: «прокрути вниз», «чуть вверх», «ещё», «в самый низ».
-- **Вкладки и страницы**: «новая вкладка», «закрой вкладку», «третья вкладка», «вернись назад», «обнови страницу», «увеличь масштаб», «найди на странице …».
+- **Чат всегда чёрный**: Он продолжает остров и не выделяется на экране.
+- **Ответы свёрстаны**: Заголовки, списки с вложением, таблицы, списки дел, цитаты и код с кнопкой «Скопировать».
+- **Настройки светлые или тёмные**: Настройки, «Джарвис» → «Тема настроек»: как в системе, светлая или тёмная.
+- **Шесть своих героев из фетра**: Осьминог, Лис, Кит, Гриб, Кактус и Месяц.
 
 <details>
 <summary>Предыдущие релизы</summary>
 
+- [**v0.14.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0), 29 декабря 2026 г.
 - [**v0.13.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.13.0), 28 декабря 2026 г.
 - [**v0.12.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0), 8 декабря 2026 г.
 - [**v0.11.2**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.2), 6 декабря 2026 г.
 - [**v0.11.1**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.1), 6 декабря 2026 г.
-- [**v0.11.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.0), 5 декабря 2026 г.
 
 </details>
 <!-- news:end -->
