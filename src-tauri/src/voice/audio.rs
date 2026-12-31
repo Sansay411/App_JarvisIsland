@@ -362,6 +362,9 @@ pub struct AudioIo {
     /// stop the instant the user starts talking and go on if it was only
     /// the room (barge-in).
     paused: Arc<AtomicBool>,
+    /// Played quietly: the user has just begun to make a sound, and whether
+    /// it is speech is not known yet.
+    soft: Arc<AtomicBool>,
     cond_ctl: Arc<ConditionerControl>,
 }
 
@@ -648,12 +651,16 @@ impl SpeakerState {
     }
 }
 
+/// How loud a reply stays while the user begins to speak.
+const SOFT_GAIN: f32 = 0.18;
+
 struct Speaker {
     playback: Arc<Mutex<Playback>>,
     generation: Arc<AtomicU64>,
     levels: Arc<Levels>,
     speaking: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    soft: Arc<AtomicBool>,
     headphones: Arc<AtomicBool>,
     cmd: std::sync::mpsc::Sender<Cmd>,
 }
@@ -684,12 +691,16 @@ impl Speaker {
         } else {
             (None, None)
         };
-        let (playback, levels, speaking, paused) = (
+        let (playback, levels, speaking, paused, soft) = (
             self.playback.clone(),
             self.levels.clone(),
             self.speaking.clone(),
             self.paused.clone(),
+            self.soft.clone(),
         );
+        // 40 ms from one loudness to the other: no click.
+        let step = (1.0 - SOFT_GAIN) / (rate as f32 * 0.04);
+        let mut gain = 1.0f32;
         let mut fill = move |buf: &mut dyn FnMut(usize, f32), frames: usize| {
             let Some(mut playback) = playback
                 .try_lock()
@@ -708,12 +719,18 @@ impl Speaker {
                 return;
             };
             let paused = paused.load(Ordering::Acquire);
+            let want = if soft.load(Ordering::Acquire) {
+                SOFT_GAIN
+            } else {
+                1.0
+            };
             let mut sq = 0.0;
             for frame in 0..frames {
                 let sample = if paused {
                     0.0
                 } else {
-                    playback.queue.pop_front().unwrap_or(0.0)
+                    gain += (want - gain).clamp(-step, step);
+                    playback.queue.pop_front().unwrap_or(0.0) * gain
                 };
                 sq += sample * sample;
                 for channel in 0..channels {
@@ -905,6 +922,7 @@ impl AudioIo {
         let levels = Arc::new(Levels::default());
         let speaking = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
+        let soft = Arc::new(AtomicBool::new(false));
         let headphones = Arc::new(AtomicBool::new(false));
         let cond_ctl = Arc::new(ConditionerControl::new(cond_cfg));
 
@@ -950,6 +968,7 @@ impl AudioIo {
             levels: lv.clone(),
             speaking: sp.clone(),
             paused: pz.clone(),
+            soft: soft.clone(),
             headphones: headphones.clone(),
             cmd: cmd_tx.clone(),
         };
@@ -1201,6 +1220,7 @@ impl AudioIo {
                 input_device,
                 output_device,
                 paused,
+                soft,
                 cond_ctl,
             }),
             MicStream {
@@ -1283,6 +1303,12 @@ impl AudioIo {
     pub fn clear_playback(&self) {
         self.playback.lock().queue.clear();
         self.paused.store(false, Ordering::Release);
+        self.soft.store(false, Ordering::Release);
+    }
+
+    /// Play on quietly, or at full loudness again.
+    pub fn set_soft(&self, on: bool) {
+        self.soft.store(on, Ordering::Release);
     }
 
     /// Hold or release the speaker without dropping what is queued.
@@ -1556,6 +1582,7 @@ impl AudioOutput {
             levels: lv.clone(),
             speaking: sp.clone(),
             paused: Arc::new(AtomicBool::new(false)),
+            soft: Arc::new(AtomicBool::new(false)),
             headphones: Arc::new(AtomicBool::new(false)),
             cmd: cmd_tx.clone(),
         };

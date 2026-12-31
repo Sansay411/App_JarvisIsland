@@ -85,7 +85,7 @@ function StopwatchRow() {
       <span className="clock-digits">{clock(ms, true)}</span>
       <span className="clock-label">
         {s.laps.length
-          ? `Круг ${s.laps.length + 1} · ${clock(lastLap ?? 0, true)}`
+          ? `Круг ${s.laps.length + 1}, ${clock(lastLap ?? 0, true)}`
           : s.running
             ? "Секундомер"
             : "На паузе"}

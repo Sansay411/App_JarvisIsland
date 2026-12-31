@@ -175,6 +175,37 @@ pub fn window_at_point(x: i32, y: i32) -> Option<WindowInfo> {
     })
 }
 
+/// Whatever top-level window is really there: menus, the taskbar, our own.
+pub fn root_at_point(x: i32, y: i32) -> Option<WindowInfo> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    unsafe {
+        let h = WindowFromPoint(windows::Win32::Foundation::POINT { x, y });
+        let root = GetAncestor(h, GA_ROOT);
+        describe(if root.is_invalid() { h } else { root })
+    }
+}
+
+/// Every visible window of this program, menus and pop-ups included,
+/// topmost first.
+pub fn shown_of(process: &str) -> Vec<WindowInfo> {
+    unsafe extern "system" fn cb(hwnd: HWND, data: LPARAM) -> BOOL {
+        let out = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() && !is_cloaked(hwnd) {
+            out.push(hwnd);
+        }
+        true.into()
+    }
+    let mut handles: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut handles as *mut _ as isize));
+    }
+    handles
+        .into_iter()
+        .filter_map(describe)
+        .filter(|w| w.process.eq_ignore_ascii_case(process) && w.state != "minimized")
+        .collect()
+}
+
 pub fn foreground_window() -> Option<WindowInfo> {
     let fg = unsafe { GetForegroundWindow() };
     if fg.is_invalid() {
@@ -243,8 +274,16 @@ pub fn focus(hwnd: i64) -> AppResult<WindowInfo> {
             }
         }
     }
-    std::thread::sleep(Duration::from_millis(60));
-    let info = describe(h).ok_or_else(|| AppError::not_found("Окно закрылось"))?;
+    // A window that is being restored or belongs to a busy program comes to the
+    // front a moment later: one look after 60 ms called that a refusal.
+    let until = std::time::Instant::now() + Duration::from_millis(450);
+    let info = loop {
+        std::thread::sleep(Duration::from_millis(40));
+        let info = describe(h).ok_or_else(|| AppError::not_found("Окно закрылось"))?;
+        if info.foreground || std::time::Instant::now() >= until {
+            break info;
+        }
+    };
     if !info.foreground {
         return Err(AppError::platform(format!(
             "Windows не позволила переключиться на «{}»",

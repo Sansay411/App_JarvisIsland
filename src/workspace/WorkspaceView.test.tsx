@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { stripMarkdownForSpeech } from "../lib/workspace-ipc";
 import { type AgentStore, applyAgentEvent, flushTextDelta, useAgent } from "../store/agent";
-import { groupRows, WorkspaceView } from "./WorkspaceView";
+import { groupRows, needsThinking } from "./Steps";
+import { WorkspaceView } from "./WorkspaceView";
 
 let mockTtsState = { speaking: false, text: "", level: 0 };
 
@@ -82,15 +83,40 @@ test("visible WorkspaceView renders messages and skips stripMarkdownForSpeech wh
   expect(htmlSpeaking).toContain("is-speaking");
 });
 
-test("groupRows folds consecutive finished tool calls while keeping running and awaiting tools separate", () => {
+test("steps in a row make one thread; one that waits for permission stands alone", () => {
   const rows = groupRows([
     { kind: "tool", id: "t1", turnId: "1", tool: "read", title: "Read A", status: "ok", args: {} },
     { kind: "tool", id: "t2", turnId: "1", tool: "read", title: "Read B", status: "failed", args: {} },
     { kind: "tool", id: "t3", turnId: "1", tool: "shell", title: "Run C", status: "running", args: {} },
     { kind: "tool", id: "t4", turnId: "1", tool: "shell", title: "Confirm D", status: "awaiting", args: {} },
+    { kind: "tool", id: "t5", turnId: "1", tool: "shell", title: "Run E", status: "ok", args: {} },
   ]);
   expect(rows).toHaveLength(3);
-  expect(rows[0]).toMatchObject({ kind: "tools", id: "t1" });
-  expect(rows[1]).toMatchObject({ kind: "item", item: { id: "t3", status: "running" } });
-  expect(rows[2]).toMatchObject({ kind: "item", item: { id: "t4", status: "awaiting" } });
+  expect(rows[0]).toMatchObject({ kind: "tools", id: "t1", tools: [{ id: "t1" }, { id: "t2" }, { id: "t3" }] });
+  expect(rows[1]).toMatchObject({ kind: "item", item: { id: "t4", status: "awaiting" } });
+  expect(rows[2]).toMatchObject({ kind: "tools", id: "t5" });
+});
+
+test("the thinking line stands only where nothing else shows that he is busy", () => {
+  const user = { kind: "user", id: "u", text: "Привет", attachments: [] } as const;
+  const said = { kind: "assistant", id: "a", turnId: "1", text: "Смотрю" } as const;
+  const step = { kind: "tool", id: "t", turnId: "1", tool: "read", title: "Read", args: {} } as const;
+  expect(needsThinking(groupRows([user]))).toBe(true);
+  expect(needsThinking(groupRows([user, { ...said, streaming: true }]))).toBe(false);
+  expect(needsThinking(groupRows([user, { ...said, streaming: false }]))).toBe(true);
+  expect(needsThinking(groupRows([user, { ...step, status: "running" }]))).toBe(false);
+  expect(needsThinking(groupRows([user, { ...step, status: "awaiting" }]))).toBe(false);
+});
+
+test("the chat keeps only the newest picture of the screen", () => {
+  applyAgentEvent({ type: "turnStarted", turnId: "t1", conversationId: "c1", userText: "Открой сайт", voice: false });
+  for (const [callId, preview] of [
+    ["c1", "data:image/jpeg;base64,A"],
+    ["c2", "data:image/jpeg;base64,B"],
+  ] as const) {
+    applyAgentEvent({ type: "toolStarted", turnId: "t1", callId, tool: "input_click", title: "Клик", args: {} });
+    applyAgentEvent({ type: "toolFinished", turnId: "t1", callId, ok: true, summary: "", error: null, preview });
+  }
+  const shots = useAgent.getState().items.flatMap((it) => (it.kind === "tool" && it.preview ? [it.preview] : []));
+  expect(shots).toEqual(["data:image/jpeg;base64,B"]);
 });

@@ -1,6 +1,7 @@
-// Secure key prompt shown in the island when `connect_service` needs an API
-// token or secret header. Values go straight to `mcp_secret_submit` and Windows
-// Credential Manager — never through the chat history or the model.
+// Secure prompt shown in the island when `connect_service` needs an API token
+// (kept in Windows Credential Manager) or a form on screen needs a password or
+// a one-time code (typed there and kept nowhere). Values go straight to
+// `mcp_secret_submit`, never through the chat history or the model.
 
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ipc } from "../../lib/ipc";
@@ -58,6 +59,7 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
 
   if (!prompt) return null;
 
+  const stored = (prompt.kind ?? "key") === "key";
   const ready = prompt.fields.every((f) => f.optional || (values[f.key] ?? "").trim().length > 0);
 
   const onSubmit = (e: FormEvent) => {
@@ -65,7 +67,8 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
     if (!ready || submitting) return;
     const trimmed: Record<string, string> = {};
     for (const f of prompt.fields) {
-      const v = (values[f.key] ?? "").trim();
+      // A password may begin or end with a space.
+      const v = prompt.kind === "password" ? (values[f.key] ?? "") : (values[f.key] ?? "").trim();
       if (v) trimmed[f.key] = v;
     }
     void submit(trimmed);
@@ -76,12 +79,14 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
       ref={rootRef}
       className="view view-secret"
       onSubmit={onSubmit}
-      aria-label={`Ключ доступа для ${prompt.serviceName}`}
+      aria-label={stored ? `Ключ доступа для ${prompt.serviceName}` : `Вход: ${prompt.serviceName}`}
     >
       <div className="brow secret-brow">
         <div className="secret-brow-left">
           <WsIcon name="shield" size={13} className="secret-shield" />
-          <span className="brow-name">Подключить {prompt.serviceName}</span>
+          <span className="brow-name">
+            {stored ? `Подключить ${prompt.serviceName}` : `Вход: ${prompt.serviceName}`}
+          </span>
         </div>
         <div className="secret-brow-center" aria-hidden="true" />
         <div className="secret-brow-right">
@@ -145,13 +150,15 @@ export function SecretPromptView({ interactive }: { interactive: boolean }) {
         {error && <p className="secret-error">{error}</p>}
 
         <div className="secret-foot">
-          <span className="secret-guard">Сохранится в диспетчере учётных данных и не попадёт в чат</span>
+          <span className="secret-guard">
+            {stored ? "Сохранится в диспетчере учётных данных и не попадёт в чат" : "Не сохраняется и не видно модели"}
+          </span>
           <div className="secret-actions">
             <button type="button" className="btn btn-quiet" disabled={submitting} onClick={() => void cancel()}>
               Отмена
             </button>
             <button type="submit" className="btn btn-solid secret-save-btn" disabled={!ready || submitting}>
-              {submitting ? "Сохраняю…" : "Сохранить"}
+              {stored ? (submitting ? "Сохраняю…" : "Сохранить") : submitting ? "Ввожу…" : "Ввести"}
             </button>
           </div>
         </div>

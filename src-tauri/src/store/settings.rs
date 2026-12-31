@@ -38,7 +38,31 @@ pub const PRESETS: &[ProviderPreset] = &[
         id: "gemini",
         label: "Google Gemini — свой ключ AI Studio",
         base_url: crate::ai::gemini::OPENAI_BASE,
-        default_model: "gemini-3.1-flash-lite",
+        default_model: "gemini-helium",
+        needs_key: true,
+        dashscope: false,
+    },
+    ProviderPreset {
+        id: "chatgpt",
+        label: "ChatGPT — своя подписка",
+        base_url: crate::ai::chatgpt::BASE,
+        default_model: crate::ai::chatgpt::DEFAULT_MODEL,
+        needs_key: false,
+        dashscope: false,
+    },
+    ProviderPreset {
+        id: "antigravity",
+        label: "Gemini — свой аккаунт Google (Antigravity)",
+        base_url: crate::ai::antigravity::BASE,
+        default_model: crate::ai::antigravity::DEFAULT_MODEL,
+        needs_key: false,
+        dashscope: false,
+    },
+    ProviderPreset {
+        id: "anthropic",
+        label: "Claude — свой ключ Claude Console",
+        base_url: crate::ai::anthropic::BASE,
+        default_model: crate::ai::anthropic::DEFAULT_MODEL,
         needs_key: true,
         dashscope: false,
     },
@@ -198,8 +222,8 @@ pub struct VoiceSettings {
     pub output_device: String,
     /// Make playing apps quieter while JARVIS listens and talks.
     pub duck_media: bool,
-    /// Detect circling the cursor around a screen area while talking and
-    /// attach that region to the spoken request automatically.
+    /// Detect circling the cursor twice around a screen area while talking and
+    /// attach that region to the spoken request. Off unless switched on.
     pub circle_to_ask: bool,
     /// Microphone sensitivity mode: "auto" (speech-gated AGC) or "manual".
     pub mic_gain_mode: String,
@@ -225,7 +249,7 @@ impl Default for VoiceSettings {
             input_device: String::new(),
             output_device: String::new(),
             duck_media: true,
-            circle_to_ask: true,
+            circle_to_ask: false,
             mic_gain_mode: "auto".into(),
             mic_gain_db: 0.0,
             noise_suppression: "auto".into(),
@@ -402,9 +426,12 @@ impl PersonaSettings {
 }
 
 /// Looks of JARVIS's eyes the UI knows; the first one is the default.
-pub const SKINS: [&str; 8] = [
-    "amber", "pixel", "silk", "mochi", "synapse", "eclipse", "mercury", "plasma",
+pub const SKINS: [&str; 9] = [
+    "octopus", "fox", "whale", "mushroom", "cactus", "moon", "amber", "pixel", "mercury",
 ];
+
+/// Light or dark for the chat and the settings; the first follows Windows.
+pub const THEMES: [&str; 3] = ["system", "light", "dark"];
 
 /// Visual look of JARVIS's eyes and matching island accent (Settings → Характер).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -412,12 +439,15 @@ pub const SKINS: [&str; 8] = [
 pub struct AppearanceSettings {
     /// One of [`SKINS`]; anything else falls back to the default on load.
     pub skin: String,
+    /// One of [`THEMES`].
+    pub theme: String,
 }
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
         AppearanceSettings {
             skin: SKINS[0].into(),
+            theme: THEMES[0].into(),
         }
     }
 }
@@ -427,6 +457,9 @@ impl AppearanceSettings {
     pub fn normalize(&mut self) {
         if !SKINS.contains(&self.skin.as_str()) {
             self.skin = SKINS[0].into();
+        }
+        if !THEMES.contains(&self.theme.as_str()) {
+            self.theme = THEMES[0].into();
         }
     }
 }
@@ -723,7 +756,13 @@ pub struct FallbackModel {
 /// them deliberately, while these profiles promise a small reliable offline mode.
 pub fn is_compact_offline_model(model: &str) -> bool {
     let m = model.trim().to_lowercase();
-    m.starts_with("jarvis-qwen")
+    m.starts_with("jarvis-qwen") || is_trained_model(&m)
+}
+
+/// The model trained for JARVIS (`training/`), under the name it is given in
+/// Ollama. It has learned more tools than the other small ones.
+pub fn is_trained_model(model: &str) -> bool {
+    model.trim().to_lowercase().starts_with("jarvis-gemma")
 }
 
 /// Whether the first-run «Знакомство» window should open on island start.
@@ -791,6 +830,8 @@ mod tests {
         assert!(is_compact_offline_model(" jarvis-qwen3.5:0.8b "));
         assert!(!is_compact_offline_model("qwen3.5:2b"));
         assert!(!is_compact_offline_model("jarvis-llama"));
+        assert!(is_compact_offline_model("jarvis-gemma") && is_trained_model("jarvis-gemma:e2b"));
+        assert!(!is_trained_model("jarvis-qwen3.5:2b"));
     }
 
     #[test]

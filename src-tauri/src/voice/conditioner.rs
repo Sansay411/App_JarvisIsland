@@ -25,6 +25,10 @@ pub const TARGET_RMS_DB: f32 = -20.0;
 pub const MIN_GAIN_DB: f32 = -6.0;
 /// Maximum AGC / manual gain in dB.
 pub const MAX_GAIN_DB: f32 = 30.0;
+/// How far the automatic gain follows a whisper. Speech at -46 dBFS, usual on
+/// the owner's microphone, already takes 27 dB; a whisper is some 20 dB below
+/// it and reached the live call at -45 dBFS.
+pub const AUTO_MAX_GAIN_DB: f32 = 46.0;
 /// In `auto` mode, the share of denoised (`wet`) audio in the recognition
 /// stream; VAD, wake preview and the meters hear 100 % wet. Measured with
 /// `live_quiet_noisy_speech_is_still_understood` (two local voices, speech
@@ -372,6 +376,13 @@ pub struct Agc {
     /// frames only. Power averaging is dominated by the vowels, so weak
     /// consonants and word tails barely move it.
     speech_power: f32,
+    /// The most the automatic gain may add.
+    max_db: f32,
+    /// Mean energy of the phrase being said, over its speech frames.
+    phrase_power: f32,
+    phrase_frames: u32,
+    /// Frames without speech since then.
+    quiet_frames: u32,
 }
 
 /// Share of each speech frame in `speech_power` (~0.33 s of speech)...
@@ -380,6 +391,14 @@ const SPEECH_POWER_RATE: f32 = 0.03;
 /// level is only a guess (a new microphone converges within a second).
 const SPEECH_POWER_RATE_FIRST: f32 = 0.10;
 const FIRST_SPEECH_FRAMES: u32 = 60;
+/// The user went from talking to whispering: a phrase whose first 0.15 s are
+/// this far below the usual level is followed at once, not over two seconds
+/// (the whole of a short command).
+const WHISPER_BELOW_DB: f32 = 8.0;
+const WHISPER_AFTER_FRAMES: u32 = 15;
+const WHISPER_POWER_RATE: f32 = 0.20;
+/// A pause this long starts a new phrase.
+const PHRASE_GAP_FRAMES: u32 = 40;
 
 impl Agc {
     pub fn new(initial_gain_db: f32) -> Self {
@@ -398,6 +417,10 @@ impl Agc {
             learned_speech_frames: 0,
             // As if the speech the start gain was learned on were heard.
             speech_power: db_to_lin(2.0 * (TARGET_RMS_DB - g)),
+            max_db: AUTO_MAX_GAIN_DB,
+            phrase_power: 0.0,
+            phrase_frames: 0,
+            quiet_frames: 0,
         }
     }
 
@@ -503,6 +526,16 @@ impl Agc {
         // and single noisy frames do not move the AGC gain.
         let speech_active = self.onset_frames >= 3;
 
+        if speech_active {
+            self.quiet_frames = 0;
+        } else {
+            self.quiet_frames = self.quiet_frames.saturating_add(1);
+            if self.quiet_frames >= PHRASE_GAP_FRAMES {
+                self.phrase_frames = 0;
+                self.phrase_power = 0.0;
+            }
+        }
+
         match mode {
             GainMode::Manual(db) => {
                 self.gain_db = db.clamp(MIN_GAIN_DB, MAX_GAIN_DB);
@@ -511,20 +544,33 @@ impl Agc {
                 if speech_active {
                     self.learned_speech_frames = self.learned_speech_frames.saturating_add(1);
                     let power = db_to_lin(2.0 * raw_db);
-                    let rate = if self.learned_speech_frames <= FIRST_SPEECH_FRAMES {
+                    self.phrase_frames += 1;
+                    self.phrase_power += (power - self.phrase_power) / self.phrase_frames as f32;
+                    let phrase_db = 10.0 * self.phrase_power.max(1e-12).log10();
+                    let whispering = self.phrase_frames >= WHISPER_AFTER_FRAMES
+                        && phrase_db < self.speech_level_db() - WHISPER_BELOW_DB;
+                    let rate = if whispering {
+                        WHISPER_POWER_RATE
+                    } else if self.learned_speech_frames <= FIRST_SPEECH_FRAMES {
                         SPEECH_POWER_RATE_FIRST
                     } else {
                         SPEECH_POWER_RATE
                     };
                     self.speech_power += (power - self.speech_power) * rate;
                     let desired =
-                        (TARGET_RMS_DB - self.speech_level_db()).clamp(MIN_GAIN_DB, MAX_GAIN_DB);
+                        (TARGET_RMS_DB - self.speech_level_db()).clamp(MIN_GAIN_DB, self.max_db);
                     // Fast attack (a loud voice is turned down within
                     // ~100 ms), smooth release (~200 ms on top of the
                     // level average) so the boost never pumps.
-                    let alpha = if desired < self.gain_db { 0.10 } else { 0.05 };
+                    let alpha = if whispering {
+                        0.20
+                    } else if desired < self.gain_db {
+                        0.10
+                    } else {
+                        0.05
+                    };
                     self.gain_db = (self.gain_db + (desired - self.gain_db) * alpha)
-                        .clamp(MIN_GAIN_DB, MAX_GAIN_DB);
+                        .clamp(MIN_GAIN_DB, self.max_db);
                 }
             }
         }
@@ -1327,6 +1373,27 @@ mod tests {
     }
 
     #[test]
+    fn agc_follows_a_whisper_after_normal_speech_within_a_phrase() {
+        let mut agc = Agc::new(26.0);
+        let mut say = |db: f32, frames: usize| {
+            for _ in 0..frames {
+                let dry = db + agc.gain_db();
+                agc.update(GainMode::Auto, db, dry, dry, Some(0.9), false);
+            }
+            agc.gain_db()
+        };
+        say(-92.0, 100);
+        let aloud = say(-46.0, 200);
+        assert!((aloud - 26.0).abs() < 1.5, "{aloud}");
+        say(-92.0, 60);
+        let whisper = say(-68.0, 60);
+        assert!(whisper > 38.0, "0.6 s into the whisper: {whisper}");
+        say(-92.0, 60);
+        let aloud = say(-46.0, 60);
+        assert!(aloud < 32.0, "and back down: {aloud}");
+    }
+
+    #[test]
     fn agc_levels_speech_by_its_vowels_not_its_pauses_and_tails() {
         // Words of 250 ms at -20 dBFS, each with a fading tail and a pause,
         // in a quiet room: a normal microphone needs no boost.
@@ -1711,7 +1778,7 @@ mod tests {
 /// (plain resampling) and through conditioning. Prints word recall per path.
 /// `cargo test --lib live_quiet_noisy_speech -- --ignored --nocapture`
 #[cfg(test)]
-mod live {
+pub(crate) mod live {
     use super::*;
     use crate::voice::audio::Resampler;
     use crate::voice::stt::Recognizer;
@@ -1808,6 +1875,85 @@ mod live {
         (hit as f32 / want.len() as f32, names)
     }
 
+    /// Hurried speech: the phrases sped up at the same pitch, decoded as they
+    /// are and with `Recognizer::hear`. Prints word recall and names heard.
+    /// `STT=tinyasr,gigaam-v4 cargo test --lib live_fast_speech -- --ignored --nocapture`
+    #[test]
+    #[ignore = "loads the recognisers and a voice"]
+    fn live_fast_speech_is_understood() {
+        use crate::voice::tempo::Tempo;
+        let at = |pcm: &[f32], from: u32, to: u32| {
+            let mut out = Vec::new();
+            Resampler::new(from, to).process(pcm, &mut out);
+            out
+        };
+        let tempo = |pcm: &[f32], rate: f32| {
+            let mut t = Tempo::new(rate);
+            let mut out = t.push(pcm);
+            out.extend(t.finish());
+            out
+        };
+        let names_wanted = PHRASES.iter().filter(|p| p.starts_with("Джарвис")).count();
+        let mut said: Vec<(String, Vec<Vec<f32>>)> = Vec::new();
+        for voice_id in ["supertonic-3:6", "supertonic-3:1"] {
+            let Ok(voice) = crate::voice::neural::NeuralVoice::load(voice_id, 1.0) else {
+                println!("{voice_id}: not installed, skipped");
+                continue;
+            };
+            let phrases = PHRASES
+                .iter()
+                .map(|p| {
+                    let (rate, pcm) = voice.synthesize(p).unwrap();
+                    at(&pcm, rate, 24_000)
+                })
+                .collect();
+            said.push((voice_id.into(), phrases));
+        }
+        let ids = std::env::var("STT").unwrap_or("tinyasr,gigaam-v4".into());
+        std::thread::scope(|t| {
+            for id in ids.split(',') {
+                let said = &said;
+                t.spawn(move || {
+                    let Ok(rec) = Recognizer::load_id(id) else {
+                        println!("{id}: not installed");
+                        return;
+                    };
+                    for fast in [1.0f32, 1.4, 1.7, 2.0] {
+                        for twice in [false, true] {
+                            let (mut r, mut n) = (0.0, 0);
+                            let mut last = Vec::new();
+                            let mut pace = Vec::new();
+                            for (_, phrases) in said {
+                                last.clear();
+                                for p in phrases {
+                                    let pcm = peak_normalize(&at(&tempo(p, fast), 24_000, 16_000));
+                                    let heard = if twice {
+                                        rec.hear(&pcm)
+                                    } else {
+                                        rec.transcribe(&pcm)
+                                    };
+                                    let text = heard.map(|t| t.text).unwrap_or_default();
+                                    pace.push(
+                                        crate::voice::stt::letters_per_second(&pcm, &text) as u32,
+                                    );
+                                    last.push(text);
+                                }
+                                let (r1, n1) = recall(&last);
+                                r += r1;
+                                n += n1;
+                            }
+                            println!(
+                                "{id} | said x{fast} | second decode {twice} | {:>3.0}% | names {n}/{} | letters/s {pace:?} | {last:?}",
+                                r / said.len().max(1) as f32 * 100.0,
+                                names_wanted * said.len()
+                            );
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     #[test]
     #[ignore]
     fn live_quiet_noisy_speech_is_still_understood() {
@@ -1890,5 +2036,233 @@ mod live {
                 runs * names_wanted
             );
         }
+    }
+
+    /// The same words whispered: the voice taken out of the throat (noise
+    /// through the mouth's own filter), vowels weaker than the hisses.
+    pub(crate) fn whispered(pcm16k: &[f32]) -> Vec<f32> {
+        const N: usize = 400;
+        const HOP: usize = 160;
+        const P: usize = 18;
+        let pre: Vec<f32> = (0..pcm16k.len())
+            .map(|i| pcm16k[i] - 0.95 * if i > 0 { pcm16k[i - 1] } else { 0.0 })
+            .collect();
+        let hiss = noise_white(pcm16k.len() + N, 91);
+        let mut out = vec![0.0f32; pcm16k.len() + N];
+        let win: Vec<f32> = (0..N)
+            .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())
+            .collect();
+        for at in (0..pre.len().saturating_sub(N)).step_by(HOP) {
+            let f: Vec<f32> = (0..N).map(|i| pre[at + i] * win[i]).collect();
+            let ac = |k: usize| -> f32 { (k..N).map(|i| f[i] * f[i - k]).sum() };
+            let r0 = ac(0);
+            if r0 < 1e-7 {
+                continue;
+            }
+            let voiced = (40..200).map(ac).fold(0.0f32, f32::max) / r0 > 0.35;
+            let mut a = [0.0f32; P + 1];
+            a[0] = 1.0;
+            let mut e = r0 * 1.0001;
+            for i in 1..=P {
+                let k = -(0..i).map(|j| a[j] * ac(i - j)).sum::<f32>() / e;
+                let prev = a;
+                for j in 1..=i {
+                    a[j] = prev[j] + k * prev[i - j];
+                }
+                e *= 1.0 - k * k;
+            }
+            let g = (e.max(0.0) / N as f32).sqrt() * if voiced { 0.4 } else { 1.0 };
+            let mut y = [0.0f32; N];
+            for i in 0..N {
+                let past: f32 = (1..=P.min(i)).map(|j| a[j] * y[i - j]).sum();
+                y[i] = g * hiss[at + i] - past;
+            }
+            for i in 0..N {
+                out[at + i] += y[i] * win[i];
+            }
+        }
+        let mut last = 0.0f32;
+        for s in &mut out {
+            last = *s + 0.6 * last;
+            *s = last;
+        }
+        out
+    }
+
+    fn noise_white(len: usize, seed: u32) -> Vec<f32> {
+        let mut x = seed;
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                ((x as f32 / u32::MAX as f32) * 2.0 - 1.0) * 1.73
+            })
+            .collect()
+    }
+
+    /// Whisper and a very quiet voice through the whole microphone path, on a
+    /// microphone like the owner's (normal speech at -46 dBFS, gain learned).
+    /// `cargo test --lib live_whisper -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_whisper_is_understood() {
+        let voice = crate::voice::neural::NeuralVoice::load("supertonic-3:6", 1.0).unwrap();
+        let said: Vec<Vec<f32>> = PHRASES
+            .iter()
+            .map(|p| {
+                let (rate, pcm) = voice.synthesize(p).unwrap();
+                let mut out = Vec::new();
+                Resampler::new(rate, 16_000).process(&pcm, &mut out);
+                out
+            })
+            .collect();
+        let whispers: Vec<Vec<f32>> = said.iter().map(|p| whispered(p)).collect();
+        let mic = |phrases: &[Vec<f32>], level: f32, room: f32| -> Vec<f32> {
+            let mut m = vec![0.0f32; 48_000];
+            for p in phrases {
+                let mut up = Vec::new();
+                Resampler::new(16_000, 48_000).process(p, &mut up);
+                let k = db_to_lin(level) / rms_of(&up).max(1e-9);
+                m.extend(up.iter().map(|s| s * k));
+                m.extend(std::iter::repeat_n(0.0, 57_600));
+            }
+            let n = noise(m.len(), room, 7);
+            m.iter().zip(&n).map(|(a, b)| a + b).collect()
+        };
+        // A sentence aloud first: the gain is where normal speech put it.
+        let after = |quiet: Vec<f32>| [mic(&said[..1], -46.0, -90.0), quiet].concat();
+        // Keys and a mouse on the desk, nobody speaking.
+        let clicks = || {
+            let mut m = noise(48_000 * 25, -62.0, 5);
+            let hit = noise_white(480, 33);
+            for (n, at) in (9_000..m.len() - 500).step_by(8_700).enumerate() {
+                let loud = db_to_lin(if n % 3 == 0 { -28.0 } else { -40.0 });
+                for (i, h) in hit.iter().enumerate() {
+                    m[at + i] += h * loud * (-(i as f32) / 90.0).exp();
+                }
+            }
+            m
+        };
+        let scenes = [
+            ("aloud, whisper -66", after(mic(&whispers, -66.0, -88.0))),
+            ("aloud, whisper -70", after(mic(&whispers, -70.0, -88.0))),
+            ("aloud, whisper -74", after(mic(&whispers, -74.0, -90.0))),
+            ("aloud, voice -70", after(mic(&said, -70.0, -88.0))),
+            ("whisper -64, room -72", mic(&whispers, -64.0, -72.0)),
+            ("voice -46, room -62", mic(&said, -46.0, -62.0)),
+            ("no speech, keys", clicks()),
+        ];
+        let ids = std::env::var("STT").unwrap_or("tinyasr".into());
+        for id in ids.split(',') {
+            let Ok(rec) = Recognizer::load_id(id) else {
+                println!("{id}: not installed");
+                continue;
+            };
+            for (name, set) in [("voice", &said), ("whisper", &whispers)] {
+                let t: Vec<String> = set
+                    .iter()
+                    .map(|p| {
+                        rec.transcribe(&peak_normalize(p))
+                            .map(|t| t.text)
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                println!("{id} | {name} as is | {:.0}% | {t:?}", recall(&t).0 * 100.0);
+            }
+            drop(rec);
+            std::thread::scope(|t| {
+                for new in [false, true] {
+                    let scenes = &scenes;
+                    t.spawn(move || {
+                        let rec = Recognizer::load_id(id).unwrap();
+                        for (scene, m) in scenes {
+                            let (t, gain) = listen(m, new, &rec);
+                            let (r, n) = recall(&t);
+                            println!(
+                                "{id} | {scene:<22} | {:<13} | gain {gain:>4.1} | {:>3.0}% | names {n} | heard {} | {t:?}",
+                                if new { "now" } else { "before" },
+                                r * 100.0,
+                                t.len()
+                            );
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    /// `new`: with the lifted ear and the wider automatic gain.
+    fn listen(mic: &[f32], new: bool, rec: &Recognizer) -> (Vec<String>, f32) {
+        let mut vad = Vad::new(&crate::voice::models::asset("silero-vad").unwrap().path()).unwrap();
+        if !new {
+            vad.without_lift();
+        }
+        let mut c = Conditioner::new(48_000, ConditionerConfig::default(), 27.5);
+        if !new {
+            c.agc.max_db = MAX_GAIN_DB;
+        }
+        let (mut v, mut s, mut texts) = (Vec::new(), Vec::new(), Vec::new());
+        for block in mic.chunks(480) {
+            c.process(block, false, &mut v, &mut s);
+            while v.len() >= 512 {
+                let cv: Vec<f32> = v.drain(..512).collect();
+                let cs: Vec<f32> = s.drain(..512).collect();
+                for ev in vad.push_pair(&cv, &cs) {
+                    if let VadEvent::Ended(pcm) = ev {
+                        texts.push(
+                            rec.transcribe(&peak_normalize(&pcm))
+                                .map(|t| t.text)
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+            }
+        }
+        (texts, c.gain_db())
+    }
+
+    /// The two streams of one microphone chunk: for the detector and for the words.
+    pub(crate) type Heard = (Vec<f32>, Vec<f32>);
+
+    /// Phrases as the live call would get them: `(said, chunks)`.
+    pub(crate) fn mic_for_live(
+        level: f32,
+        whisper: bool,
+        new: bool,
+        room: f32,
+        phrases: &[&'static str],
+    ) -> Vec<(&'static str, Vec<Heard>)> {
+        let voice = crate::voice::neural::NeuralVoice::load("supertonic-3:6", 1.0).unwrap();
+        let mut c = Conditioner::new(48_000, ConditionerConfig::default(), 20.0);
+        if !new {
+            c.agc.max_db = MAX_GAIN_DB;
+        }
+        phrases
+            .iter()
+            .map(|p| {
+                let (rate, pcm) = voice.synthesize(p).unwrap();
+                let mut low = Vec::new();
+                Resampler::new(rate, 16_000).process(&pcm, &mut low);
+                if whisper {
+                    low = whispered(&low);
+                }
+                let mut m = vec![0.0f32; 24_000];
+                Resampler::new(16_000, 48_000).process(&low, &mut m);
+                let k = db_to_lin(level) / rms_of(&m[24_000..]).max(1e-9);
+                m.iter_mut().for_each(|s| *s *= k);
+                m.extend(std::iter::repeat_n(0.0, 72_000));
+                let n = noise(m.len(), room, 7);
+                m.iter_mut().zip(&n).for_each(|(a, b)| *a += b);
+                let (mut v, mut s) = (Vec::new(), Vec::new());
+                c.process(&m, false, &mut v, &mut s);
+                let chunks = v
+                    .chunks_exact(512)
+                    .zip(s.chunks_exact(512))
+                    .map(|(a, b)| (a.to_vec(), b.to_vec()))
+                    .collect();
+                (*p, chunks)
+            })
+            .collect()
     }
 }

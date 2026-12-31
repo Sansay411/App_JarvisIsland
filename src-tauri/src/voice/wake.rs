@@ -46,6 +46,11 @@ const NAMES: &[&str] = &[
     "жарвес",
     "жарвеса",
     "жарвесе",
+    // Said in a hurry (2026-12-30).
+    "jervice",
+    "jarvice",
+    "видарвис",
+    "роджервис",
 ];
 
 /// Words that may come before the name: «эй, Джарвис», «окей, Джар».

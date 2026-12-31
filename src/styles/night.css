@@ -1,0 +1,54 @@
+/* Night: the settings in the dark theme. The same places as in `daylight.css`,
+   dark glass over a still night sky, white for the user's own actions. The
+   island and the chat do not use it: they are black in both themes. */
+[data-theme="dark"][data-surface="sky"] {
+  color: var(--text-1);
+  color-scheme: dark;
+  --ink-rgb: 206, 218, 255;
+  --glass-rgb: 25, 28, 38;
+  --shade-rgb: 0, 0, 0;
+  --raised: #343a49;
+  --pick: rgba(214, 224, 255, 0.13);
+  --pick-soft: rgba(214, 224, 255, 0.08);
+  --bubble: rgba(46, 51, 66, 0.9);
+  --ok-rgb: 124, 217, 146;
+  --danger-rgb: 255, 107, 90;
+  --warn-rgb: 255, 207, 90;
+
+  --obsidian-deep: #0c0e13;
+  --obsidian: #14171f;
+  --graphite-1: rgba(206, 218, 255, 0.05);
+  --graphite-2: rgba(206, 218, 255, 0.08);
+  --graphite-3: rgba(206, 218, 255, 0.09);
+  --graphite-4: rgba(206, 218, 255, 0.15);
+
+  --line: rgba(206, 218, 255, 0.085);
+  --line-strong: rgba(206, 218, 255, 0.4);
+  --line-card: rgba(206, 218, 255, 0.11);
+  --rim: rgba(255, 255, 255, 0.07);
+
+  --text-1: #f1f3f8;
+  --text-2: #c0c6d4;
+  --text-3: #a0a7b8;
+  --text-4: #959cad;
+
+  --live: #6cc7ff;
+  --live-hi: #a9dcff;
+  --live-lo: #2f8df2;
+  --live-rgb: 108, 199, 255;
+  --live-glow: rgba(108, 199, 255, 0.36);
+  --live-soft: rgba(108, 199, 255, 0.15);
+  --live-line: rgba(108, 199, 255, 0.32);
+  --live-ink: #9bdcff;
+  --on-live: #03182b;
+  --skin-accent: var(--live);
+  --skin-accent-hi: var(--live-hi);
+  --skin-accent-lo: var(--live-lo);
+  --skin-rgb: var(--live-rgb);
+  --skin-glow: var(--live-glow);
+
+  --bone: #f4f6fa;
+  --bone-hi: #ffffff;
+  --on-bone: #0b0c10;
+  --focus-ring-color: #6cc7ff;
+}

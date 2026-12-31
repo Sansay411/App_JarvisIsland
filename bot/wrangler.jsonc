@@ -1,0 +1,36 @@
+// @desk_voice_bot, the official bot of Jarvis. Secrets (never in this file):
+// BOT_TOKEN, HOOK_SECRET, OWNER_CODE. See README.md for the first launch.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jarvis-bot",
+  "main": "src/index.ts",
+  "workers_dev": true,
+  "preview_urls": false,
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // The animations. Telegram fetches each one once and then uses its own copy.
+  // Next to the database (London) and Telegram (Amsterdam), wherever the update comes in.
+  "placement": { "region": "aws:eu-west-2" },
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jarvis-bot",
+      "database_id": "7349ac01-399f-4308-bb76-711a7dcc156e",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Mailings, the author's notifications and new releases.
+  "triggers": { "crons": ["* * * * *"] },
+  "secrets": { "required": ["BOT_TOKEN", "HOOK_SECRET", "OWNER_CODE"] },
+  "vars": {
+    "ORIGIN": "https://jarvis-bot.credo-x5.workers.dev",
+    "BOT_USERNAME": "desk_voice_bot",
+    // Questions to the AI per person and for everyone, per UTC day. The free
+    // Workers AI quota (10 000 neurons) covers about 300 answers.
+    "ASK_PER_PERSON": "20",
+    "ASK_PER_DAY": "300"
+  }
+}

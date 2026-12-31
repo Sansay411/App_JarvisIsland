@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { isTauri } from "../lib/ipc";
 import { startPrefsFeed, usePrefs } from "../store/prefs";
 import { Companion } from "./Companion";
-import { ControlFrame } from "./ControlFrame";
+import { ControlFrame, inTheWay } from "./ControlFrame";
 import { CardView } from "./cards/CardView";
 import {
   clampToViewport,
@@ -19,6 +19,8 @@ import {
 } from "./coords";
 import { type ActiveItem, liveItems, mergeItems, wrapItem } from "./items";
 import { manageOverlayListeners } from "./listeners";
+import { RecordingPill } from "./RecordingPill";
+import { SecondCursor } from "./SecondCursor";
 import type {
   CssRect,
   OverlayArrowItem,
@@ -32,6 +34,7 @@ import type {
   OverlayMarkItem,
   OverlayMonitor,
   OverlayNumberItem,
+  OverlayRecordingItem,
   OverlayRingItem,
   OverlaySnapshot,
   OverlayTone,
@@ -76,7 +79,7 @@ export function toneColors(tone: OverlayTone | undefined): { ink: string; hi: st
     case "danger":
       return { ink: "var(--danger)", hi: "var(--danger-hi)", glow: "var(--danger-glow)" };
     default:
-      return { ink: "var(--amber)", hi: "var(--amber-hi)", glow: "var(--amber-glow)" };
+      return { ink: "var(--live)", hi: "var(--live-hi)", glow: "var(--live-glow)" };
   }
 }
 
@@ -451,6 +454,7 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
       { x: 0, y: 0, w: monitor.width / monitor.scale, h: monitor.height / monitor.scale },
     );
   });
+  const recording = active.find((a): a is ActiveItem & { item: OverlayRecordingItem } => a.item.kind === "recording");
   const numbers = active.filter((a): a is ActiveItem & { item: OverlayNumberItem } => a.item.kind === "number");
   const lastCardId = cards.at(-1)?.item.id;
   useEffect(() => {
@@ -519,8 +523,6 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
 
   return (
     <div ref={rootRef} className="ov-root" data-reduced-motion={reducedMotion ? "true" : "false"} aria-live="polite">
-      <ControlFrame active={!!cursor?.visible} typing={cursor?.state === "typing"} reducedMotion={reducedMotion} />
-
       {/* Vector layer: rings and curved arrows */}
       <svg className="ov-svg" shapeRendering="geometricPrecision">
         <defs>
@@ -725,6 +727,16 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
           );
         })}
 
+        <ControlFrame
+          active={!!cursor?.visible}
+          typing={cursor?.state === "typing"}
+          label={cursor?.label}
+          aside={inTheWay(cursor ? physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor) : null, viewport)}
+          reducedMotion={reducedMotion}
+        />
+
+        <RecordingPill steps={recording?.item.steps ?? null} reducedMotion={reducedMotion} />
+
         {/* Draggable interactive cards */}
         {cards.map(({ key, item }) => (
           <DraggableCard
@@ -738,49 +750,10 @@ export default function OverlayApp({ qa }: OverlayAppProps) {
         ))}
       </div>
 
-      {/* The flying companion: marks, bubbles, rides the second cursor */}
-      <Companion
-        marks={marks}
-        bubbles={bubbles}
-        cursor={cursor}
-        monitor={monitor}
-        viewport={viewport}
-        reducedMotion={reducedMotion}
-      />
+      {/* The flying companion: marks and bubbles */}
+      <Companion marks={marks} bubbles={bubbles} monitor={monitor} viewport={viewport} reducedMotion={reducedMotion} />
 
-      {/* Click-through virtual second cursor for Jarvis */}
-      {cursor &&
-        cursor.visible &&
-        (() => {
-          const pt = physicalToCssPoint({ x: cursor.x, y: cursor.y }, monitor);
-          const cx = Math.max(0, Math.min(viewport.width, pt.x));
-          const cy = Math.max(0, Math.min(viewport.height, pt.y));
-          const nearRight = cx > viewport.width - 190;
-          const nearBottom = cy > viewport.height - 46;
-          return (
-            <div
-              className={`ov-vcursor ov-vcursor--${cursor.state}`}
-              style={{ transform: `translate3d(${cx}px, ${cy}px, 0)` }}
-              aria-hidden="true"
-            >
-              {cursor.clickSeq > 0 && <span key={cursor.clickSeq} className="ov-vcursor-ripple" />}
-              <svg className="ov-vcursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M4.2 2.8L18.4 12.1L11.7 13.7L8.4 20.1L4.2 2.8Z"
-                  fill="var(--amber)"
-                  stroke="#121318"
-                  strokeWidth="1.75"
-                  strokeLinejoin="round"
-                />
-                <circle cx="9.6" cy="11.2" r="2.1" fill="#fff4dc" />
-              </svg>
-              <div className={`ov-vcursor-tag${nearRight ? " is-left" : ""}${nearBottom ? " is-above" : ""}`}>
-                <span className="ov-vcursor-dot" />
-                <span>{cursor.label ? `Джарвис · ${cursor.label}` : "Джарвис"}</span>
-              </div>
-            </div>
-          );
-        })()}
+      <SecondCursor cursor={cursor} monitor={monitor} viewport={viewport} reducedMotion={reducedMotion} />
     </div>
   );
 }

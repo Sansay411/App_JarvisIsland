@@ -38,7 +38,19 @@ fn yes() -> bool {
     true
 }
 
-async fn app_launch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
+/// Models also write «telegram.exe» or a whole path; the index knows names.
+fn program_name(query: &str) -> &str {
+    let q = query.trim().trim_matches('"');
+    match q.len().checked_sub(4).and_then(|at| q.get(at..)) {
+        Some(ext) if ext.eq_ignore_ascii_case(".exe") || ext.eq_ignore_ascii_case(".lnk") => {
+            let stem = &q[..q.len() - 4];
+            stem.rsplit(['\\', '/']).next().unwrap_or(stem)
+        }
+        _ => q,
+    }
+}
+
+pub(super) async fn app_launch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: LaunchArgs = parse(args)?;
     let index = ctx.state().apps.clone();
     platform::blocking(move || {
@@ -46,8 +58,9 @@ async fn app_launch(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         let app = if let Some(id) = a.id.as_deref().filter(|s| !s.is_empty()) {
             index.by_id(id)?.ok_or_else(|| AppError::not_found(format!("Приложение с id «{id}» не найдено")))?
         } else {
-            let q = a.query.clone().unwrap_or_default();
-            let found = index.search_scored(&q, 5)?;
+            let given = a.query.clone().unwrap_or_default();
+            let q = program_name(&given);
+            let found = index.search_scored(q, 5)?;
             let Some((top_score, top)) = found.first().cloned() else {
                 return Ok(ToolOutput::fail(
                     format!("Приложение «{q}» не найдено среди установленных"),
@@ -110,9 +123,16 @@ async fn windows_list(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         })
     })
     .await?;
+    let monitors = platform::blocking(|| Ok(crate::monitors::all())).await?;
+    let on = |w: &winmgr::WindowInfo| {
+        monitors
+            .iter()
+            .position(|m| m.name == w.monitor)
+            .map(|i| i + 1)
+    };
     let compact: Vec<Value> = list
         .iter()
-        .map(|w| json!({ "hwnd": w.hwnd, "title": w.title, "process": w.process, "state": w.state, "foreground": w.foreground, "monitor": w.monitor }))
+        .map(|w| json!({ "hwnd": w.hwnd, "title": w.title, "process": w.process, "state": w.state, "foreground": w.foreground, "monitor": on(w) }))
         .collect();
     Ok(ToolOutput::ok(
         format!("Окон: {}", list.len()),
@@ -127,6 +147,60 @@ struct WindowArgs {
     query: Option<String>,
     region: Option<String>,
     rect: Option<Rect>,
+    /// Where to put it: 1, 2, "left", "other"…
+    monitor: Option<Value>,
+}
+
+/// The same place and size on another monitor, as far as it fits there.
+fn carried(window: Rect, from: Rect, to: Rect) -> Rect {
+    let scaled =
+        |v: i32, a: i32, b: i32| (i64::from(v) * i64::from(b) / i64::from(a.max(1))) as i32;
+    let width = window.width.min(to.width);
+    let height = window.height.min(to.height);
+    Rect {
+        x: to.x
+            + scaled(window.x - from.x, from.width, to.width).clamp(0, (to.width - width).max(0)),
+        y: to.y
+            + scaled(window.y - from.y, from.height, to.height)
+                .clamp(0, (to.height - height).max(0)),
+        width,
+        height,
+    }
+}
+
+/// Carries a window over and says whether it got there. A maximised window
+/// stays maximised.
+fn send_to_monitor(
+    hwnd: i64,
+    to: &platform::display::MonitorInfo,
+) -> AppResult<winmgr::WindowInfo> {
+    let h = winmgr::to_hwnd(hwnd);
+    let here = || platform::display::monitor_for_window(winmgr::to_hwnd(hwnd));
+    let w = winmgr::describe(h).ok_or_else(|| AppError::not_found("Окно закрылось"))?;
+    let from = here().ok_or_else(|| AppError::platform("Монитор окна не найден"))?;
+    if from.id == to.id {
+        return Ok(w);
+    }
+    let full = w.state == "maximized";
+    let start = if full {
+        winmgr::restore(hwnd)?.rect
+    } else {
+        w.rect
+    };
+    let rect = carried(start, from.work_area, to.work_area);
+    // On a screen with another scale the window resizes itself on arrival.
+    winmgr::move_resize(hwnd, rect)?;
+    let mut now = winmgr::move_resize(hwnd, rect)?;
+    if full {
+        now = winmgr::maximize(hwnd)?;
+    }
+    if here().is_none_or(|m| m.id != to.id) {
+        return Err(AppError::platform(format!(
+            "«{}» не переехало на другой монитор",
+            now.title
+        )));
+    }
+    Ok(now)
 }
 
 async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
@@ -159,6 +233,25 @@ async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         } else {
             return Err(AppError::invalid("Нужен hwnd или query"));
         };
+
+        let monitor = a
+            .monitor
+            .as_ref()
+            .map(super::screen::monitor_named)
+            .transpose()?
+            .flatten();
+        if let Some(m) = monitor
+            .as_ref()
+            .filter(|_| matches!(a.action.as_str(), "move" | "snap" | "maximize" | "focus"))
+        {
+            let w = send_to_monitor(target, m)?;
+            if a.action == "move" && a.rect.is_none() {
+                return Ok(ToolOutput::ok(
+                    format!("«{}» на другом мониторе", w.title),
+                    json!({ "window": w, "verified": true }),
+                ));
+            }
+        }
 
         let (summary, data) = match a.action.as_str() {
             "focus" | "previous" => {
@@ -217,7 +310,7 @@ async fn window_action(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             "move" => {
                 let rect = a
                     .rect
-                    .ok_or_else(|| AppError::invalid("Для move нужен rect"))?;
+                    .ok_or_else(|| AppError::invalid("Для move нужен rect или monitor"))?;
                 let w = winmgr::move_resize(target, rect)?;
                 (format!("«{}» перемещено", w.title), json!({ "window": w }))
             }
@@ -428,7 +521,7 @@ fn open_risk(a: &Value) -> Risk {
     }
 }
 
-async fn open_target(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
+pub(super) async fn open_target(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let raw_target = str_arg(&args, "target").trim();
     let background = args
         .get("background")
@@ -524,13 +617,14 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "window_action",
-            description: "Control window by `hwnd` or `query`: focus, minimize, maximize, restore, close, snap (`region`), move (`rect`), previous.",
+            description: "Control window by `hwnd` or `query`: focus, minimize, maximize, restore, close, snap (`region`), move (`rect` or `monitor`), previous. `monitor` also works with snap and maximize.",
             schema: object(
                 json!({
                     "action": { "type": "string", "enum": ["focus", "minimize", "maximize", "restore", "close", "snap", "move", "previous"] },
                     "hwnd": { "type": "integer" },
                     "query": { "type": "string" },
                     "region": { "type": "string" },
+                    "monitor": { "type": "string", "description": "1, 2, left, right, other" },
                     "rect": { "type": "object", "properties": { "x": {"type":"integer"}, "y": {"type":"integer"}, "width": {"type":"integer"}, "height": {"type":"integer"} } }
                 }),
                 &["action"],
@@ -574,6 +668,136 @@ pub fn tools() -> Vec<Tool> {
 
 #[cfg(test)]
 mod tests {
+    /// Sends a window of its own to every monitor, clicks and drags in it there
+    /// and reads what the window saw. It moves the real mouse for a few seconds,
+    /// so it only runs on an idle PC:
+    /// `cargo test --lib monitors_act_live -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn monitors_act_live() {
+        use crate::platform::{capture, input};
+        use std::time::{Duration, Instant};
+        unsafe {
+            use windows::Win32::UI::HiDpi::{
+                SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            };
+            // The app itself runs this way.
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        let dir = std::env::temp_dir().join(format!("jarvis-monitors-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("events.txt");
+        let title = "JARVIS monitors test";
+        let script = format!(
+            r#"Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form -Property @{{ Text='{title}'; Width=460; Height=340; TopMost=$true; StartPosition='CenterScreen' }}
+function Note($x) {{ Add-Content -LiteralPath '{log}' -Value $x -Encoding utf8 }}
+$script:moves = 0
+$f.add_MouseDown({{ $script:moves = 0; $script:x = $_.X; $script:y = $_.Y }})
+$f.add_MouseMove({{ if ($_.Button -eq 'Left') {{ $script:moves++ }} }})
+$f.add_MouseUp({{ Note ("drag " + [Math]::Sign($_.X - $script:x) + " " + [Math]::Sign($_.Y - $script:y) + " moves " + $script:moves) }})
+[void]$f.ShowDialog()"#,
+            log = log.display()
+        );
+        let mut child = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", &script])
+            .spawn()
+            .unwrap();
+        let monitors = crate::monitors::all();
+        let result = std::panic::catch_unwind(|| {
+            let started = Instant::now();
+            let win = loop {
+                if let Some(w) = winmgr::find_windows(title).into_iter().next() {
+                    break w;
+                }
+                assert!(started.elapsed() < Duration::from_secs(12), "no window");
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            std::thread::sleep(Duration::from_millis(400));
+            input::set_aborted(false);
+            for (i, m) in monitors.iter().enumerate() {
+                send_to_monitor(win.hwnd, m).unwrap();
+                std::thread::sleep(Duration::from_millis(500));
+                let _ = winmgr::focus(win.hwnd);
+                let r = capture::window_frame(winmgr::to_hwnd(win.hwnd)).unwrap();
+                println!(
+                    "monitor {}: {:?} x{}, window {r:?}",
+                    i + 1,
+                    m.bounds,
+                    m.scale
+                );
+                let on = platform::display::monitor_for_window(winmgr::to_hwnd(win.hwnd));
+                assert_eq!(on.map(|on| on.id), Some(m.id), "the window is not there");
+                let (w, h) = (r.width as i32, r.height as i32);
+                let from = (r.x + w / 4, r.y + h / 3);
+                let to = (r.x + w * 3 / 4, r.y + h * 3 / 4);
+                for (x, y) in [from, to] {
+                    assert_eq!(
+                        winmgr::window_at_point(x, y).map(|w| w.hwnd),
+                        Some(win.hwnd),
+                        "another window is in the way"
+                    );
+                }
+                input::click_with(from.0, from.1, input::Button::Left, 1, "").unwrap();
+                input::drag(from.0, from.1, to.0, to.1, input::Button::Left).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        let seen = std::fs::read_to_string(&log).unwrap_or_default();
+        println!("{seen}");
+        let _ = std::fs::remove_dir_all(&dir);
+        result.unwrap();
+        let lines: Vec<&str> = seen
+            .lines()
+            .map(|l| l.trim_start_matches('\u{feff}'))
+            .collect();
+        assert_eq!(
+            lines.len(),
+            monitors.len() * 2,
+            "a click and a drag on each"
+        );
+        for pair in lines.chunks(2) {
+            assert!(pair[0].starts_with("drag 0 0"), "a click stays where it is");
+            assert!(
+                pair[1].starts_with("drag 1 1"),
+                "a drag goes down and right"
+            );
+            assert!(!pair[1].ends_with("moves 0"), "a drag moves on the way");
+        }
+    }
+
+    #[test]
+    fn a_window_keeps_its_place_on_another_monitor() {
+        use super::{carried, Rect};
+        let r = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        // Middle of the right screen → middle of the left one.
+        assert_eq!(
+            carried(
+                r(480, 270, 960, 540),
+                r(0, 0, 1920, 1040),
+                r(-1920, 0, 1920, 1040)
+            ),
+            r(-1440, 270, 960, 540)
+        );
+        // A big window shrinks to fit a small screen.
+        assert_eq!(
+            carried(
+                r(100, 100, 2400, 1300),
+                r(0, 0, 2560, 1400),
+                r(2560, 0, 1280, 720)
+            ),
+            r(2560, 0, 1280, 720)
+        );
+    }
+
     use super::*;
 
     #[test]

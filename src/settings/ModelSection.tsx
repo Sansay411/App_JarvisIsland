@@ -6,8 +6,10 @@ import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
+import { BrandMark, brandOf } from "../ui/BrandMark";
 import { Combobox, ComboboxInput, ComboboxListbox, ComboboxOption } from "../ui/Combobox";
 import type { SaveMode } from "./autoSave";
+import { Blocks } from "./Blocks";
 import {
   type CloudStatus,
   counterSeverity,
@@ -21,6 +23,7 @@ import {
   usagePercent,
 } from "./cloudQuota";
 import { Row } from "./controls";
+import { modelName, presetCard } from "./modelNames";
 import {
   buildProbeBadges,
   isLocalOrCustomPreset,
@@ -30,8 +33,14 @@ import {
 } from "./modelProbe";
 import { type AssistantMode, isLoopbackEndpoint } from "./settingsMode";
 
-/** Gemini chat models that call tools well (checked 2026-11-30). */
-const GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro-preview"];
+/** Gemini chat models that call tools well (checked 2026-12-30). */
+const GEMINI_MODELS = [
+  "gemini-helium",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.8-flash",
+  "gemini-3.1-pro-preview",
+];
 
 export interface ProviderPreset {
   id: string;
@@ -58,7 +67,7 @@ export interface FallbackModel {
 }
 
 /** Presets a backup can use without asking for another key. */
-const BACKUP_PRESETS = ["jarvis-cloud", "gemini", "ollama", "lmstudio"];
+const BACKUP_PRESETS = ["jarvis-cloud", "chatgpt", "antigravity", "anthropic", "gemini", "ollama", "lmstudio"];
 
 /** Preset options available in the backup model selector. */
 export function fallbackOptions(provider: ProviderDraft, presets: ProviderPreset[]): ProviderPreset[] {
@@ -396,6 +405,7 @@ function ModelCombobox({
 }
 
 export function ModelSection({
+  accounts,
   provider,
   presets,
   preset,
@@ -407,8 +417,11 @@ export function ModelSection({
   onUseOfflineModel,
   onChooseMode,
   renderKeyField,
+  accountReady = true,
   qaMock,
 }: {
+  /** Sign-in of the subscriptions, between the choice and the model. */
+  accounts?: ReactNode;
   provider: ProviderDraft;
   presets: ProviderPreset[];
   preset: ProviderPreset;
@@ -420,16 +433,21 @@ export function ModelSection({
   onUseOfflineModel?: (model: string) => void;
   onChooseMode?: (mode: AssistantMode) => void;
   renderKeyField: (baseUrl: string) => ReactNode;
+  /** The chosen account is connected: its models can be listed. */
+  accountReady?: boolean;
   qaMock?: ModelSectionQaMock | null;
 }) {
   const isLocal = isLocalOrCustomPreset(preset.id);
   const effectiveUrl = (provider.baseUrl.trim() || preset.baseUrl).replace(/\/+$/, "");
   const invalidLocalEndpoint = provider.mode === "local" && !isLoopbackEndpoint(effectiveUrl);
   const cloud = provider.mode === "cloud";
+  /** A subscription or a key of its own: the list of models comes from it. */
+  const isAccount = ["chatgpt", "antigravity", "anthropic"].includes(preset.id);
 
   const [modelsList, setModelsList] = useState<ModelsListResult | null>(qaMock?.models ?? null);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
+  const [accountModels, setAccountModels] = useState<string[]>([]);
   const [pull, setPull] = useState<OllamaPullEvent | null>(null);
   const modelsSeq = useRef(0);
 
@@ -513,6 +531,18 @@ export function ModelSection({
     const timer = window.setInterval(() => setCloudNowMs(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, [cloud, cloudStatus]);
+
+  useEffect(() => {
+    setAccountModels([]);
+    if (!isAccount || !accountReady || !hasTauri()) return;
+    let stale = false;
+    void invoke<ModelsListResult>("models_list", { preset: preset.id, baseUrl: "" })
+      .then((r) => !stale && setAccountModels(r.models.map((m) => m.id)))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [isAccount, accountReady, preset.id]);
 
   const fetchModels = useCallback(async () => {
     if (!isLocal || !effectiveUrl || invalidLocalEndpoint) {
@@ -806,15 +836,21 @@ export function ModelSection({
           ? "DeepSeek V4.1 Flash через Jarvis Cloud: без ключа, с дневным лимитом на устройство."
           : preset.id === "deepseek"
             ? "V4.1 Flash: быстрые ответы, понимание экрана и поиск в интернете."
-            : preset.id === "gemini"
-              ? "gemini-3.1-flash-lite: ответ за ~1 с. gemini-3.5-flash и gemini-3.8-flash: умнее, но дольше."
-              : preset.dashscope
-                ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
-                : preset.id === "ollama"
-                  ? "Установленные модели подгружаются из Ollama автоматически."
-                  : preset.id === "lmstudio"
-                    ? "Список моделей берётся из локального сервера LM Studio."
-                    : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
+            : isAccount
+              ? preset.id === "chatgpt"
+                ? "Модели вашей подписки ChatGPT."
+                : preset.id === "antigravity"
+                  ? "Модели вашего аккаунта в Antigravity. Helium самый быстрый, для управления компьютером хватает уровня Low."
+                  : "Opus умнее, Sonnet дешевле, Haiku самый быстрый и дешёвый."
+              : preset.id === "gemini"
+                ? "gemini-helium: быстрый и точный, лучший выбор для управления компьютером. gemini-3.1-flash-lite: проще и дешевле."
+                : preset.dashscope
+                  ? "qwen3.8-flash: быстрее, qwen3.8-max: сильнее."
+                  : preset.id === "ollama"
+                    ? "Установленные модели подгружаются из Ollama автоматически."
+                    : preset.id === "lmstudio"
+                      ? "Список моделей берётся из локального сервера LM Studio."
+                      : "Название модели на сервере (можно выбрать из списка или ввести вручную)."
       }
     >
       {isLocal ? (
@@ -839,12 +875,22 @@ export function ModelSection({
             className="mono"
             value={provider.model}
             spellCheck={false}
-            list={preset.id === "gemini" ? "gemini-models" : undefined}
             onChange={(e) => onPatchProvider({ model: e.target.value }, "debounced")}
           />
         </>
       )}
     </Row>
+  );
+
+  const named = isAccount ? accountModels : preset.id === "gemini" ? GEMINI_MODELS : [];
+  const modelBlocks = named.length > 0 && (
+    <Blocks
+      label="Модель"
+      list
+      value={provider.model}
+      blocks={[...new Set([...named, provider.model])].filter(Boolean).map((m) => ({ id: m, ...modelName(m) }))}
+      onChange={(m) => onPatchProvider({ model: m })}
+    />
   );
 
   const visionModelRow = (
@@ -913,7 +959,7 @@ export function ModelSection({
               }`}
               aria-hidden="true"
             />
-            <span>Jarvis Cloud · DeepSeek Flash</span>
+            <span>DeepSeek Flash через Jarvis Cloud</span>
           </span>
           <span className="cloud-quota-sub">
             {cloudStatus && cloudRemainingSec !== null && cloudResetLocalTime
@@ -968,13 +1014,13 @@ export function ModelSection({
         <div className={`cloud-quota-callout is-${cloudSeverity ?? "warn"}`}>
           <p className="cloud-quota-callout-text">
             {cloudSeverity === "bad"
-              ? "Дневной лимит Jarvis Cloud исчерпан. Переключитесь на свои ключи или локальную модель, чтобы продолжить сейчас."
-              : "Дневной лимит Jarvis Cloud почти исчерпан. Можно перейти на свои ключи или локальную модель."}
+              ? "Дневной лимит Jarvis Cloud исчерпан. Переключитесь на свой аккаунт или локальную модель, чтобы продолжить сейчас."
+              : "Дневной лимит Jarvis Cloud почти исчерпан. Можно перейти на свой аккаунт или локальную модель."}
           </p>
           {onChooseMode && (
             <div className="cloud-quota-callout-actions">
               <button type="button" className="btn btn-primary" onClick={() => onChooseMode("own")}>
-                Свои ключи
+                Свой аккаунт
               </button>
               <button type="button" className="btn" onClick={() => onChooseMode("local")}>
                 На компьютере
@@ -987,110 +1033,82 @@ export function ModelSection({
   );
 
   return (
-    <div className="group">
-      <h2>Модель для ответов</h2>
-      <div className="group-rows">
-        {cloud ? (
-          cloudQuotaCard
-        ) : (
-          <Row label={provider.mode === "local" ? "Сервер на компьютере" : "Провайдер"}>
-            <select
-              value={provider.preset}
-              onChange={(e) => {
-                const p = presets.find((x) => x.id === e.target.value)!;
-                const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
-                onPatchProvider({
-                  preset: p.id,
-                  baseUrl: "",
-                  model: keepModel,
-                });
-              }}
+    <>
+      {!cloud && (
+        <div className="group">
+          <h2>{provider.mode === "local" ? "Программа на компьютере" : "Кто отвечает"}</h2>
+          <Blocks
+            label={provider.mode === "local" ? "Программа на компьютере" : "Кто отвечает"}
+            value={provider.preset}
+            columns={presets.length < 4 ? 2 : 3}
+            blocks={presets.map((p) => ({
+              id: p.id,
+              ...presetCard(p),
+              mark: <BrandMark brand={brandOf(p.id)} />,
+            }))}
+            onChange={(id) => {
+              const p = presets.find((x) => x.id === id)!;
+              const keepModel = p.defaultModel || (p.id === provider.preset ? provider.model : "");
+              onPatchProvider({ preset: p.id, baseUrl: "", model: keepModel });
+            }}
+          />
+        </div>
+      )}
+      {accounts}
+      <div className="group">
+        <h2>{cloud ? "Лимит на сегодня" : "Модель"}</h2>
+        <div className="group-rows">
+          {cloud && cloudQuotaCard}
+
+          {invalidLocalEndpoint && (
+            <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
+          )}
+
+          {offlineCard}
+
+          {isLocal && preset.id === "custom" && apiUrlRow}
+
+          {preset.id === "auto" && renderKeyField(effectiveUrl)}
+          {preset.needsKey && (
+            <>
+              {renderKeyField(effectiveUrl)}
+              {preset.id === "custom" && !hasLlmKey && (
+                <p className="probe-key-hint">Для локальных адресов (localhost) ключ не обязателен.</p>
+              )}
+              {hasLlmKey && llmKeyMatchesOrigin === false && !["custom", "gemini", "anthropic"].includes(preset.id) && (
+                <p className="probe-key-hint">
+                  Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для{" "}
+                  {preset.label}.
+                </p>
+              )}
+            </>
+          )}
+
+          {(isLocal || preset.defaultModel === "") && modelInputRow}
+          {modelBlocks || (isAccount && modelInputRow)}
+
+          {isLocal && provider.model.trim() && (
+            <div
+              className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`}
+              role="region"
+              aria-label="Проверка локальной модели"
             >
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </Row>
-        )}
-
-        {invalidLocalEndpoint && (
-          <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
-        )}
-
-        {offlineCard}
-
-        {isLocal && preset.id === "custom" && apiUrlRow}
-
-        {preset.id === "auto" && renderKeyField(effectiveUrl)}
-        {preset.needsKey && (
-          <>
-            {renderKeyField(effectiveUrl)}
-            {preset.id === "custom" && !hasLlmKey && (
-              <p className="probe-key-hint">Для локальных адресов (localhost) ключ не обязателен.</p>
-            )}
-            {hasLlmKey && llmKeyMatchesOrigin === false && preset.id !== "custom" && preset.id !== "gemini" && (
-              <p className="probe-key-hint">
-                Сохранённый ключ относится к другому провайдеру. Нажмите «Заменить», чтобы указать ключ для{" "}
-                {preset.label}.
-              </p>
-            )}
-          </>
-        )}
-
-        {(isLocal || preset.defaultModel === "" || preset.id === "gemini") && modelInputRow}
-
-        {isLocal && provider.model.trim() && (
-          <div
-            className={`probe-card${probe ? ` is-${probe.verdict}` : ""}`}
-            role="region"
-            aria-label="Проверка локальной модели"
-          >
-            {probeLoading && !probe ? (
-              <div className="probe-head">
-                <span className="probe-status">
-                  <span className="probe-dot is-loading" />
-                  <span>Проверяю возможности модели…</span>
-                </span>
-              </div>
-            ) : probeError ? (
-              <div className="probe-head">
-                <span className="probe-status is-error">{probeError}</span>
-                <div className="probe-actions">
-                  {showActiveButton && (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={activeLoading}
-                      onClick={() => void runProbe({ active: true, refresh: true })}
-                    >
-                      {activeLoading ? "Проверяю на деле…" : "Проверить на деле"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={probeLoading}
-                    onClick={() => void runProbe({ refresh: true })}
-                  >
-                    Повторить
-                  </button>
-                </div>
-              </div>
-            ) : probe ? (
-              <>
+              {probeLoading && !probe ? (
                 <div className="probe-head">
                   <span className="probe-status">
-                    <span className={`probe-dot is-${probe.verdict}`} aria-hidden="true" />
-                    <span>{probe.summary}</span>
+                    <span className="probe-dot is-loading" />
+                    <span>Проверяю возможности модели…</span>
                   </span>
+                </div>
+              ) : probeError ? (
+                <div className="probe-head">
+                  <span className="probe-status is-error">{probeError}</span>
                   <div className="probe-actions">
                     {showActiveButton && (
                       <button
                         type="button"
-                        className="btn btn-primary"
-                        disabled={activeLoading || probeLoading}
+                        className="btn"
+                        disabled={activeLoading}
                         onClick={() => void runProbe({ active: true, refresh: true })}
                       >
                         {activeLoading ? "Проверяю на деле…" : "Проверить на деле"}
@@ -1099,79 +1117,105 @@ export function ModelSection({
                     <button
                       type="button"
                       className="btn"
-                      disabled={probeLoading || activeLoading}
+                      disabled={probeLoading}
                       onClick={() => void runProbe({ refresh: true })}
                     >
-                      {probeLoading ? "…" : "Перепроверить"}
+                      Повторить
                     </button>
                   </div>
                 </div>
-
-                <div className="probe-badges">
-                  {badges.map((b) => (
-                    <span key={b.id} className={`probe-badge is-${b.status}`}>
-                      <span className="probe-glyph" aria-hidden="true">
-                        {b.glyph}
-                      </span>
-                      <span>{b.label}</span>
-                      {b.sub && <span className="probe-badge-sub mono">{b.sub}</span>}
+              ) : probe ? (
+                <>
+                  <div className="probe-head">
+                    <span className="probe-status">
+                      <span className={`probe-dot is-${probe.verdict}`} aria-hidden="true" />
+                      <span>{probe.summary}</span>
                     </span>
-                  ))}
-                </div>
+                    <div className="probe-actions">
+                      {showActiveButton && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={activeLoading || probeLoading}
+                          onClick={() => void runProbe({ active: true, refresh: true })}
+                        >
+                          {activeLoading ? "Проверяю на деле…" : "Проверить на деле"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={probeLoading || activeLoading}
+                        onClick={() => void runProbe({ refresh: true })}
+                      >
+                        {probeLoading ? "…" : "Перепроверить"}
+                      </button>
+                    </div>
+                  </div>
 
-                {probe.notes.length > 0 && (
-                  <details className="probe-fixes" open={probe.verdict !== "ok"}>
-                    <summary>
-                      {probe.verdict === "ok"
-                        ? `Подробности (${probe.notes.length})`
-                        : `Как исправить (${probe.notes.length})`}
-                    </summary>
-                    <ul>
-                      {probe.notes.map((n, i) => (
-                        <li key={i}>{n}</li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </>
-            ) : null}
-          </div>
-        )}
+                  <div className="probe-badges">
+                    {badges.map((b) => (
+                      <span key={b.id} className={`probe-badge is-${b.status}`}>
+                        <span className="probe-glyph" aria-hidden="true">
+                          {b.glyph}
+                        </span>
+                        <span>{b.label}</span>
+                        {b.sub && <span className="probe-badge-sub mono">{b.sub}</span>}
+                      </span>
+                    ))}
+                  </div>
 
-        {showVisionFieldOutside && visionModelRow}
+                  {probe.notes.length > 0 && (
+                    <details className="probe-fixes" open={probe.verdict !== "ok"}>
+                      <summary>
+                        {probe.verdict === "ok"
+                          ? `Подробности (${probe.notes.length})`
+                          : `Как исправить (${probe.notes.length})`}
+                      </summary>
+                      <ul>
+                        {probe.notes.map((n, i) => (
+                          <li key={i}>{n}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              ) : null}
+            </div>
+          )}
 
-        {!cloud && preset.id !== "auto" && (!isLocal || preset.id !== "custom" || !showVisionFieldOutside) && (
-          <details className="more">
-            <summary>{isLocal ? "Дополнительные настройки сервера" : "Адрес API и модель для экрана"}</summary>
-            {(!isLocal || preset.id !== "custom") && apiUrlRow}
-            {!isLocal && preset.defaultModel !== "" && preset.id !== "gemini" && modelInputRow}
-            {!showVisionFieldOutside && visionModelRow}
-          </details>
-        )}
+          {showVisionFieldOutside && visionModelRow}
 
-        {preset.id === "auto" ? (
-          <p className="probe-key-hint">
-            Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.
-          </p>
-        ) : provider.mode !== "local" ? (
-          <FallbackRows
-            provider={provider}
-            presets={presets}
-            onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)}
-          />
-        ) : null}
-        <datalist id="gemini-models">
-          {GEMINI_MODELS.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
+          {!cloud &&
+            !isAccount &&
+            preset.id !== "auto" &&
+            (!isLocal || preset.id !== "custom" || !showVisionFieldOutside) && (
+              <details className="more">
+                <summary>{isLocal ? "Дополнительные настройки сервера" : "Адрес API и модель для экрана"}</summary>
+                {(!isLocal || preset.id !== "custom") && apiUrlRow}
+                {!isLocal && preset.defaultModel !== "" && modelInputRow}
+                {!showVisionFieldOutside && visionModelRow}
+              </details>
+            )}
 
-        <Row label="Проверить подключение" hint="Короткий запрос к модели с текущими настройками.">
-          <button className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
-            {busy ? "Проверяю…" : "Проверить"}
-          </button>
-        </Row>
+          {preset.id === "auto" ? (
+            <p className="probe-key-hint">
+              Gemini 3.1 Flash Lite отвечает на текст и изображения. Если Gemini недоступен, используется Jarvis Cloud.
+            </p>
+          ) : provider.mode !== "local" ? (
+            <FallbackRows
+              provider={provider}
+              presets={presets}
+              onChange={(fallbacks, mode) => onPatchProvider({ fallbacks }, mode)}
+            />
+          ) : null}
+          <Row label="Проверить подключение" hint="Короткий запрос к модели с текущими настройками.">
+            <button className="btn" disabled={busy || invalidLocalEndpoint || !hasTauri()} onClick={onTest}>
+              {busy ? "Проверяю…" : "Проверить"}
+            </button>
+          </Row>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

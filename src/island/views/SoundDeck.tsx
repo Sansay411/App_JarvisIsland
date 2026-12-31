@@ -380,7 +380,7 @@ export function SoundDeck() {
           <div className="sound-foot">
             <Slider
               icon={audio?.muted ? "muted" : "volume"}
-              label={audio ? `Громкость — ${audio.device}` : "Громкость"}
+              label={audio ? `Громкость, ${audio.device}` : "Громкость"}
               value={audio ? (audio.muted ? 0 : audio.volume) : null}
               iconActive={audio?.muted}
               onIconClick={toggleMute}
@@ -433,7 +433,7 @@ export function HeadsetChip() {
       className={`brow-headset is-${levelTone(level, charging)}${active ? " is-active" : ""}`}
       aria-label={`${name}${level != null ? `, заряд ${level}%` : ""}`}
       aria-pressed={active}
-      title={`${name} — заряд и громкость`}
+      title={`${name}, заряд и громкость`}
       onClick={toggle}
     >
       <Icon name={kindIcon(main.kind)} size={13} />
@@ -474,7 +474,7 @@ export function HeadsetHello() {
         <div className="hello-text">
           <span className="hello-title">{d.model ?? d.name}</span>
           <span className="hello-sub">
-            {low ? `Садятся — осталось ${level ?? "?"}%` : d.audioOutput ? "Подключены · звук здесь" : "Подключены"}
+            {low ? `Садятся, осталось ${level ?? "?"}%` : d.audioOutput ? "Подключены, звук здесь" : "Подключены"}
           </span>
         </div>
         <div className="hello-parts">

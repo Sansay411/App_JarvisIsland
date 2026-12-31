@@ -11,6 +11,7 @@ import type {
   ArtworkEvent,
   AudioState,
   BtDevice,
+  Desk,
   DisplayBrightness,
   FocusState,
   GithubState,
@@ -163,8 +164,10 @@ export const ipc = {
     shelfList: () => invoke<ShelfItem[]>("hub_shelf_list"),
     shelfAddFiles: (paths: string[]) => invoke<ShelfItem[]>("hub_shelf_add_files", { paths }),
     shelfAddText: (text: string) => invoke<ShelfItem>("hub_shelf_add_text", { text }),
+    shelfPaste: () => invoke<ShelfItem[]>("hub_shelf_paste"),
     shelfRemove: (id: string) => invoke<void>("hub_shelf_remove", { id }),
     shelfClear: () => invoke<void>("hub_shelf_clear"),
+    desk: () => invoke<Desk>("hub_desk"),
     shelfThumbnail: (path: string) => invoke<string | null>("hub_shelf_thumbnail", { path }),
     shelfDragOut: (paths: string[]) => invoke<boolean>("hub_shelf_drag_out", { paths }),
 

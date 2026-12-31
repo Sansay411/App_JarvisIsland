@@ -181,7 +181,9 @@ fn main() {
     // An invalid/non-existent Edge voice forces Edge to fail before emitting audio,
     // exercising `Speaker::Edge`'s seamless fallback to local offline voice!
     let bad_edge = Speaker::Edge(
-        EdgeVoice::new("xx-XX-NonExistentOfflineTestVoice", 1.0).unwrap(),
+        EdgeVoice::new("xx-XX-NonExistentOfflineTestVoice", 1.0)
+            .unwrap()
+            .into(),
         std::sync::OnceLock::new(),
         1.0,
     );

@@ -25,7 +25,7 @@ import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
 function Row({ clip, index, rowId }: { clip: Clip; index: number; rowId: string }) {
   const selected = useClips((s) => s.selected === index);
   const image = clip.kind === "image";
-  const meta = [clip.source, ago(clip.usedAt)].filter(Boolean).join(" · ");
+  const meta = [clip.source, ago(clip.usedAt)].filter(Boolean).join(", ");
   return (
     <div
       id={rowId}
@@ -251,7 +251,7 @@ export function ClipsView({ interactive }: { interactive: boolean }) {
           <span className="clips-hint">
             {keyboard ? (
               <>
-                <kbd>↑</kbd> <kbd>↓</kbd> выбрать · <kbd>Enter</kbd> вставить · <kbd>Esc</kbd> закрыть
+                <kbd>↑</kbd> <kbd>↓</kbd> выбрать <kbd>Enter</kbd> вставить <kbd>Esc</kbd> закрыть
               </>
             ) : (
               shortcut && (

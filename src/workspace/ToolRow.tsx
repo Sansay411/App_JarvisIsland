@@ -30,20 +30,10 @@ function iconFor(tool: string): IconName {
   return "bolt";
 }
 
-function StatusGlyph({ status, hasDetails, open }: { status: ToolItem["status"]; hasDetails: boolean; open: boolean }) {
-  if (status === "running") return <span className="spinner" aria-label="Выполняется" />;
-  return (
-    <span className="tool-status-group">
-      {status === "ok" && <Icon name="check" size={14} style={{ color: "var(--ok)" }} />}
-      {status === "failed" && <Icon name="alert" size={14} style={{ color: "var(--danger)" }} />}
-      {status === "declined" && <Icon name="close" size={13} style={{ color: "var(--text-3)" }} />}
-      {hasDetails && (
-        <span className={`tool-chevron${open ? " is-open" : ""}`}>
-          <WsIcon name="chevronRight" size={12} />
-        </span>
-      )}
-    </span>
-  );
+/** Where he works rather than what he thinks: these stand on the thread with
+ *  an icon of their own. */
+function isPlace(tool: string): boolean {
+  return /^(app_launch|open_target|open_url|window_action|window_layout|computer_do|screen_capture|browser)/.test(tool);
 }
 
 export function ToolRow({ item }: { item: ToolItem }) {
@@ -104,17 +94,28 @@ export function ToolRow({ item }: { item: ToolItem }) {
   }
 
   const hasDetails = (item.args !== null && item.args !== undefined) || !!item.summary || !!item.error;
+  const place = isPlace(item.tool);
   return (
-    <div className={`tool-row is-${item.status}${open ? " is-open" : ""}`}>
-      <button type="button" className="tool-line" onClick={() => hasDetails && setOpen((o) => !o)} aria-expanded={open}>
-        <Icon name={iconFor(item.tool)} size={14} className="tool-icon" />
-        <span className="tool-title">{item.title}</span>
-        {item.status === "running" ? (
-          <span className="tool-summary is-live">Выполняется…</span>
-        ) : (
-          (item.error || item.summary) && <span className="tool-summary">{item.error ?? item.summary}</span>
+    <div className={`tool-row is-${item.status}${open ? " is-open" : ""}${place ? " is-place" : ""}`}>
+      {place && (
+        <span className="tool-place" aria-hidden="true">
+          <Icon name={iconFor(item.tool)} size={11} />
+        </span>
+      )}
+      <button
+        type="button"
+        className="tool-line"
+        title={hasDetails ? "Подробности шага" : undefined}
+        onClick={() => hasDetails && setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        {item.status === "failed" && (
+          <span className="tool-failed" role="img" aria-label="Не вышло">
+            <Icon name="alert" size={13} />
+          </span>
         )}
-        <StatusGlyph status={item.status} hasDetails={hasDetails} open={open} />
+        <span className={`tool-title${item.status === "running" ? " is-shimmer" : ""}`}>{item.title}</span>
+        {item.status === "failed" && <span className="tool-why">{item.error || item.summary}</span>}
       </button>
       {item.status === "running" && item.progress && item.progress.length > 0 && (
         <pre className="tool-progress">{item.progress.join("\n")}</pre>

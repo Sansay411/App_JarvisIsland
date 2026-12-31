@@ -1,0 +1,190 @@
+/* The chat on the island: a soft line at the foot of every deck, and over it
+   the talk, the actions or the targets. */
+
+.ask-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  margin: 0 14px 14px;
+  padding: 0 5px;
+  border-radius: 20px;
+  background: #1a1b1f;
+  transition: background var(--dur-med) var(--ease-out), box-shadow var(--dur-med) var(--ease-out);
+}
+.ask-line:hover {
+  background: #1f2025;
+}
+.ask-line:has(.ask-input:focus-visible) {
+  background: #1d1f25;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.3);
+}
+.ask-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  caret-color: var(--live);
+  font-size: 13.5px;
+  letter-spacing: -0.008em;
+}
+.ask-input:focus-visible {
+  outline: none;
+}
+.ask-input::placeholder {
+  color: var(--text-3);
+}
+.ask-key {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), scale
+    var(--dur-fast) var(--ease-out);
+}
+.ask-key:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.ask-key:active {
+  scale: 0.9;
+}
+.ask-key svg {
+  transition: rotate var(--dur-med) var(--ease-out);
+}
+.ask-key.is-plus.is-open svg {
+  rotate: 45deg;
+}
+.ask-key.is-send,
+.ask-key.is-stop {
+  color: #000;
+  background: #fff;
+}
+
+.ask-list,
+.ask-talk {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.ask-list {
+  mask-image: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
+  padding: 4px 10px 8px;
+}
+.ask-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 11px;
+  color: var(--text-3);
+  cursor: default;
+}
+.ask-row.is-at {
+  background: #222328;
+  color: #fff;
+}
+.ask-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-row-hint {
+  flex: none;
+  max-width: 45%;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-talk-inner {
+  --th-row: 26px;
+  --th-size: 13.5px;
+  --th-shot: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 24px 18px;
+}
+.ask-mine {
+  align-self: flex-end;
+  max-width: 84%;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 19px;
+  background: #26272c;
+  color: #fff;
+  font-size: 13.5px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+  animation: ask-in 380ms var(--ease-out);
+}
+.ask-mine strong {
+  font-weight: 680;
+}
+.ask-his {
+  color: var(--text-1);
+  font-size: var(--fs-14);
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+  user-select: text;
+  animation: ask-in 380ms var(--ease-out);
+}
+@keyframes ask-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ask-mine, .ask-his) {
+    animation: none;
+  }
+}
+.stage[data-motion="reduce"] :is(.ask-mine, .ask-his) {
+  animation: none;
+}
+
+.ask-talk {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--graphite-4) transparent;
+}
+.ask-none {
+  flex: 1;
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+}
+.ask-notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ask-notice {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+.ask-confirm {
+  margin: 0;
+}

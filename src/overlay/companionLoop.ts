@@ -8,7 +8,6 @@ export interface ScheduledBubble {
 }
 
 export interface CompanionWorkState {
-  cursorVisible: boolean;
   visible: boolean;
   phaseKind: string;
   hasRenderedBubble: boolean;
@@ -64,7 +63,7 @@ export function nextDelayedWakeAt(
  * Returns true if the companion rAF loop needs to run immediately at `now`.
  */
 export function hasImmediateCompanionWork(state: CompanionWorkState): boolean {
-  if (state.cursorVisible || state.visible || state.phaseKind !== "idle" || state.hasRenderedBubble) {
+  if (state.visible || state.phaseKind !== "idle" || state.hasRenderedBubble) {
     return true;
   }
   for (const m of state.marks) {

@@ -5,6 +5,8 @@
 import type { CSSProperties } from "react";
 
 const glyphs = {
+  expand: <path d="M11.8 4.2h4v4M15.6 4.4l-4.4 4.4M8.2 15.8h-4v-4M4.4 15.6l4.4-4.4" />,
+  shrink: <path d="M15.6 8.4h-4v-4M11.8 8.2l4-4M4.4 11.6h4v4M8.2 11.8l-4 4" />,
   bolt: <path d="M11.2 2.6 4.8 11h4.6l-.6 6.4 6.4-8.4h-4.6l.6-6.4Z" fill="currentColor" stroke="none" />,
   boltOutline: <path d="M11 2.8 4.8 11h4.6L9 17.2 15.2 9h-4.6Z" />,
   speaker: (

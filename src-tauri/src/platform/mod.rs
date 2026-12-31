@@ -69,6 +69,11 @@ pub mod drop_target;
 #[path = "macos/drop_target.rs"]
 pub mod drop_target;
 #[cfg(windows)]
+pub mod handwatch;
+#[cfg(target_os = "macos")]
+#[path = "macos/handwatch.rs"]
+pub mod handwatch;
+#[cfg(windows)]
 pub mod input;
 #[cfg(target_os = "macos")]
 #[path = "macos/input.rs"]
@@ -174,7 +179,9 @@ mod data_display;
 
 mod data_drop_target;
 
-mod data_input;
+pub mod data_input;
+/// Keys, lines and what a hand does, free of any system calls.
+pub use data_input as hand;
 
 mod data_island;
 

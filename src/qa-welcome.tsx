@@ -169,8 +169,8 @@ function QaWelcome() {
             borderRadius: 999,
             fontSize: 11.5,
             fontWeight: 560,
-            background: modelsReady ? "rgba(124, 217, 146, 0.16)" : "rgba(255, 178, 63, 0.18)",
-            color: modelsReady ? "#7cd992" : "#ffb23f",
+            background: modelsReady ? "rgba(124, 217, 146, 0.16)" : "rgba(255, 199, 0, 0.18)",
+            color: modelsReady ? "#7cd992" : "#ffc700",
           }}
         >
           {modelsReady ? "Модели: есть" : "Модели: нет"}

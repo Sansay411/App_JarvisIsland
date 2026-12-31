@@ -458,7 +458,7 @@ function CatalogCard({
           <span className="mcp-cat-done">Подключён</span>
         ) : (
           <button
-            className="btn btn-primary"
+            className="btn"
             disabled={busy}
             onClick={() => (entry.fields.length === 0 ? void connect() : setOpen((v) => !v))}
           >
@@ -711,9 +711,8 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
   return (
     <>
       <p className="note">
-        MCP — открытый стандарт подключения инструментов: GitHub, Notion, файлы, базы данных и сотни других серверов. Их
-        инструменты я использую так же, как свои, с теми же подтверждениями. Локальный сервер запускается, когда{" "}
-        {tone(vy, "вы просите", "ты просишь")} о его деле, и выключается после десяти минут без работы.
+        GitHub, Notion, файлы, умный дом и другие программы. Перед важным действием Джарвис{" "}
+        {tone(vy, "спросит вас", "спросит тебя")}, как и всегда.
       </p>
       {total > 60 && (
         <div className="callout">

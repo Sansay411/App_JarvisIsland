@@ -60,7 +60,7 @@ pub fn http_client() -> reqwest::Client {
     CLIENT.clone()
 }
 
-fn wire_message(m: &ChatMessage) -> Value {
+pub(super) fn wire_message(m: &ChatMessage) -> Value {
     let text = m.joined_text();
     match m.role {
         Role::System => json!({ "role": "system", "content": text }),
@@ -89,7 +89,8 @@ fn wire_message(m: &ChatMessage) -> Value {
                     .iter()
                     .map(|c| {
                         let mut call = json!({ "id": c.id, "type": "function", "function": { "name": c.name, "arguments": c.arguments } });
-                        if let Some(extra) = &c.extra {
+                        // Claude's thinking blocks are nobody else's business.
+                        if let Some(extra) = c.extra.as_ref().filter(|e| e.get("anthropic").is_none()) {
                             call["extra_content"] = extra.clone();
                         }
                         call
@@ -549,7 +550,9 @@ impl OpenAiCompatible {
         }
         let lower_model = self.model.to_lowercase();
         if super::is_local_url(&self.base_url)
-            && (lower_model.contains("qwen3") || lower_model.contains("gpt-oss"))
+            && ["qwen3", "gpt-oss", "gemma4", "gemma-4", "lfm3"]
+                .iter()
+                .any(|m| lower_model.contains(m))
         {
             // Ollama auto-enables reasoning for these models. For desktop
             // commands the hidden reasoning pass often consumes the whole
@@ -564,12 +567,19 @@ impl OpenAiCompatible {
         if super::gemini::is_gemini_url(&self.base_url) {
             // Gemini 3 loops at low temperatures (Google asks to keep its
             // default) and thinks hard by default: "low" keeps tool calls
-            // quick (measured 1.1 s to a call on 3.1 Flash Lite).
+            // quick. Flash Lite takes "minimal" and calls tools as well
+            // (median first words 1.0 s against 1.5 s, 2026-12-29).
             if let Some(o) = body.as_object_mut() {
                 o.remove("temperature");
             }
             if self.model.starts_with("gemini-") {
-                body["reasoning_effort"] = json!("low");
+                body["reasoning_effort"] = json!(if self.model.contains("flash-lite")
+                    || self.model.contains("helium")
+                {
+                    "minimal"
+                } else {
+                    "low"
+                });
             }
         }
         if self.supports_web() {
@@ -593,7 +603,16 @@ impl OpenAiCompatible {
         max_tokens: Option<u32>,
         mut on_delta: impl FnMut(StreamDelta) + Send,
     ) -> AppResult<Completion> {
-        let body = self.body(messages, tools, max_tokens);
+        let chatgpt = super::chatgpt::is_chatgpt_url(&self.base_url);
+        let agy = super::antigravity::is_antigravity_url(&self.base_url);
+        let claude = super::anthropic::is_anthropic_url(&self.base_url);
+        let body = if chatgpt || agy {
+            Value::Null
+        } else if claude {
+            super::anthropic::body(&self.model, messages, tools, max_tokens)
+        } else {
+            self.body(messages, tools, max_tokens)
+        };
         let mut attempt = 0;
         let mut limited = 0;
         loop {
@@ -609,12 +628,28 @@ impl OpenAiCompatible {
             }
             rate::record(&self.base_url);
             let mut produced = false;
-            let res = self
-                .stream_once(&body, cancel, &mut |d| {
-                    produced = true;
-                    on_delta(d)
-                })
-                .await;
+            let mut show = |d| {
+                produced = true;
+                on_delta(d)
+            };
+            let res = if chatgpt {
+                super::chatgpt::complete(&self.model, messages, tools, cancel, &mut show).await
+            } else if agy {
+                super::antigravity::complete(&self.model, messages, tools, cancel, &mut show).await
+            } else if claude {
+                let key = self.api_key.as_deref();
+                super::anthropic::stream_once(
+                    &self.client,
+                    key,
+                    &self.model,
+                    &body,
+                    cancel,
+                    &mut show,
+                )
+                .await
+            } else {
+                self.stream_once(&body, cancel, &mut show).await
+            };
             match res {
                 Err(AppError::RateLimited(secs))
                     if !produced && limited < 3 && !cancel.is_cancelled() =>
@@ -1028,6 +1063,29 @@ mod tests {
             .body(&messages, &[], None)
             .get("reasoning_effort")
             .is_none());
+    }
+
+    #[test]
+    fn local_models_that_think_by_default_answer_at_once() {
+        let messages = [ChatMessage::text(Role::User, "Привет")];
+        for model in [
+            "lfm3:1.7b-q4_K_M",
+            "gemma4:e2b",
+            "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M",
+        ] {
+            let local = OpenAiCompatible::new(
+                "http://localhost:11434/v1".into(),
+                None,
+                model.into(),
+                false,
+                0.3,
+            );
+            assert_eq!(
+                local.body(&messages, &[], None)["reasoning_effort"],
+                "none",
+                "{model}"
+            );
+        }
     }
 
     #[test]

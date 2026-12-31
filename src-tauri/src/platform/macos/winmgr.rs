@@ -225,6 +225,15 @@ pub fn list_windows() -> Vec<WindowInfo> {
         })
         .collect()
 }
+pub fn root_at_point(x: i32, y: i32) -> Option<WindowInfo> {
+    window_at_point(x, y)
+}
+pub fn shown_of(process: &str) -> Vec<WindowInfo> {
+    list_windows()
+        .into_iter()
+        .filter(|w| w.process.eq_ignore_ascii_case(process))
+        .collect()
+}
 pub fn foreground_window() -> Option<WindowInfo> {
     list_windows().into_iter().find(|w| w.foreground)
 }

@@ -156,6 +156,29 @@ export interface FocusState {
 
 export type ShelfKind = "file" | "text" | "url";
 
+/** An everyday folder on «Полка» (`filekit/desk.rs`). */
+export interface DeskFolder {
+  id: "screenshots" | "downloads" | "desktop" | "documents";
+  path: string;
+  /** Null where nobody has looked inside (macOS asks the user first). */
+  count: number | null;
+  more: boolean;
+  /** Unix milliseconds of the newest file. */
+  changed: number | null;
+  covers: string[];
+}
+
+export interface RecentPicture {
+  path: string;
+  name: string;
+  changed: number;
+}
+
+export interface Desk {
+  folders: DeskFolder[];
+  recent: RecentPicture[];
+}
+
 export interface ShelfItem {
   id: string;
   kind: ShelfKind | string;

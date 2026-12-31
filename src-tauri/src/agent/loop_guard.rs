@@ -33,6 +33,12 @@ fn is_error_result(result: &str) -> bool {
 }
 
 impl LoopGuard {
+    /// Start counting afresh: the model was told to go another way.
+    pub fn forgive(&mut self) {
+        self.stuck = 0;
+        self.error_streak = None;
+    }
+
     /// Record one step's calls with their result texts; true when the turn
     /// should stop calling tools.
     pub fn step<'a>(

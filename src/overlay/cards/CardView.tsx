@@ -38,8 +38,8 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 function JarvisMark() {
   return (
     <svg className="jcard-mark" width={16} height={14} viewBox="0 0 16 14" aria-hidden="true">
-      <rect x={3} y={2.5} width={3.2} height={9} rx={1.6} fill="var(--amber)" />
-      <rect x={9.8} y={2.5} width={3.2} height={9} rx={1.6} fill="var(--amber)" />
+      <rect x={3} y={2.5} width={3.2} height={9} rx={1.6} fill="var(--live)" />
+      <rect x={9.8} y={2.5} width={3.2} height={9} rx={1.6} fill="var(--live)" />
     </svg>
   );
 }

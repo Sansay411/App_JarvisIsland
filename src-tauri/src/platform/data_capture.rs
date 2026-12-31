@@ -25,3 +25,20 @@ pub struct EncodedCapture {
     pub encode_ms: u64,
     pub bytes: usize,
 }
+
+/// The same frame drawn `times` as big: small things are easier to tell apart
+/// for a model. The screen rect stays, so coordinates map back unchanged.
+pub fn enlarge(frame: Frame, times: u32) -> Frame {
+    let (w, h) = (frame.width * times, frame.height * times);
+    let Some(img) = image::RgbaImage::from_raw(frame.width, frame.height, frame.pixels.clone())
+    else {
+        return frame;
+    };
+    let big = image::imageops::resize(&img, w, h, image::imageops::FilterType::CatmullRom);
+    Frame {
+        width: w,
+        height: h,
+        pixels: big.into_raw(),
+        ..frame
+    }
+}

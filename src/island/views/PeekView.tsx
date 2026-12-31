@@ -1,49 +1,46 @@
-// The opened island: two tabs (Обзор, Полка; Звук opens from the headset chip)
-// under a brow whose centre column belongs to JARVIS's eyes. «Обзор» holds the
-// player, the week and the command bar. Alt+1, Alt+2 and a horizontal swipe
-// switch tabs. The pin keeps the island open.
+// The opened island: two icon tabs (Обзор, Полка; Звук opens from the headset
+// chip), the face in the middle, chat and settings on the right. «Обзор» holds
+// the cover and the day. The chat line is under every deck (`AskView`).
+// Alt+1, Alt+2 and a horizontal swipe switch tabs. The pin shows up under the
+// pointer and stays when it is on.
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { ipc, isTauri } from "../../lib/ipc";
+import { ipc } from "../../lib/ipc";
+import { useAsk } from "../../store/ask";
 import { useHub } from "../../store/hub";
 import { type TopLevelDeck, useIsland } from "../../store/island";
 import { usePrefs } from "../../store/prefs";
 import { hasActiveMedia, useSystem } from "../../store/system";
 import { useTts } from "../../store/tts";
-import { toggleVoice, useVoice } from "../../store/voice";
-import { deg, useWeather } from "../../store/weather";
 import { instant, useInterfaceReducedMotion } from "../../styles/motion";
-import { Icon } from "../../ui/Icon";
-import { WeatherGlyph } from "../../ui/WeatherGlyph";
+import { Icon, type IconName } from "../../ui/Icon";
 import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { AgentMissionBar } from "./AgentMissionBar";
+import { AskView } from "./AskView";
 import { ClocksStrip } from "./ClocksStrip";
-import { CommandBar } from "./CommandBar";
+import { DayView } from "./DayView";
 import { JobsStrip } from "./JobsStrip";
 import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
 import { HeadsetChip, SoundDeck } from "./SoundDeck";
 import { TrayDeck } from "./TrayDeck";
-import { WeekCalendar } from "./WeekCalendar";
+import "./peek.css";
 
-const DECKS: Array<{ id: TopLevelDeck; label: string }> = [
-  { id: "nook", label: "Обзор" },
-  { id: "tray", label: "Полка" },
+const DECKS: Array<{ id: TopLevelDeck; label: string; icon: IconName }> = [
+  { id: "nook", label: "Обзор", icon: "nook" },
+  { id: "tray", label: "Полка", icon: "tray" },
 ];
 
 function NookPlayer() {
   const media = useSystem((s) => s.media);
   const active = hasActiveMedia(media);
   return (
-    <div className={`nook-left${active ? "" : " is-now"}`}>
+    <div className={`pk-left${active ? "" : " is-now"}`}>
       {active ? (
-        <>
-          <MediaCard media={media} />
-          <NowLine compact />
-        </>
+        <MediaCard media={media} />
       ) : (
         <>
-          <NowLine />
+          <Clock />
           <IdlePlayer />
         </>
       )}
@@ -58,6 +55,7 @@ export function PeekView() {
   const setDeck = useIsland((s) => s.setDeck);
   const deckDir = useIsland((s) => s.deckDir);
   const pinned = useIsland((s) => s.pinned);
+  const talking = useAsk((s) => s.from !== null);
   const togglePinned = useIsland((s) => s.togglePinned);
   const reduced = useInterfaceReducedMotion(usePrefs((s) => s.reduceMotion));
 
@@ -94,7 +92,7 @@ export function PeekView() {
   return (
     <div className="view view-peek" onWheel={onWheel}>
       {/* Top Brow: 3-column grid reserving an untouchable 72px center slot for Eyes.tsx */}
-      <div className="brow brow-split">
+      <div className="brow brow-split pk-brow">
         <div className="brow-left" role="tablist" aria-label="Разделы острова">
           {DECKS.map((d) => {
             const active = peekDeck === d.id;
@@ -104,20 +102,23 @@ export function PeekView() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                className={`deck-tab${active ? " is-active" : ""}`}
-                onClick={() => setDeck(d.id)}
+                aria-label={d.id === "tray" && shelfCount > 0 ? `${d.label}, вещей: ${shelfCount}` : d.label}
+                title={d.label}
+                className={`pk-tab${active ? " is-active" : ""}`}
+                onClick={() => {
+                  useAsk.getState().close();
+                  setDeck(d.id);
+                }}
               >
                 {active && (
                   <motion.span
                     layoutId="peek-deck-pill"
-                    className="deck-tab-bg"
+                    className="pk-tab-bg"
                     transition={reduced ? instant : { type: "spring", stiffness: 520, damping: 36 }}
                   />
                 )}
-                <span className="deck-tab-inner">
-                  <span>{d.label}</span>
-                  {d.id === "tray" && shelfCount > 0 && <span className="deck-tab-badge">{shelfCount}</span>}
-                </span>
+                <Icon name={d.icon} size={15} />
+                {d.id === "tray" && shelfCount > 0 && <span className="pk-tab-badge">{shelfCount}</span>}
               </button>
             );
           })}
@@ -139,44 +140,9 @@ export function PeekView() {
             </button>
           ) : null}
 
-          <HeadsetChip />
-
           <button
             type="button"
-            className="icon-btn icon-btn-sm"
-            aria-label="Голосовой режим"
-            title="Голосовой режим"
-            onClick={() => {
-              if (isTauri()) void toggleVoice();
-              else {
-                useVoice.setState({ state: "listening", error: null, userLine: "", assistantLine: "" });
-                setIsland({ voiceOpen: true });
-              }
-            }}
-          >
-            <Icon name="mic" size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn icon-btn-sm"
-            aria-label="Открыть чат"
-            title="Рабочее пространство"
-            onClick={() => setIsland({ workspaceOpen: true })}
-          >
-            <Icon name="chat" size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn icon-btn-sm"
-            aria-label="Настройки"
-            title="Настройки Джарвиса"
-            onClick={() => void ipc.settings.open()}
-          >
-            <Icon name="settings" size={14} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn icon-btn-sm pin-btn${pinned ? " is-on" : ""}`}
+            className={`pk-btn pk-pin${pinned ? " is-on" : ""}`}
             aria-label={pinned ? "Открепить остров" : "Закрепить остров открытым"}
             aria-pressed={pinned}
             title={pinned ? "Открепить: остров снова будет закрываться сам" : "Закрепить: остров останется открытым"}
@@ -184,107 +150,84 @@ export function PeekView() {
           >
             <Icon name={pinned ? "pinned" : "pin"} size={14} />
           </button>
+
+          <HeadsetChip />
+
+          <button
+            type="button"
+            className="pk-btn"
+            aria-label="Открыть чат"
+            title="Чат"
+            onClick={() => setIsland({ workspaceOpen: true })}
+          >
+            <Icon name="chat" size={15} />
+          </button>
+          <button
+            type="button"
+            className="pk-btn"
+            aria-label="Настройки"
+            title="Настройки Джарвиса"
+            onClick={() => void ipc.settings.open()}
+          >
+            <Icon name="settings" size={15} />
+          </button>
         </div>
       </div>
 
-      <AgentMissionBar />
+      {/* A talk open below tells the same steps itself. */}
+      {!talking && <AgentMissionBar />}
       <JobsStrip />
       <ClocksStrip />
 
       {/* Main Deck Stage */}
       <div className="peek-stage">
-        <AnimatePresence mode="popLayout" initial={false} custom={deckDir}>
-          <motion.div
-            key={peekDeck}
-            data-deck={peekDeck}
-            className="peek-deck-pane"
-            custom={deckDir}
-            variants={reduced ? deckFadeVariants : deckVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={reduced ? instant : DECK_SPRING}
-          >
-            {peekDeck === "nook" && (
-              <>
-                <div className="nook-split">
+        <AskView>
+          <AnimatePresence mode="popLayout" initial={false} custom={deckDir}>
+            <motion.div
+              key={peekDeck}
+              data-deck={peekDeck}
+              className="peek-deck-pane"
+              custom={deckDir}
+              variants={reduced ? deckFadeVariants : deckVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={reduced ? instant : DECK_SPRING}
+            >
+              {peekDeck === "nook" && (
+                <div className="pk-nook">
                   <NookPlayer />
-
-                  <div className="nook-right">
-                    <WeekCalendar />
-                  </div>
+                  <DayView />
                 </div>
-                <CommandBar />
-              </>
-            )}
+              )}
 
-            {peekDeck === "tray" && <TrayDeck />}
-            {peekDeck === "sound" && <SoundDeck />}
-          </motion.div>
-        </AnimatePresence>
+              {peekDeck === "tray" && <TrayDeck />}
+              {peekDeck === "sound" && <SoundDeck />}
+            </motion.div>
+          </AnimatePresence>
+        </AskView>
       </div>
     </div>
   );
 }
 
-/** Time, date and the weather where the user is. Without music it is the
- *  column's face (big light clock, date, weather line); with music it shrinks
- *  to one quiet mono line under the player. The weather opens the full card. */
-function NowLine({ compact = false }: { compact?: boolean }) {
-  const here = useWeather((s) => s.here);
-  const loadHere = useWeather((s) => s.loadHere);
-  const show = useWeather((s) => s.show);
+/** Without music the column's face is the time. */
+function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    void loadHere();
-  }, [loadHere]);
-  useEffect(() => {
     // Tick on the minute, not every second.
-    let t = window.setTimeout(
-      function tick() {
-        setNow(new Date());
-        t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
-      },
-      60_000 - (Date.now() % 60_000) + 50,
-    );
+    let t = 0;
+    const plan = () => {
+      t = window.setTimeout(
+        () => {
+          setNow(new Date());
+          plan();
+        },
+        60_000 - (Date.now() % 60_000) + 50,
+      );
+    };
+    plan();
     return () => window.clearTimeout(t);
   }, []);
-  const time = now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  if (compact) {
-    const short = now.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "short" });
-    return (
-      <div className="now-strip">
-        <span className="now-strip-time">{time}</span>
-        <span className="now-strip-dot" aria-hidden="true" />
-        <span className="now-strip-date">{short.replace(/\.$/, "")}</span>
-        {here && (
-          <button type="button" className="now-strip-wx" onClick={() => show(here)} title="Погода подробнее">
-            <WeatherGlyph kind={here.kind} night={!here.isDay} size={12} />
-            <span>{deg(here.temp)}</span>
-          </button>
-        )}
-      </div>
-    );
-  }
-  const weekday = now.toLocaleDateString("ru-RU", { weekday: "long" });
-  const day = now.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
-  return (
-    <div className="now-face">
-      <div className="now-face-date">
-        <span className="now-face-weekday">{weekday}</span>
-        <span>{day}</span>
-      </div>
-      <div className="now-face-time">{time}</div>
-      {here && (
-        <button type="button" className="now-face-wx" onClick={() => show(here)} title="Погода подробнее">
-          <WeatherGlyph kind={here.kind} night={!here.isDay} size={15} />
-          <span className="now-face-temp">{deg(here.temp)}</span>
-          <span className="now-face-text">{here.text.toLowerCase()}</span>
-          <span className="now-face-range">
-            {deg(here.today.max)} / {deg(here.today.min)}
-          </span>
-        </button>
-      )}
-    </div>
-  );
+  return <time className="pk-clock">{now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</time>;
 }

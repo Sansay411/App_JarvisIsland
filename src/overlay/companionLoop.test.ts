@@ -52,9 +52,8 @@ describe("companion on-demand loop", () => {
     const { env, frames, stepFrame, getRafCalls } = createFakeRafEnv();
     const progress = new Map<string, number>();
 
-    // Idle startup: no cursor, not visible, no marks, no bubbles.
+    // Idle startup: not visible, no marks, no bubbles.
     const idleStart = hasImmediateCompanionWork({
-      cursorVisible: false,
       visible: false,
       phaseKind: "idle",
       hasRenderedBubble: false,
@@ -115,7 +114,6 @@ describe("companion on-demand loop", () => {
 
     expect(
       hasImmediateCompanionWork({
-        cursorVisible: false,
         visible: false,
         phaseKind: "idle",
         hasRenderedBubble: false,
@@ -154,35 +152,6 @@ describe("companion on-demand loop", () => {
     vi.advanceTimersByTime(5000);
     expect(getRafCalls()).toBe(1);
     expect(onFrame).toHaveBeenCalledTimes(1);
-  });
-
-  it("treats cursor becoming visible as immediate work even if cursor.state is unchanged", () => {
-    const progress = new Map<string, number>();
-    expect(
-      hasImmediateCompanionWork({
-        cursorVisible: false,
-        visible: false,
-        phaseKind: "idle",
-        hasRenderedBubble: false,
-        marks: [],
-        progress,
-        bubbles: [],
-        now: 1000,
-      }),
-    ).toBe(false);
-
-    expect(
-      hasImmediateCompanionWork({
-        cursorVisible: true,
-        visible: false,
-        phaseKind: "idle",
-        hasRenderedBubble: false,
-        marks: [],
-        progress,
-        bubbles: [],
-        now: 1000,
-      }),
-    ).toBe(true);
   });
 
   it("reads cached bubble dimensions without per-frame reflows and falls back once when unmeasured", () => {

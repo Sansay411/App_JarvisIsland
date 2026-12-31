@@ -67,7 +67,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const DELEGATE: &str = "delegate_to_agent";
 pub const EVT_USAGE: &str = "voice:gemini-usage";
-const PRE_ROLL_CHUNKS: usize = 8;
+/// Half a second before the detector is sure: at 0.25 s a quiet «Покажи, где
+/// кнопка» arrived as «кнопка».
+const PRE_ROLL_CHUNKS: usize = 16;
 const TAIL_CHUNKS: usize = 20;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -142,7 +144,7 @@ impl AudioGate {
 }
 
 enum SpeechDetector {
-    Silero(sherpa_onnx::VoiceActivityDetector),
+    Silero(sherpa_onnx::VoiceActivityDetector, vad::Lift),
     Level,
 }
 
@@ -150,23 +152,41 @@ impl SpeechDetector {
     fn new() -> Self {
         if let Some(asset) = models::asset("silero-vad").filter(|asset| asset.installed()) {
             match vad::silero_detector(&asset.path(), 0.16) {
-                Ok(detector) => return Self::Silero(detector),
+                Ok(detector) => return Self::Silero(detector, vad::Lift::new()),
                 Err(e) => tracing::warn!("Gemini Live: Silero unavailable: {e}"),
             }
         }
         Self::Level
     }
 
+    /// `None` without the detector.
+    fn silero(&mut self, vad: &[f32]) -> Option<bool> {
+        let Self::Silero(detector, lift) = self else {
+            return None;
+        };
+        detector.accept_waveform(&lift.apply(vad));
+        while detector.front().is_some() {
+            detector.pop();
+        }
+        Some(detector.detected())
+    }
+
+    /// JARVIS is heard in the room: only what is loud by itself counts.
+    fn over_echo(&mut self, echo: bool) {
+        if let Self::Silero(_, lift) = self {
+            lift.on = !echo;
+        }
+    }
+
+    #[cfg(test)]
+    fn heard(&mut self, vad: &[f32]) -> bool {
+        self.silero(vad).expect("silero-vad is installed")
+    }
+
     fn speech(&mut self, chunk: &MicChunk) -> bool {
-        match self {
-            Self::Silero(detector) => {
-                detector.accept_waveform(&chunk.vad);
-                while detector.front().is_some() {
-                    detector.pop();
-                }
-                detector.detected()
-            }
-            Self::Level => {
+        match self.silero(&chunk.vad) {
+            Some(heard) => heard,
+            None => {
                 chunk.raw_db > chunk.raw_floor_db + 9.0
                     && chunk.vad.iter().any(|&sample| sample != 0.0)
             }
@@ -220,11 +240,30 @@ pub fn declarations(specs: &[ToolSpec], brain_on: bool) -> Vec<Value> {
         .collect();
     out.push(json!({
         "name": DELEGATE,
-        "description": "Hand a task to JARVIS's main agent: anything with several steps, the screen, files, browser pages, coding, the calendar, operating apps with the second cursor, or circling/showing things on screen. Pass the user's words and what you know.",
+        "description": "Hand a task to JARVIS's main agent: anything with several steps, the screen, files, browser pages, coding, the calendar, operating apps with the second cursor, news and fresh facts, or circling/showing things on screen. Call it in silence, without announcing it. Pass the user's words and what you know.",
         "behavior": "NON_BLOCKING",
         "parametersJsonSchema": { "type": "object", "properties": { "task": { "type": "string" } }, "required": ["task"] }
     }));
     out
+}
+
+/// What went wrong, in words the live model can't take for «I am not able to».
+fn failed_task(e: &AppError) -> Value {
+    tracing::warn!("Gemini Live: the agent's task failed: {e}");
+    json!({
+        "ok": false,
+        "error": e.to_string(),
+        "note": "This attempt failed; the ability itself is there. Tell the user this reason in one short sentence. Never say you cannot see the screen, circle things or use the computer.",
+    })
+}
+
+/// The speech language of Settings for Gemini.
+fn language_code(id: &str) -> &'static str {
+    match id {
+        "en" => "en-US",
+        "uk" => "uk-UA",
+        _ => "ru-RU",
+    }
 }
 
 fn declared_tool(decls: &[Value], name: &str) -> bool {
@@ -237,6 +276,7 @@ pub fn setup_message(
     instructions: &str,
     decls: Vec<Value>,
     resume: Option<&str>,
+    language: &str,
 ) -> Value {
     let mut setup = json!({
         "model": format!("models/{model}"),
@@ -246,7 +286,9 @@ pub fn setup_message(
         },
         "systemInstruction": { "parts": [{ "text": instructions }] },
         "tools": [{ "functionDeclarations": decls }],
-        "inputAudioTranscription": {},
+        // Left to guess, it wrote quiet Russian down as Portuguese and Polish
+        // (live 2026-12-29).
+        "inputAudioTranscription": { "languageCodes": [language] },
         "outputAudioTranscription": {},
         "realtimeInputConfig": {
             "automaticActivityDetection": { "silenceDurationMs": 650, "prefixPaddingMs": 200 },
@@ -504,11 +546,17 @@ async fn open(key: &str, setup: &Value, cancel: &CancellationToken) -> AppResult
 #[derive(Default)]
 struct Said {
     text: String,
+    /// The latest phrase, kept after `take`.
+    last: String,
 }
 
 impl Said {
     fn push(&mut self, piece: &str) {
+        if self.text.is_empty() {
+            self.last.clear();
+        }
         self.text.push_str(piece);
+        self.last.push_str(piece);
     }
     fn take(&mut self) -> Option<String> {
         let t = self.text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -578,9 +626,10 @@ impl VoiceManager {
             cfg.live_model.trim().to_string()
         };
 
+        let language = language_code(&cfg.stt_language);
         let mut ws = match open(
             &key,
-            &setup_message(&model, &voice, &instructions, decls.clone(), None),
+            &setup_message(&model, &voice, &instructions, decls.clone(), None, language),
             &cancel,
         )
         .await
@@ -596,7 +645,7 @@ impl VoiceManager {
                 model = FALLBACK_MODEL.to_string();
                 open(
                     &key,
-                    &setup_message(&model, &voice, &instructions, decls.clone(), None),
+                    &setup_message(&model, &voice, &instructions, decls.clone(), None, language),
                     &cancel,
                 )
                 .await?
@@ -623,7 +672,11 @@ impl VoiceManager {
             None,
             Some((&audio.input_device, &audio.output_device)),
         );
-        audio.play_pcm16(&AudioIo::chime());
+        // Words already said: the answer is the cue (a second chime right
+        // after the one for the name sounded like two calls).
+        if seed.as_deref().is_none_or(|t| t.trim().is_empty()) {
+            audio.play_pcm16(&AudioIo::chime());
+        }
 
         if let Some(text) = seed.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             send_ws(
@@ -644,7 +697,7 @@ impl VoiceManager {
             self.app.state::<Arc<Agent>>().record_voice("user", text);
             self.set_state(VoiceState::Thinking, None, None);
         }
-        *seed = None;
+        let opened_with = seed.take().unwrap_or_default();
 
         let (tool_tx, mut tool_rx) = mpsc::channel::<(String, CancellationToken, Value)>(16);
         let tool_session = cancel.child_token();
@@ -654,7 +707,10 @@ impl VoiceManager {
         let mut handle: Option<String> = None;
         let mut reconnects = 0u32;
         let mut vad = SpeechDetector::new();
-        let mut heard = Said::default();
+        let mut heard = Said {
+            last: opened_with,
+            ..Default::default()
+        };
         let mut said = Said::default();
         let mut last_activity = Instant::now();
         let mut user_spoke_at: Option<Instant> = None;
@@ -671,6 +727,7 @@ impl VoiceManager {
                         if self.mic_test_running() {
                             continue;
                         }
+                        vad.over_echo(audio.is_playing() && !audio.headphones());
                         let msg = match gate.push(vad.speech(&chunk), chunk.stt_pcm16()) {
                             MicAction::Wait => continue,
                             MicAction::Audio(pcm) => audio_message(&pcm),
@@ -793,16 +850,19 @@ impl VoiceManager {
                                         tracing::info!(tool = %name, "Gemini Live: function call");
                                         let app = self.app.clone();
                                         let tx = tool_tx.clone();
+                                        // What the user said, not what the live
+                                        // model made of it, is the consent.
+                                        let words = heard.last.clone();
                                         tokio::spawn(async move {
                                             let agent = app.state::<Arc<Agent>>().inner().clone();
                                             let output = if name == DELEGATE {
                                                 let task = args.get("task").and_then(Value::as_str).unwrap_or("").to_string();
-                                                match agent.delegate_cancellable(task, c.clone()).await {
+                                                match agent.delegate_cancellable(task, words, c.clone()).await {
                                                     Ok(t) => json!({ "ok": true, "result": t }),
-                                                    Err(e) => json!({ "ok": false, "error": e.to_string() }),
+                                                    Err(e) => failed_task(&e),
                                                 }
                                             } else {
-                                                let raw = agent.run_tool_external(&name, &args.to_string(), c.clone()).await;
+                                                let raw = agent.run_tool_external(&name, &args.to_string(), &words, c.clone()).await;
                                                 serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw))
                                             };
                                             let response = tool_response(&id, &name, output);
@@ -860,6 +920,7 @@ impl VoiceManager {
                         &instructions,
                         decls.clone(),
                         handle.as_deref(),
+                        language,
                     );
                     match open(&key, &setup, &cancel).await {
                         Ok(next) => {
@@ -953,12 +1014,12 @@ mod tests {
     #[test]
     fn gate_keeps_an_onset_and_ends_each_audio_stream_once() {
         let mut gate = AudioGate::default();
-        for i in 0..12 {
+        for i in 0..20 {
             assert_eq!(gate.push(false, vec![i]), MicAction::Wait);
         }
         assert_eq!(
-            gate.push(true, vec![12]),
-            MicAction::Audio((4..=12).collect())
+            gate.push(true, vec![20]),
+            MicAction::Audio((4..=20).collect())
         );
         for _ in 1..TAIL_CHUNKS {
             assert_eq!(gate.push(false, vec![2]), MicAction::Audio(vec![2]));
@@ -1066,7 +1127,11 @@ mod tests {
         assert_eq!(d[1]["behavior"], "NON_BLOCKING");
         assert_eq!(declarations(&specs, true).len(), 3);
 
-        let s = setup_message("gemini-3.8-live", "Charon", "hi", d.clone(), None);
+        let s = setup_message("gemini-3.8-live", "Charon", "hi", d.clone(), None, "ru-RU");
+        assert_eq!(
+            s["setup"]["inputAudioTranscription"]["languageCodes"],
+            json!(["ru-RU"])
+        );
         assert_eq!(s["setup"]["model"], "models/gemini-3.8-live");
         assert_eq!(
             s["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]
@@ -1074,7 +1139,7 @@ mod tests {
             "Charon"
         );
         assert_eq!(s["setup"]["sessionResumption"], json!({}));
-        let r = setup_message("m", "v", "i", d, Some("h1"));
+        let r = setup_message("m", "v", "i", d, Some("h1"), "ru-RU");
         assert_eq!(r["setup"]["sessionResumption"]["handle"], "h1");
     }
 
@@ -1183,6 +1248,7 @@ mod tests {
             "Ты Джарвис. Отвечай по-русски кратко. Погоду узнавай функцией weather.",
             declarations(&specs, false),
             None,
+            "ru-RU",
         );
         let mut ws = open(&key, &setup, &cancel).await.expect("setup");
         println!("setup {:?}", t0.elapsed());
@@ -1258,6 +1324,7 @@ mod tests {
                 "Respond briefly in English.",
                 vec![],
                 handle,
+                "en-US",
             )
         };
         let mut ws = open(&key, &setup(None), &cancel)
@@ -1333,5 +1400,197 @@ mod tests {
         );
         assert!(audio > 0, "resumed turn lacked audio");
         println!("reconnect retained the previous turn with compression configured and returned {audio} PCM samples");
+    }
+
+    const OWNER_MODEL: &str = FALLBACK_MODEL;
+
+    /// Whispered commands through the microphone stage and this call's gate to
+    /// the real service: what it writes down, before and after.
+    /// `cargo test --lib live_call_hears -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn live_call_hears_a_whisper() {
+        let key = integration_key();
+        let run = |name: &'static str, new: bool, level: f32, room: f32| {
+            let key = key.clone();
+            async move {
+                let phrases = tokio::task::spawn_blocking(move || {
+                    conditioner::live::mic_for_live(
+                        level,
+                        true,
+                        new,
+                        room,
+                        &[
+                            "Давай новости.",
+                            "Покажи, где кнопка отправки.",
+                            "Что ты умеешь?",
+                            "Включи музыку.",
+                            "Не вижу.",
+                            "Сделай потише, пожалуйста.",
+                        ],
+                    )
+                })
+                .await
+                .unwrap();
+                let mut setup = setup_message(
+                    OWNER_MODEL,
+                    "Charon",
+                    "Ты Джарвис. На каждую фразу отвечай одним словом: «Да».",
+                    vec![],
+                    None,
+                    "ru-RU",
+                );
+                if !new {
+                    setup["setup"]["inputAudioTranscription"] = json!({});
+                }
+                let cancel = CancellationToken::new();
+                let ws = open(&key, &setup, &cancel).await.expect("setup");
+                let (mut sink, mut stream) = ws.split();
+                let mut vad = SpeechDetector::new();
+                if let (SpeechDetector::Silero(_, lift), true) = (&mut vad, !new) {
+                    lift.on = false;
+                }
+                let mut gate = AudioGate::default();
+                for (said, chunks) in phrases {
+                    let mut db = Vec::new();
+                    for (v, s) in chunks {
+                        let pcm: Vec<i16> = s
+                            .iter()
+                            .map(|x| (x.clamp(-1.0, 1.0) * 32767.0) as i16)
+                            .collect();
+                        let level = conditioner::rms_to_db(conditioner::rms_of(&s));
+                        let msg = match gate.push(vad.heard(&v), pcm) {
+                            MicAction::Wait => continue,
+                            MicAction::Audio(pcm) => {
+                                db.push(level);
+                                audio_message(&pcm)
+                            }
+                            MicAction::End => audio_stream_end(),
+                        };
+                        sink.send(Message::Text(msg.to_string().into()))
+                            .await
+                            .unwrap();
+                        tokio::time::sleep(Duration::from_millis(16)).await;
+                    }
+                    let mut wrote = String::new();
+                    while let Ok(Some(Ok(m))) =
+                        tokio::time::timeout(Duration::from_secs(5), stream.next()).await
+                    {
+                        let Some(t) = ws_text(m) else { continue };
+                        let events = parse(&serde_json::from_str(&t).unwrap());
+                        for ev in &events {
+                            if let LiveEvent::InputText(t) = ev {
+                                wrote.push_str(t);
+                            }
+                        }
+                        if events.contains(&LiveEvent::TurnComplete) {
+                            break;
+                        }
+                    }
+                    let loud = db.iter().copied().fold(-120.0f32, f32::max);
+                    println!(
+                        "{name} | {level} dB | sent {} chunks, loudest {loud:.0} dB | {said} -> {wrote}",
+                        db.len()
+                    );
+                }
+            }
+        };
+        tokio::join!(
+            run("before", false, -72.0, -88.0),
+            run("now", true, -72.0, -88.0),
+        );
+    }
+
+    /// The real prompt and functions: does the call hand the screen over, and
+    /// what does it say when that fails?
+    /// `cargo test --lib live_call_knows -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn live_call_knows_what_it_can_do() {
+        let key = integration_key();
+        let settings = crate::store::settings::Settings::default();
+        let prompt = crate::agent::prompt::live_prompt(&settings, &[], "");
+        let setup = setup_message(
+            OWNER_MODEL,
+            "Charon",
+            &prompt,
+            declarations(&crate::tools::builtin_specs(), false),
+            None,
+            "ru-RU",
+        );
+        let ask = |fails: bool, questions: &'static [&'static str]| {
+            let (key, setup) = (key.clone(), setup.clone());
+            async move {
+                let cancel = CancellationToken::new();
+                let mut ws = open(&key, &setup, &cancel).await.expect("setup");
+                let mut all = Vec::new();
+                for q in questions {
+                    ws.send(Message::Text(text_message(q).to_string().into()))
+                        .await
+                        .unwrap();
+                    let (mut said, mut called) = (String::new(), Vec::new());
+                    let mut waiting = false;
+                    while let Ok(Some(Ok(m))) =
+                        tokio::time::timeout(Duration::from_secs(12), ws.next()).await
+                    {
+                        let Some(t) = ws_text(m) else { continue };
+                        let mut done = false;
+                        for ev in parse(&serde_json::from_str(&t).unwrap()) {
+                            match ev {
+                                LiveEvent::ToolCalls(calls) => {
+                                    for (id, name, args) in calls {
+                                        called.push(format!("{name} {args}"));
+                                        let out = if fails {
+                                            failed_task(&AppError::Provider(
+                                                "ChatGPT недоступен: связь прервалась".into(),
+                                            ))
+                                        } else {
+                                            json!({ "ok": true, "result": "Обвёл кнопку" })
+                                        };
+                                        waiting = true;
+                                        let msg = tool_response(&id, &name, out).to_string();
+                                        ws.send(Message::Text(msg.into())).await.unwrap();
+                                    }
+                                }
+                                LiveEvent::OutputText(t) => {
+                                    waiting = false;
+                                    said.push_str(&t);
+                                }
+                                LiveEvent::TurnComplete => done = !waiting,
+                                _ => {}
+                            }
+                        }
+                        if done {
+                            break;
+                        }
+                    }
+                    println!("fails={fails} | {q}\n   called {called:?}\n   said {said}");
+                    all.push((called, said));
+                }
+                all
+            }
+        };
+        let (good, bad) = tokio::join!(
+            ask(
+                false,
+                &[
+                    "Обведи на экране кнопку отправки сообщения.",
+                    "Что у меня сейчас на экране?",
+                    "Что ты умеешь?"
+                ]
+            ),
+            ask(
+                true,
+                &[
+                    "Обведи на экране кнопку отправки сообщения.",
+                    "А ты вообще видишь экран?"
+                ]
+            ),
+        );
+        assert!(
+            good[..2].iter().all(|(c, _)| !c.is_empty()),
+            "hands the screen over"
+        );
+        assert!(!bad[0].0.is_empty());
     }
 }

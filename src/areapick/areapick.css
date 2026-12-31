@@ -67,9 +67,9 @@
 }
 
 .areapick-hint-btn.is-active {
-  background: rgba(255, 178, 63, 0.22);
-  box-shadow: inset 0 0 0 1px rgba(255, 178, 63, 0.55);
-  color: var(--amber-hi);
+  background: rgba(var(--live-rgb), 0.22);
+  box-shadow: inset 0 0 0 1px rgba(var(--live-rgb), 0.55);
+  color: var(--live-hi);
 }
 
 .areapick-sr-only {
@@ -96,8 +96,8 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 0 3px rgba(255, 178, 63, 0.35), 0 0 12px var(--amber-glow);
+  background: var(--live);
+  box-shadow: 0 0 0 3px rgba(var(--live-rgb), 0.35), 0 0 12px var(--live-glow);
 }
 
 .areapick-crosshair {
@@ -112,8 +112,8 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  background: var(--amber-hi);
-  box-shadow: 0 0 6px var(--amber-glow);
+  background: var(--live-hi);
+  box-shadow: 0 0 6px var(--live-glow);
 }
 
 .areapick-crosshair::before {
@@ -130,8 +130,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 8px var(--amber-glow);
+  background: var(--live);
+  box-shadow: 0 0 8px var(--live-glow);
   flex: none;
 }
 
@@ -159,7 +159,7 @@
   position: absolute;
   pointer-events: none;
   border-radius: 8px;
-  border: 1.5px dashed rgba(255, 178, 63, 0.72);
+  border: 1.5px dashed rgba(var(--live-rgb), 0.72);
   box-shadow:
     inset 0 0 0 1px rgba(255, 216, 143, 0.14),
     0 0 0 1px rgba(0, 0, 0, 0.35);
@@ -180,7 +180,7 @@
   padding: 0 10px;
   border-radius: var(--r-pill);
   background: rgba(8, 8, 10, 0.88);
-  box-shadow: inset 0 0 0 1px rgba(255, 178, 63, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(var(--live-rgb), 0.35);
   color: var(--text-1);
   font-size: var(--fs-11);
   font-weight: 540;
@@ -199,19 +199,19 @@
 
 .areapick-window-tag-dim {
   font-family: var(--font-mono);
-  color: var(--amber-hi);
+  color: var(--live-hi);
   font-size: 10.5px;
   flex: none;
 }
 
-/* Active drag selection frame with amber rim & corner brackets. */
+/* Active drag selection frame with sky blue rim & corner brackets. */
 .areapick-selection {
   position: absolute;
   pointer-events: none;
   border-radius: 4px;
   box-shadow:
-    0 0 0 1.5px var(--amber),
-    0 0 18px rgba(255, 178, 63, 0.22),
+    0 0 0 1.5px var(--live),
+    0 0 18px rgba(var(--live-rgb), 0.22),
     inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
@@ -226,9 +226,9 @@
 .areapick-handle::after {
   content: "";
   position: absolute;
-  background: var(--amber-hi);
+  background: var(--live-hi);
   border-radius: 1.5px;
-  box-shadow: 0 0 6px var(--amber-glow);
+  box-shadow: 0 0 6px var(--live-glow);
 }
 
 .areapick-handle::before {
@@ -300,8 +300,8 @@
   background: rgba(8, 8, 10, 0.92);
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 1px rgba(255, 178, 63, 0.45);
-  color: var(--amber-hi);
+    inset 0 0 0 1px rgba(var(--live-rgb), 0.45);
+  color: var(--live-hi);
   font-family: var(--font-mono);
   font-size: var(--fs-11);
   font-weight: 560;
@@ -323,7 +323,7 @@
   border-radius: var(--r-sm);
   background: rgba(24, 10, 10, 0.94);
   box-shadow: inset 0 0 0 1px rgba(255, 107, 90, 0.55);
-  color: #ffb3a9;
+  color: var(--danger-hi);
   font-size: var(--fs-12);
 }
 

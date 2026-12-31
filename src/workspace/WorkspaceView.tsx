@@ -27,11 +27,10 @@ import {
   type QuotaSettingsSnapshot,
 } from "./quotaLimit";
 import { RoutinesBar } from "./RoutinesBar";
+import { groupRows, liveLabel, needsThinking, Steps, type ThreadRow, Words } from "./Steps";
 import { ToolRow } from "./ToolRow";
 import { LiveAudioBars, WsIcon } from "./WorkspaceIcons";
 import "./workspace.css";
-
-const PHASE_LABEL = { thinking: "Думает", acting: "Выполняет", verifying: "Проверяет" } as const;
 
 /** Seconds left until `until` (epoch ms), ticking once a second. */
 function useSecondsLeft(until: number | null): number {
@@ -69,6 +68,7 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
   const pendingArea = useArea((s) => s.pending);
   const clearArea = useArea((s) => s.clear);
   const voiceState = useVoice((s) => s.state);
+  const [routinesOpen, setRoutinesOpen] = useState(false);
   const listeningInChat = voiceState === "listening" || voiceState === "hearing" || voiceState === "connecting";
 
   useEffect(() => {
@@ -108,7 +108,7 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
     const el = ref.current;
     if (!el) return;
     el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 104)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
   }, [text]);
 
   useEffect(() => {
@@ -220,13 +220,24 @@ function Composer({ visible, editRequest }: { visible: boolean; editRequest: Com
           ))}
         </div>
       )}
+      {routinesOpen && <RoutinesBar variant="strip" />}
       <div className="composer-box">
+        <button
+          type="button"
+          className={`mic-btn ws-plus${routinesOpen ? " is-open" : ""}`}
+          onClick={() => setRoutinesOpen((v) => !v)}
+          aria-expanded={routinesOpen}
+          aria-label="Сценарии"
+          title="Сценарии и расписание"
+        >
+          <Icon name="plus" size={17} />
+        </button>
         <textarea
           ref={ref}
           rows={1}
           value={text}
           aria-label={pendingArea ? "Вопрос про выделенную область экрана" : "Сообщение для Джарвиса"}
-          placeholder={pendingArea ? "Что спросить про эту область?" : "Вопрос или задача для Джарвиса…"}
+          placeholder={pendingArea ? "Что спросить про эту область?" : "Спросите или поручите дело"}
           onChange={(e) => {
             if (e.target.value.length > 0) stopInvitedVoice();
             setText(e.target.value);
@@ -308,7 +319,9 @@ function UserMessage({
 
   return (
     <div className="msg-user">
-      <div className="bubble">{item.text}</div>
+      <div className="bubble">
+        <Words text={item.text} />
+      </div>
       {(item.area || item.attachments.length > 0) && (
         <div className="msg-attachments">
           {item.area && (
@@ -459,73 +472,8 @@ const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
-type ToolItem = Extract<ChatItem, { kind: "tool" }>;
-type Row = { kind: "item"; item: ChatItem } | { kind: "tools"; id: string; tools: ToolItem[] };
-
 const EMPTY_ITEMS: ChatItem[] = [];
-const EMPTY_ROWS: Row[] = [];
-
-/** Consecutive finished tool steps fold into one line; a step still running,
- *  waiting for permission, or carrying an inline explanation card stays on its own. */
-export function groupRows(items: ChatItem[]): Row[] {
-  const rows: Row[] = [];
-  let run: ToolItem[] = [];
-  const flush = () => {
-    if (run.length === 1) rows.push({ kind: "item", item: run[0]! });
-    else if (run.length > 1) rows.push({ kind: "tools", id: run[0]!.id, tools: run });
-    run = [];
-  };
-  for (const it of items) {
-    const inlineCard =
-      it.kind === "tool" && it.status === "ok" && (it.tool === "explain_card" || it.card !== undefined);
-    if (it.kind === "tool" && it.status !== "running" && it.status !== "awaiting" && !inlineCard) {
-      run.push(it);
-      continue;
-    }
-    flush();
-    rows.push({ kind: "item", item: it });
-  }
-  flush();
-  return rows;
-}
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const d = n % 10;
-  const h = n % 100;
-  if (d === 1 && h !== 11) return one;
-  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return few;
-  return many;
-}
-
-const ToolGroup = memo(
-  function ToolGroup({ tools }: { tools: ToolItem[] }) {
-    const [open, setOpen] = useState(false);
-    const failed = tools.filter((t) => t.status === "failed").length;
-    const titles = tools.map((t) => t.title).join(", ");
-    return (
-      <div className={`tool-group${open ? " is-open" : ""}`}>
-        <button type="button" className="tool-group-line" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <span className="tool-group-count">
-            {tools.length} {plural(tools.length, "действие", "действия", "действий")}
-            {failed > 0 && <span className="tool-group-failed">, {failed} с ошибкой</span>}
-          </span>
-          <span className="tool-group-titles">{titles}</span>
-          <span className={`tool-chevron${open ? " is-open" : ""}`}>
-            <WsIcon name="chevronRight" size={12} />
-          </span>
-        </button>
-        {open && (
-          <div className="tool-group-list">
-            {tools.map((t) => (
-              <ToolRow key={t.id} item={t} />
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  },
-  (prev, next) => prev.tools.length === next.tools.length && prev.tools.every((t, i) => t === next.tools[i]),
-);
+const EMPTY_ROWS: ThreadRow[] = [];
 
 /** Show the starter routine deck until the user starts a real turn
  *  (keeping it visible below passive assistant greetings and notices). */
@@ -659,7 +607,6 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   const retryNotice = useAgent((s) => s.retryNotice);
   const historyOpen = useAgent((s) => s.historyOpen);
   const setHistoryOpen = useAgent((s) => s.setHistoryOpen);
-  const exportConversation = useAgent((s) => s.exportConversation);
   const set = useIsland((s) => s.set);
 
   const fullControl = usePrefs((s) => s.fullControl);
@@ -671,7 +618,6 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
   const [editRequest, setEditRequest] = useState<ComposerEditRequest | null>(null);
   const editSeq = useRef(0);
   const [confirmNewChat, setConfirmNewChat] = useState(false);
-  const [chatExported, setChatExported] = useState(false);
 
   const body = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -737,7 +683,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
       return;
     }
     wasRateLimitedRef.current = false;
-    const label = phase ? `${PHASE_LABEL[phase]}…` : "Думает…";
+    const label = liveLabel(phase);
     if (lastBusyRef.current !== label) {
       lastBusyRef.current = label;
       announce(label, "polite");
@@ -798,20 +744,6 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
     }
   }
 
-  const handleExportChat = async () => {
-    try {
-      const md = await exportConversation();
-      await navigator.clipboard.writeText(md);
-      setChatExported(true);
-      window.setTimeout(() => setChatExported(false), 1800);
-    } catch {
-      /* ignore clipboard restrictions */
-    }
-  };
-
-  const statusText =
-    active && waitLeft > 0 ? `Лимит · ${waitLeft} с` : active && phase ? `${PHASE_LABEL[phase]}…` : "Думает…";
-
   return (
     <div className="view view-workspace">
       <div className="brow ws-brow">
@@ -864,12 +796,7 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
               <Icon name="plus" size={15} />
             </button>
           )}
-          {active ? (
-            <span className="ws-status is-busy" title={statusText}>
-              <span className="ws-status-dot" />
-              {statusText}
-            </span>
-          ) : !confirmNewChat && fullControl ? (
+          {!confirmNewChat && fullControl ? (
             <span
               className="ws-autopilot-mark"
               title="Автопилот включён: Джарвис действует сам. Выключить — в Настройках"
@@ -894,16 +821,6 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
               <LiveAudioBars active />
             </button>
           )}
-          <button
-            type="button"
-            className={`icon-btn ws-export-btn${chatExported ? " is-copied" : ""}`}
-            aria-label="Экспортировать чат в Markdown"
-            title={chatExported ? "Markdown скопирован" : "Экспортировать чат в Markdown"}
-            onClick={() => void handleExportChat()}
-            disabled={items.length === 0}
-          >
-            <WsIcon name={chatExported ? "check" : "export"} size={14} />
-          </button>
           <button
             type="button"
             role="switch"
@@ -938,112 +855,127 @@ export const WorkspaceView = memo(function WorkspaceView({ visible = true }: { v
         </div>
       </div>
 
-      {planSteps.length > 0 && (
-        <div className="ws-plan-slot">
-          <MissionPlanCard steps={planSteps} />
-        </div>
-      )}
+      <div className="ws-sheet">
+        {planSteps.length > 0 && (
+          <div className="ws-plan-slot">
+            <MissionPlanCard steps={planSteps} />
+          </div>
+        )}
 
-      <div
-        ref={body}
-        className="ws-body scroll"
-        role="log"
-        aria-live="off"
-        aria-label="История разговора"
-        onScroll={(e) => {
-          if (!visible) return;
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {visible ? (
-          <>
-            {items.length > 0 &&
-              rows.map((row) => {
-                if (row.kind === "tools") return <ToolGroup key={row.id} tools={row.tools} />;
-                const it = row.item;
-                switch (it.kind) {
-                  case "user":
-                    return <UserMessage key={it.id} item={it} editDisabled={!!active} onEdit={handleEditUserMessage} />;
-                  case "assistant": {
-                    const retryPrompt = precedingPromptByAssistantId.get(it.id);
+        <div
+          ref={body}
+          className="ws-body scroll"
+          role="log"
+          aria-live="off"
+          aria-label="История разговора"
+          onScroll={(e) => {
+            if (!visible) return;
+            const el = e.currentTarget;
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          }}
+        >
+          {visible ? (
+            <>
+              {items.length > 0 &&
+                rows.map((row, i) => {
+                  if (row.kind === "tools") {
+                    const live = !!active && i === rows.length - 1;
                     return (
-                      <AssistantMessage
-                        key={it.id}
-                        item={it}
-                        speakingId={speakingMsgId}
-                        onSpeakStart={handleSpeakMessage}
-                        onRegenerate={
-                          retryPrompt
-                            ? () => {
-                                if (!active) void send(retryPrompt.text, retryPrompt.attachments);
-                              }
-                            : undefined
-                        }
-                        regenerateDisabled={!!active}
+                      <Steps
+                        key={row.id}
+                        tools={row.tools}
+                        live={live}
+                        phase={live ? phase : null}
+                        waitLeft={live ? waitLeft : 0}
                       />
                     );
                   }
-                  case "tool":
-                    return <ToolRow key={it.id} item={it} />;
-                  case "notice": {
-                    if (it.code === "jarvis_limit") {
-                      return <QuotaLimitNotice key={it.id} item={it} />;
+                  const it = row.item;
+                  switch (it.kind) {
+                    case "user":
+                      return (
+                        <UserMessage key={it.id} item={it} editDisabled={!!active} onEdit={handleEditUserMessage} />
+                      );
+                    case "assistant": {
+                      const retryPrompt = precedingPromptByAssistantId.get(it.id);
+                      return (
+                        <AssistantMessage
+                          key={it.id}
+                          item={it}
+                          speakingId={speakingMsgId}
+                          onSpeakStart={handleSpeakMessage}
+                          onRegenerate={
+                            retryPrompt
+                              ? () => {
+                                  if (!active) void send(retryPrompt.text, retryPrompt.attachments);
+                                }
+                              : undefined
+                          }
+                          regenerateDisabled={!!active}
+                        />
+                      );
                     }
-                    const canRetry = it.tone === "error" && !!it.retry;
-                    const showSettings = it.tone === "error" && (!!it.providerError || status?.configured === false);
-                    const hasActions = canRetry || showSettings;
-                    return (
-                      <div key={it.id} className={`notice notice-${it.tone}${hasActions ? " has-actions" : ""}`}>
-                        <div className="ws-notice-content">
-                          {(it.tone === "error" || it.tone === "warn") && (
-                            <Icon name="alert" size={14} className="ws-notice-icon" />
-                          )}
-                          <span className="ws-notice-text" title={it.text}>
-                            {it.text}
-                          </span>
-                        </div>
-                        {hasActions && (
-                          <div className="ws-notice-actions">
-                            {canRetry && (
-                              <button
-                                type="button"
-                                className="ws-notice-btn ws-notice-retry-btn"
-                                disabled={!!active}
-                                onClick={() => void retryNotice(it.id)}
-                                aria-label="Повторить запрос"
-                              >
-                                <WsIcon name="repeat" size={12} />
-                                <span>Повторить</span>
-                              </button>
+                    case "tool":
+                      return <ToolRow key={it.id} item={it} />;
+                    case "notice": {
+                      if (it.code === "jarvis_limit") {
+                        return <QuotaLimitNotice key={it.id} item={it} />;
+                      }
+                      const canRetry = it.tone === "error" && !!it.retry;
+                      const showSettings = it.tone === "error" && (!!it.providerError || status?.configured === false);
+                      const hasActions = canRetry || showSettings;
+                      return (
+                        <div key={it.id} className={`notice notice-${it.tone}${hasActions ? " has-actions" : ""}`}>
+                          <div className="ws-notice-content">
+                            {(it.tone === "error" || it.tone === "warn") && (
+                              <Icon name="alert" size={14} className="ws-notice-icon" />
                             )}
-                            {showSettings && (
-                              <button
-                                type="button"
-                                className="ws-notice-btn ws-notice-settings-btn"
-                                onClick={() => {
-                                  void ipc.settings.open("model");
-                                }}
-                              >
-                                Настройки
-                              </button>
-                            )}
+                            <span className="ws-notice-text" title={it.text}>
+                              {it.text}
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    );
+                          {hasActions && (
+                            <div className="ws-notice-actions">
+                              {canRetry && (
+                                <button
+                                  type="button"
+                                  className="ws-notice-btn ws-notice-retry-btn"
+                                  disabled={!!active}
+                                  onClick={() => void retryNotice(it.id)}
+                                  aria-label="Повторить запрос"
+                                >
+                                  <WsIcon name="repeat" size={12} />
+                                  <span>Повторить</span>
+                                </button>
+                              )}
+                              {showSettings && (
+                                <button
+                                  type="button"
+                                  className="ws-notice-btn ws-notice-settings-btn"
+                                  onClick={() => {
+                                    void ipc.settings.open("model");
+                                  }}
+                                >
+                                  Настройки
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
                   }
-                }
-              })}
-            {showStarterDeck && <EmptyState />}
-          </>
-        ) : null}
-      </div>
+                })}
+              {active && needsThinking(rows) && <Steps tools={[]} live phase={phase} waitLeft={waitLeft} />}
+              {showStarterDeck && <EmptyState />}
+            </>
+          ) : null}
+        </div>
 
-      {items.length > 0 && <RoutinesBar variant="strip" />}
-      <JobsStrip />
-      <Composer visible={visible && !historyOpen} editRequest={editRequest} />
-      <HistoryDrawer />
+        <JobsStrip />
+        <Composer visible={visible && !historyOpen} editRequest={editRequest} />
+        <HistoryDrawer />
+      </div>
     </div>
   );
 });

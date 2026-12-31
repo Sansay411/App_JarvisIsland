@@ -1,6 +1,6 @@
 // Visual QA for the looks of JARVIS's eyes: one big face, the island size and
 // every look side by side, with buttons for each mood, expression and tool.
-// Served at `/qa/skins.html?skin=silk&mood=idle&emote=heart&activity=search&big=6&grid=0`.
+// Served at `/qa/skins.html?skin=fox&mood=idle&emote=heart&activity=search&big=6&grid=0`.
 
 import { useMotionValue } from "motion/react";
 import { useEffect, useState } from "react";
@@ -33,7 +33,7 @@ const EMOTES: Emote[] = [
 
 function App() {
   const q = new URLSearchParams(location.search);
-  const [skin, setSkin] = useState<SkinId>(normalizeSkin(q.get("skin") ?? "silk"));
+  const [skin, setSkin] = useState<SkinId>(normalizeSkin(q.get("skin")));
   const [mood, setMood] = useState<EyeMood>((q.get("mood") as EyeMood) || "idle");
   const [emote, setEmote] = useState<Emote | null>((q.get("emote") as Emote) || null);
   const [seq, setSeq] = useState(0);

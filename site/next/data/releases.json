@@ -1,0 +1,287 @@
+[
+  {
+    "version": "0.14.0",
+    "date": "2026-12-29T11:37:33Z",
+    "url": "https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0",
+    "files": {
+      "windows": {
+        "name": "Jarvis-0.14.0-Setup.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis-0.14.0-Setup.exe",
+        "size": 18313216,
+        "sha256": "adeaacf6f5076d879f0d8c488814cbd776e4001ac47ac2153e0ad6cfcedfd98e"
+      },
+      "portable": {
+        "name": "jarvis-portable.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/jarvis-portable.exe",
+        "size": 52232704,
+        "sha256": "72bd59bdb3c1703e368f7992f4173dd7419312246ff0e53129072e85c7118759"
+      },
+      "mac-arm": {
+        "name": "Jarvis_0.14.0_aarch64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis_0.14.0_aarch64.dmg",
+        "size": 23768384,
+        "sha256": "e5a589d7ab340b9a1ce045c5111d5d17433f977113c51c323f1f93c2bfb81ea1"
+      },
+      "mac-intel": {
+        "name": "Jarvis_0.14.0_x64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.14.0/Jarvis_0.14.0_x64.dmg",
+        "size": 25273477,
+        "sha256": "40b6258073a84cf6507d1d71bdcb1bd1035c7894d2b7f186845175f65b2bde8f"
+      }
+    },
+    "notes": [
+      {
+        "title": "Остров",
+        "items": [
+          {
+            "lead": "Две вкладки вместо пяти.",
+            "text": "Остались «Обзор» и «Полка», «Звук» открывается по значку наушников. Вкладки «Фокус», «Рост» и «Активность», карточки уровней и баннер фокуса убраны. Идущий фокус виден строкой под шапкой: пауза, готово, отмена."
+          },
+          {
+            "lead": "Командная строка под «Обзором».",
+            "text": "Напишите, что сделать, или нажмите «Номера» и «Снимок»: клавиатура сначала возвращается в окно, где вы были, потом выполняется команда. Ответ остаётся в той же строке."
+          }
+        ]
+      },
+      {
+        "title": "Команды без нейросети",
+        "items": [
+          {
+            "lead": "Прокрутка:",
+            "text": "«прокрути вниз», «чуть вверх», «ещё», «в самый низ»."
+          },
+          {
+            "lead": "Вкладки и страницы:",
+            "text": "«новая вкладка», «закрой вкладку», «третья вкладка», «вернись назад», «обнови страницу», «увеличь масштаб», «найди на странице …»."
+          },
+          {
+            "lead": "Текст и клавиши:",
+            "text": "«напечатай …», «выдели всё», «скопируй», «вставь», «отмени действие», «нажми Enter»."
+          },
+          {
+            "lead": "Мышь и окна:",
+            "text": "«кликни», «двойной клик», «правый клик» там, где стоит курсор; «следующее окно», «сверни окно», «покажи рабочий стол»."
+          },
+          {
+            "lead": "Скриншот",
+            "text": "окна сразу в буфер обмена."
+          },
+          {
+            "lead": "«Покажи номера».",
+            "text": "Кнопки активного окна получают номера, «нажми семь» кликает по кнопке. Номер действует один раз и 20 секунд."
+          },
+          {
+            "lead": "«Где кнопка …»",
+            "text": "обводит кнопку, если такая в окне одна."
+          }
+        ]
+      },
+      {
+        "title": "Безопасность",
+        "items": [
+          {
+            "lead": "",
+            "text": "Подтверждение теперь нужно и для кнопок «оформить подписку», «забронировать», «пожертвовать», «не сохранять», «в корзину», «поделиться», «пригласить», «checkout», «donate», «discard»."
+          }
+        ]
+      },
+      {
+        "title": "«Перезагрузка»",
+        "items": [
+          {
+            "lead": "",
+            "text": "Контроль коротких видео теперь выключен по умолчанию и один раз выключится при обновлении. Если он нужен, включите в «Настройки → Наставник»."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.13.0",
+    "date": "2026-12-28T20:51:25Z",
+    "url": "https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.13.0",
+    "files": {
+      "windows": {
+        "name": "Jarvis-0.13.0-Setup.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.13.0/Jarvis-0.13.0-Setup.exe",
+        "size": 18290688,
+        "sha256": "b2e54d3c8261982574e76c5be15c72aa30aace58cb8cd19fa1af1aecc8e1cb54"
+      },
+      "portable": {
+        "name": "jarvis-portable.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.13.0/jarvis-portable.exe",
+        "size": 52063744,
+        "sha256": "0a2a5a5db7d9cbcfe41c0176256b15aec5283fb2b95c5d0b8af65b1f23d5f758"
+      },
+      "mac-arm": {
+        "name": "Jarvis_0.13.0_aarch64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.13.0/Jarvis_0.13.0_aarch64.dmg",
+        "size": 23745972,
+        "sha256": "caddb850faee049af56679e1c5fc8462b1d18d3efc8d8967a295adfeb6065478"
+      },
+      "mac-intel": {
+        "name": "Jarvis_0.13.0_x64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.13.0/Jarvis_0.13.0_x64.dmg",
+        "size": 25237382,
+        "sha256": "25cee958ba5d6f79ed7b3570f9698d4aa5ae808841b92740a12f462ae23934c9"
+      }
+    },
+    "notes": [
+      {
+        "title": "Голос",
+        "items": []
+      },
+      {
+        "title": "Управление компьютером",
+        "items": []
+      },
+      {
+        "title": "Внешний вид",
+        "items": []
+      },
+      {
+        "title": "Лицензия",
+        "items": []
+      },
+      {
+        "title": "Безопасность",
+        "items": []
+      },
+      {
+        "title": "Производительность",
+        "items": []
+      },
+      {
+        "title": "Интерфейс и возможности",
+        "items": []
+      },
+      {
+        "title": "Доступность",
+        "items": []
+      },
+      {
+        "title": "Качество кода и архитектура",
+        "items": []
+      },
+      {
+        "title": "CI/CD и сборка",
+        "items": []
+      },
+      {
+        "title": "Ранее в 0.13.0",
+        "items": []
+      }
+    ]
+  },
+  {
+    "version": "0.12.0",
+    "date": "2026-12-08T14:19:36Z",
+    "url": "https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0",
+    "files": {
+      "windows": {
+        "name": "Jarvis-0.12.0-Setup.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis-0.12.0-Setup.exe",
+        "size": 15981568,
+        "sha256": "48f66db0e07d30ae24e6d3edc8832902249d8569fee9bd7b9d9569e791f95802"
+      },
+      "portable": {
+        "name": "jarvis-portable.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/jarvis-portable.exe",
+        "size": 48625664,
+        "sha256": "42d846d132bc63171b85bf8eff1c8ae11b561d5348bca2525f350c88e6ae2985"
+      },
+      "mac-arm": {
+        "name": "Jarvis_0.12.0_aarch64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis_0.12.0_aarch64.dmg",
+        "size": 21403259,
+        "sha256": "e1a75153fef87c6765b1743bcbf24d688c52eac226faa66804d376acf7ed4f4c"
+      },
+      "mac-intel": {
+        "name": "Jarvis_0.12.0_x64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.12.0/Jarvis_0.12.0_x64.dmg",
+        "size": 22840586,
+        "sha256": "0886c485c0470b0eff8aad6522f28dbd8ad936aff1896334fe64537ea68f38bf"
+      }
+    },
+    "notes": [
+      {
+        "title": "",
+        "items": []
+      }
+    ]
+  },
+  {
+    "version": "0.11.2",
+    "date": "2026-12-06T07:00:36Z",
+    "url": "https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.2",
+    "files": {
+      "windows": {
+        "name": "Jarvis-0.11.2-Setup.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.2/Jarvis-0.11.2-Setup.exe",
+        "size": 15911936,
+        "sha256": "ee8edc995218918f8cd2aef8562717e1d65c9aebd35bfe18cfbc60cb16f5dbc6"
+      },
+      "portable": {
+        "name": "jarvis-portable.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.2/jarvis-portable.exe",
+        "size": 48355328,
+        "sha256": "8f29f36305633caf33f038558e420da91e1569e03d98da9bacaf625d2befdcfe"
+      },
+      "mac-arm": {
+        "name": "Jarvis_0.11.2_aarch64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.2/Jarvis_0.11.2_aarch64.dmg",
+        "size": 21325028,
+        "sha256": "4df92445919348724ae34178adaa701b36dc2c3e551901b0895809cf47cb8d3b"
+      },
+      "mac-intel": {
+        "name": "Jarvis_0.11.2_x64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.2/Jarvis_0.11.2_x64.dmg",
+        "size": 22758340,
+        "sha256": "9667981ba98f7432786b52ce6c7d6596bfe8ed9f22400b13515c1ecd236165a6"
+      }
+    },
+    "notes": [
+      {
+        "title": "",
+        "items": []
+      }
+    ]
+  },
+  {
+    "version": "0.11.1",
+    "date": "2026-12-06T06:15:46Z",
+    "url": "https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.1",
+    "files": {
+      "windows": {
+        "name": "Jarvis-0.11.1-Setup.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.1/Jarvis-0.11.1-Setup.exe",
+        "size": 15904768,
+        "sha256": "5db61fcc6c62c7bb371114ca334b1f29b36bf563b4874bbe3af19fcc2385075f"
+      },
+      "portable": {
+        "name": "jarvis-portable.exe",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.1/jarvis-portable.exe",
+        "size": 48336896,
+        "sha256": "6eeb8b2a57e97a8ac1e36fd70283f4f20e204a5b503d1ad125cac96c25c7c26f"
+      },
+      "mac-arm": {
+        "name": "Jarvis_0.11.1_aarch64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.1/Jarvis_0.11.1_aarch64.dmg",
+        "size": 21317986,
+        "sha256": "958f97dbbfff8de83cded00d0a666dab7ff45ddf1f0ce0459224878ffeee4720"
+      },
+      "mac-intel": {
+        "name": "Jarvis_0.11.1_x64.dmg",
+        "url": "https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.11.1/Jarvis_0.11.1_x64.dmg",
+        "size": 22752918,
+        "sha256": "9524dd2103287dc8cc20d47856176ee8f8884545d3bb587176da8b35703ac985"
+      }
+    },
+    "notes": [
+      {
+        "title": "",
+        "items": []
+      }
+    ]
+  }
+]

@@ -9,6 +9,7 @@ import { useHub } from "../../store/hub";
 import { useIsland } from "../../store/island";
 import { Icon } from "../../ui/Icon";
 import { useLiveAnnouncer } from "../../ui/LiveAnnouncer";
+import "./shelf.css";
 
 const KIND: Record<string, string> = {
   image: "Изображение",
@@ -49,13 +50,13 @@ function meta(f: FileInfo): string {
   const kindLabel = KIND[f.kind] ?? "Файл";
   const parts = [kindLabel];
   if (f.ext && f.kind !== "folder" && kindLabel.toUpperCase() !== f.ext.toUpperCase()) {
-    parts[0] += ` · ${f.ext.toUpperCase()}`;
+    parts[0] += ` ${f.ext.toUpperCase()}`;
   }
   if (f.width && f.height) parts.push(`${f.width}×${f.height}`);
   if (f.durationS) parts.push(duration(f.durationS));
   if (f.pages) parts.push(`${f.pages} стр.`);
   if (f.size) parts.push(size(f.size));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 function many(n: number): string {
@@ -78,7 +79,7 @@ function Head() {
       ? `${files
           .map((f) => f.name)
           .slice(0, 3)
-          .join(", ")}${files.length > 3 ? "…" : ""} · ${size(total)}`
+          .join(", ")}${files.length > 3 ? "…" : ""}, ${size(total)}`
       : first
         ? meta(first)
         : "";

@@ -91,15 +91,38 @@ export function hasTauri(): boolean {
 }
 
 /** Clean markdown syntax so TTS reads natural sentences without raw formatting symbols. */
+/** A table is read row by row: «Температура: 54 °C, норма.» */
+function tablesForSpeech(raw: string): string {
+  const lines = raw.split("\n");
+  return lines
+    .flatMap((line, i) => {
+      const dashes = (l: string | undefined) =>
+        l !== undefined && /^\s*\|?[\s:|-]*-[\s:|-]*$/.test(l) && l.includes("|");
+      if (dashes(line) || (line.includes("|") && dashes(lines[i + 1]))) return [];
+      if (!/^\s*\|.*\|\s*$/.test(line)) return [line];
+      const [name, ...rest] = line
+        .trim()
+        .slice(1, -1)
+        .split("|")
+        .map((c) => c.trim())
+        .filter(Boolean);
+      return name ? [`${name}${rest.length > 0 ? `: ${rest.join(", ")}` : ""}.`] : [];
+    })
+    .join("\n");
+}
+
 export function stripMarkdownForSpeech(raw: string): string {
-  return raw
-    .replace(/```[\s\S]*?```/g, " ")
+  return tablesForSpeech(raw.replace(/```[\s\S]*?```/g, " "))
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*]+)\*/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*•]\s+/gm, "")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/^\s*(?:[-*_]\s*){3,}$/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+•]\s+(?:\[[ xX]\]\s+)?/gm, "")
     .replace(/\s+/g, " ")
     .trim();
 }

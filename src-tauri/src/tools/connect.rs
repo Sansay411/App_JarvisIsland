@@ -284,6 +284,7 @@ async fn connect_service(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             service_name: entry.name.clone(),
             description: entry.description.clone(),
             note: entry.note.clone(),
+            kind: "key",
             fields: secret_fields
                 .iter()
                 .map(|f| SecretFieldPrompt {

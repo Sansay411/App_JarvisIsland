@@ -15,7 +15,7 @@ body.welcome-window {
   width: 100%;
   height: 100%;
   background:
-    radial-gradient(75% 42% at 50% 0%, rgba(255, 178, 63, 0.065) 0%, transparent 72%),
+    radial-gradient(75% 42% at 50% 0%, rgba(var(--live-rgb), 0.065) 0%, transparent 72%),
     var(--obsidian);
   color: var(--text-1);
   font-size: var(--fs-14);
@@ -125,8 +125,8 @@ body.welcome-window {
 }
 .w-dot.is-active::before {
   width: 20px;
-  background: linear-gradient(90deg, var(--amber-hi), var(--amber));
-  box-shadow: 0 0 12px rgba(255, 178, 63, 0.42);
+  background: linear-gradient(90deg, var(--live-hi), var(--live));
+  box-shadow: 0 0 12px rgba(var(--live-rgb), 0.42);
 }
 
 .w-step-labels {
@@ -150,7 +150,7 @@ body.welcome-window {
   color: var(--text-2);
 }
 .w-step-label.is-active {
-  color: var(--amber);
+  color: var(--live);
 }
 
 /* ---------- main stage ---------- */
@@ -244,7 +244,7 @@ body.welcome-window {
 .w-input:focus,
 .w-select:focus {
   outline: none;
-  border-color: rgba(255, 178, 63, 0.72);
+  border-color: rgba(var(--live-rgb), 0.72);
   background: var(--graphite-2);
 }
 .w-select {
@@ -385,18 +385,18 @@ body.welcome-window {
   width: 100%;
   transform-origin: left center;
   border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--amber-hi), var(--amber));
+  background: linear-gradient(90deg, var(--live-hi), var(--live));
   transition: transform 80ms linear, width 120ms ease-out;
 }
 .w-voice-state.is-listening {
-  color: var(--amber);
+  color: var(--live);
 }
 .w-voice-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 8px rgba(255, 178, 63, 0.55);
+  background: var(--live);
+  box-shadow: 0 0 8px rgba(var(--live-rgb), 0.55);
   animation: w-pulse 1.4s ease-in-out infinite;
 }
 @keyframes w-pulse {
@@ -426,8 +426,8 @@ body.welcome-window {
   transition: height 55ms linear, background 80ms linear;
 }
 .w-meter.is-active .w-meter-bar[data-lit="1"] {
-  background: linear-gradient(180deg, var(--amber-hi), var(--amber));
-  box-shadow: 0 0 10px rgba(255, 178, 63, 0.38);
+  background: linear-gradient(180deg, var(--live-hi), var(--live));
+  box-shadow: 0 0 10px rgba(var(--live-rgb), 0.38);
 }
 
 .w-heard {
@@ -444,9 +444,9 @@ body.welcome-window {
   color: var(--ok);
 }
 .w-heard.is-empty {
-  background: rgba(255, 178, 63, 0.1);
-  border-color: rgba(255, 178, 63, 0.32);
-  color: var(--amber-hi);
+  background: rgba(var(--live-rgb), 0.1);
+  border-color: rgba(var(--live-rgb), 0.32);
+  color: var(--live-hi);
 }
 .w-voice-hint {
   margin: 0;
@@ -479,8 +479,8 @@ body.welcome-window {
   gap: 12px;
   padding: 10px 14px;
   border-radius: var(--r-md);
-  background: rgba(255, 178, 63, 0.05);
-  border: 1px solid rgba(255, 178, 63, 0.24);
+  background: rgba(var(--live-rgb), 0.05);
+  border: 1px solid rgba(var(--live-rgb), 0.24);
 }
 .w-model-info {
   display: flex;
@@ -529,10 +529,10 @@ body.welcome-window {
   transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .w-switch.is-pending {
-  border-color: rgba(255, 178, 63, 0.6);
+  border-color: rgba(var(--live-rgb), 0.6);
 }
 .w-switch.is-pending span {
-  background: var(--amber);
+  background: var(--live);
 }
 .w-switch.is-on {
   background: var(--bone);
@@ -594,14 +594,14 @@ body.welcome-window {
   gap: 9px;
   padding: 7px 11px;
   border-radius: var(--r-sm);
-  background: rgba(255, 178, 63, 0.08);
-  border: 1px solid rgba(255, 178, 63, 0.3);
+  background: rgba(var(--live-rgb), 0.08);
+  border: 1px solid rgba(var(--live-rgb), 0.3);
   font-size: 11.5px;
   line-height: 1.35;
   color: var(--text-2);
 }
 .w-shortcut-warn-icon {
-  color: var(--amber-hi);
+  color: var(--live-hi);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -615,16 +615,16 @@ body.welcome-window {
   height: 26px;
   padding: 0 10px;
   border-radius: var(--r-pill);
-  background: rgba(255, 178, 63, 0.16);
-  border: 1px solid rgba(255, 178, 63, 0.36);
-  color: var(--amber-hi);
+  background: rgba(var(--live-rgb), 0.16);
+  border: 1px solid rgba(var(--live-rgb), 0.36);
+  color: var(--live-hi);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
 .w-shortcut-warn-btn:hover {
-  background: rgba(255, 178, 63, 0.24);
+  background: rgba(var(--live-rgb), 0.24);
 }
 .w-tip-icon {
   width: 34px;
@@ -634,7 +634,7 @@ body.welcome-window {
   place-items: center;
   background: var(--graphite-2);
   border: 1px solid var(--line);
-  color: var(--amber);
+  color: var(--live);
   flex-shrink: 0;
 }
 .w-tip-body {

@@ -285,6 +285,11 @@ pub async fn run(app: &AppHandle, since: &str) -> AppResult<usize> {
         return Err(AppError::invalid(format!("мало новых разговоров ({user})")));
     }
     let client = crate::ai::client_from_settings(&store.settings(), &store)?;
+    if crate::ai::antigravity::only_talks(&client.base_url) {
+        return Err(AppError::invalid(
+            "аккаунт Antigravity только для разговора с пользователем",
+        ));
+    }
     let lessons = super::list(&store)?;
     let memories = store.memories().unwrap_or_default();
     let msgs = [

@@ -90,7 +90,8 @@ pub fn split_all(text: &str) -> Vec<String> {
 pub fn speakable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_fence = false;
-    for line in text.lines() {
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
         let t = line.trim();
         if t.starts_with("```") {
             in_fence = !in_fence;
@@ -99,7 +100,29 @@ pub fn speakable(text: &str) -> String {
         if in_fence {
             continue;
         }
-        // Headings, list markers, quotes, table pipes.
+        // A table is read by its rows: «Диск: 40 ГБ, норма.» Its head is not.
+        let row;
+        let t = if t.starts_with('|') {
+            if table_rule(t) || lines.peek().is_some_and(|next| table_rule(next)) {
+                continue;
+            }
+            let cells: Vec<&str> = t
+                .split('|')
+                .map(|c| c.trim().trim_end_matches([':', '*']))
+                .map(|c| c.trim_start_matches('*'))
+                .filter(|c| !c.is_empty())
+                .collect();
+            row = match cells.split_first() {
+                Some((name, rest)) if !rest.is_empty() => {
+                    format!("{name}: {}.", rest.join(", "))
+                }
+                _ => cells.join(""),
+            };
+            row.as_str()
+        } else {
+            t
+        };
+        // Headings, list markers, quotes.
         let t = t
             .trim_start_matches('#')
             .trim_start_matches('>')
@@ -126,6 +149,11 @@ pub fn speakable(text: &str) -> String {
         }
     }
     expand_spoken_units(&out.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// The line of dashes under the head of a table.
+fn table_rule(line: &str) -> bool {
+    line.contains('|') && line.contains('-') && line.chars().all(|c| "|-: \t".contains(c))
 }
 
 fn expand_spoken_units(s: &str) -> String {
@@ -278,6 +306,14 @@ mod tests {
         assert_eq!(
             s,
             "Итог Громкость: 30 процентов Открыл документацию См. ссылка"
+        );
+    }
+
+    #[test]
+    fn a_table_is_read_by_its_rows() {
+        assert_eq!(
+            speakable("Итог:\n| Диск | Свободно |\n|---|---:|\n| **C:** | 40 ГБ |\n| D | 1 ТБ |"),
+            "Итог: C: 40 ГБ. D: 1 ТБ."
         );
     }
 

@@ -10,6 +10,7 @@
       "src/**/*.{ts,tsx,js,jsx,mjs,cjs,json}",
       "cloud/src/**/*.{ts,tsx,js,jsx,mjs,cjs,json}",
       "site/src/**/*.{ts,tsx,js,jsx,mjs,cjs,json}",
+      "bot/{src,test,scripts}/**/*.{ts,mjs,json}",
       "!**/dist",
       "!**/node_modules",
       "!**/src-tauri/target",

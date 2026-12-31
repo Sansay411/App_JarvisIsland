@@ -1,16 +1,14 @@
-// Settings. The face from the island lives in the left rail — its eyes follow
-// the pointer, become real audio bars while a voice sample plays, and smile
-// when changes are saved. Eight short sections, plain words, only the
-// settings people actually change. Secrets go straight to the system key
-// store through `secret_set`; the UI only ever learns whether a key exists.
+// Settings: seven pages in plain words, the usual things in sight and the rare
+// ones under «Дополнительно». Every change saves itself. Secrets go straight to
+// the system key store through `secret_set`; the UI only ever learns whether a
+// key exists.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AnimatePresence, MotionConfig, type MotionValue, motion, useMotionValue, useSpring } from "motion/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type EyeMood, Eyes, type SkinId } from "../island/Eyes";
-import { DEFAULT_SKIN, normalizeSkin, skinCssVars } from "../island/skins/types";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_SKIN, normalizeSkin, type SkinId } from "../island/skins/types";
 import { errorMessage } from "../lib/ipc";
 import { settingsPlatformCopy } from "../lib/platform";
 import { taskStatusLabel, tone } from "../lib/tone";
@@ -21,20 +19,22 @@ import {
   useWorkspaceRoutines,
   useWorkspaceTts,
   workspaceIpc,
-  workspaceTtsLevel,
 } from "../lib/workspace-ipc";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
+import { Accounts } from "./Accounts";
+import type { CliAccount } from "./accountText";
 import { type AutoSaveSnapshot, reconcileExternalSettings, type SaveMode, SettingsAutoSaver } from "./autoSave";
+import { Blocks, ThemePicture } from "./Blocks";
 import {
   type AssistantMode,
   apiOrigin,
   chooseMode,
   MODE_HINTS,
-  MODES,
+  pickAccount,
   presetsForMode,
   selectOfflineOllamaProvider,
 } from "./settingsMode";
-import { parseSectionParam, resolveInitialSection } from "./settingsNavigation";
+import { filterSections, parseSectionParam, resolveInitialSection, type Section } from "./settingsNavigation";
 import "./settings.css";
 import type {
   SettingsNavigatePayload,
@@ -43,11 +43,13 @@ import type {
   ShortcutProblem,
   ShortcutSettings,
 } from "../lib/types";
-import { ACTIVITIES, type Activity, EMOTES, emote, useEmote } from "../store/emote";
 import { usePrefs } from "../store/prefs";
 import { startUpdatesFeed, useUpdates } from "../store/updates";
-import { Icon } from "../ui/Icon";
+import { BrandMark } from "../ui/BrandMark";
+import { Icon, type IconName } from "../ui/Icon";
 import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
+import { SkyStill } from "../ui/SkyStill";
+import { normalizeTheme, type ThemeChoice, useSurfaceTheme } from "../ui/surfaceTheme";
 import { LiveAudioBars, routineIconName, WsIcon } from "../workspace/WorkspaceIcons";
 import { BrainSection, type BrainSettings } from "./BrainSection";
 import { ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Segmented, Switch } from "./controls";
@@ -57,10 +59,11 @@ import { McpSection } from "./McpSection";
 import { MicCheck } from "./MicCheck";
 import { ModelSection, type ModelSectionQaMock } from "./ModelSection";
 import type { MicGainMode, NoiseMode } from "./micLevels";
+import { RecipesSection } from "./RecipesSection";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { SkillsSection } from "./SkillsSection";
 import { SkinGallery } from "./SkinGallery";
-import { filterNavGroups, SECTIONS, type Section } from "./settingsNav";
+import { PAGES, pageOf, SECTIONS, sectionById } from "./settingsNav";
 import { DEFAULT_SHORTCUTS } from "./shortcuts";
 import {
   buildIssueUrl,
@@ -74,9 +77,9 @@ import {
 } from "./support";
 import { TitleBar } from "./TitleBar";
 import { RecogniserCards, VoiceCards } from "./VoiceEngines";
-import { LOCAL_AUTO_VOICE, voiceName as nameOfVoice, type RecogniserId, type SpeechLanguage } from "./voiceChoices";
+import { LOCAL_AUTO_VOICE, type RecogniserId, type SpeechLanguage } from "./voiceChoices";
 
-export type { Section } from "./settingsNav";
+export type { Section } from "./settingsNavigation";
 
 interface Preset {
   id: string;
@@ -119,7 +122,7 @@ export interface Settings {
     noiseSuppression: NoiseMode;
   };
   persona: { userName: string; address: "ty" | "vy"; style: PersonaStyle; humor: number };
-  appearance: { skin: SkinId };
+  appearance: { skin: SkinId; theme: ThemeChoice };
   shortcuts: { workspace: string; voice: string; clipboard: string; area: string };
   privacy: { storeHistory: boolean; allowScreen: boolean; allowClipboardRead: boolean };
   clipboard: { enabled: boolean; maxItems: number; keepDays: number; skipSecrets: boolean; ignoredApps: string[] };
@@ -177,6 +180,8 @@ interface SettingsView {
   llmKeyMatchesOrigin?: boolean;
   llmKeyOrigin?: string;
   hasGeminiKey?: boolean;
+  hasAnthropicKey?: boolean;
+  hasClaudeCode?: boolean;
   geminiUsage?: GeminiUsage | null;
   logPath: string | null;
   dataPath: string | null;
@@ -265,13 +270,13 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
       inputDevice: "",
       outputDevice: "",
       duckMedia: true,
-      circleToAsk: true,
+      circleToAsk: false,
       micGainMode: "auto",
       micGainDb: 0,
       noiseSuppression: "auto",
     },
     persona: { userName: "", address: "ty", style: "witty", humor: 65 },
-    appearance: { skin: DEFAULT_SKIN },
+    appearance: { skin: DEFAULT_SKIN, theme: "system" },
     shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
     privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: true },
     clipboard: { enabled: true, maxItems: 200, keepDays: 30, skipSecrets: true, ignoredApps: ["KeepassXC.exe"] },
@@ -324,7 +329,7 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
   presets: [
     {
       id: "auto",
-      label: "Авто — Gemini с ключом, иначе Jarvis Cloud",
+      label: "Авто, Gemini с ключом, иначе Jarvis Cloud",
       baseUrl: "https://jarvis-cloud.credo-x5.workers.dev",
       defaultModel: "deepseek-flash",
       needsKey: false,
@@ -339,10 +344,34 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
       dashscope: false,
     },
     {
+      id: "chatgpt",
+      label: "ChatGPT, своя подписка",
+      baseUrl: "codex://chatgpt",
+      defaultModel: "gpt-6.3-astra",
+      needsKey: false,
+      dashscope: false,
+    },
+    {
+      id: "antigravity",
+      label: "Gemini, свой аккаунт Google (Antigravity)",
+      baseUrl: "agy://antigravity",
+      defaultModel: "gemini-helium-low",
+      needsKey: false,
+      dashscope: false,
+    },
+    {
+      id: "anthropic",
+      label: "Claude, свой ключ Claude Console",
+      baseUrl: "https://api.anthropic.com/v1",
+      defaultModel: "claude-opus-5-6",
+      needsKey: true,
+      dashscope: false,
+    },
+    {
       id: "gemini",
-      label: "Google Gemini — свой ключ AI Studio",
+      label: "Google Gemini, свой ключ AI Studio",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      defaultModel: "gemini-3.1-flash-lite",
+      defaultModel: "gemini-helium",
       needsKey: true,
       dashscope: false,
     },
@@ -419,6 +448,7 @@ function normalizeSettingsView(v: SettingsView): SettingsView {
       ...v.settings,
       appearance: {
         skin: normalizeSkin(v.settings.appearance?.skin),
+        theme: normalizeTheme(v.settings.appearance?.theme),
       },
       updates: v.settings.updates ?? { autoCheck: true },
       agent: {
@@ -457,7 +487,7 @@ function normalizeSettingsView(v: SettingsView): SettingsView {
         ttsVoice: v.settings.voice.ttsVoice ?? "",
         ttsRate: typeof v.settings.voice.ttsRate === "number" ? v.settings.voice.ttsRate : 1.0,
         autoSpeakReplies: !!v.settings.voice.autoSpeakReplies,
-        circleToAsk: v.settings.voice.circleToAsk ?? true,
+        circleToAsk: v.settings.voice.circleToAsk ?? false,
         micGainMode: v.settings.voice.micGainMode === "manual" ? "manual" : "auto",
         micGainDb: typeof v.settings.voice.micGainDb === "number" ? v.settings.voice.micGainDb : 0,
         noiseSuppression: (["off", "auto", "strong"] as const).includes(v.settings.voice.noiseSuppression)
@@ -476,39 +506,25 @@ function normalizeSettingsView(v: SettingsView): SettingsView {
 /** Gemini Live models (src-tauri/src/voice/gemini_live.rs `MODELS`). */
 const LIVE_MODELS = [
   { id: "gemini-4-live", label: "Gemini 4 Live" },
-  { id: "gemini-3.8-live", label: "Gemini 3.8 Live — умнее, ответ ≈0,6 с" },
-  { id: "gemini-3.1-flash-live-preview", label: "Gemini 3.1 Flash Live — быстрее и дешевле" },
-  { id: "gemini-2.5-flash-native-audio-latest", label: "Gemini 2.5 Native Audio — прошлое поколение" },
+  { id: "gemini-3.8-live", label: "Gemini 3.8 Live, умнее, ответ ≈0,6 с" },
+  { id: "gemini-3.1-flash-live-preview", label: "Gemini 3.1 Flash Live, быстрее и дешевле" },
+  { id: "gemini-2.5-flash-native-audio-latest", label: "Gemini 2.5 Native Audio, прошлое поколение" },
 ];
 
 /** Gemini Live voices that speak Russian well (voice/gemini_live.rs). */
 const LIVE_VOICES = [
-  { id: "Charon", label: "Харон — спокойный мужской" },
-  { id: "Orus", label: "Орус — твёрдый мужской" },
-  { id: "Iapetus", label: "Япет — ясный мужской" },
-  { id: "Algenib", label: "Альгениб — низкий с хрипотцой" },
-  { id: "Rasalgethi", label: "Расальгети — деловой мужской" },
-  { id: "Fenrir", label: "Фенрир — живой мужской" },
-  { id: "Puck", label: "Пак — бодрый мужской" },
-  { id: "Kore", label: "Кора — уверенный женский" },
-  { id: "Sulafat", label: "Сулафат — тёплый женский" },
-  { id: "Aoede", label: "Аэда — лёгкий женский" },
-  { id: "Despina", label: "Деспина — мягкий женский" },
-  { id: "Zephyr", label: "Зефир — яркий женский" },
-];
-
-type VoiceSubTab = "playback" | "conversation" | "devices";
-type AutomationSubTab = "routines" | "skills";
-
-const VOICE_SUBTABS: readonly { id: VoiceSubTab; label: string }[] = [
-  { id: "playback", label: "Голос и слух" },
-  { id: "conversation", label: "Разговор" },
-  { id: "devices", label: "Устройства" },
-];
-
-const AUTOMATION_SUBTABS: readonly { id: AutomationSubTab; label: string }[] = [
-  { id: "routines", label: "Быстрые сценарии" },
-  { id: "skills", label: "Навыки агента" },
+  { id: "Charon", label: "Харон, спокойный мужской" },
+  { id: "Orus", label: "Орус, твёрдый мужской" },
+  { id: "Iapetus", label: "Япет, ясный мужской" },
+  { id: "Algenib", label: "Альгениб, низкий с хрипотцой" },
+  { id: "Rasalgethi", label: "Расальгети, деловой мужской" },
+  { id: "Fenrir", label: "Фенрир, живой мужской" },
+  { id: "Puck", label: "Пак, бодрый мужской" },
+  { id: "Kore", label: "Кора, уверенный женский" },
+  { id: "Sulafat", label: "Сулафат, тёплый женский" },
+  { id: "Aoede", label: "Аэда, лёгкий женский" },
+  { id: "Despina", label: "Деспина, мягкий женский" },
+  { id: "Zephyr", label: "Зефир, яркий женский" },
 ];
 
 const STYLES: { id: PersonaStyle; label: string; sample: [string, string] }[] = [
@@ -552,96 +568,44 @@ function humorHint(level: number): string {
 
 const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} МБ`;
 
-// ---------- the face ----------
-
-/** Eyes follow the pointer anywhere in the window. */
-function useGaze(anchor: React.RefObject<HTMLElement | null>) {
-  const lookX = useSpring(0, { stiffness: 160, damping: 22 });
-  const [lookY, setLookY] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    const onMove = (e: PointerEvent) => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const r = anchor.current?.getBoundingClientRect();
-        if (!r) return;
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        lookX.set(Math.max(-1, Math.min(1, (e.clientX - cx) / 420)));
-        setLookY(Math.round(Math.max(-2, Math.min(3, (e.clientY - cy) / 120))));
-      });
-    };
-    window.addEventListener("pointermove", onMove);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      cancelAnimationFrame(raf);
-    };
-  }, [anchor, lookX]);
-  return { lookX, lookY };
-}
-
-function Face({
-  mood,
-  skin,
-  level,
-  caption,
-  activity = null,
+function NavItem({
+  icon,
+  label,
+  active,
+  onClick,
 }: {
-  mood: EyeMood;
-  skin: SkinId;
-  level: MotionValue<number>;
-  caption: ReactNode;
-  activity?: Activity | null;
+  icon: IconName;
+  label: string;
+  active: boolean;
+  onClick: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { lookX, lookY } = useGaze(ref);
-  const { emote: current, seq } = useEmote();
-  const still = mood === "speaking" || !!activity;
   return (
-    <div className="face" ref={ref}>
-      <div className="face-notch">
-        <Eyes
-          mood={mood}
-          skin={skin}
-          level={level}
-          lookX={still ? undefined : lookX}
-          lookY={still ? 0 : lookY}
-          scale={1.9}
-          emote={current}
-          emoteSeq={seq}
-          activity={activity}
-          onBoop={() => emote("boop")}
-        />
-      </div>
-      <div className="face-caption">{caption}</div>
-    </div>
+    <button
+      type="button"
+      className={`nav-item${active ? " is-active" : ""}`}
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={16} className="nav-icon" />
+      <span>{label}</span>
+    </button>
   );
 }
 
-/** Plays a voice sample via native `tts_speak` and turns real loudness into a motion value. */
+/** Plays a voice sample via native `tts_speak` and remembers which one is on. */
 function useVoicePreview() {
-  const level = useMotionValue(0);
   const [playing, setPlaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
 
   useEffect(() => {
-    if (ttsSpeaking) {
-      level.set(Math.max(0.18, workspaceTtsLevel.get()));
-      return workspaceTtsLevel.on("change", (v) => {
-        level.set(Math.max(0.18, v));
-      });
-    } else {
-      level.set(0);
-      setPlaying((prev) => (prev?.startsWith("tts:") ? null : prev));
-    }
-  }, [ttsSpeaking, level]);
+    if (!ttsSpeaking) setPlaying((prev) => (prev?.startsWith("tts:") ? null : prev));
+  }, [ttsSpeaking]);
 
   const stop = useCallback(() => {
-    level.set(0);
     setPlaying(null);
     void workspaceIpc.tts.stop();
-  }, [level]);
+  }, []);
 
   useEffect(() => () => stop(), [stop]);
 
@@ -673,7 +637,7 @@ function useVoicePreview() {
     [stop],
   );
 
-  return { level, playing, error, play, stop };
+  return { playing, error, play, stop };
 }
 
 // ---------- building blocks ----------
@@ -715,7 +679,7 @@ function KeyField({
   baseUrl,
   notify,
 }: {
-  kind: "llm" | "gemini";
+  kind: "llm" | "gemini" | "anthropic";
   has: boolean;
   onSaved: () => void;
   onCleared?: () => void;
@@ -750,7 +714,7 @@ function KeyField({
   return (
     <Row
       label="API-ключ"
-      hint={`Хранится в ${platformCopy.keyStoreLocation}, не в файлах приложения.${kind === "llm" ? " Отправляется только на адрес, для которого сохранён." : kind === "gemini" ? " Один ключ для модели и разговора Gemini, уходит только в Google (aistudio.google.com/apikey)." : ""}`}
+      hint={`Хранится в ${platformCopy.keyStoreLocation}, не в файлах приложения.${kind === "llm" ? " Отправляется только на адрес, для которого сохранён." : kind === "gemini" ? " Один ключ для модели и разговора Gemini, уходит только в Google (aistudio.google.com/apikey)." : kind === "anthropic" ? " Уходит только в Anthropic. Запросы оплачиваются по тарифам Claude API." : ""}`}
       group={!editing}
     >
       {({ id, hintId }) =>
@@ -791,7 +755,7 @@ function KeyField({
 }
 
 /** Everything the pack may bring; the voice comes last and closes it. */
-const PACK_IDS = new Set(["tinyasr", "gigaam-v4", "silero-vad", "supertonic-3"]);
+const PACK_IDS = new Set(["tinyasr", "gigaam-v4", "silero-vad", "pokka-mini"]);
 
 /** Download state of the speech models. */
 function useModels(qaModels?: SpeechModel[]) {
@@ -815,7 +779,7 @@ function useModels(qaModels?: SpeechModel[]) {
         setOfflinePackDoneIds((ids) => (ids.includes(e.payload.id) ? ids : [...ids, e.payload.id]));
       }
       if (offlinePackRequested.current) {
-        const packDone = e.payload.id === "supertonic-3" && e.payload.state === "done";
+        const packDone = e.payload.id === "pokka-mini" && e.payload.state === "done";
         if (e.payload.state === "error" || e.payload.state === "cancelled" || packDone) {
           offlinePackRequested.current = false;
           setOfflinePackActive(false);
@@ -842,14 +806,14 @@ function useModels(qaModels?: SpeechModel[]) {
     try {
       offlinePackRequested.current = true;
       setOfflinePackActive(true);
-      setProgress({ id: "supertonic-3", done: 0, total: 1, state: "downloading", error: null });
+      setProgress({ id: "pokka-mini", done: 0, total: 1, state: "downloading", error: null });
       await invoke("stt_download_offline_pack");
     } catch (e) {
       offlinePackRequested.current = false;
       setOfflinePackActive(false);
       const message = errorMessage(e);
       if (!message.toLowerCase().includes("отмен")) {
-        setProgress({ id: "supertonic-3", done: 0, total: 1, state: "error", error: message });
+        setProgress({ id: "pokka-mini", done: 0, total: 1, state: "error", error: message });
       }
     }
   };
@@ -1172,6 +1136,8 @@ export default function SettingsApp({
   initialSection = "model",
   qaInitialProvider,
   qaModelMock,
+  qaAccounts,
+  qaAntigravity,
   qaSpeechModels,
   qaTasks,
   qaDiagnostics,
@@ -1182,6 +1148,8 @@ export default function SettingsApp({
   initialSection?: Section;
   qaInitialProvider?: Partial<Settings["provider"]>;
   qaModelMock?: ModelSectionQaMock | null;
+  qaAccounts?: CliAccount | null;
+  qaAntigravity?: CliAccount | null;
   qaSpeechModels?: SpeechModel[];
   qaTasks?: TaskRecord[];
   qaDiagnostics?: DiagnosticsSnapshot | null;
@@ -1208,13 +1176,10 @@ export default function SettingsApp({
   const [focusTarget, setFocusTarget] = useState<string | null>(initialQuery.focus);
   const [shortcutsHighlight, setShortcutsHighlight] = useState(false);
   const [navQuery, setNavQuery] = useState("");
-  const [voiceTab, setVoiceTab] = useState<VoiceSubTab>("playback");
-  const [automationTab, setAutomationTab] = useState<AutomationSubTab>("routines");
   const [status, setStatus] = useState<{ tone: Tone; text: string } | null>(null);
   const [autoSave, setAutoSave] = useState<AutoSaveSnapshot>({ state: "idle", error: null });
   const { announce } = useLiveAnnouncer();
   const [busy, setBusy] = useState(false);
-  const [happy, setHappy] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [memoriesError, setMemoriesError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<TaskRecord[]>(() => qaTasks ?? []);
@@ -1236,14 +1201,11 @@ export default function SettingsApp({
 
   const [samplePhrase, setSamplePhrase] = useState("Доброе утро. Всё готово: почта разобрана, на сегодня три встречи.");
   const updates = useUpdates();
-  const ttsSpeaking = useWorkspaceTts((s) => s.speaking);
 
   const preview = useVoicePreview();
   const { models, progress, offlinePackActive, offlinePackDoneIds, download, downloadOfflinePack } =
     useModels(qaSpeechModels);
   const statusTimer = useRef<number | undefined>(undefined);
-  const happyTimer = useRef<number | undefined>(undefined);
-  const demoTimer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
 
@@ -1279,8 +1241,6 @@ export default function SettingsApp({
   useEffect(
     () => () => {
       window.clearTimeout(statusTimer.current);
-      window.clearTimeout(happyTimer.current);
-      window.clearTimeout(demoTimer.current);
       memoriesReq.current += 1;
       tasksReq.current += 1;
       shortcutReq.current += 1;
@@ -1529,11 +1489,6 @@ export default function SettingsApp({
       persist: (snapshot) => persistSettings(snapshot),
       formatError: errorMessage,
       onStatusChange: (next) => setAutoSave(next),
-      onCommitted: () => {
-        setHappy(true);
-        window.clearTimeout(happyTimer.current);
-        happyTimer.current = window.setTimeout(() => setHappy(false), 1600);
-      },
     });
   }
 
@@ -1545,13 +1500,14 @@ export default function SettingsApp({
   );
 
   const flushPendingSave = useCallback(() => autoSaverRef.current?.flush() ?? Promise.resolve(true), []);
+  const flushBeforeClose = useCallback(() => autoSaverRef.current?.flushWithin(1500) ?? Promise.resolve(true), []);
   const retrySave = useCallback(() => autoSaverRef.current?.retry() ?? Promise.resolve(false), []);
 
   const handleClose = useCallback(async () => {
     if (closingRef.current) return;
     closingRef.current = true;
     try {
-      await flushPendingSave();
+      await flushBeforeClose();
     } finally {
       if (hasTauri()) {
         try {
@@ -1562,7 +1518,7 @@ export default function SettingsApp({
       }
       closingRef.current = false;
     }
-  }, [flushPendingSave]);
+  }, [flushBeforeClose]);
 
   useEffect(() => {
     const onBeforeUnload = () => {
@@ -1586,7 +1542,7 @@ export default function SettingsApp({
           event.preventDefault();
           closingRef.current = true;
           try {
-            await flushPendingSave();
+            await flushBeforeClose();
           } finally {
             try {
               await win.close();
@@ -1608,7 +1564,7 @@ export default function SettingsApp({
       window.removeEventListener("beforeunload", onBeforeUnload);
       unlisten?.();
     };
-  }, [flushPendingSave]);
+  }, [flushPendingSave, flushBeforeClose]);
 
   useEffect(() => {
     if (!hasTauri()) return;
@@ -1679,9 +1635,7 @@ export default function SettingsApp({
     }
   }, [section, refreshDevices, loadMemories, loadTasks]);
 
-  const [demoMood, setDemoMood] = useState<EyeMood | null>(null);
-  const [demoActivity, setDemoActivity] = useState<Activity | null>(null);
-  const navGroups = useMemo(() => filterNavGroups(navQuery), [navQuery]);
+  const found = useMemo(() => filterSections(SECTIONS, navQuery), [navQuery]);
   const set = useCallback((patch: (s: Settings) => Settings, mode: SaveMode = "immediate") => {
     const cur = latest.current.draft;
     if (!cur) return;
@@ -1691,7 +1645,7 @@ export default function SettingsApp({
     autoSaverRef.current?.schedule(next, mode);
   }, []);
   const offlineVoiceAssets = models.filter(
-    (m) => m.id === (draft?.voice.sttModel ?? "tinyasr") || m.id === "silero-vad" || m.id === "supertonic-3",
+    (m) => m.id === (draft?.voice.sttModel ?? "tinyasr") || m.id === "silero-vad" || m.id === "pokka-mini",
   );
   const offlineVoiceReady =
     offlineVoiceAssets.length === 3 &&
@@ -1763,7 +1717,7 @@ export default function SettingsApp({
 
   useEffect(() => {
     if (missingGeminiKey) {
-      announce("Добавьте ключ Gemini в разделе «Режим работы» или в «Голос» → «Разговор».", "assertive");
+      announce("Добавьте ключ Gemini в разделе «Модель».", "assertive");
     }
   }, [missingGeminiKey, announce]);
 
@@ -1776,9 +1730,11 @@ export default function SettingsApp({
     }
   }, [shortcutErrorText, announce]);
 
+  const theme = useSurfaceTheme(draft?.appearance.theme ?? "system");
+
   if (!view || !draft) {
     return (
-      <div className="settings-loading" role="status" aria-live="polite">
+      <div className="settings-loading" data-theme={theme} data-surface="sky" role="status" aria-live="polite">
         <div className="settings-loading-inner">
           <span className="settings-loading-dot" aria-hidden="true" />
           <span>Загружаю настройки…</span>
@@ -1794,39 +1750,12 @@ export default function SettingsApp({
   const sharedGeminiKey =
     draft.provider.preset === "auto" ||
     (draft.provider.preset === "gemini" && providerOrigin === "https://generativelanguage.googleapis.com");
+  const claudeKey = draft.provider.preset === "anthropic" && providerOrigin === "https://api.anthropic.com";
   const compact = draft.provider.model.trim().toLowerCase().startsWith("jarvis-qwen");
   const offlineSpeech = mode === "local" || compact;
   const liveSpeech =
     !offlineSpeech && (draft.voice.engine === "gemini-live" || (draft.voice.engine === "auto" && view.hasGeminiKey));
-  const current = SECTIONS.find((s) => s.id === section)!;
-
-  const voiceName = nameOfVoice(draft.voice.ttsVoice);
-
-  const mood: EyeMood =
-    demoMood ??
-    (preview.playing || ttsSpeaking
-      ? "speaking"
-      : happy
-        ? "happy"
-        : busy || updates.checking
-          ? "thinking"
-          : "attentive");
-
-  const showMood = (m: EyeMood) => {
-    window.clearTimeout(demoTimer.current);
-    setDemoActivity(null);
-    setDemoMood(m);
-    demoTimer.current = window.setTimeout(() => setDemoMood(null), 2600);
-  };
-  const showActivity = (a: Activity) => {
-    window.clearTimeout(demoTimer.current);
-    setDemoMood("thinking");
-    setDemoActivity(a);
-    demoTimer.current = window.setTimeout(() => {
-      setDemoMood(null);
-      setDemoActivity(null);
-    }, 3200);
-  };
+  const current = { page: pageOf(section), section: sectionById(section) };
 
   const test = async () => {
     setBusy(true);
@@ -1881,23 +1810,12 @@ export default function SettingsApp({
       <div
         className="settings"
         data-motion={draft.reduceMotion ? "reduce" : undefined}
-        data-skin={draft.appearance.skin}
-        style={skinCssVars(draft.appearance.skin)}
+        data-theme={theme}
+        data-surface="sky"
       >
+        <SkyStill />
         <TitleBar onClose={() => void handleClose()} />
         <aside className="rail">
-          <Face
-            mood={mood}
-            skin={draft.appearance.skin}
-            activity={demoActivity}
-            level={preview.level}
-            caption={
-              <>
-                <strong>Джарвис</strong>
-                <span>{updates.status ? `версия ${updates.status.current}` : voiceName}</span>
-              </>
-            }
-          />
           <div className="rail-search">
             <Icon name="search" size={14} className="rail-search-icon" />
             <input
@@ -1926,34 +1844,29 @@ export default function SettingsApp({
             )}
           </div>
           <nav className="nav" aria-label="Разделы">
-            {navGroups.length === 0 ? (
-              <p className="nav-empty">Ничего не нашлось</p>
+            {navQuery.trim() ? (
+              found.length === 0 ? (
+                <p className="nav-empty">Ничего не нашлось</p>
+              ) : (
+                found.map((s) => (
+                  <NavItem
+                    key={s.id}
+                    icon={pageOf(s.id).icon}
+                    label={s.label}
+                    active={section === s.id}
+                    onClick={() => setSection(s.id)}
+                  />
+                ))
+              )
             ) : (
-              navGroups.map((g) => (
-                <div key={g.id} className="nav-group">
-                  <div className="nav-group-title">{g.label}</div>
-                  <div className="nav-group-list">
-                    {g.sections.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={`nav-item${section === s.id ? " is-active" : ""}`}
-                        aria-current={section === s.id ? "page" : undefined}
-                        onClick={() => setSection(s.id)}
-                      >
-                        {section === s.id && (
-                          <motion.span
-                            layoutId="nav-mark"
-                            className="nav-mark"
-                            transition={{ type: "spring", stiffness: 520, damping: 40 }}
-                          />
-                        )}
-                        <Icon name={s.icon} size={16} className="nav-icon" />
-                        <span>{s.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              PAGES.map((p) => (
+                <NavItem
+                  key={p.id}
+                  icon={p.icon}
+                  label={p.label}
+                  active={current.page.id === p.id}
+                  onClick={() => setSection(p.sections[0]!)}
+                />
               ))
             )}
           </nav>
@@ -1972,59 +1885,49 @@ export default function SettingsApp({
               }
             }}
           >
-            <header className="page-head" key={section}>
-              <h1>{current.label}</h1>
-              <p className="says">{current.hint}</p>
+            <header className="page-head" key={current.page.id}>
+              <h1>{current.page.label}</h1>
+              {current.page.sections.length > 1 ? (
+                <div className="subtabs" role="tablist" aria-label={current.page.label}>
+                  {current.page.sections.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={section === id}
+                      className={`subtab${section === id ? " is-active" : ""}`}
+                      onClick={() => setSection(id)}
+                    >
+                      {sectionById(id).label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <p className="says">{current.section.hint}</p>
             </header>
 
             {section === "persona" && (
               <>
-                <Group title="Облик">
-                  <SkinGallery
-                    value={draft.appearance.skin}
-                    reduceMotion={draft.reduceMotion}
-                    onChange={(skin) => set((s) => ({ ...s, appearance: { ...s.appearance, skin } }))}
+                <SkinGallery
+                  value={draft.appearance.skin}
+                  onChange={(skin) => set((s) => ({ ...s, appearance: { ...s.appearance, skin } }))}
+                />
+                <div className="group">
+                  <h2>Тема настроек</h2>
+                  <Blocks
+                    label="Тема настроек"
+                    value={draft.appearance.theme}
+                    blocks={[
+                      { id: "system", name: "Как в системе", mark: <ThemePicture theme="system" /> },
+                      { id: "light", name: "Светлая", mark: <ThemePicture theme="light" /> },
+                      { id: "dark", name: "Тёмная", mark: <ThemePicture theme="dark" /> },
+                    ]}
+                    onChange={(theme) => set((s) => ({ ...s, appearance: { ...s.appearance, theme } }))}
                   />
-                </Group>
-                <Group title="Мимика">
-                  <p className="note">Нажмите — лицо слева покажет выражение. Двойной клик по глазам — «тык».</p>
-                  <div className="expr-grid">
-                    {EMOTES.map((e) => (
-                      <button key={e.id} className="expr-chip" onClick={() => emote(e.id)}>
-                        {e.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="expr-caption">Пока работает</div>
-                  <div className="expr-grid">
-                    {ACTIVITIES.map((a) => (
-                      <button key={a.id} className="expr-chip" onClick={() => showActivity(a.id)}>
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="expr-caption">Состояния</div>
-                  <div className="expr-grid">
-                    {(
-                      [
-                        ["thinking", "Думает"],
-                        ["listening", "Слушает"],
-                        ["happy", "Радость"],
-                        ["error", "Ошибка"],
-                        ["sleep", "Сон"],
-                      ] as [EyeMood, string][]
-                    ).map(([m, label]) => (
-                      <button key={m} className="expr-chip" onClick={() => showMood(m)}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </Group>
-                <Group>
-                  <Row
-                    label={tone(vy, "Как вас зовут", "Как тебя зовут")}
-                    hint="Я буду иногда обращаться по имени — не в каждой фразе."
-                  >
+                  <p className="group-note">Остров и чат всегда тёмные.</p>
+                </div>
+                <Group title="Разговор">
+                  <Row label={tone(vy, "Как вас зовут", "Как тебя зовут")} hint="Джарвис иногда обращается по имени.">
                     <input
                       value={draft.persona.userName}
                       placeholder="Имя"
@@ -2045,49 +1948,59 @@ export default function SettingsApp({
                       onChange={(v) => set((s) => ({ ...s, persona: { ...s.persona, address: v } }))}
                     />
                   </Row>
-                </Group>
-                <Group title="Манера разговора">
-                  <div className="styles" role="radiogroup" aria-label="Манера разговора">
-                    {STYLES.map((st) => {
-                      const on = draft.persona.style === st.id;
-                      const sample = vy ? st.sample[1] : st.sample[0];
-                      const pKey = `tts:${st.id}`;
-                      return (
-                        <div key={st.id} className={`style${on ? " is-on" : ""}`}>
-                          <button
-                            role="radio"
-                            aria-checked={on}
-                            className="style-pick"
-                            onClick={() => set((s) => ({ ...s, persona: { ...s.persona, style: st.id } }))}
-                          >
-                            <span className="style-label">{st.label}</span>
-                            <span className="style-sample">«{sample}»</span>
-                          </button>
-                          <button
-                            className="play"
-                            aria-label={`Послушать: ${st.label}`}
-                            onClick={() =>
-                              preview.playing === pKey
-                                ? preview.stop()
-                                : void preview.play(
-                                    st.id,
-                                    draft.voice.ttsVoice,
-                                    draft.voice.ttsRate,
-                                    sample,
-                                    previewOpts,
-                                  )
-                            }
-                          >
-                            {preview.playing === pKey ? <span className="play-stop" /> : <span className="play-tri" />}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <Row label="Знакомство" hint="Имя, цели, ритм дня и проверка микрофона в одном коротком окне.">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        if (hasTauri()) {
+                          void invoke("welcome_open").catch((e) => notify("error", errorMessage(e)));
+                        } else {
+                          notify("info", "Окно знакомства открывается в приложении");
+                        }
+                      }}
+                    >
+                      Пройти заново
+                    </button>
+                  </Row>
                   <Row
-                    label={`Юмор: ${draft.persona.humor}%`}
-                    hint={`${humorHint(draft.persona.humor)} Можно сказать и голосом: «юмор на восемьдесят процентов».`}
+                    wide
+                    label="Манера разговора"
+                    hint={`«${tone(vy, ...(STYLES.find((st) => st.id === draft.persona.style) ?? STYLES[0]!).sample)}»`}
                   >
+                    <div className="inline">
+                      <Segmented
+                        label="Манера разговора"
+                        value={draft.persona.style}
+                        options={STYLES.map((st) => ({ id: st.id, label: st.label }))}
+                        onChange={(style) => set((s) => ({ ...s, persona: { ...s.persona, style } }))}
+                      />
+                      <button
+                        type="button"
+                        className="play"
+                        aria-label="Послушать"
+                        onClick={() => {
+                          const st = STYLES.find((x) => x.id === draft.persona.style) ?? STYLES[0]!;
+                          if (preview.playing === "tts:style") preview.stop();
+                          else
+                            void preview.play(
+                              "style",
+                              draft.voice.ttsVoice,
+                              draft.voice.ttsRate,
+                              tone(vy, ...st.sample),
+                              previewOpts,
+                            );
+                        }}
+                      >
+                        {preview.playing === "tts:style" ? (
+                          <span className="play-stop" />
+                        ) : (
+                          <span className="play-tri" />
+                        )}
+                      </button>
+                    </div>
+                  </Row>
+                  <Row label="Юмор" hint={`${humorHint(draft.persona.humor)}`}>
                     <div className="inline">
                       <input
                         className="slider"
@@ -2101,32 +2014,8 @@ export default function SettingsApp({
                           set((s) => ({ ...s, persona: { ...s.persona, humor: Number(e.target.value) } }), "debounced")
                         }
                       />
-                      <span className="slider-readout mono">{draft.persona.humor}%</span>
+                      <span className="slider-readout">{draft.persona.humor}%</span>
                     </div>
-                  </Row>
-                  <p className="note">
-                    Я разговариваю не только о задачах: можно просто поболтать о дне, фильмах, идеях. Что{" "}
-                    {tone(vy, "вы расскажете", "ты расскажешь")} о себе, я запомню — список в разделе «Память».
-                  </p>
-                </Group>
-                <Group title="Знакомство">
-                  <Row
-                    label="Настройка профиля и голоса"
-                    hint="Имя, обращение, цели, ритм дня и проверка микрофона — в одном коротком окне."
-                  >
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        if (hasTauri()) {
-                          void invoke("welcome_open").catch((e) => notify("error", errorMessage(e)));
-                        } else {
-                          notify("info", "Окно знакомства открывается в приложении");
-                        }
-                      }}
-                    >
-                      Пройти знакомство заново
-                    </button>
                   </Row>
                 </Group>
               </>
@@ -2134,402 +2023,331 @@ export default function SettingsApp({
 
             {section === "voice" && (
               <>
-                <div className="subtabs" role="tablist" aria-label="Разделы голоса">
-                  {VOICE_SUBTABS.map((t) => {
-                    const active = voiceTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        className={`subtab${active ? " is-active" : ""}`}
-                        onClick={() => setVoiceTab(t.id)}
-                      >
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {voiceTab === "playback" && (
-                  <>
-                    <section className="engine-section" aria-label="Как говорит">
-                      <h2>Как говорит</h2>
-                      <p className="engine-lead">
-                        {liveSpeech
-                          ? "Этот голос читает ответы в чате. В разговоре Gemini Live говорит своим."
-                          : "Голос для разговора и для ответов в чате."}
-                      </p>
-                      <VoiceCards
-                        value={draft.voice.ttsVoice}
-                        offlineOnly={offlineSpeech}
-                        offlineReady={models.length === 0 || !!speechModel("supertonic-3")?.installed}
-                        playing={preview.playing?.replace(/^tts:/, "") ?? null}
-                        onPick={(id) => set((s) => ({ ...s, voice: { ...s.voice, ttsVoice: id } }))}
-                        onPlay={(id) => void preview.play(id, id, draft.voice.ttsRate, samplePhrase, previewOpts)}
-                        onStop={() => preview.stop()}
-                        download={speechDownload("supertonic-3")}
-                      />
-                      <input
-                        className="engine-sample"
-                        value={samplePhrase}
-                        onChange={(e) => setSamplePhrase(e.target.value)}
-                        placeholder="Фраза для пробы голоса"
-                        aria-label="Фраза для пробы голоса"
-                      />
-                      {preview.error && <p className="error-text">{preview.error}</p>}
-                    </section>
-
-                    <section className="engine-section" aria-label="Как слышит">
-                      <h2>Как слышит</h2>
-                      <p className="engine-lead">
-                        Обе модели работают на компьютере: звук с микрофона никуда не отправляется
-                        {liveSpeech ? ", пока не включён разговор через Gemini Live." : "."}
-                      </p>
-                      <RecogniserCards
-                        value={draft.voice.sttModel}
-                        language={draft.voice.sttLanguage}
-                        installed={(id) => !!speechModel(id)?.installed}
-                        vy={vy}
-                        onPick={(id) => set((s) => ({ ...s, voice: { ...s.voice, sttModel: id } }))}
-                        onLanguage={(l) => set((s) => ({ ...s, voice: { ...s.voice, sttLanguage: l } }))}
-                        renderDownload={speechDownload}
-                      />
-                    </section>
-
-                    {!offlineVoiceReady && (
-                      <Group title="Всё для работы без интернета">
-                        <Row
-                          label="Голосовой пакет"
-                          hint="Выбранное распознавание, определение речи и офлайн-голос одной загрузкой."
-                        >
-                          <OfflinePackControl
-                            assetsCount={offlineVoiceAssets.length}
-                            ready={offlineVoiceReady}
-                            active={offlinePackActive}
-                            percent={offlineVoicePercent}
-                            error={offlineVoiceError}
-                            size={offlineVoiceSize}
-                            onDownload={() => void downloadOfflinePack()}
-                          />
-                        </Row>
-                      </Group>
-                    )}
-
-                    <Group title="Речь">
-                      <Row label="Озвучивать ответы в чате" hint="Читать вслух ответы, написанные в чате.">
-                        <Switch
-                          label="Озвучивать ответы в чате"
-                          checked={draft.voice.autoSpeakReplies}
-                          onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, autoSpeakReplies: v } }))}
-                        />
-                      </Row>
-                      <Row
-                        label="Скорость речи"
-                        hint={
-                          liveSpeech
-                            ? "Темп разговора Gemini Live задаёт Google."
-                            : "Как быстро Джарвис произносит ответы."
-                        }
-                      >
-                        <div className="inline">
-                          <input
-                            className="slider"
-                            type="range"
-                            min={0.6}
-                            max={1.8}
-                            step={0.05}
-                            value={draft.voice.ttsRate}
-                            aria-label="Скорость речи"
-                            onChange={(e) =>
-                              set(
-                                (s) => ({ ...s, voice: { ...s.voice, ttsRate: Number(e.target.value) } }),
-                                "debounced",
-                              )
-                            }
-                          />
-                          <span className="slider-readout mono">
-                            {`${draft.voice.ttsRate.toFixed(2).replace(".", ",")}×`}
-                          </span>
-                        </div>
-                      </Row>
-                      <p className="note">
-                        Громкость регулируется в системном микшере. Чтобы прервать голосовой ответ, начните говорить;
-                        Джарвис отличает речь от фоновых звуков.
-                      </p>
-                    </Group>
-                    <VoiceLeftovers notify={notify} />
-                  </>
-                )}
-
-                {voiceTab === "conversation" && (
-                  <>
-                    <Group title="Что используется">
-                      <Row
-                        label="Режим работы"
-                        hint={
-                          mode
-                            ? MODE_HINTS[mode]
-                            : "Модель и голос настроены отдельно. Их можно объединить одним режимом."
-                        }
-                      >
-                        <button type="button" className="btn" onClick={() => setSection("model")}>
-                          Сменить режим
-                        </button>
-                      </Row>
-                      {liveSpeech && (
-                        <Row label="Gemini Live" hint="Разговор идёт через Google. Имя «Джарвис» слушает компьютер.">
-                          <span>{view.hasGeminiKey ? "Ключ сохранён" : "Нет ключа"}</span>
-                        </Row>
-                      )}
-                      <p className="note">
-                        Изменения применяются после «Сохранить». При смене режима, устройств или параметров Gemini Live
-                        текущий разговор перезапускается.
-                      </p>
-                    </Group>
-
-                    <Group title="Разговор">
-                      <Row
-                        label="Голосовой режим"
-                        hint={`${draft.shortcuts.voice || "Горячая клавиша"} или кнопка микрофона на острове.`}
-                      >
-                        <Switch
-                          label="Голосовой режим"
-                          checked={draft.voice.enabled}
-                          onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, enabled: v } }))}
-                        />
-                      </Row>
-                      {(!mode || mode === "own") && !offlineSpeech && (
-                        <Row
-                          label="Как разговаривать"
-                          hint={
-                            draft.voice.engine === "auto"
-                              ? "С ключом используется Gemini Live, без ключа речь распознаётся на компьютере."
-                              : draft.voice.engine === "gemini-live"
-                                ? "Gemini Live: микрофон передаёт звук в Google. Нужен ключ Google AI Studio."
-                                : "Обычный: речь распознаётся на компьютере, отвечает выбранная модель, говорит выбранный голос."
-                          }
-                        >
-                          <Segmented
-                            label="Как разговаривать"
-                            value={draft.voice.engine}
-                            options={[
-                              ...(!mode ? [{ id: "auto" as const, label: "Авто" }] : []),
-                              { id: "local", label: "Обычный" },
-                              { id: "gemini-live", label: "Gemini Live" },
-                            ]}
-                            onChange={(engine) => set((s) => ({ ...s, voice: { ...s.voice, engine } }))}
-                          />
-                        </Row>
-                      )}
-                      {liveSpeech && (
-                        <>
-                          {!view.hasGeminiKey && (
-                            <p className="error-text">
-                              Добавьте ключ Gemini в разделе «Режим работы» или ниже, в «Облачной озвучке».
-                            </p>
-                          )}
-                          <Row label="Модель Live">
-                            <select
-                              value={draft.voice.liveModel ?? "gemini-4-live"}
-                              onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveModel: e.target.value } }))}
-                            >
-                              {LIVE_MODELS.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.label}
-                                </option>
-                              ))}
-                            </select>
-                          </Row>
-                          <Row
-                            label="Голос Live"
-                            hint="Свой голос живого разговора: Gemini говорит им сам, без отдельного синтеза."
-                          >
-                            <select
-                              value={draft.voice.liveVoice ?? "Charon"}
-                              onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveVoice: e.target.value } }))}
-                            >
-                              {LIVE_VOICES.map((v) => (
-                                <option key={v.id} value={v.id}>
-                                  {v.label}
-                                </option>
-                              ))}
-                            </select>
-                          </Row>
-                        </>
-                      )}
-                      {liveSpeech && view.geminiUsage && (
-                        <Row label="Токены Gemini Live" hint="Последний отчёт Google, не остаток квоты.">
-                          <div>
-                            Вход:{" "}
-                            {liveTokenBreakdown(
-                              view.geminiUsage.promptTokenCount,
-                              view.geminiUsage.promptTokensDetails,
-                            )}
-                            <br />
-                            Ответ:{" "}
-                            {liveTokenBreakdown(
-                              view.geminiUsage.responseTokenCount,
-                              view.geminiUsage.responseTokensDetails,
-                            )}
-                            <br />
-                            Рассуждение: {view.geminiUsage.thoughtsTokenCount} · Всего:{" "}
-                            {view.geminiUsage.totalTokenCount}
-                          </div>
-                        </Row>
-                      )}
-                      <Row
-                        label="Откликаться на имя"
-                        hint="Микрофон остаётся включённым и ждёт «Джарвис». Имя распознаётся на компьютере."
-                      >
-                        <Switch
-                          label="Откликаться на имя"
-                          checked={draft.voice.wakeWord}
-                          onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, wakeWord: v } }))}
-                        />
-                      </Row>
-                      {!liveSpeech && (
-                        <Row
-                          label="Приглушать музыку"
-                          hint={`Пока ${tone(vy, "вы говорите", "ты говоришь")} с Джарвисом, остальные приложения звучат тише.`}
-                        >
-                          <Switch
-                            label="Приглушать музыку"
-                            checked={draft.voice.duckMedia}
-                            onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, duckMedia: v } }))}
-                          />
-                        </Row>
-                      )}
-                      <Row
-                        label="Обвести курсором, пока говорю"
-                        hint={`Пока ${tone(vy, "задаёте", "задаёшь")} вопрос голосом, ${tone(vy, "обведите", "обведи")} нужный участок экрана кругом — он автоматически прикрепится к запросу.`}
-                      >
-                        <Switch
-                          label="Обвести курсором, пока говорю"
-                          checked={draft.voice.circleToAsk}
-                          onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, circleToAsk: v } }))}
-                        />
-                      </Row>
-                    </Group>
-                  </>
-                )}
-
-                {voiceTab === "devices" && (
-                  <>
-                    <Group title="Устройства">
-                      <Row label="Микрофон">
-                        <div className="inline">
-                          <select
-                            value={draft.voice.inputDevice}
-                            onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, inputDevice: e.target.value } }))}
-                          >
-                            <option value="">
-                              По умолчанию{devices?.defaultInput ? ` (${devices.defaultInput})` : ""}
-                            </option>
-                            {draft.voice.inputDevice && !devices?.inputs.includes(draft.voice.inputDevice) && (
-                              <option value={draft.voice.inputDevice}>{draft.voice.inputDevice} (отключено)</option>
-                            )}
-                            {devices?.inputs.map((d) => (
-                              <option key={d} value={d}>
-                                {d}
-                              </option>
-                            ))}
-                          </select>
-                          <button type="button" className="btn" onClick={refreshDevices}>
-                            Обновить
-                          </button>
-                        </div>
-                      </Row>
-                      <Row
-                        label="Вывод звука"
-                        hint="Проверка сразу играет на выбранном устройстве — сохранять заранее не нужно."
-                      >
-                        <div className="inline">
-                          <select
-                            value={draft.voice.outputDevice}
-                            onChange={(e) =>
-                              set((s) => ({ ...s, voice: { ...s.voice, outputDevice: e.target.value } }))
-                            }
-                          >
-                            <option value="">
-                              По умолчанию{devices?.defaultOutput ? ` (${devices.defaultOutput})` : ""}
-                            </option>
-                            {draft.voice.outputDevice && !devices?.outputs.includes(draft.voice.outputDevice) && (
-                              <option value={draft.voice.outputDevice}>{draft.voice.outputDevice} (отключено)</option>
-                            )}
-                            {devices?.outputs.map((d) => (
-                              <option key={d} value={d}>
-                                {d}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() =>
-                              preview.playing === "tts:output-device"
-                                ? preview.stop()
-                                : void preview.play(
-                                    "output-device",
-                                    draft.voice.ttsVoice,
-                                    draft.voice.ttsRate,
-                                    samplePhrase,
-                                    previewOpts,
-                                  )
-                            }
-                          >
-                            {preview.playing === "tts:output-device" ? (
-                              <>
-                                <LiveAudioBars active />
-                                <span>Стоп</span>
-                              </>
-                            ) : (
-                              <>
-                                <WsIcon name="play" size={11} />
-                                <span>Тест</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </Row>
-                    </Group>
-
-                    <MicCheck
-                      value={{
-                        inputDevice: draft.voice.inputDevice,
-                        micGainMode: draft.voice.micGainMode,
-                        micGainDb: draft.voice.micGainDb,
-                        noiseSuppression: draft.voice.noiseSuppression,
-                      }}
-                      onChange={(patch, mode) => set((s) => ({ ...s, voice: { ...s.voice, ...patch } }), mode)}
+                <section className="engine-section" aria-label="Как говорит">
+                  <VoiceCards
+                    value={draft.voice.ttsVoice}
+                    offlineOnly={offlineSpeech}
+                    offlineReady={models.length === 0 || !!speechModel("pokka-mini")?.installed}
+                    playing={preview.playing?.replace(/^tts:/, "") ?? null}
+                    onPick={(id) => set((s) => ({ ...s, voice: { ...s.voice, ttsVoice: id } }))}
+                    onPlay={(id) => void preview.play(id, id, draft.voice.ttsRate, samplePhrase, previewOpts)}
+                    onStop={() => preview.stop()}
+                    download={speechDownload("pokka-mini")}
+                  />
+                  <input
+                    className="engine-sample"
+                    value={samplePhrase}
+                    onChange={(e) => setSamplePhrase(e.target.value)}
+                    placeholder="Фраза для пробы голоса"
+                    aria-label="Фраза для пробы голоса"
+                  />
+                  {preview.error && <p className="error-text">{preview.error}</p>}
+                </section>
+                <Group title="Разговор">
+                  <Row
+                    label="Голосовой режим"
+                    hint={`${draft.shortcuts.voice || "Горячая клавиша"} или кнопка микрофона на острове.`}
+                  >
+                    <Switch
+                      label="Голосовой режим"
+                      checked={draft.voice.enabled}
+                      onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, enabled: v } }))}
                     />
-                  </>
+                  </Row>
+                  <Row
+                    label="Откликаться на имя"
+                    hint="Микрофон остаётся включённым и ждёт «Джарвис». Имя распознаётся на компьютере."
+                  >
+                    <Switch
+                      label="Откликаться на имя"
+                      checked={draft.voice.wakeWord}
+                      onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, wakeWord: v } }))}
+                    />
+                  </Row>
+                  {liveSpeech && (
+                    <>
+                      {!view.hasGeminiKey && <p className="error-text">Добавьте ключ Gemini в разделе «Модель».</p>}
+                      <Row
+                        label="Голос Live"
+                        hint="Свой голос живого разговора: Gemini говорит им сам, без отдельного синтеза."
+                      >
+                        <select
+                          value={draft.voice.liveVoice ?? "Charon"}
+                          onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveVoice: e.target.value } }))}
+                        >
+                          {LIVE_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </Row>
+                    </>
+                  )}
+                  <Row label="Озвучивать ответы в чате" hint="Читать вслух ответы, написанные в чате.">
+                    <Switch
+                      label="Озвучивать ответы в чате"
+                      checked={draft.voice.autoSpeakReplies}
+                      onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, autoSpeakReplies: v } }))}
+                    />
+                  </Row>
+                  <Row
+                    label="Скорость речи"
+                    hint={
+                      liveSpeech ? "Темп разговора Gemini Live задаёт Google." : "Как быстро Джарвис произносит ответы."
+                    }
+                  >
+                    <div className="inline">
+                      <input
+                        className="slider"
+                        type="range"
+                        min={0.6}
+                        max={1.8}
+                        step={0.05}
+                        value={draft.voice.ttsRate}
+                        aria-label="Скорость речи"
+                        onChange={(e) =>
+                          set((s) => ({ ...s, voice: { ...s.voice, ttsRate: Number(e.target.value) } }), "debounced")
+                        }
+                      />
+                      <span className="slider-readout">{`${draft.voice.ttsRate.toFixed(2).replace(".", ",")}×`}</span>
+                    </div>
+                  </Row>
+                </Group>
+                <Group title="Микрофон и звук">
+                  <Row label="Микрофон">
+                    <div className="inline">
+                      <select
+                        value={draft.voice.inputDevice}
+                        onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, inputDevice: e.target.value } }))}
+                      >
+                        <option value="">
+                          По умолчанию{devices?.defaultInput ? ` (${devices.defaultInput})` : ""}
+                        </option>
+                        {draft.voice.inputDevice && !devices?.inputs.includes(draft.voice.inputDevice) && (
+                          <option value={draft.voice.inputDevice}>{draft.voice.inputDevice} (отключено)</option>
+                        )}
+                        {devices?.inputs.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn" onClick={refreshDevices}>
+                        Обновить
+                      </button>
+                    </div>
+                  </Row>
+                  <Row
+                    label="Вывод звука"
+                    hint="Проверка сразу играет на выбранном устройстве — сохранять заранее не нужно."
+                  >
+                    <div className="inline">
+                      <select
+                        value={draft.voice.outputDevice}
+                        onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, outputDevice: e.target.value } }))}
+                      >
+                        <option value="">
+                          По умолчанию{devices?.defaultOutput ? ` (${devices.defaultOutput})` : ""}
+                        </option>
+                        {draft.voice.outputDevice && !devices?.outputs.includes(draft.voice.outputDevice) && (
+                          <option value={draft.voice.outputDevice}>{draft.voice.outputDevice} (отключено)</option>
+                        )}
+                        {devices?.outputs.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          preview.playing === "tts:output-device"
+                            ? preview.stop()
+                            : void preview.play(
+                                "output-device",
+                                draft.voice.ttsVoice,
+                                draft.voice.ttsRate,
+                                samplePhrase,
+                                previewOpts,
+                              )
+                        }
+                      >
+                        {preview.playing === "tts:output-device" ? (
+                          <>
+                            <LiveAudioBars active />
+                            <span>Стоп</span>
+                          </>
+                        ) : (
+                          <>
+                            <WsIcon name="play" size={11} />
+                            <span>Тест</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </Row>
+                </Group>
+                <MicCheck
+                  value={{
+                    inputDevice: draft.voice.inputDevice,
+                    micGainMode: draft.voice.micGainMode,
+                    micGainDb: draft.voice.micGainDb,
+                    noiseSuppression: draft.voice.noiseSuppression,
+                  }}
+                  onChange={(patch, mode) => set((s) => ({ ...s, voice: { ...s.voice, ...patch } }), mode)}
+                />
+                {!offlineVoiceReady && (
+                  <Group title="Всё для работы без интернета">
+                    <Row
+                      label="Голосовой пакет"
+                      hint="Выбранное распознавание, определение речи и офлайн-голос одной загрузкой."
+                    >
+                      <OfflinePackControl
+                        assetsCount={offlineVoiceAssets.length}
+                        ready={offlineVoiceReady}
+                        active={offlinePackActive}
+                        percent={offlineVoicePercent}
+                        error={offlineVoiceError}
+                        size={offlineVoiceSize}
+                        onDownload={() => void downloadOfflinePack()}
+                      />
+                    </Row>
+                  </Group>
                 )}
+                <details className="more">
+                  <summary>Дополнительно</summary>
+                  <Group title="Распознавание речи">
+                    <RecogniserCards
+                      value={draft.voice.sttModel}
+                      language={draft.voice.sttLanguage}
+                      installed={(id) => !!speechModel(id)?.installed}
+                      vy={vy}
+                      onPick={(id) => set((s) => ({ ...s, voice: { ...s.voice, sttModel: id } }))}
+                      onLanguage={(l) => set((s) => ({ ...s, voice: { ...s.voice, sttLanguage: l } }))}
+                      renderDownload={speechDownload}
+                    />
+                  </Group>
+                  <Group title="Разговор">
+                    {(!mode || mode === "own") && !offlineSpeech && (
+                      <Row
+                        label="Как разговаривать"
+                        hint={
+                          draft.voice.engine === "auto"
+                            ? "С ключом используется Gemini Live, без ключа речь распознаётся на компьютере."
+                            : draft.voice.engine === "gemini-live"
+                              ? "Gemini Live: микрофон передаёт звук в Google. Нужен ключ Google AI Studio."
+                              : "Обычный: речь распознаётся на компьютере, отвечает выбранная модель, говорит выбранный голос."
+                        }
+                      >
+                        <Segmented
+                          label="Как разговаривать"
+                          value={draft.voice.engine}
+                          options={[
+                            ...(!mode ? [{ id: "auto" as const, label: "Авто" }] : []),
+                            { id: "local", label: "Обычный" },
+                            { id: "gemini-live", label: "Gemini Live" },
+                          ]}
+                          onChange={(engine) => set((s) => ({ ...s, voice: { ...s.voice, engine } }))}
+                        />
+                      </Row>
+                    )}
+                    {liveSpeech && (
+                      <Row label="Модель Live">
+                        <select
+                          value={draft.voice.liveModel ?? "gemini-4-live"}
+                          onChange={(e) => set((s) => ({ ...s, voice: { ...s.voice, liveModel: e.target.value } }))}
+                        >
+                          {LIVE_MODELS.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </Row>
+                    )}
+                    {liveSpeech && view.geminiUsage && (
+                      <Row label="Токены Gemini Live" hint="Последний отчёт Google, не остаток квоты.">
+                        <div>
+                          Вход:{" "}
+                          {liveTokenBreakdown(view.geminiUsage.promptTokenCount, view.geminiUsage.promptTokensDetails)}
+                          <br />
+                          Ответ:{" "}
+                          {liveTokenBreakdown(
+                            view.geminiUsage.responseTokenCount,
+                            view.geminiUsage.responseTokensDetails,
+                          )}
+                          <br />
+                          Рассуждение: {view.geminiUsage.thoughtsTokenCount} · Всего: {view.geminiUsage.totalTokenCount}
+                        </div>
+                      </Row>
+                    )}
+                    {!liveSpeech && (
+                      <Row
+                        label="Приглушать музыку"
+                        hint={`Пока ${tone(vy, "вы говорите", "ты говоришь")} с Джарвисом, остальные приложения звучат тише.`}
+                      >
+                        <Switch
+                          label="Приглушать музыку"
+                          checked={draft.voice.duckMedia}
+                          onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, duckMedia: v } }))}
+                        />
+                      </Row>
+                    )}
+                    <Row
+                      label="Обвести курсором, пока говорю"
+                      hint={`Пока ${tone(vy, "задаёте", "задаёшь")} вопрос голосом, ${tone(vy, "обведите", "обведи")} нужный участок экрана два раза подряд — он прикрепится к запросу. Без этого область можно выбрать вручную (Ctrl+Alt+A).`}
+                    >
+                      <Switch
+                        label="Обвести курсором, пока говорю"
+                        checked={draft.voice.circleToAsk}
+                        onChange={(v) => set((s) => ({ ...s, voice: { ...s.voice, circleToAsk: v } }))}
+                      />
+                    </Row>
+                  </Group>
+                  <VoiceLeftovers notify={notify} />
+                </details>
               </>
             )}
 
             {section === "model" && (
               <>
-                <Group title="Режим работы">
-                  <Row
+                <div className="group">
+                  <h2>Где работает Джарвис</h2>
+                  <Blocks
                     label="Где работает Джарвис"
-                    hint={
-                      mode
-                        ? MODE_HINTS[mode]
-                        : `${tone(vy, "Выберите", "Выбери")} режим, чтобы настроить модель и голос вместе, или ${tone(vy, "оставьте", "оставь")} текущие настройки.`
-                    }
-                  >
-                    <Segmented<AssistantMode | "">
-                      label="Режим работы"
-                      value={mode ?? ""}
-                      options={[...MODES]}
-                      onChange={(next) => {
-                        if (next) set((s) => chooseMode(s, next, view.presets));
-                      }}
-                    />
-                  </Row>
-                  {offlineSpeech && (
+                    value={mode ?? null}
+                    blocks={[
+                      {
+                        id: "cloud",
+                        name: "Jarvis Cloud",
+                        about: "Без ключей и настройки",
+                        mark: <BrandMark brand="jarvis" />,
+                      },
+                      {
+                        id: "own",
+                        name: "Свой аккаунт",
+                        about: "Подписка или ключ",
+                        mark: <Icon name="globe" size={20} />,
+                      },
+                      {
+                        id: "local",
+                        name: "На компьютере",
+                        about: "Работает без сети",
+                        mark: <Icon name="laptop" size={20} />,
+                      },
+                    ]}
+                    onChange={(next) => set((s) => chooseMode(s, next, view.presets))}
+                  />
+                  <p className="group-note">
+                    {mode
+                      ? MODE_HINTS[mode]
+                      : `${tone(vy, "Выберите", "Выбери")} режим, чтобы настроить модель и голос вместе, или ${tone(vy, "оставьте", "оставь")} текущие настройки.`}
+                  </p>
+                </div>
+                {offlineSpeech && (
+                  <Group>
                     <Row
                       label="Офлайн-пакет для голоса"
                       hint={`Распознавание и голос одной загрузкой: ${tone(vy, "скачайте", "скачай")} здесь, чтобы говорить с Джарвисом без интернета.`}
@@ -2544,21 +2362,22 @@ export default function SettingsApp({
                         onDownload={() => void downloadOfflinePack()}
                       />
                     </Row>
-                  )}
-                  <Row
-                    label="Речь и микрофон"
-                    hint={
-                      mode === "cloud"
-                        ? `Для распознавания на компьютере сначала ${tone(vy, "скачайте", "скачай")} модели.`
-                        : "Здесь можно настроить голос, устройства и проверить микрофон."
-                    }
-                  >
-                    <button type="button" className="btn" onClick={() => setSection("voice")}>
-                      Настроить голос
-                    </button>
-                  </Row>
-                </Group>
+                  </Group>
+                )}
                 <ModelSection
+                  accounts={
+                    mode !== "local" && (
+                      <Accounts
+                        active={draft.provider.preset}
+                        claudeKey={!!view.hasAnthropicKey}
+                        claudeCode={!!view.hasClaudeCode}
+                        onUse={(id) => set((s) => ({ ...s, provider: pickAccount(s.provider, id, view.presets) }))}
+                        notify={notify}
+                        qa={qaAccounts}
+                        qaAntigravity={qaAntigravity}
+                      />
+                    )
+                  }
                   provider={draft.provider}
                   presets={presetsForMode(view.presets, mode)}
                   preset={preset}
@@ -2576,12 +2395,21 @@ export default function SettingsApp({
                   onTest={() => void test()}
                   onUseOfflineModel={useOfflineModel}
                   onChooseMode={(next) => set((s) => chooseMode(s, next, view.presets))}
+                  accountReady={draft.provider.preset !== "anthropic" || !!view.hasAnthropicKey}
                   qaMock={qaModelMock}
                   renderKeyField={(baseUrl) =>
                     sharedGeminiKey ? (
                       <KeyField
                         kind="gemini"
                         has={!!view.hasGeminiKey}
+                        onSaved={() => void refreshStored()}
+                        onCleared={() => void refreshStored()}
+                        notify={notify}
+                      />
+                    ) : claudeKey ? (
+                      <KeyField
+                        kind="anthropic"
+                        has={!!view.hasAnthropicKey}
                         onSaved={() => void refreshStored()}
                         onCleared={() => void refreshStored()}
                         notify={notify}
@@ -2603,28 +2431,17 @@ export default function SettingsApp({
 
             {section === "behaviour" && (
               <>
-                <section className={`autopilot-hero-card${draft.agent.fullControl ? " is-on" : ""}`}>
-                  <div className="autopilot-hero-main">
-                    <div className="autopilot-hero-badge">
-                      <WsIcon name="bolt" size={12} />
-                      <span>Автопилот</span>
-                    </div>
-                    <h2>Полное управление</h2>
-                    <p>
-                      Окна, программы, файлы и таймеры без лишних вопросов. Удаление, покупки и отправку сообщений
-                      Джарвис всё равно сначала покажет {tone(vy, "вам", "тебе")}.
-                    </p>
-                  </div>
-                  <div className="autopilot-hero-switch">
+                <Group>
+                  <Row
+                    label="Автопилот"
+                    hint="Джарвис работает сам и не переспрашивает о том, что ему поручено. Спросит перед оплатой, командой в терминале и запуском незнакомого, а ещё если отправка или удаление не входили в просьбу."
+                  >
                     <Switch
                       label="Полное управление (Автопилот)"
                       checked={draft.agent.fullControl}
                       onChange={(v) => void toggleFullControlLive(v)}
                     />
-                  </div>
-                </section>
-
-                <Group title="Разрешения">
+                  </Row>
                   {!draft.agent.fullControl && (
                     <Row
                       label="Спрашивать перед изменениями"
@@ -2639,7 +2456,7 @@ export default function SettingsApp({
                   )}
                   <Row
                     label="Второй курсор Джарвиса"
-                    hint={`Джарвис сам управляет компьютером своим курсором: долетает до кнопки, кликает, печатает и прокручивает, а ${tone(vy, "ваша", "твоя")} мышь остаётся на месте. Рядом летит его мини-остров с глазками.`}
+                    hint={`Джарвис нажимает и печатает своим курсором, а ${tone(vy, "ваша", "твоя")} мышь остаётся на месте.`}
                   >
                     <Switch
                       label="Второй курсор Джарвиса"
@@ -2657,6 +2474,9 @@ export default function SettingsApp({
                       onChange={(v) => set((s) => ({ ...s, agent: { ...s.agent, morningBrief: v } }))}
                     />
                   </Row>
+                </Group>
+                <details className="more">
+                  <summary>Папки проектов</summary>
                   <Row
                     label="Папки проектов"
                     hint="По одной на строке: здесь Джарвис ищет код, отсюда берёт коммиты для «Стрика»."
@@ -2672,34 +2492,18 @@ export default function SettingsApp({
                       }
                     />
                   </Row>
-                </Group>
+                </details>
               </>
             )}
 
             {section === "skills" && (
               <>
-                <div className="subtabs" role="tablist" aria-label="Сценарии и навыки">
-                  {AUTOMATION_SUBTABS.map((t) => {
-                    const active = automationTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        className={`subtab${active ? " is-active" : ""}`}
-                        onClick={() => setAutomationTab(t.id)}
-                      >
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {automationTab === "routines" ? (
-                  <RoutinesSettingsManager notify={notify} />
-                ) : (
+                <RecipesSection notify={notify} vy={vy} />
+                <RoutinesSettingsManager notify={notify} />
+                <details className="more">
+                  <summary>Навыки, которым Джарвис научился</summary>
                   <SkillsSection draft={draft} set={set} notify={notify} vy={vy} />
-                )}
+                </details>
               </>
             )}
             {section === "mcp" && <McpSection notify={notify} vy={vy} />}
@@ -2872,7 +2676,40 @@ export default function SettingsApp({
                     ))}
                   </div>
                 )}
-                <Group title="О программе">
+                <Group>
+                  <Row label="Поддержка" hint="В архив не попадают ключи, база и переписка." wide>
+                    <div className="about-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={exportingLogs}
+                        onClick={() => void exportRedactedLogs()}
+                      >
+                        {exportingLogs ? "Собираю архив…" : "Экспорт логов"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          void openSupportUrl(
+                            buildIssueUrl({
+                              appVersion: updates.status?.current ?? view.appVersion,
+                              osInfo: view.osInfo,
+                              diagnostics,
+                            }),
+                          )
+                        }
+                      >
+                        Сообщить об ошибке
+                      </button>
+                      <button type="button" className="btn" onClick={() => void openSupportUrl(GITHUB_DOCS_URL)}>
+                        Документация
+                      </button>
+                    </div>
+                  </Row>
+                </Group>
+                <details className="more">
+                  <summary>Журнал, данные и диагностика</summary>
                   <Row label="Журнал" wide>
                     <div className="path-row">
                       <span className="value mono path">{view.logPath ?? "—"}</span>
@@ -2917,40 +2754,6 @@ export default function SettingsApp({
                           Копировать
                         </button>
                       </div>
-                    </div>
-                  </Row>
-                  <Row
-                    label="Поддержка"
-                    hint="Экспорт собирает очищенный ZIP без ключей, токенов, базы и истории переписки."
-                    wide
-                  >
-                    <div className="about-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={exportingLogs}
-                        onClick={() => void exportRedactedLogs()}
-                      >
-                        {exportingLogs ? "Собираю архив…" : "Экспорт логов"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() =>
-                          void openSupportUrl(
-                            buildIssueUrl({
-                              appVersion: updates.status?.current ?? view.appVersion,
-                              osInfo: view.osInfo,
-                              diagnostics,
-                            }),
-                          )
-                        }
-                      >
-                        Сообщить об ошибке
-                      </button>
-                      <button type="button" className="btn" onClick={() => void openSupportUrl(GITHUB_DOCS_URL)}>
-                        Документация
-                      </button>
                     </div>
                   </Row>
                   <Row
@@ -3014,15 +2817,15 @@ export default function SettingsApp({
                           <div className="diag-grid">
                             <div className="diag-card">
                               <span className="diag-label">Время работы</span>
-                              <span className="diag-value mono">{formatUptime(diagnostics.uptimeSecs)}</span>
+                              <span className="diag-value">{formatUptime(diagnostics.uptimeSecs)}</span>
                             </div>
                             <div className="diag-card">
                               <span className="diag-label">Трекер острова</span>
-                              <span className="diag-value mono">{diagnostics.trackerHz.toFixed(1)} Гц</span>
+                              <span className="diag-value">{diagnostics.trackerHz.toFixed(1)} Гц</span>
                             </div>
                             <div className="diag-card">
                               <span className="diag-label">Память процесса</span>
-                              <span className="diag-value mono">{diagnostics.workingSetMb.toFixed(1)} МБ</span>
+                              <span className="diag-value">{diagnostics.workingSetMb.toFixed(1)} МБ</span>
                             </div>
                           </div>
                           <div className="diag-monitors">
@@ -3043,7 +2846,7 @@ export default function SettingsApp({
                       ) : null}
                     </div>
                   )}
-                </Group>
+                </details>
               </>
             )}
 
@@ -3099,6 +2902,27 @@ export default function SettingsApp({
                       onChange={(v) => set((s) => ({ ...s, clipboard: { ...s.clipboard, skipSecrets: v } }))}
                     />
                   </Row>
+                  <div className="actions">
+                    <ConfirmButton
+                      label="Очистить историю буфера"
+                      confirmLabel="Точно очистить"
+                      onConfirm={async () => {
+                        if (!hasTauri()) {
+                          notify("ok", "История буфера уже пуста");
+                          return;
+                        }
+                        try {
+                          const n = await invoke<number>("clips_clear", { keepPinned: true });
+                          notify("ok", n ? `Из истории буфера удалено: ${n}` : "История буфера уже пуста");
+                        } catch (e) {
+                          notify("error", errorMessage(e));
+                        }
+                      }}
+                    />
+                  </div>
+                </Group>
+                <details className="more">
+                  <summary>Сколько хранить и какие программы пропускать</summary>
                   <Row
                     label="Программы, которые не слушать"
                     hint="Часть имени процесса, по одной на строке: keepass подойдёт к KeePassXC.exe."
@@ -3156,25 +2980,7 @@ export default function SettingsApp({
                       }
                     />
                   </Row>
-                  <div className="actions">
-                    <ConfirmButton
-                      label="Очистить историю буфера"
-                      confirmLabel="Точно очистить"
-                      onConfirm={async () => {
-                        if (!hasTauri()) {
-                          notify("ok", "История буфера уже пуста");
-                          return;
-                        }
-                        try {
-                          const n = await invoke<number>("clips_clear", { keepPinned: true });
-                          notify("ok", n ? `Из истории буфера удалено: ${n}` : "История буфера уже пуста");
-                        } catch (e) {
-                          notify("error", errorMessage(e));
-                        }
-                      }}
-                    />
-                  </div>
-                </Group>
+                </details>
               </>
             )}
 
@@ -3225,8 +3031,12 @@ export default function SettingsApp({
                   notify={notify}
                   vy={vy}
                 />
-                <LessonsSection draft={draft} set={set} notify={notify} vy={vy} />
-                <Group title="Последние задачи">
+                <details className="more">
+                  <summary>Чему научился</summary>
+                  <LessonsSection draft={draft} set={set} notify={notify} vy={vy} />
+                </details>
+                <details className="more">
+                  <summary>Последние задачи</summary>
                   {tasksError ? (
                     <AsyncErrorBanner
                       title="Не удалось загрузить последние задачи"
@@ -3308,7 +3118,7 @@ export default function SettingsApp({
                       }}
                     />
                   </div>
-                </Group>
+                </details>
               </>
             )}
           </div>

@@ -44,6 +44,8 @@ export type AgentEvent =
       summary: string;
       error: string | null;
       card?: unknown;
+      /** The screen after the step, data URL. */
+      preview?: string;
     }
   | {
       type: "confirmationRequired";

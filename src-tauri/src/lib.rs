@@ -13,6 +13,7 @@
 pub mod agent;
 pub mod ai;
 pub mod area;
+pub mod ask;
 pub mod bluetooth;
 pub mod brain;
 pub mod brief;
@@ -33,6 +34,7 @@ mod ipc_hub;
 mod ipc_mcp;
 mod ipc_mentor;
 mod ipc_planner;
+mod ipc_recipes;
 mod ipc_skills;
 pub mod ipc_tts;
 pub mod jobs;
@@ -40,9 +42,11 @@ pub mod learn;
 mod logging;
 pub mod mcp;
 pub mod mentor;
+pub mod monitors;
 pub mod overlay;
 pub mod planner;
 pub mod platform;
+pub mod recipes;
 pub mod reminders;
 pub mod repeat;
 pub mod screen_text;
@@ -276,13 +280,21 @@ fn handle_cli(app: &tauri::AppHandle, argv: &[String]) -> bool {
     false
 }
 
+/// Cargo marks its build folder with `CACHEDIR.TAG`.
+fn in_cargo_target(exe: &std::path::Path) -> bool {
+    exe.ancestors().any(|d| d.join("CACHEDIR.TAG").is_file())
+}
+
 /// Makes the Windows Run entry match the setting and point at *this* exe.
 /// The entry used to be written only when the toggle flipped, so it kept the
 /// path of whichever build flipped it (once `target\debug\jarvis.exe`, which
-/// boots into a dead dev URL). Debug builds never touch it.
+/// boots into a dead dev URL). Debug builds and builds run from the source
+/// tree never touch it: trying a local build must not move the installed
+/// app's entry.
 pub(crate) fn sync_autostart(app: &tauri::AppHandle, on: bool) -> Result<(), String> {
-    if cfg!(debug_assertions) {
-        tracing::info!("autostart left alone in a debug build (wanted {on})");
+    let from_source = std::env::current_exe().is_ok_and(|exe| in_cargo_target(&exe));
+    if cfg!(debug_assertions) || from_source {
+        tracing::info!("autostart left alone in a debug or local build (wanted {on})");
         return Ok(());
     }
     use tauri_plugin_autostart::ManagerExt;
@@ -339,6 +351,9 @@ pub fn run() {
                 });
             }
             learn::reload(&store);
+            if let Err(e) = store.migrate_settings() {
+                tracing::warn!("settings migration failed: {e}");
+            }
             let settings = store.settings();
             learn::set_enabled(settings.agent.self_learning);
 
@@ -363,6 +378,7 @@ pub fn run() {
                 data_dir.join("skills"),
                 Some(app.handle().clone()),
             )));
+            recipes::open(data_dir.join("recipes"), app.handle().clone());
             let registry = Arc::new(tools::Registry::new(mcp));
             app.manage(agent::Agent::new(app.handle().clone(), registry));
             let hub = hub::Hub::new(app.handle().clone())?;
@@ -413,6 +429,21 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(2500)).await;
                     handle.state::<Arc<voice::VoiceManager>>().apply_settings();
+                });
+            }
+
+            // ChatGPT answers through a local process: have it up beforehand.
+            if settings.provider.preset == "chatgpt" {
+                tauri::async_runtime::spawn(async {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    ai::chatgpt::warm_up().await;
+                });
+            }
+
+            if settings.provider.preset == "antigravity" {
+                tauri::async_runtime::spawn(async {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    ai::antigravity::warm_up().await;
                 });
             }
 
@@ -556,6 +587,9 @@ pub fn run() {
             ipc_clips::clips_clear,
             ipc_agent::agent_status,
             ipc_agent::agent_send,
+            ask::ask_targets,
+            ask::ask_point,
+            ask::agent_add,
             ipc_agent::agent_cancel,
             ipc_agent::agent_confirm,
             ipc_agent::agent_new_conversation,
@@ -579,6 +613,14 @@ pub fn run() {
             ipc_agent::ollama_pull_cancel,
             ipc_agent::ollama_open_download,
             ipc_agent::cloud_status,
+            ipc_agent::chatgpt_account,
+            ipc_agent::chatgpt_login,
+            ipc_agent::chatgpt_login_cancel,
+            ipc_agent::chatgpt_logout,
+            ipc_agent::antigravity_account,
+            ipc_agent::antigravity_login,
+            ipc_agent::antigravity_login_cancel,
+            ipc_agent::antigravity_logout,
             ipc_agent::memories_list,
             ipc_agent::memory_add,
             ipc_agent::memory_delete,
@@ -608,6 +650,12 @@ pub fn run() {
             ipc_mcp::mcp_set_enabled,
             ipc_mcp::mcp_set_tool,
             ipc_mcp::mcp_secret_submit,
+            ipc_recipes::recipes_list,
+            ipc_recipes::recipe_rename,
+            ipc_recipes::recipe_delete,
+            ipc_recipes::recipe_record_start,
+            ipc_recipes::recipe_record_stop,
+            ipc_recipes::recipe_record_cancel,
             ipc_skills::skills_list,
             ipc_skills::skills_read,
             ipc_skills::skills_save,
@@ -627,9 +675,11 @@ pub fn run() {
             ipc_hub::hub_shelf_list,
             ipc_hub::hub_shelf_add_files,
             ipc_hub::hub_shelf_add_text,
+            ipc_hub::hub_shelf_paste,
             ipc_hub::hub_shelf_remove,
             ipc_hub::hub_shelf_clear,
             ipc_hub::hub_shelf_thumbnail,
+            ipc_hub::hub_desk,
             ipc_hub::hub_shelf_drag_out,
             ipc_hub::hub_activity_get,
             ipc_hub::hub_github_get,
@@ -674,6 +724,7 @@ pub fn run() {
             overlay::overlay_set_interactive_rects,
             overlay::overlay_dismiss_item,
             overlay::overlay_cancel_guide,
+            overlay::overlay_stop_control,
         ])
         .build(tauri::generate_context!())
         .expect("error while building JARVIS")

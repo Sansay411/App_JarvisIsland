@@ -98,6 +98,21 @@ describe("WCAG 2.2 focus tokens and contrast", () => {
     }
   });
 
+  it("keeps the words of the chat and the settings readable on the brightest and the bluest sky", async () => {
+    const day = parseCssVars(await readText("../styles/daylight.css"));
+    const night = parseCssVars(await readText("../styles/night.css"));
+    // The words lie on the ground of `sky.css` and on its wide pale spots.
+    const grounds = [day, day, night, night];
+    for (const [i, sky] of ["#fcfcff", "#d3dcff", "#0e1016", "#1b2140"].entries()) {
+      const vars = grounds[i]!;
+      for (const token of ["--text-1", "--text-2", "--text-3", "--text-4", "--live-hi", "--ok-hi", "--danger-hi"]) {
+        if (!vars[token]) continue;
+        expect(contrastRatio(vars[token]!, sky), `${token} on ${sky}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(vars["--focus-ring-color"]!, sky)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it("achieves at least 3.0:1 contrast for #waitModal email focus color on #ffffff", async () => {
     const siteCss = await readText("../../site/public/styles.css");
     const vars = parseCssVars(siteCss);
@@ -110,9 +125,9 @@ describe("WCAG 2.2 focus tokens and contrast", () => {
   });
 
   it("applies shared focus-visible rules to all interactive selectors and reveals focused action buttons", async () => {
-    const [baseCss, islandCss, workspaceCss, plannerCss, siteCss] = await Promise.all([
+    const [baseCss, shelfCss, workspaceCss, plannerCss, siteCss] = await Promise.all([
       readText("../styles/base.css"),
-      readText("../island/island.css"),
+      readText("../island/views/shelf.css"),
       readText("../workspace/workspace.css"),
       readText("../planner/planner.css"),
       readText("../../site/public/styles.css"),
@@ -128,7 +143,7 @@ describe("WCAG 2.2 focus tokens and contrast", () => {
     ]) {
       expect(baseCss).toContain(sel);
     }
-    expect(islandCss).toContain(".shelf-tile:focus-within .shelf-tile-actions");
+    expect(shelfCss).toContain(".shelf-tile:focus-within .shelf-tile-actions");
     expect(workspaceCss).toContain(".msg-assistant:focus-within .msg-actions");
     expect(plannerCss).toContain(".pl-cal input:focus-visible + .pl-cal-box");
     expect(siteCss).toMatch(/\.island\.big\s*~\s*\.top\s+\.nav\s*\{[^}]*visibility:\s*hidden/);

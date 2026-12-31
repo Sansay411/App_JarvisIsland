@@ -1,37 +1,7 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 
-const root = process.cwd();
-const input: Record<string, string> = {
-  main: resolve(root, "index.html"),
-};
-if (existsSync(resolve(root, "qa/notch-showcase.html"))) {
-  input["qa/notch-showcase"] = resolve(root, "qa/notch-showcase.html");
-}
-if (existsSync(resolve(root, "qa/reset.html"))) {
-  input["qa/reset"] = resolve(root, "qa/reset.html");
-}
-if (existsSync(resolve(root, "qa/planner.html"))) {
-  input["qa/planner"] = resolve(root, "qa/planner.html");
-}
-if (existsSync(resolve(root, "qa/workspace-showcase.html"))) {
-  input["qa/workspace-showcase"] = resolve(root, "qa/workspace-showcase.html");
-}
-if (existsSync(resolve(root, "qa/welcome.html"))) {
-  input["qa/welcome"] = resolve(root, "qa/welcome.html");
-}
-if (existsSync(resolve(root, "qa/areapick.html"))) {
-  input["qa/areapick"] = resolve(root, "qa/areapick.html");
-}
-if (existsSync(resolve(root, "qa/overlay.html"))) {
-  input["qa/overlay"] = resolve(root, "qa/overlay.html");
-}
-if (existsSync(resolve(root, "qa/cards.html"))) {
-  input["qa/cards"] = resolve(root, "qa/cards.html");
-}
-
+// The QA pages (`qa/*.html`) are served by the dev server and never shipped.
 // Tauri expects a fixed dev port and `dist/index.html` as the primary entry.
 export default defineConfig({
   plugins: [react()],
@@ -46,6 +16,5 @@ export default defineConfig({
     target: "es2022",
     minify: true,
     sourcemap: false,
-    rollupOptions: { input },
   },
 });

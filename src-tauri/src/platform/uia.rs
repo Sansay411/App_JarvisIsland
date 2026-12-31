@@ -26,8 +26,9 @@ struct Element(IUIAutomationElement);
 // COM-initialised blocking-pool threads.
 unsafe impl Send for Element {}
 
-pub use super::data_uia::ElementInfo;
+pub use super::data_uia::{AtPoint, ElementInfo};
 
+use super::data_uia::interactive;
 pub use super::data_uia::Snapshot;
 
 struct Stored {
@@ -95,28 +96,6 @@ fn role_name(ct: UIA_CONTROLTYPE_ID) -> &'static str {
         50038 => "separator",
         _ => "other",
     }
-}
-
-fn interactive(role: &str) -> bool {
-    matches!(
-        role,
-        "button"
-            | "checkbox"
-            | "combobox"
-            | "edit"
-            | "link"
-            | "listitem"
-            | "menuitem"
-            | "radio"
-            | "slider"
-            | "spinner"
-            | "tabitem"
-            | "treeitem"
-            | "splitbutton"
-            | "dataitem"
-            | "document"
-            | "headeritem"
-    )
 }
 
 fn cached_bool(e: &IUIAutomationElement, prop: UIA_PROPERTY_ID) -> bool {
@@ -327,24 +306,85 @@ pub fn names_at_point(x: i32, y: i32) -> Option<Vec<String>> {
     }
 }
 
-/// Bounds of the UI element under a screen point (physical pixels), for
-/// pulling a guessed mark onto the real control.
-pub fn rect_at_point(x: i32, y: i32) -> Option<Rect> {
+/// The control a click at this point goes to: the button, not the caption
+/// drawn on it.
+pub fn at_point(x: i32, y: i32) -> Option<AtPoint> {
     super::com::ensure_mta();
     let uia = automation().ok()?;
     unsafe {
-        let el = uia
+        let leaf = uia
             .ElementFromPoint(windows::Win32::Foundation::POINT { x, y })
             .ok()?;
-        let b = el.CurrentBoundingRectangle().ok()?;
-        let r = Rect {
-            x: b.left,
-            y: b.top,
-            width: b.right - b.left,
-            height: b.bottom - b.top,
+        let read = |e: &IUIAutomationElement| AtPoint {
+            role: role_name(e.CurrentControlType().unwrap_or_default()),
+            name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default(),
+            password: e.CurrentIsPassword().is_ok_and(|b| b.as_bool()),
         };
-        (r.width > 0 && r.height > 0).then_some(r)
+        let first = read(&leaf);
+        if interactive(first.role) {
+            return Some(first);
+        }
+        let walker = uia.ControlViewWalker().ok()?;
+        let mut el = leaf;
+        for _ in 0..4 {
+            let Ok(p) = walker.GetParentElement(&el) else {
+                break;
+            };
+            let up = read(&p);
+            // A page or a text around the point is not what was clicked.
+            if interactive(up.role) && !matches!(up.role, "document" | "edit") {
+                return Some(up);
+            }
+            el = p;
+        }
+        Some(first)
     }
+}
+
+/// Bounds of the UI elements at these screen points (physical pixels), each
+/// once, for pulling a guessed mark onto the real control. A button's icon or
+/// caption is often an element of its own, so its parent is listed too.
+pub fn rects_around(points: &[(i32, i32)]) -> Vec<Rect> {
+    super::com::ensure_mta();
+    let mut out: Vec<Rect> = Vec::new();
+    let Ok(uia) = automation() else {
+        return out;
+    };
+    let mut add = |r: windows::Win32::Foundation::RECT| {
+        let r: Rect = r.into();
+        if r.width > 0 && r.height > 0 && !out.contains(&r) {
+            out.push(r);
+        }
+    };
+    let started = std::time::Instant::now();
+    unsafe {
+        let walker = uia.ControlViewWalker().ok();
+        for &(x, y) in points {
+            // A window that answers slowly must not hold up the mark.
+            if started.elapsed() > std::time::Duration::from_millis(900) {
+                break;
+            }
+            let Ok(el) = uia.ElementFromPoint(windows::Win32::Foundation::POINT { x, y }) else {
+                continue;
+            };
+            if let Ok(b) = el.CurrentBoundingRectangle() {
+                add(b);
+            }
+            let parent = walker.as_ref().and_then(|w| w.GetParentElement(&el).ok());
+            if let Some(Ok(b)) = parent.map(|p| p.CurrentBoundingRectangle()) {
+                add(b);
+            }
+        }
+    }
+    out
+}
+
+/// The Windows taskbar, which is no app's window but holds things people ask
+/// about («где у меня Телеграм?»).
+pub fn taskbar() -> Option<i64> {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    let h = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) }.ok()?;
+    (!h.is_invalid()).then_some(h.0 as i64)
 }
 
 /// Name of an element in a recent snapshot (for risk assessment).
@@ -354,124 +394,50 @@ pub fn element_name(snapshot_id: u64, id: usize) -> Option<String> {
     s.infos.get(id).map(|i| i.name.clone())
 }
 
-pub use super::data_uia::{ActOutcome, ElementMatch, ElementQuery};
+pub use super::data_uia::{
+    normalize_role, score_element_match, ActOutcome, ElementMatch, ElementQuery, Focused,
+};
 
-/// Normalise a caller-supplied control type name to match [`role_name`].
-pub fn normalize_role(raw: &str) -> String {
-    let cleaned: String = raw
-        .trim()
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
-    match cleaned.as_str() {
-        "btn" | "pushbutton" => "button".into(),
-        "textbox" | "textfield" | "input" | "textinput" | "searchbox" => "edit".into(),
-        "hyperlink" | "anchor" => "link".into(),
-        "check" | "toggle" => "checkbox".into(),
-        "dropdown" | "select" | "combo" => "combobox".into(),
-        "radiobutton" => "radio".into(),
-        "menu" | "popupmenu" => "menu".into(),
-        "menuitem" | "option" => "menuitem".into(),
-        "tab" => "tabitem".into(),
-        "label" | "static" => "text".into(),
-        "list" => "list".into(),
-        "item" => "listitem".into(),
-        other => other.to_string(),
+/// The control in keyboard focus right now.
+pub fn focused() -> Option<Focused> {
+    super::com::ensure_mta();
+    let uia = automation().ok()?;
+    unsafe {
+        let el = uia.GetFocusedElement().ok()?;
+        let role = role_name(el.CurrentControlType().unwrap_or_default());
+        let password = el.CurrentIsPassword().is_ok_and(|b| b.as_bool());
+        let value = el
+            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .ok()
+            .filter(|_| !password)
+            .map(|p| {
+                let read_only = p.CurrentIsReadOnly().is_ok_and(|b| b.as_bool());
+                let text = p.CurrentValue().map(|b| b.to_string()).unwrap_or_default();
+                (text, read_only)
+            });
+        // Rich text (Notepad, Word, web editors) has no value, only text.
+        let text = || {
+            el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                .and_then(|p| p.DocumentRange())
+                .and_then(|r| r.GetText(4000))
+                .ok()
+                .map(|b| b.to_string())
+        };
+        let editable = password
+            || matches!(role, "edit" | "document")
+            || (role == "combobox" && value.as_ref().is_some_and(|(_, ro)| !ro));
+        Some(Focused {
+            role,
+            name: el.CurrentName().map(|b| b.to_string()).unwrap_or_default(),
+            value: match value {
+                Some((v, _)) if !v.is_empty() => Some(v),
+                _ if editable && !password => text(),
+                other => other.map(|(v, _)| v),
+            },
+            password,
+            editable,
+        })
     }
-}
-
-/// Score a UIA element candidate against `query`. Returns `None` if it fails
-/// any supplied criterion.
-pub fn score_element_match(
-    role: &str,
-    name: &str,
-    automation_id: &str,
-    enabled: bool,
-    rect: Rect,
-    query: &ElementQuery,
-) -> Option<i32> {
-    if rect.width <= 1 || rect.height <= 1 {
-        return None;
-    }
-    let want_id = query
-        .automation_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let want_type = query
-        .control_type
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let want_name = query
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if want_id.is_none() && want_type.is_none() && want_name.is_none() {
-        return None;
-    }
-
-    let mut score = 0i32;
-
-    if let Some(target_id) = want_id {
-        let aid = automation_id.trim();
-        if aid.eq_ignore_ascii_case(target_id) {
-            score += 120;
-        } else if aid.to_lowercase().contains(&target_id.to_lowercase()) {
-            score += 70;
-        } else {
-            return None;
-        }
-    }
-
-    if let Some(target_type) = want_type {
-        let norm = normalize_role(target_type);
-        let role_matches = role == norm
-            || (norm == "tabitem" && role == "tab")
-            || (norm == "button" && role == "splitbutton")
-            || (norm == "listitem" && matches!(role, "dataitem" | "treeitem"));
-        if !role_matches {
-            return None;
-        }
-        score += 45;
-    }
-
-    if let Some(target_name) = want_name {
-        let n_low = name.trim().to_lowercase();
-        let q_low = target_name.to_lowercase();
-        if n_low.is_empty() {
-            return None;
-        }
-        if n_low == q_low {
-            score += 100;
-        } else if n_low.starts_with(&q_low) {
-            score += 75;
-        } else if n_low.contains(&q_low) {
-            score += 55;
-        } else {
-            let words: Vec<&str> = q_low.split_whitespace().collect();
-            if !words.is_empty() && words.iter().all(|w| n_low.contains(w)) {
-                score += 45;
-            } else {
-                return None;
-            }
-        }
-    }
-
-    if interactive(role) {
-        score += 15;
-    }
-    if enabled {
-        score += 5;
-    }
-    // Prefer compact controls over giant enclosing containers of the same name.
-    let area = (rect.width as i64).saturating_mul(rect.height as i64);
-    if area > 400_000 {
-        score -= 20;
-    }
-    Some(score)
 }
 
 /// Re-read the live bounding rectangle of an element from a recent `ui_inspect` snapshot.

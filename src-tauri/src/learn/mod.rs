@@ -214,6 +214,11 @@ pub fn save(
             ));
         }
     }
+    if kind == Kind::Hearing && !sounds_alike(key, value) {
+        return Err(AppError::invalid(
+            "Это не ослышка: слова не похожи на слух. Запоминай только одно-три похожих слова",
+        ));
+    }
     let now = Utc::now().to_rfc3339();
     let lessons = list(store)?;
     let same = lessons.iter().find(|l| {
@@ -286,13 +291,69 @@ pub fn fix_hearing(text: &str) -> String {
 fn fix_with(lessons: &[Lesson], text: &str) -> String {
     let fixes: Vec<(String, String)> = lessons
         .iter()
-        .filter(|l| l.kind == "hearing")
+        .filter(|l| l.kind == "hearing" && sounds_alike(&l.key, &l.value) && rewrites(l))
         .map(|l| (l.key.clone(), l.value.clone()))
         .collect();
     if fixes.is_empty() {
         return text.to_string();
     }
     apply_hearing(text, &fixes)
+}
+
+/// Only the name, and words that were spelled in another alphabet, are put
+/// right in the text itself: «фильму» → «Фигму», learned on 2026-12-30, turned
+/// every film into Figma. The other pairs are a hint for the model, which
+/// knows what the sentence is about.
+fn rewrites(l: &Lesson) -> bool {
+    let latin = |s: &str| s.chars().any(|c| c.is_ascii_alphabetic());
+    crate::voice::wake::addressed(&l.value).is_some_and(|a| a.only_name)
+        || (latin(&l.value) && !latin(&l.key) && words_of(&l.key).len() > 1)
+}
+
+/// A mishearing is a short phrase that sounds close to the right one. On
+/// 2026-12-30 whole garbled sentences were saved with a guess at what they
+/// meant, and rewrote later requests.
+fn sounds_alike(heard: &str, meant: &str) -> bool {
+    let key = |s: &str| -> Vec<char> {
+        words_of(s)
+            .concat()
+            .chars()
+            .filter_map(|c| match c {
+                'ъ' | 'ь' => None,
+                'о' => Some('а'),
+                'и' | 'й' | 'ы' | 'э' | 'е' => Some('и'),
+                'б' => Some('п'),
+                'в' => Some('ф'),
+                'г' => Some('к'),
+                'д' => Some('т'),
+                'ж' | 'щ' => Some('ш'),
+                'з' | 'ц' => Some('с'),
+                c => Some(c),
+            })
+            .collect()
+    };
+    let (n, m) = (words_of(heard).len(), words_of(meant).len());
+    if n == 0 || m == 0 || n > 3 || m > 4 {
+        return false;
+    }
+    let latin = |s: &str| s.chars().any(|c| c.is_ascii_alphabetic());
+    // «ви эс код» → «VS Code»: different alphabets can't be compared.
+    if latin(heard) != latin(meant) {
+        return true;
+    }
+    let (a, b) = (key(heard), key(meant));
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let next = (diag + usize::from(x != y))
+                .min(row[j] + 1)
+                .min(row[j + 1] + 1);
+            diag = std::mem::replace(&mut row[j + 1], next);
+        }
+    }
+    row[b.len()] * 2 <= a.len().max(b.len()) + 1
 }
 
 /// Word spans: (start, end, normalised word).
@@ -554,7 +615,7 @@ pub fn prompt_block(lessons: &[Lesson]) -> String {
         .collect();
     if !hearing.is_empty() {
         out.push_str(&format!(
-            "\n- Speech recognition mishears this user (already fixed in the text you get): {}",
+            "\n- Speech recognition may mix up (heard → meant, only where the sentence makes no sense otherwise): {}",
             hearing.join("; ")
         ));
     }
@@ -586,6 +647,26 @@ mod tests {
             hits: 0,
             created_at: "2026-11-24T10:00:00Z".into(),
             updated_at: "2026-11-24T10:00:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn only_words_that_sound_alike_are_mishearings() {
+        for (h, m) in [
+            ("ночнек", "ночник"),
+            ("Джанкис", "Джарвис"),
+            ("Кровайте", "Закройте"),
+            ("вай фа", "вайфай"),
+            ("ви эс код", "VS Code"),
+        ] {
+            assert!(sounds_alike(h, m), "{h} → {m}");
+        }
+        for (h, m) in [
+            ("последние три", "скриншоты"),
+            ("вставь туда и отправь", "отправь скрины в избранное"),
+            ("окно", "телеграм"),
+        ] {
+            assert!(!sounds_alike(h, m), "{h} → {m}");
         }
     }
 
@@ -760,9 +841,19 @@ mod tests {
         assert_eq!(list(&store).unwrap().len(), 2);
         // Other tests reload the shared copy with their own stores: read this one.
         let fix = |text: &str| fix_with(&list(&store).unwrap(), text);
-        assert_eq!(fix("включи ночнек"), "включи ночник в спальне");
-        assert!(forget(&store, a.id).unwrap());
+        // An ordinary word is never rewritten: the model gets the pair as a hint.
         assert_eq!(fix("включи ночнек"), "включи ночнек");
+        assert!(prompt_block(&list(&store).unwrap()).contains("«ночнек» → «ночник в спальне»"));
+        assert!(forget(&store, a.id).unwrap());
+        for (h, m) in [
+            ("джанкис", "Джарвис"),
+            ("ви эс код", "VS Code"),
+            ("фильму", "Фигму"),
+        ] {
+            save(&store, Kind::Hearing, h, m, "", "", "model").unwrap();
+        }
+        assert_eq!(fix("Джанкис, открой ви эс код"), "Джарвис, открой VS Code");
+        assert_eq!(fix("включи музыку к фильму"), "включи музыку к фильму");
         assert!(prompt_block(&list(&store).unwrap()).contains("Любит тёплый свет вечером"));
     }
 

@@ -25,8 +25,12 @@ pub const EVT_CIRCLED: &str = "area:circled";
 
 const THUMB_MAX_SIDE: u32 = 180;
 const CIRCLE_POLL_MS: u64 = 16;
-const CIRCLE_WINDOW: Duration = Duration::from_millis(2400);
+/// Long enough to draw two loops.
+const CIRCLE_WINDOW: Duration = Duration::from_millis(3200);
+const CIRCLE_TRAIL_MAX: usize = 220;
 const CIRCLE_COOLDOWN: Duration = Duration::from_millis(1600);
+/// A circled area is for the words being said: left unused, it is dropped.
+const CIRCLED_TTL: Duration = Duration::from_secs(30);
 const CIRCLE_MARGIN_LOGICAL: f64 = 16.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,7 +125,7 @@ struct PickerSession {
 }
 
 struct WatcherGate {
-    listening: bool,
+    speaking: bool,
 }
 
 pub struct AreaManager {
@@ -149,9 +153,9 @@ impl AreaManager {
             pending: Mutex::new(None),
             picker: Mutex::new(None),
             opening: AtomicBool::new(false),
-            circle_enabled: AtomicBool::new(true),
+            circle_enabled: AtomicBool::new(false),
             allow_screen: AtomicBool::new(true),
-            watcher_gate: Mutex::new(WatcherGate { listening: false }),
+            watcher_gate: Mutex::new(WatcherGate { speaking: false }),
             watcher_cv: Condvar::new(),
         })
     }
@@ -193,6 +197,22 @@ impl AreaManager {
         }
     }
 
+    /// Drop a circled area nobody asked about (an explicitly picked one stays).
+    fn expire(&self, id: &str) {
+        let expired = {
+            let mut pending = self.pending.lock();
+            let same = pending
+                .as_ref()
+                .is_some_and(|a| a.id == id && a.source == AreaSource::Circle);
+            same && pending.take().is_some()
+        };
+        if expired {
+            let _ = self
+                .app
+                .emit(EVT_PENDING, Option::<PendingAreaPreview>::None);
+        }
+    }
+
     /// Consume the pending area for a turn (if any) and notify the UI.
     pub fn take_pending(&self) -> Option<PendingArea> {
         let area = self.pending.lock().take();
@@ -217,19 +237,20 @@ impl AreaManager {
         })
     }
 
-    /// Called by `VoiceManager` whenever voice state changes. Only active
-    /// listening/hearing wakes the cursor watcher thread.
-    pub fn set_voice_listening(&self, listening: bool) {
+    /// Called by `VoiceManager` whenever voice state changes. The cursor is
+    /// watched only while the user is saying something: an open conversation
+    /// waiting for words is ordinary mouse time.
+    pub fn set_user_speaking(&self, speaking: bool) {
         let mut g = self.watcher_gate.lock();
-        if g.listening != listening {
-            g.listening = listening;
-            if listening {
+        if g.speaking != speaking {
+            g.speaking = speaking;
+            if speaking {
                 self.watcher_cv.notify_one();
             }
         }
     }
 
-    /// Spawn the background cursor watcher (~60 Hz while voice is listening,
+    /// Spawn the background cursor watcher (~60 Hz while the user speaks,
     /// sleeping on a condvar at 0% CPU otherwise).
     pub fn spawn_circle_watcher(self: &Arc<Self>) {
         let me = Arc::clone(self);
@@ -240,13 +261,13 @@ impl AreaManager {
     }
 
     fn circle_watch_loop(&self) {
-        let mut trail: VecDeque<(f64, f64, Instant)> = VecDeque::with_capacity(180);
+        let mut trail: VecDeque<(f64, f64, Instant)> = VecDeque::with_capacity(CIRCLE_TRAIL_MAX);
         let mut last_detected: Option<Instant> = None;
 
         loop {
             {
                 let mut g = self.watcher_gate.lock();
-                while !g.listening {
+                while !g.speaking {
                     trail.clear();
                     self.watcher_cv.wait(&mut g);
                 }
@@ -280,7 +301,7 @@ impl AreaManager {
                 {
                     trail.pop_front();
                 }
-                while trail.len() > 180 {
+                while trail.len() > CIRCLE_TRAIL_MAX {
                     trail.pop_front();
                 }
 
@@ -332,7 +353,13 @@ impl AreaManager {
                 };
                 // Store the pending capture BEFORE creating/drawing the overlay
                 // so a fast voice-turn end never misses it.
+                let id = area.id.clone();
                 self.set_pending(area);
+                let app = self.app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(CIRCLED_TTL).await;
+                    app.state::<Arc<AreaManager>>().expire(&id);
+                });
                 let _ = self.app.emit(EVT_CIRCLED, &ev);
                 // A brief ring on the real screen confirms what was taken.
                 let ring = serde_json::json!({
@@ -871,9 +898,12 @@ pub fn physical_to_local_logical(
 
 const MIN_BBOX_SIDE: f64 = 40.0;
 const MAX_ASPECT_RATIO: f64 = 6.5;
-const MIN_TURNING_RAD: f64 = 300.0 * std::f64::consts::PI / 180.0;
-const MAX_TURNING_RAD: f64 = 540.0 * std::f64::consts::PI / 180.0;
-const MIN_MONOTONICITY: f64 = 0.72;
+/// Two turns round the same spot. One loop happens all the time in ordinary
+/// mouse movement and attached screenshots nobody asked for (live
+/// 2026-12-29: five in three minutes, one down the whole top of the screen).
+const MIN_TURNING_RAD: f64 = 630.0 * std::f64::consts::PI / 180.0;
+const MAX_TURNING_RAD: f64 = 1260.0 * std::f64::consts::PI / 180.0;
+const MIN_MONOTONICITY: f64 = 0.80;
 const MIN_MEAN_NORM_R: f64 = 0.65;
 const MAX_INNER_FRACTION: f64 = 0.20;
 const MIN_STEP_PX: f64 = 3.0;
@@ -882,8 +912,8 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
-/// Detect whether a recent cursor trail ends with a hand-drawn closed loop
-/// (circle, ellipse, or hand-drawn rectangle) around an area on screen.
+/// Detect whether a recent cursor trail ends with a loop drawn twice (circle,
+/// ellipse, or hand-drawn rectangle) around an area on screen.
 ///
 /// Pure function: takes physical-pixel `(x, y)` points in chronological order
 /// and returns the loop's bounding `Rect` if a valid loop is detected.
@@ -976,7 +1006,7 @@ pub fn detect_circle_scaled(points: &[(f64, f64)], scale: f64) -> Option<Rect> {
         }
 
         let semi_perim = w + h;
-        if path_len < 1.25 * semi_perim || path_len > 4.2 * semi_perim {
+        if path_len < 2.2 * semi_perim || path_len > 7.0 * semi_perim {
             continue;
         }
 
@@ -1035,7 +1065,7 @@ pub fn detect_circle_scaled(points: &[(f64, f64)], scale: f64) -> Option<Rect> {
             continue;
         }
 
-        let score = (gap / diag) + (net_turn - two_pi).abs() * 0.25;
+        let score = (gap / diag) + (net_turn - 2.0 * two_pi).abs() * 0.25;
         let rect = Rect {
             x: min_x.floor() as i32,
             y: min_y.floor() as i32,
@@ -1233,30 +1263,42 @@ mod tests {
         );
     }
 
+    const TWICE: f64 = 2.0 * TAU;
+
     #[test]
     fn detects_clockwise_and_counterclockwise_circles() {
-        let cw = sample_ellipse(500.0, 400.0, 80.0, 80.0, 40, TAU, false);
+        let cw = sample_ellipse(500.0, 400.0, 80.0, 80.0, 80, TWICE, false);
         let r = detect_circle(&cw).expect("clockwise circle");
         assert!((r.x - 420).abs() <= 2);
         assert!((r.y - 320).abs() <= 2);
         assert!((r.width - 160).abs() <= 3);
         assert!((r.height - 160).abs() <= 3);
 
-        let ccw = sample_ellipse(-900.0, -300.0, 60.0, 60.0, 36, TAU, true);
+        let ccw = sample_ellipse(-900.0, -300.0, 60.0, 60.0, 72, TWICE, true);
         let r = detect_circle(&ccw).expect("counter-clockwise circle on negative monitor");
         assert!((r.x - (-960)).abs() <= 2);
         assert!((r.y - (-360)).abs() <= 2);
         assert!((r.width - 120).abs() <= 3);
 
-        // Slightly open (~325°) hand circle still closes cleanly.
-        let open = sample_ellipse(300.0, 300.0, 75.0, 75.0, 32, 325.0_f64.to_radians(), false);
+        // The second loop left slightly open (~690°) still counts.
+        let open = sample_ellipse(300.0, 300.0, 75.0, 75.0, 68, 690.0_f64.to_radians(), false);
         assert!(detect_circle(&open).is_some());
+    }
+
+    #[test]
+    fn one_loop_is_ordinary_mouse_movement() {
+        for (rx, ry) in [(80.0, 80.0), (45.0, 130.0), (60.0, 210.0), (100.0, 55.0)] {
+            let once = sample_ellipse(500.0, 400.0, rx, ry, 40, TAU, false);
+            assert!(detect_circle(&once).is_none(), "{rx}x{ry}");
+            let and_a_half = sample_ellipse(500.0, 400.0, rx, ry, 54, 1.5 * TAU, true);
+            assert!(detect_circle(&and_a_half).is_none(), "{rx}x{ry}");
+        }
     }
 
     #[test]
     fn detects_ellipses_and_hand_drawn_rectangles() {
         // Wide ellipse around a UI button or text line.
-        let ell = sample_ellipse(600.0, 250.0, 180.0, 45.0, 44, TAU, false);
+        let ell = sample_ellipse(600.0, 250.0, 180.0, 45.0, 88, TWICE, false);
         let r = detect_circle(&ell).expect("ellipse");
         assert!((r.width - 360).abs() <= 4);
         assert!((r.height - 90).abs() <= 4);
@@ -1275,7 +1317,8 @@ mod tests {
         for i in 0..=8 {
             rect_pts.push((200.0 + ((i % 2) as f64) * 3.0, 244.0 - i as f64 * 17.5));
         }
-        let r = detect_circle(&rect_pts).expect("hand-drawn rectangle");
+        let twice: Vec<(f64, f64)> = rect_pts.iter().chain(&rect_pts).copied().collect();
+        let r = detect_circle(&twice).expect("hand-drawn rectangle");
         assert!(r.width >= 210 && r.height >= 135);
     }
 
@@ -1288,7 +1331,7 @@ mod tests {
             pts.push((50.0 + 430.0 * t, 50.0 + 350.0 * t));
         }
         // Followed by circling around (400, 400) with radius 80.
-        pts.extend(sample_ellipse(400.0, 400.0, 80.0, 80.0, 36, TAU, false));
+        pts.extend(sample_ellipse(400.0, 400.0, 80.0, 80.0, 72, TWICE, false));
         let r = detect_circle(&pts).expect("circle after approach");
         // Bbox should tightly match the circle, not include (50, 50).
         assert!(

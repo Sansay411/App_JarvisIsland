@@ -1,6 +1,6 @@
 [package]
 name = "jarvis"
-version = "0.14.0"
+version = "0.15.0"
 description = "JARVIS — native AI desktop agent for Windows 11"
 edition = "2021"
 rust-version = "1.85"
@@ -51,6 +51,8 @@ nanomp3 = "0.2"
 nnnoiseless = { version = "=0.5.2", default-features = false }
 # TinyASR (Telegram): the default on-device recogniser; GPL-3.0-or-later, see THIRD_PARTY.md.
 tinyasr = { path = "vendor/tinyasr" }
+# Pokka Mini: the offline voice, pure Rust on the CPU; Apache-2.0, see THIRD_PARTY.md.
+pokka-core = { path = "vendor/pokka-core" }
 # Speech: GigaAM recognition, Silero VAD, neural TTS (static, CRT-static libs).
 sherpa-onnx = "1.13.8"
 # Model archives from the sherpa-onnx releases are .tar.bz2.
@@ -115,8 +117,10 @@ windows = { version = "0.62", features = [
   "Win32_System_WinRT",
   "Win32_System_Wmi",
   "Win32_UI_Accessibility",
+  "Win32_UI_Controls",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Input_Pointer",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
   "Win32_UI_Shell_PropertiesSystem",
@@ -124,20 +128,38 @@ windows = { version = "0.62", features = [
 ] }
 windows-core = "0.62"
 
+# What users get. The app is one big crate: with a single codegen unit it was
+# compiled on one core for nine minutes. Sixteen units use the whole processor.
 [profile.release]
-codegen-units = 1
-lto = "thin"
+codegen-units = 16
+lto = false
 opt-level = "s"
 strip = true
 
+# `npm run app`: the same optimised app for this computer. Only the parts that
+# changed are compiled again.
+[profile.fast]
+inherits = "release"
+incremental = true
+codegen-units = 256
+lto = "off"
+
 # Hand-written SIMD kernels: size-optimised they are several times slower.
 [profile.release.package.tinyasr]
+opt-level = 3
+
+[profile.release.package.pokka-core]
 opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 2
 
 [profile.dev.package.tinyasr]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.pokka-core]
 opt-level = 3
 debug-assertions = false
 overflow-checks = false

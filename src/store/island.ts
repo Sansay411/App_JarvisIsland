@@ -4,7 +4,7 @@
 import { create } from "zustand";
 import type { IslandMode, PeekDeck } from "../island/geometry";
 import { deckDirection } from "../island/motion";
-import { ipc } from "../lib/ipc";
+import { ipc, isTauri } from "../lib/ipc";
 
 export type TopLevelDeck = "nook" | "tray";
 
@@ -48,6 +48,8 @@ interface IslandStore {
   pointerInside: boolean;
   /** True while an inline `<input>` inside the Island holds native keyboard focus. */
   inputFocused: boolean;
+  /** An answer or a question of the chat holds the island open for a while. */
+  answerOpen: boolean;
   /** The user pinned the island open: it stays expanded when the pointer
    *  leaves or the user clicks elsewhere, until unpinned. Kept across restarts. */
   pinned: boolean;
@@ -84,6 +86,7 @@ export const useIsland = create<IslandStore>((set) => ({
   deckDir: 0,
   pointerInside: false,
   inputFocused: false,
+  answerOpen: false,
   pinned: readPinned(),
   pendingAttachments: [],
   set: (patch) => set(patch),
@@ -122,6 +125,16 @@ export function endInlineInput(blur: () => void): Promise<void> {
 }
 let blurReleaseTimer: number | undefined;
 
+/** Hand the keyboard to the user's window; the island stays as it is under
+ *  the pointer. */
+export function giveKeyboardBack(): Promise<void> {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  window.clearTimeout(blurReleaseTimer);
+  inputFocusCount = 0;
+  useIsland.setState((s) => ({ inputFocused: false, hovered: isTauri() ? s.pointerInside : s.hovered }));
+  return ipc.island.endInput(true).catch(() => {});
+}
+
 /** Wire onto inline `<input>` elements inside PeekView so Windows grants
  *  keyboard focus to the non-activating overlay and restores it on blur. */
 export function islandInputHandlers() {
@@ -151,6 +164,7 @@ export function islandInputHandlers() {
 export function resolveMode(
   s: Pick<IslandStore, "hovered" | "dragOver" | "workspaceOpen" | "voiceOpen" | "clipsOpen" | "inputFocused"> & {
     pinned?: boolean;
+    answerOpen?: boolean;
     areaVoiceInvited?: boolean;
   },
 ): IslandMode {
@@ -164,7 +178,7 @@ export function resolveMode(
   if (s.workspaceOpen) return "workspace";
   if (s.clipsOpen) return "clips";
   // Pinned: the opened island stays, whatever the pointer does.
-  if (s.hovered || s.inputFocused || s.pinned) return "peek";
+  if (s.hovered || s.inputFocused || s.pinned || s.answerOpen) return "peek";
   return "compact";
 }
 

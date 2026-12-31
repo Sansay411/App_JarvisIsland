@@ -20,6 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::overlay;
 use crate::platform::display::{self, Rect};
 use crate::platform::{self, uia, winmgr};
+use crate::screen_text::{self, Hit, Line};
 
 const DEFAULT_POINT_SECONDS: f64 = 8.0;
 const DEFAULT_GUIDE_TIMEOUT_SECS: u64 = 120;
@@ -85,6 +86,9 @@ struct MarkTarget {
     shape: Option<String>,
     label: Option<String>,
     tone: Option<String>,
+    /// The picture this mark's coordinates belong to (a close-up), when it
+    /// differs from the call's own `capture_id`.
+    capture_id: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -248,102 +252,362 @@ fn target_window_hwnd(
         .or_else(|| winmgr::list_windows().into_iter().next().map(|w| w.hwnd))
 }
 
-fn resolve_coords(
+/// Coordinates the model gave, on the screen.
+#[derive(Debug, Clone, Copy)]
+struct Aim {
+    rect: Rect,
+    /// A box, not a bare point.
+    sized: bool,
+    /// Read off a close-up (or given in screen pixels): good to a few pixels.
+    exact: bool,
+}
+
+impl Aim {
+    fn center(&self) -> (i32, i32) {
+        (
+            self.rect.x + self.rect.width / 2,
+            self.rect.y + self.rect.height / 2,
+        )
+    }
+}
+
+fn scale_at(x: i32, y: i32) -> f64 {
+    display::monitor_for_point(x, y)
+        .map(|m| m.scale)
+        .unwrap_or(1.0)
+}
+
+/// `None` without coordinates; an error when their screenshot is too old.
+fn aim(
     x: Option<f64>,
     y: Option<f64>,
     w: Option<f64>,
     h: Option<f64>,
     space: &str,
     capture_id: Option<u64>,
-) -> AppResult<ResolvedTarget> {
+) -> AppResult<Option<Aim>> {
     let (Some(x), Some(y)) = (x, y) else {
-        return Err(AppError::invalid(
-            "Укажите целевой элемент (element) или координаты (x, y)",
-        ));
+        return Ok(None);
     };
-    let rect = match (w, h) {
+    let exact = space == "screen" || screen::capture_mapping(capture_id)?.is_close();
+    let (rect, sized) = match (w, h) {
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
-            screen::to_screen_rect(x, y, w, h, space, capture_id)?
+            (screen::to_screen_rect(x, y, w, h, space, capture_id)?, true)
         }
         _ => {
             let (sx, sy) = screen::to_screen_point(x, y, space, capture_id)?;
-            let scale = display::monitor_for_point(sx, sy)
-                .map(|m| m.scale)
-                .unwrap_or(1.0);
-            point_to_ring_rect(sx, sy, scale)
+            (point_to_ring_rect(sx, sy, scale_at(sx, sy)), false)
         }
     };
-    Ok(ResolvedTarget {
-        rect,
-        source: "coords",
-        element_name: None,
-        role: None,
-    })
+    Ok(Some(Aim { rect, sized, exact }))
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn resolve_target(
-    ctx: &ToolCtx,
-    element: Option<ElementTarget>,
-    x: Option<f64>,
-    y: Option<f64>,
-    w: Option<f64>,
-    h: Option<f64>,
-    space: String,
-    capture_id: Option<u64>,
-) -> AppResult<ResolvedTarget> {
-    let has_coords = x.is_some() && y.is_some();
-    if let Some(el) = element.filter(ElementTarget::is_present) {
-        let island_hwnd = ctx.state().island.hwnd() as i64;
-        let history = ctx.state().history.clone();
-        let uia_res = platform::blocking(move || {
-            if let (Some(sid), Some(eid)) = (el.snapshot_id, el.element_id) {
-                let m = uia::element_rect(sid, eid)?;
-                return Ok(ResolvedTarget {
-                    rect: m.rect,
-                    source: "uia",
-                    element_name: if m.name.is_empty() {
-                        None
-                    } else {
-                        Some(m.name)
-                    },
-                    role: Some(m.role),
-                });
-            }
-            let hwnd = target_window_hwnd(el.window.as_deref(), island_hwnd, &history).ok_or_else(
-                || AppError::not_found("Не найдено целевое окно для поиска элемента"),
-            )?;
-            let q = uia::ElementQuery {
-                name: el.name,
-                control_type: el.control_type,
-                automation_id: el.automation_id,
-            };
-            let m = uia::find_element(winmgr::to_hwnd(hwnd), &q)?;
-            Ok(ResolvedTarget {
-                rect: m.rect,
-                source: "uia",
-                element_name: if m.name.is_empty() {
-                    None
-                } else {
-                    Some(m.name)
-                },
-                role: Some(m.role),
-            })
-        })
-        .await;
+/// Where a target turned out to be.
+enum Located {
+    Sure(ResolvedTarget),
+    /// Only a guess, and nothing on the screen confirms it. A mark drawn
+    /// there lands beside the thing more often than on it, so it isn't drawn:
+    /// the model looks at a close-up first.
+    Unsure(Rect),
+    Missing,
+}
 
-        match uia_res {
-            Ok(resolved) => return Ok(resolved),
-            Err(_) if has_coords => {
-                // Fall back to explicit coordinates when UIA did not expose the control.
-                return resolve_coords(x, y, w, h, &space, capture_id);
-            }
-            Err(e) => return Err(e),
+/// Finds targets for one call: by the words on the screen, by the name of a
+/// control, or by checking the model's guess. Blocking; each part of the
+/// screen is read once.
+struct Finder {
+    island: i64,
+    history: Arc<winmgr::ForegroundHistory>,
+    hwnd: Option<i64>,
+    window: Option<Rect>,
+    reads: Vec<(Rect, u32, Vec<Line>)>,
+}
+
+/// A phrase read letter for letter; below it a better source is tried first.
+const SURE_TEXT: f64 = 0.95;
+
+impl Finder {
+    fn new(ctx: &ToolCtx) -> Self {
+        Finder {
+            island: ctx.state().island.hwnd() as i64,
+            history: ctx.state().history.clone(),
+            hwnd: None,
+            window: None,
+            reads: Vec::new(),
         }
     }
 
-    resolve_coords(x, y, w, h, &space, capture_id)
+    /// The app window the user works in: things are looked for there first.
+    fn open(&mut self) {
+        self.hwnd = target_window_hwnd(None, self.island, &self.history);
+        self.window = self
+            .hwnd
+            .and_then(|h| crate::platform::capture::window_frame(winmgr::to_hwnd(h)).ok());
+    }
+
+    fn monitor(&self) -> Option<Rect> {
+        self.window
+            .and_then(|w| display::monitor_for_point(w.x + w.width / 2, w.y + w.height / 2))
+            .or_else(display::primary_monitor)
+            .map(|m| m.bounds)
+    }
+
+    fn read(&mut self, region: Rect, upscale: u32) -> &[Line] {
+        let known = self
+            .reads
+            .iter()
+            .position(|(r, u, _)| *r == region && *u == upscale);
+        let i = known.unwrap_or_else(|| {
+            let lines =
+                screen_text::read(region, &[self.island as isize], upscale).unwrap_or_default();
+            self.reads.push((region, upscale, lines));
+            self.reads.len() - 1
+        });
+        &self.reads[i].2
+    }
+
+    /// The words as they are written, or the name of a control: models often
+    /// pass an accessible name («Отправить сообщение») that is on no button.
+    fn by_text(&mut self, text: &str, near: Option<(i32, i32)>) -> Option<ResolvedTarget> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let written = |h: Hit| ResolvedTarget {
+            rect: h.rect,
+            source: "text",
+            element_name: Some(text.to_string()),
+            role: None,
+        };
+        let home = self.window.or_else(|| self.monitor());
+        let mut best: Option<Hit> = None;
+        if let Some(region) = home {
+            best = screen_text::find_near(self.read(region, 1), text, near);
+            if let Some(h) = best.take_if(|h| h.score >= SURE_TEXT) {
+                return Some(written(h));
+            }
+        }
+        if let Some(t) = self.hwnd.and_then(|h| named_control(h, text)) {
+            return Some(t);
+        }
+        if let Some(region) = home {
+            // Small text is read again at twice the size.
+            let sharp = screen_text::find_near(self.read(region, 2), text, near);
+            best = match (best, sharp) {
+                (Some(a), Some(b)) => Some(if b.score > a.score { b } else { a }),
+                (a, b) => a.or(b),
+            };
+            if let Some(h) = best {
+                return Some(written(h));
+            }
+        }
+        // Outside that window: the taskbar, then the rest of the screen.
+        if let Some(t) = uia::taskbar().and_then(|h| named_control(h, text)) {
+            return Some(t);
+        }
+        let all = self.monitor().filter(|m| Some(*m) != home)?;
+        for upscale in [1, 2] {
+            if let Some(h) = screen_text::find_near(self.read(all, upscale), text, near) {
+                return Some(written(h));
+            }
+        }
+        None
+    }
+
+    fn by_element(
+        &mut self,
+        el: &ElementTarget,
+        near: Option<(i32, i32)>,
+    ) -> AppResult<ResolvedTarget> {
+        if let (Some(sid), Some(eid)) = (el.snapshot_id, el.element_id) {
+            return uia::element_rect(sid, eid).map(control);
+        }
+        let hwnd = match el
+            .window
+            .as_deref()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+        {
+            Some(q) => target_window_hwnd(Some(q), self.island, &self.history),
+            None => self.hwnd,
+        }
+        .ok_or_else(|| AppError::not_found("Не найдено целевое окно для поиска элемента"))?;
+        let q = uia::ElementQuery {
+            name: el.name.clone(),
+            control_type: el.control_type.clone(),
+            automation_id: el.automation_id.clone(),
+        };
+        let missing = match uia::find_element(winmgr::to_hwnd(hwnd), &q) {
+            Ok(m) => return Ok(control(m)),
+            Err(e) => e,
+        };
+        // Many apps draw their own controls and list none of them.
+        el.name
+            .as_deref()
+            .and_then(|n| self.by_text(n, near))
+            .ok_or(missing)
+    }
+
+    /// The model's coordinates, pulled onto the control or text there.
+    fn by_aim(&mut self, aim: Aim) -> Located {
+        let g = aim.rect;
+        let (cx, cy) = aim.center();
+        let elements = uia::rects_around(&probe_points(g, aim.sized, scale_at(cx, cy)));
+        let around = Rect {
+            x: g.x - 80,
+            y: g.y - 60,
+            width: g.width + 160,
+            height: g.height + 120,
+        };
+        let snapped = screen_text::snap(g, aim.sized, &elements, self.read(around, 2));
+        let (rect, source) = match snapped {
+            Some(r) => (r, "snapped"),
+            None if aim.exact => (g, "coords"),
+            None => return Located::Unsure(g),
+        };
+        Located::Sure(ResolvedTarget {
+            rect,
+            source,
+            element_name: None,
+            role: None,
+        })
+    }
+
+    fn locate(
+        &mut self,
+        text: Option<&str>,
+        element: Option<&ElementTarget>,
+        aim: Option<Aim>,
+    ) -> AppResult<Located> {
+        let near = aim.map(|a| a.center());
+        if let Some(t) = text.and_then(|t| self.by_text(t, near)) {
+            return Ok(Located::Sure(t));
+        }
+        if let Some(el) = element.filter(|e| e.is_present()) {
+            match self.by_element(el, near) {
+                Ok(t) => return Ok(Located::Sure(t)),
+                Err(e) if aim.is_none() && text.is_none() => return Err(e),
+                Err(_) => {}
+            }
+        }
+        Ok(match aim {
+            Some(a) => self.by_aim(a),
+            None => Located::Missing,
+        })
+    }
 }
+
+fn control(m: uia::ElementMatch) -> ResolvedTarget {
+    ResolvedTarget {
+        rect: m.rect,
+        source: "uia",
+        element_name: (!m.name.is_empty()).then_some(m.name),
+        role: Some(m.role),
+    }
+}
+
+/// A control of the window called exactly that (or, for a longer name,
+/// starting with it: «Отправить» for «Отправить сообщение (Enter)»).
+fn named_control(hwnd: i64, name: &str) -> Option<ResolvedTarget> {
+    let q = uia::ElementQuery {
+        name: Some(name.to_string()),
+        ..Default::default()
+    };
+    let m = uia::find_element(winmgr::to_hwnd(hwnd), &q).ok()?;
+    same_name(&m.name, name).then(|| control(m))
+}
+
+fn same_name(control: &str, asked: &str) -> bool {
+    let (c, a) = (screen_text::norm(control), screen_text::norm(asked));
+    c == a || (a.chars().count() >= 5 && c.starts_with(&a) && c.len() <= a.len() * 4)
+}
+
+/// Where to ask UI Automation what is there: a 5×5 grid over the guess and a
+/// little around it.
+fn probe_points(g: Rect, sized: bool, scale: f64) -> Vec<(i32, i32)> {
+    let (cx, cy) = (g.x + g.width / 2, g.y + g.height / 2);
+    let reach = |own: i32| {
+        if sized {
+            (own as f64 * 0.6).max(12.0 * scale)
+        } else {
+            28.0 * scale
+        }
+    };
+    let (rx, ry) = (reach(g.width), reach(g.height));
+    // The centre first: usually that is the answer.
+    let steps = [0.0, -0.5, 0.5, -1.0, 1.0];
+    steps
+        .iter()
+        .flat_map(|fy| {
+            steps
+                .iter()
+                .map(move |fx| (cx + (rx * fx).round() as i32, cy + (ry * fy).round() as i32))
+        })
+        .collect()
+}
+
+/// At most this many close-ups in one answer: each costs a picture.
+const MAX_CLOSEUPS: usize = 2;
+
+/// Pictures of the places the model guessed at, to aim again by.
+async fn closeups(
+    ctx: &ToolCtx,
+    unsure: &[(String, Rect)],
+) -> AppResult<(Vec<Value>, Vec<String>)> {
+    let mut notes = Vec::new();
+    let mut images = Vec::new();
+    if screen::screen_allowed(ctx).is_err()
+        || matches!(ctx.vision, Some(super::ToolVision::Unsupported))
+    {
+        return Ok((notes, images));
+    }
+    let island = ctx.state().island.hwnd();
+    for (what, guess) in unsure.iter().take(MAX_CLOSEUPS) {
+        let guess = *guess;
+        let (url, map) = platform::blocking(move || screen::closeup(guess, island)).await?;
+        notes.push(json!({
+            "target": what,
+            "capture_id": map.id,
+            "image_width": map.image_width,
+            "image_height": map.image_height,
+        }));
+        images.push(url);
+    }
+    Ok((notes, images))
+}
+
+const AIM_AGAIN: &str = "Not drawn yet: nothing at those coordinates confirms the target. The attached pictures (same order as `closeups`) show that place enlarged. Call the tool again now with x, y, w, h of the target INSIDE its picture, space=\"image\" and that capture_id. If it is not in the picture, take a new screen_capture; don't tell the user you have shown it.";
+
+/// One target for `screen_point` and `guide_step`.
+async fn locate_one(
+    ctx: &ToolCtx,
+    element: Option<ElementTarget>,
+    aim: Option<Aim>,
+) -> AppResult<Located> {
+    let mut finder = Finder::new(ctx);
+    platform::blocking(move || {
+        finder.open();
+        finder.locate(None, element.as_ref(), aim)
+    })
+    .await
+}
+
+/// The answer when a single target has to be aimed at again.
+async fn aim_again(ctx: &ToolCtx, what: &str, guess: Rect) -> AppResult<ToolOutput> {
+    let (notes, images) = closeups(ctx, &[(what.to_string(), guess)]).await?;
+    if images.is_empty() {
+        return Err(AppError::not_found(NO_TARGET));
+    }
+    let mut out = ToolOutput::ok(
+        "Уточняю место на экране",
+        json!({ "status": "aim_again", "closeups": notes, "note": AIM_AGAIN }),
+    );
+    out.images = images;
+    Ok(out)
+}
+
+const NO_TARGET: &str =
+    "Не нашёл это на экране: укажите element, видимый текст или точные координаты";
 
 fn should_speak_guide(ctx: &ToolCtx) -> bool {
     let settings = ctx.state().store.settings();
@@ -451,7 +715,12 @@ async fn wait_for_click(
 
 async fn screen_point(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: PointArgs = parse(args)?;
-    let target = resolve_target(&ctx, a.element, a.x, a.y, a.w, a.h, a.space, a.capture_id).await?;
+    let guess = aim(a.x, a.y, a.w, a.h, &a.space, a.capture_id)?;
+    let target = match locate_one(&ctx, a.element, guess).await? {
+        Located::Sure(t) => t,
+        Located::Unsure(r) => return aim_again(&ctx, a.label.as_deref().unwrap_or(""), r).await,
+        Located::Missing => return Err(AppError::invalid(NO_TARGET)),
+    };
     let seconds = a.seconds.unwrap_or(DEFAULT_POINT_SECONDS).clamp(1.0, 60.0);
     let tone = a.tone.as_deref().unwrap_or("amber");
     let r = target.rect;
@@ -546,123 +815,57 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             "Не больше {MAX_MARKS} обводок за раз"
         )));
     }
-    let island = ctx.state().island.hwnd() as i64;
-    let history = ctx.state().history.clone();
-    // The app window the user works in: text is looked for there first.
-    let window = platform::blocking({
-        let history = history.clone();
-        move || {
-            let hwnd = target_window_hwnd(None, island, &history);
-            Ok(hwnd.and_then(|h| crate::platform::capture::window_frame(winmgr::to_hwnd(h)).ok()))
-        }
+    // Coordinates first: a screenshot that is too old stops the whole call.
+    let mut jobs = Vec::new();
+    for m in &a.marks {
+        let guess = match aim(m.x, m.y, m.w, m.h, &a.space, m.capture_id.or(a.capture_id)) {
+            Ok(g) => g,
+            // Words and controls are found without a screenshot.
+            Err(_) if m.text.is_some() || m.element.is_some() => None,
+            Err(e) => return Err(e),
+        };
+        jobs.push((m.text.clone(), m.element.clone(), guess));
+    }
+    let mut finder = Finder::new(&ctx);
+    let located = platform::blocking(move || {
+        finder.open();
+        Ok(jobs
+            .into_iter()
+            .map(|(text, element, guess)| finder.locate(text.as_deref(), element.as_ref(), guess))
+            .collect::<Vec<_>>())
     })
-    .await
-    .ok()
-    .flatten();
-    let exclude = vec![island as isize];
-    let mut screen_lines: Option<Vec<crate::screen_text::Line>> = None;
-    let mut sharp_lines: Option<Vec<crate::screen_text::Line>> = None;
+    .await?;
     let mut items = Vec::new();
     let mut shown = Vec::new();
-    let mut missed = Vec::new();
-    for m in a.marks.iter().cloned() {
-        let mut found: Option<(Rect, &'static str, Option<String>)> = None;
-        // The model's rough position, if it gave one, picks between repeats of the words.
-        let near = match (m.x, m.y) {
-            (Some(x), Some(y)) => {
-                let (w, h) = (m.w.unwrap_or(0.0), m.h.unwrap_or(0.0));
-                screen::to_screen_point(x + w / 2.0, y + h / 2.0, &a.space, a.capture_id).ok()
+    let mut missed: Vec<String> = Vec::new();
+    let mut unsure: Vec<(String, Rect)> = Vec::new();
+    for (m, found) in a.marks.iter().zip(located) {
+        let called = [
+            m.label.as_deref(),
+            m.text.as_deref(),
+            m.element.as_ref().and_then(|e| e.name.as_deref()),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .map(str::to_string);
+        let t = match found {
+            Ok(Located::Sure(t)) => t,
+            Ok(Located::Unsure(r)) => {
+                unsure.push((called.unwrap_or_else(|| "цель".into()), r));
+                continue;
             }
-            _ => None,
+            Ok(Located::Missing) | Err(_) => {
+                missed.push(called.unwrap_or_else(|| "цель".into()));
+                continue;
+            }
         };
-        if let Some(text) = m.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            // Fast read first; small text is read again at twice the size.
-            for sharp in [false, true] {
-                let cache = if sharp {
-                    &mut sharp_lines
-                } else {
-                    &mut screen_lines
-                };
-                if cache.is_none() {
-                    let region = window.or_else(|| {
-                        display::list_monitors()
-                            .into_iter()
-                            .find(|m| m.primary)
-                            .map(|m| m.bounds)
-                    });
-                    *cache = match region {
-                        Some(r) => {
-                            let ex = exclude.clone();
-                            platform::blocking(move || {
-                                crate::screen_text::read(r, &ex, if sharp { 2 } else { 1 })
-                            })
-                            .await
-                            .ok()
-                        }
-                        None => None,
-                    }
-                    .or(Some(Vec::new()));
-                }
-                if let Some(r) = cache
-                    .as_deref()
-                    .and_then(|l| crate::screen_text::find_near(l, text, near))
-                {
-                    found = Some((r, "text", Some(text.to_string())));
-                    break;
-                }
-            }
-            if found.is_none() {
-                missed.push(text.to_string());
-            }
-        }
-        let has_coords = m.x.is_some() && m.y.is_some();
-        if found.is_none()
-            && (m.element.as_ref().is_some_and(ElementTarget::is_present) || has_coords)
-        {
-            let t = resolve_target(
-                &ctx,
-                m.element,
-                m.x,
-                m.y,
-                m.w,
-                m.h,
-                a.space.clone(),
-                a.capture_id,
-            )
-            .await?;
-            let mut rect = t.rect;
-            let mut source = t.source;
-            if source == "coords" {
-                // A guess from a screenshot: pull it onto the control or the text under it.
-                let guess = rect;
-                let ex = exclude.clone();
-                let snapped = platform::blocking(move || {
-                    let (cx, cy) = (guess.x + guess.width / 2, guess.y + guess.height / 2);
-                    let element = uia::rect_at_point(cx, cy);
-                    let around = Rect {
-                        x: guess.x - 80,
-                        y: guess.y - 60,
-                        width: guess.width + 160,
-                        height: guess.height + 120,
-                    };
-                    let lines = crate::screen_text::read(around, &ex, 2).unwrap_or_default();
-                    Ok(crate::screen_text::snap(guess, element, &lines))
-                })
-                .await
-                .ok()
-                .flatten();
-                if let Some(r) = snapped {
-                    rect = r;
-                    source = "snapped";
-                }
-            }
-            found = Some((rect, source, t.element_name));
-        }
-        let Some((r, source, name)) = found else {
-            continue;
-        };
-        let what = m.label.clone().or(name).unwrap_or_else(|| "область".into());
-        shown.push(json!({ "what": what, "rect": r, "source": source }));
+        let r = t.rect;
+        let what = called
+            .or(t.element_name)
+            .unwrap_or_else(|| "область".into());
+        shown.push(json!({ "what": what, "rect": r, "source": t.source }));
         items.push(json!({
             "kind": "mark",
             "id": format!("mark-{}", uuid::Uuid::new_v4().simple()),
@@ -673,10 +876,22 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
             "delay": shown.len().saturating_sub(1) as u64 * MARK_STEP_MS,
         }));
     }
-    if items.is_empty() && say.is_none() {
+    let (closeup_notes, closeup_images) = closeups(&ctx, &unsure).await?;
+    if closeup_images.is_empty() {
+        missed.extend(unsure.iter().map(|(w, _)| w.clone()));
+    } else if items.is_empty() {
+        // The bubble waits too: words about a mark that isn't there confuse.
+        let mut out = ToolOutput::ok(
+            "Уточняю место на экране",
+            json!({ "status": "aim_again", "closeups": closeup_notes, "not_found": missed, "note": AIM_AGAIN }),
+        );
+        out.images = closeup_images;
+        return Ok(out);
+    }
+    if items.is_empty() && (say.is_none() || !missed.is_empty()) {
         return Err(AppError::not_found(format!(
-            "Не нашёл на экране: {}. Сделай screen_capture и проверь, что текст виден, или укажи element/координаты",
-            if missed.is_empty() { "цели".to_string() } else { missed.iter().map(|t| format!("«{t}»")).collect::<Vec<_>>().join(", ") }
+            "Не нашёл на экране: {}. Сделай screen_capture и проверь, что это видно; для текста передай слова точно как на экране",
+            missed.iter().map(|t| format!("«{t}»")).collect::<Vec<_>>().join(", ")
         )));
     }
     let drawing_secs = (shown.len() as f64 * MARK_STEP_MS as f64) / 1000.0;
@@ -699,10 +914,16 @@ async fn screen_mark(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         (1, _) => format!("Обвёл: {}", shown[0]["what"].as_str().unwrap_or("")),
         (n, _) => format!("Обвёл на экране: {n}"),
     };
-    Ok(ToolOutput::ok(
-        summary,
-        json!({ "marks": shown, "not_found": missed, "seconds": seconds }),
-    ))
+    let mut data = json!({ "marks": shown, "not_found": missed, "seconds": seconds });
+    if !closeup_images.is_empty() {
+        data["closeups"] = json!(closeup_notes);
+        data["note"] = json!(format!(
+            "`marks` are drawn; the targets in `closeups` are not. {AIM_AGAIN} Pass only those targets and replace=false."
+        ));
+    }
+    let mut out = ToolOutput::ok(summary, data);
+    out.images = closeup_images;
+    Ok(out)
 }
 
 async fn screen_clear(ctx: ToolCtx, _args: Value) -> AppResult<ToolOutput> {
@@ -751,7 +972,12 @@ async fn guide_step(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     }
 
     let target = if has_target {
-        Some(resolve_target(&ctx, a.element, a.x, a.y, a.w, a.h, a.space, a.capture_id).await?)
+        let guess = aim(a.x, a.y, a.w, a.h, &a.space, a.capture_id)?;
+        match locate_one(&ctx, a.element, guess).await? {
+            Located::Sure(t) => Some(t),
+            Located::Unsure(r) => return aim_again(&ctx, &text, r).await,
+            Located::Missing => return Err(AppError::invalid(NO_TARGET)),
+        }
     } else if wait_mode == "click" {
         return Err(AppError::invalid(
             "Для guide_step с wait=\"click\" нужно указать element или координаты (x, y)",
@@ -944,7 +1170,7 @@ fn element_schema() -> Value {
         "type": "object",
         "description": "Locate UIA control in foreground/`window`",
         "properties": {
-            "name": { "type": "string", "description": "Control label" },
+            "name": { "type": "string" },
             "control_type": { "type": "string", "description": "button, menuitem, edit, link" },
             "automation_id": { "type": "string" },
             "snapshot_id": { "type": "integer" },
@@ -965,12 +1191,12 @@ pub fn tools() -> Vec<Tool> {
                     "element": element_schema(),
                     "x": { "type": "number", "description": "X (left if w/h, else center)" },
                     "y": { "type": "number", "description": "Y (top if w/h, else center)" },
-                    "w": { "type": "number", "description": "Box width" },
-                    "h": { "type": "number", "description": "Box height" },
+                    "w": { "type": "number" },
+                    "h": { "type": "number" },
                     "space": { "type": "string", "enum": ["image", "screen"] },
                     "capture_id": { "type": "integer" },
-                    "label": { "type": "string", "description": "Short Russian tag" },
-                    "caption": { "type": "string", "description": "Explanation pill" },
+                    "label": { "type": "string" },
+                    "caption": { "type": "string" },
                     "arrow": { "type": "boolean", "default": true },
                     "tone": { "type": "string", "enum": ["amber", "ok", "warn", "danger"] },
                     "seconds": { "type": "number", "minimum": 1, "maximum": 60 },
@@ -989,13 +1215,13 @@ pub fn tools() -> Vec<Tool> {
                     "Показать на экране".into()
                 }
             },
-            timeout: Duration::from_secs(10),
+            timeout: Duration::from_secs(20),
             parallel_safe: false,
             handler: handler(screen_point),
         },
         Tool {
             name: "screen_mark",
-            description: "Fly out and hand-draw marks in order, with a `say` bubble. Target by `text` (exact visible words) or `element`; coords only for icons.",
+            description: "Fly out and hand-draw marks in order, with a `say` bubble. Target by `text` (exact visible words) or `element`; for icons a tight box x, y, w, h.",
             schema: object(
                 json!({
                     "marks": {
@@ -1011,8 +1237,9 @@ pub fn tools() -> Vec<Tool> {
                                 "w": { "type": "number" },
                                 "h": { "type": "number" },
                                 "shape": { "type": "string", "enum": ["circle", "underline", "box", "arrow"] },
-                                "label": { "type": "string", "description": "Short Russian tag" },
-                                "tone": { "type": "string", "enum": ["amber", "ok", "warn", "danger"] }
+                                "label": { "type": "string" },
+                                "tone": { "type": "string", "enum": ["amber", "ok", "warn", "danger"] },
+                                "capture_id": { "type": "integer", "description": "Picture these x, y belong to" }
                             }
                         }
                     },
@@ -1034,7 +1261,7 @@ pub fn tools() -> Vec<Tool> {
                     _ => format!("Обвести на экране: {n}"),
                 }
             },
-            timeout: Duration::from_secs(15),
+            timeout: Duration::from_secs(25),
             parallel_safe: false,
             handler: handler(screen_mark),
         },
@@ -1050,7 +1277,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "guide_step",
-            description: "Interactive teach mode: highlight one control («Шаг N из M · …»), wait for user's click (wait='click'), re-inspect UI after clicked, finish on step==total or done=true.",
+            description: "Teach mode: highlight one control («Шаг N из M»), wait for the user's click (wait='click'); finish on step==total or done=true.",
             schema: object(
                 json!({
                     "text": { "type": "string", "description": "Short Russian instruction for this step" },
@@ -1118,6 +1345,24 @@ mod tests {
                 height: 96
             }
         );
+    }
+
+    #[test]
+    fn a_control_is_taken_by_its_name_only_when_it_is_that_name() {
+        assert!(same_name("Отправить сообщение", "отправить сообщение"));
+        assert!(same_name("Воспроизвести (k)", "Воспроизвести"));
+        assert!(!same_name("Файловый менеджер", "Файл"));
+        assert!(!same_name("Не отправлять", "Отправить"));
+    }
+
+    #[test]
+    fn probes_start_at_the_guess_and_stay_near_it() {
+        let g = point_to_ring_rect(500, 300, 1.0);
+        let p = probe_points(g, false, 1.0);
+        assert_eq!((p[0], p.len()), ((500, 300), 25));
+        assert!(p
+            .iter()
+            .all(|(x, y)| (x - 500).abs() <= 28 && (y - 300).abs() <= 28));
     }
 
     #[test]

@@ -1,10 +1,14 @@
-// Minimal, safe Markdown for assistant replies: headings, paragraphs, lists,
-// fenced code, inline code, bold, italic, and safe http/https links. Produces
-// React elements only — never raw HTML — because model output is untrusted.
+// Safe Markdown for replies: headings, paragraphs, nested lists and tasks,
+// tables, quotes, code, bold, italic, struck out words and http/https links.
+// Produces React elements only, never raw HTML: model output is untrusted. The
+// text is cut into blocks in `markdownBlocks.ts`.
 
 import { invoke } from "@tauri-apps/api/core";
-import { Fragment, memo, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { hasTauri } from "../lib/workspace-ipc";
+import { Icon } from "../ui/Icon";
+import { type Block, type ListItem, parseBlocks } from "./markdownBlocks";
+import "./markdown.css";
 
 export function safeHttpUrl(raw: string): string | null {
   const trimmed = raw.trim();
@@ -20,141 +24,227 @@ export function safeHttpUrl(raw: string): string | null {
   }
 }
 
-function inline(text: string, keyBase: string): ReactNode[] {
+function Link({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      className="md-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => {
+        if (hasTauri()) {
+          e.preventDefault();
+          void invoke("open_url", { url: href }).catch(() => {});
+        }
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+const TOKEN = new RegExp(
+  [
+    "```[^`]+```",
+    "`[^`]+`",
+    "\\[[^\\]\\n]+\\]\\([^\\s)]+\\)",
+    "\\*\\*(?=\\S)(?:[^*]|\\*[^*]+\\*)+\\*\\*",
+    "(?<![\\p{L}\\p{N}_])__(?=\\S)[^_]+__(?![\\p{L}\\p{N}_])",
+    "~~(?=\\S)[^~]+~~",
+    "\\*[^*\\s][^*]*[^*\\s]\\*|\\*[^*\\s]\\*",
+    "<br\\s*/?>",
+    "https?://[^\\s<>()|]+[^\\s<>()|.,;:!?»\"'*]",
+  ].join("|"),
+  "gu",
+);
+
+function inline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(`[^`]+`|\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*]+\*\*|\*[^*\s][^*]*[^*\s]\*|\*[^*\s]\*)/g;
   let last = 0;
-  let m: RegExpExecArray | null;
-  let i = 0;
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+  for (const m of text.matchAll(TOKEN)) {
     const tok = m[0];
+    const key = m.index;
+    if (key > last) out.push(text.slice(last, key));
+    last = key + tok.length;
     if (tok.startsWith("`")) {
-      out.push(<code key={`${keyBase}c${i++}`}>{tok.slice(1, -1)}</code>);
+      out.push(<code key={key}>{tok.replace(/^`+|`+$/g, "")}</code>);
     } else if (tok.startsWith("[")) {
-      const linkMatch = /^\[([^\]\n]+)\]\(([^\s)]+)\)$/.exec(tok);
-      const href = linkMatch ? safeHttpUrl(linkMatch[2]!) : null;
-      if (linkMatch && href) {
-        const label = linkMatch[1]!;
-        out.push(
-          <a
-            key={`${keyBase}a${i++}`}
-            className="md-link"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              if (hasTauri()) {
-                e.preventDefault();
-                void invoke("open_url", { url: href }).catch(() => {});
-              }
-            }}
-          >
-            {label}
-          </a>,
-        );
-      } else {
-        out.push(tok);
-      }
-    } else if (tok.startsWith("**")) {
-      out.push(<strong key={`${keyBase}b${i++}`}>{tok.slice(2, -2)}</strong>);
+      const link = /^\[([^\]\n]+)\]\(([^\s)]+)\)$/.exec(tok);
+      const href = link ? safeHttpUrl(link[2]!) : null;
+      out.push(
+        link && href ? (
+          <Link key={key} href={href}>
+            {link[1]}
+          </Link>
+        ) : (
+          tok
+        ),
+      );
+    } else if (tok.startsWith("http")) {
+      const href = safeHttpUrl(tok);
+      out.push(
+        href ? (
+          <Link key={key} href={href}>
+            {tok.replace(/^https?:\/\/(www\.)?/, "")}
+          </Link>
+        ) : (
+          tok
+        ),
+      );
+    } else if (tok.startsWith("<")) {
+      out.push(<br key={key} />);
+    } else if (tok.startsWith("**") || tok.startsWith("__")) {
+      out.push(<strong key={key}>{inline(tok.slice(2, -2))}</strong>);
+    } else if (tok.startsWith("~~")) {
+      out.push(<del key={key}>{inline(tok.slice(2, -2))}</del>);
     } else {
-      out.push(<em key={`${keyBase}i${i++}`}>{tok.slice(1, -1)}</em>);
+      out.push(<em key={key}>{inline(tok.slice(1, -1))}</em>);
     }
-    last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  const blocks: ReactNode[] = [];
-  const parts = text.split(/```/);
-  parts.forEach((part, pi) => {
-    if (pi % 2 === 1) {
-      const nl = part.indexOf("\n");
-      const body = nl >= 0 ? part.slice(nl + 1) : part;
-      blocks.push(
-        <pre key={`p${pi}`} className="md-code">
-          <code>{body.replace(/\n$/, "")}</code>
-        </pre>,
-      );
+function Code({ lang, text }: { lang: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
       return;
     }
-    const lines = part.split("\n");
-    let para: string[] = [];
-    let list: { ordered: boolean; items: string[] } | null = null;
-    const flushPara = () => {
-      if (para.length) {
-        const k = `t${pi}-${blocks.length}`;
-        blocks.push(
-          <p key={k}>
-            {para.map((l, li) => (
-              <Fragment key={li}>
-                {li > 0 && <br />}
-                {inline(l, `${k}-${li}`)}
-              </Fragment>
-            ))}
-          </p>,
-        );
-        para = [];
-      }
-    };
-    const flushList = () => {
-      if (list) {
-        const k = `l${pi}-${blocks.length}`;
-        const items = list.items.map((it, ii) => <li key={ii}>{inline(it, `${k}-${ii}`)}</li>);
-        blocks.push(list.ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>);
-        list = null;
-      }
-    };
-    for (const raw of lines) {
-      const line = raw.trimEnd();
-      const heading = /^(#{1,3})\s+(.+)$/.exec(line.trim());
-      const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
-      const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-      if (heading) {
-        flushPara();
-        flushList();
-        const level = heading[1]!.length;
-        const k = `h${pi}-${blocks.length}`;
-        const content = inline(heading[2]!.trim(), k);
-        if (level === 1)
-          blocks.push(
-            <h1 key={k} className="md-h1">
-              {content}
-            </h1>,
-          );
-        else if (level === 2)
-          blocks.push(
-            <h2 key={k} className="md-h2">
-              {content}
-            </h2>,
-          );
-        else
-          blocks.push(
-            <h3 key={k} className="md-h3">
-              {content}
-            </h3>,
-          );
-      } else if (ul || ol) {
-        flushPara();
-        const ordered = !!ol;
-        if (!list || list.ordered !== ordered) {
-          flushList();
-          list = { ordered, items: [] };
-        }
-        list.items.push((ul ?? ol)![1] ?? "");
-      } else if (line.trim() === "") {
-        flushPara();
-        flushList();
-      } else {
-        flushList();
-        para.push(line.replace(/^#{1,6}\s+/, ""));
-      }
+    setCopied(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="md-codebox">
+      <div className="md-code-head">
+        <span>{lang || "Код"}</span>
+        <button type="button" onClick={() => void copy()}>
+          <Icon name={copied ? "check" : "copy"} size={12} />
+          {copied ? "Скопировано" : "Скопировать"}
+        </button>
+      </div>
+      <pre className="md-code">
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
+/** Words of the lines, one under another, as they were written. */
+function Lines({ lines }: { lines: readonly string[] }) {
+  return lines.map((l, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: lines of one fixed text
+    <Fragment key={i}>
+      {i > 0 && <br />}
+      {inline(l)}
+    </Fragment>
+  ));
+}
+
+function Item({ item }: { item: ListItem }) {
+  const [first, ...rest] = item.blocks;
+  // A short item has its words right in it, a long one keeps its paragraphs.
+  const plain = first?.kind === "para" ? first : null;
+  // Its first line in bold is a word in bold there, not a heading.
+  const bold = first?.kind === "heading" && first.level === 3 ? first : null;
+  const more = plain || bold ? rest : item.blocks;
+  const words = (
+    <>
+      {plain && <Lines lines={plain.lines} />}
+      {bold && <strong>{inline(bold.text)}</strong>}
+      {more.length > 0 && <Blocks blocks={more} />}
+    </>
+  );
+  if (item.done === null) return <li>{words}</li>;
+  return (
+    <li className={`md-task${item.done ? " is-done" : ""}`}>
+      <span className="md-check" role="img" aria-label={item.done ? "Сделано" : "Не сделано"}>
+        {item.done && <Icon name="check" size={10} />}
+      </span>
+      <div>{words}</div>
+    </li>
+  );
+}
+
+function BlockView({ block }: { block: Block }) {
+  switch (block.kind) {
+    case "heading": {
+      const Tag = `h${block.level}` as const;
+      return <Tag className={`md-h${block.level}`}>{inline(block.text)}</Tag>;
     }
-    flushPara();
-    flushList();
-  });
-  return <div className="md">{blocks}</div>;
+    case "para":
+      return (
+        <p>
+          <Lines lines={block.lines} />
+        </p>
+      );
+    case "list": {
+      // biome-ignore lint/suspicious/noArrayIndexKey: items of one fixed text
+      const items = block.items.map((it, i) => <Item key={i} item={it} />);
+      if (!block.ordered) return <ul>{items}</ul>;
+      return <ol start={block.start === 1 ? undefined : block.start}>{items}</ol>;
+    }
+    case "table": {
+      const cls = (c: number) => (block.align[c] && block.align[c] !== "left" ? `is-${block.align[c]}` : undefined);
+      return (
+        <div className="md-table">
+          <table>
+            <thead>
+              <tr>
+                {block.head.map((cell, c) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: columns of one fixed table
+                  <th key={c} className={cls(c)}>
+                    {inline(cell)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            {block.rows.length > 0 && (
+              <tbody>
+                {block.rows.map((row, r) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows of one fixed table
+                  <tr key={r}>
+                    {row.map((cell, c) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: columns of one fixed table
+                      <td key={c} className={cls(c)}>
+                        {inline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </table>
+        </div>
+      );
+    }
+    case "quote":
+      return (
+        <blockquote>
+          <Blocks blocks={block.blocks} />
+        </blockquote>
+      );
+    case "code":
+      return <Code lang={block.lang} text={block.text} />;
+    case "rule":
+      return <hr />;
+  }
+}
+
+function Blocks({ blocks }: { blocks: readonly Block[] }) {
+  // biome-ignore lint/suspicious/noArrayIndexKey: a reply only grows at its end
+  return blocks.map((b, i) => <BlockView key={i} block={b} />);
+}
+
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return (
+    <div className="md">
+      <Blocks blocks={parseBlocks(text)} />
+    </div>
+  );
 });

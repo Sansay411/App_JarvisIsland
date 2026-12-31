@@ -144,7 +144,7 @@ const EN = {
   "faq.2.q": "Do I need API keys?",
   "faq.2.a": "No. Right after install it works through Jarvis Cloud: model, voice and speech recognition without a single key. You can add your own key in settings any time.",
   "faq.3.q": "Does it work offline?",
-  "faq.3.a": "Speech recognition (TinyASR or GigaAM v4) and the Supertonic voice run on your computer. For smart offline answers, settings install a small Qwen model through Ollama. Volume, music, timers, simple reminders, opening apps and short window or tab lists need no model at all. Web search, fresh weather and cloud voices need internet.",
+  "faq.3.a": "Speech recognition (TinyASR or GigaAM v4) and the Pokka voice run on your computer. For smart offline answers, settings install a small Qwen model through Ollama. Volume, music, timers, simple reminders, opening apps and short window or tab lists need no model at all. Web search, fresh weather and cloud voices need internet.",
   "faq.4.q": "Which languages does it understand?",
   "faq.4.a": "By voice, Russian for now. In chat, any language your model speaks. English and Kazakh voice are next on the roadmap.",
   "faq.5.q": "Will it do something I didn’t want?",

@@ -65,6 +65,10 @@ pub enum AgentEvent {
         error: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         card: Option<Value>,
+        /// The screen as JARVIS saw it after this step (data URL), for the
+        /// chat alone: it is not kept with the conversation.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        preview: Option<String>,
     },
     ConfirmationRequired {
         turn_id: String,

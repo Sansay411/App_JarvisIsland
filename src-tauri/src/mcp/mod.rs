@@ -274,6 +274,9 @@ pub struct SecretPromptPayload {
     pub service_name: String,
     pub description: String,
     pub note: Option<String>,
+    /// `key` (kept in Credential Manager), or `password` / `code` typed into
+    /// a form on screen and kept nowhere.
+    pub kind: &'static str,
     pub fields: Vec<SecretFieldPrompt>,
 }
 

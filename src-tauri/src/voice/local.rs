@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::audio::{AudioIo, MicChunk, SPEAKER_RATE};
 use super::conditioner::{self, ConditionerConfig};
-use super::intent::{self, is_stop, Intent};
+use super::intent::{self, is_stop, Intent, MidTask};
 use super::models;
 use super::phrases::PhraseSplitter;
 use super::stt::{self, Recognizer, Transcript};
@@ -49,6 +49,31 @@ fn session_speaker(result: AppResult<Arc<CachedSpeaker>>) -> AppResult<Option<Ar
 pub struct SttEngine {
     loaded: Mutex<Option<Recognizer>>,
     last_used: Mutex<Option<Instant>>,
+    /// The slower, more exact recogniser for whole requests.
+    exact: Mutex<Option<Recognizer>>,
+    exact_used: Mutex<Option<Instant>>,
+    exact_loading: std::sync::atomic::AtomicBool,
+}
+
+/// Which of two readings of one phrase to go by. The exact one, unless it
+/// heard nothing, made a word out of a noise, or lost the name.
+fn better_of(quick: Transcript, exact: Transcript) -> Transcript {
+    let ms = quick.ms + exact.ms;
+    let count = |t: &str| t.split_whitespace().count();
+    let named = |t: &str| super::wake::addressed(t).is_some();
+    let text = if !stt::is_meaningful(&exact.text)
+        || (!stt::is_meaningful(&quick.text) && count(&exact.text) < 2)
+    {
+        quick.text
+    } else if named(&quick.text) && !named(&exact.text) {
+        match after_lost_name(&exact.text) {
+            LostName::Command(with_name) => with_name,
+            _ => quick.text,
+        }
+    } else {
+        exact.text
+    };
+    Transcript { text, ms }
 }
 
 /// The recognised words with this user's known mishearings fixed
@@ -59,6 +84,10 @@ fn fixed(res: AppResult<Transcript>) -> AppResult<Transcript> {
         ..t
     })
 }
+
+/// The exact recogniser takes a quarter of a gigabyte: freed after this long
+/// without a request, loaded again when the name is heard.
+const EXACT_UNLOAD_AFTER: Duration = Duration::from_secs(600);
 
 /// Free the model after this long without a voice session.
 const UNLOAD_AFTER: Duration = Duration::from_secs(180);
@@ -82,7 +111,97 @@ impl SttEngine {
             .transcribe(pcm)
     }
 
+    /// A whole phrase, or the opening the name is looked for in: hurried
+    /// speech gets a second, slowed-down decode.
+    fn hear(&self, path: &Path, pcm: &[f32]) -> AppResult<Transcript> {
+        self.ensure(path)?;
+        *self.last_used.lock() = Some(Instant::now());
+        let g = self.loaded.lock();
+        g.as_ref()
+            .ok_or_else(|| AppError::internal("model not loaded"))?
+            .hear(pcm)
+    }
+
+    #[cfg(test)]
+    pub(super) fn exact_ready(&self) -> bool {
+        self.exact.lock().is_some()
+    }
+
+    /// Load the exact recogniser in the background, if it is not there yet.
+    pub(super) fn warm_exact(self: &Arc<Self>, path: Option<PathBuf>) {
+        use std::sync::atomic::Ordering;
+        let Some(path) = path else { return };
+        *self.exact_used.lock() = Some(Instant::now());
+        // Held while a phrase is decoded: then it is loaded.
+        if self.exact.try_lock().is_none_or(|g| g.is_some())
+            || self.exact_loading.swap(true, Ordering::AcqRel)
+        {
+            return;
+        }
+        let engine = Arc::clone(self);
+        let _ = std::thread::Builder::new()
+            .name("jarvis-exact-stt".into())
+            .spawn(move || {
+                match crate::platform::in_background(|| Recognizer::load(&path)) {
+                    Ok(r) => *engine.exact.lock() = Some(r),
+                    Err(e) => tracing::warn!("the exact recogniser did not load: {e}"),
+                }
+                engine.exact_loading.store(false, Ordering::Release);
+            });
+    }
+
+    fn rest_exact(&self) {
+        let idle = self
+            .exact_used
+            .lock()
+            .is_none_or(|t| t.elapsed() >= EXACT_UNLOAD_AFTER);
+        if idle {
+            if let Some(mut g) = self.exact.try_lock() {
+                if g.take().is_some() {
+                    tracing::info!("exact recogniser unloaded after idle");
+                }
+            }
+        }
+    }
+
+    /// A whole phrase: the quick recogniser says whether there is anything in
+    /// it for JARVIS and settles short commands; a request is read once more
+    /// by the exact one, if it is downloaded and loaded.
+    pub(super) fn hear_request(
+        self: &Arc<Self>,
+        quick: &Path,
+        exact: Option<PathBuf>,
+        pcm: &[f32],
+        dormant: bool,
+        stale: &std::sync::atomic::AtomicBool,
+    ) -> AppResult<Transcript> {
+        let first = self.hear(quick, pcm)?;
+        if exact.is_none()
+            || (dormant && super::wake::addressed(&first.text).is_none())
+            || intent::quick_final(&first.text)
+        {
+            return Ok(first);
+        }
+        self.warm_exact(exact);
+        let loaded = self.exact.lock();
+        if stale.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(first);
+        }
+        let second = match loaded.as_ref() {
+            Some(r) => r.hear(pcm),
+            None => return Ok(first),
+        };
+        match second {
+            Ok(second) => Ok(better_of(first, second)),
+            Err(e) => {
+                tracing::warn!("the exact recogniser failed: {e}");
+                Ok(first)
+            }
+        }
+    }
+
     pub fn unload_if_idle(&self) {
+        self.rest_exact();
         let idle = self
             .last_used
             .lock()
@@ -115,6 +234,12 @@ const STABLE_FOR: Duration = Duration::from_millis(1300);
 /// 25 s still let a song and a talk at home be answered phrase after
 /// phrase (2026-11-20/21): a follow-up comes within seconds or not at all.
 const SLEEP_AFTER: Duration = Duration::from_secs(12);
+
+/// In headphones the conversation stays open this long after an answer, so
+/// the user goes on without the name. What is heard then the model judges.
+/// Through speakers it closes at once: there the room answered for the user
+/// after every command (2026-11-20/21).
+const FOLLOW_UP: Duration = Duration::from_secs(8);
 
 /// After «Слушаю» (or a click, or the shortcut) the next words are the
 /// command, whatever they are — for this long.
@@ -232,6 +357,14 @@ fn is_reply_interruption(text: &str, continues: bool, headphones: bool) -> bool 
 /// long while sound goes on.
 const HOLD_MIN: Duration = Duration::from_millis(350);
 const HOLD_MAX: Duration = Duration::from_secs(8);
+/// In headphones a held reply never goes on while the user speaks (live
+/// 2026-12-30: it came back over them after 8 s, twice in one sentence).
+/// After this long nobody waits for the rest of it, and it is dropped.
+const HOLD_DROP: Duration = Duration::from_secs(30);
+/// Speech this long over a reply stops it (headphones). Shorter sounds, a
+/// cough or a click, only make it quieter: stopping on each of them made the
+/// reply stutter (2026-11-18).
+const TALK_OVER_MS: u64 = 500;
 
 /// Most of the recognised words are JARVIS's own recent lines.
 fn is_echo(heard: &str, said: &VecDeque<String>) -> bool {
@@ -297,6 +430,36 @@ const REST_FOR: Duration = Duration::from_secs(180);
 /// «Джарвис».
 const DORMANT_FULL_DECODE: usize = 16_000 * 4;
 const DORMANT_HEAD: usize = 16_000 * 3;
+
+/// The start of a request that stopped in the middle of a thought.
+struct Half {
+    text: String,
+    ended: Instant,
+    continues: bool,
+    seq: u64,
+    /// Taken as it is if nothing follows by then.
+    until: Instant,
+}
+
+/// How long the rest of an unfinished phrase is waited for, on top of the pause
+/// that ended it.
+const REST_OF_THOUGHT: Duration = Duration::from_millis(1400);
+
+/// A phrase read while its closing silence was still running.
+struct Early {
+    seq: u64,
+    /// The voice went on: the slow half of the reading is not worth doing.
+    stale: Arc<std::sync::atomic::AtomicBool>,
+    job: tokio::task::JoinHandle<AppResult<Transcript>>,
+}
+
+/// Said when a task runs on in silence: first after 15 s, then more rarely.
+const STILL: &[&str] = &[
+    "Ещё делаю.",
+    "Работаю, тут несколько шагов.",
+    "Всё ещё занимаюсь этим.",
+];
+const STILL_AFTER: [u64; 3] = [15, 45, 100];
 
 enum Ev {
     /// Result, when the phrase ended, whether it continues the previous one,
@@ -367,6 +530,12 @@ struct Pipeline {
     ev_tx: mpsc::UnboundedSender<Ev>,
     synth_tx: mpsc::UnboundedSender<(u64, String)>,
     model_path: PathBuf,
+    /// The recogniser for whole requests, when both are downloaded.
+    exact_path: Option<PathBuf>,
+    early: Option<Early>,
+    half: Option<Half>,
+    /// How many times the running turn has said that it goes on.
+    still_said: usize,
     /// Finished requests also go to SpeechKit through Jarvis Cloud.
     transcribing: usize,
     turn_seq: u64,
@@ -445,6 +614,16 @@ struct Pipeline {
     /// talking over it: the utterance and when. Their words decide - an
     /// interruption drops the reply, the room or an echo lets it go on.
     held: Option<(u64, Instant)>,
+    /// The user is in the middle of a talk with JARVIS until then: called him,
+    /// or has just heard an answer. A phrase begun by then needs no name.
+    engaged_until: Option<Instant>,
+    /// Fold without a sound once `engaged_until` has passed.
+    talk_open: bool,
+    /// The line now queued is an answer the user may go on from.
+    follow_up: bool,
+    /// The user has added words to the running task: what the model was
+    /// saying before it saw them is not said.
+    muted: bool,
     /// The last lines queued for speech: what the microphone hears back as
     /// an echo through speakers.
     recent_said: VecDeque<String>,
@@ -498,6 +677,35 @@ impl Pipeline {
         }
     }
 
+    /// In headphones the user always has the floor: with their first sound the
+    /// reply drops to a murmur, half a second into speech it stops, and it
+    /// never starts while they speak. Their words then decide its fate.
+    fn yield_to_user(&mut self, vad: &Vad) {
+        if !self.audio.headphones() || !self.playback_pending {
+            return;
+        }
+        let talking =
+            self.awake && vad.is_active() && self.consumed_seq != Some(self.utterance_seq);
+        self.audio.set_soft(talking);
+        if talking
+            && self.held.is_none()
+            && self.audio.is_playing()
+            && vad.voiced_ms() >= TALK_OVER_MS
+        {
+            if self.ack_only() {
+                self.hush();
+            } else {
+                self.hold();
+            }
+        }
+    }
+
+    /// The phrase being judged began while the user was in a conversation.
+    fn engaged(&self) -> bool {
+        let began = self.hearing_since.unwrap_or_else(Instant::now);
+        self.engaged_until.is_some_and(|t| began < t)
+    }
+
     fn say(&mut self, phrase: String) {
         self.remember_said(&phrase);
         self.queued_phrases += 1;
@@ -506,6 +714,7 @@ impl Pipeline {
     }
 
     fn wake(&mut self) {
+        self.vm.stt.warm_exact(self.exact_path.clone());
         self.resting_since = None;
         if !self.awake {
             self.awake = true;
@@ -514,6 +723,7 @@ impl Pipeline {
             self.duck();
         }
         self.last_activity = Instant::now();
+        self.engaged_until = Some(Instant::now() + INVITE_FOR);
     }
 
     /// Music under the user's voice is what the microphone hears instead of
@@ -563,9 +773,13 @@ impl Pipeline {
     /// a sound after every answer, or after the room's talk, is noise.
     fn sleep_as(&mut self, quiet: bool) {
         self.hush();
+        self.half = None;
         self.pending_request = None;
         self.invite_until = None;
         self.sleep_after_reply = false;
+        self.follow_up = false;
+        self.talk_open = false;
+        self.engaged_until = None;
         self.ambient_line = None;
         self.utterance_seq += 1;
         if self.turn_active {
@@ -604,8 +818,10 @@ impl Pipeline {
     /// themselves, or has an attached screen area waiting for their question):
     /// whatever they say next is it.
     fn invite_open(&self) -> bool {
+        // Over a task only the name invites: «Джарвис» … «Слушаю» … words.
+        let invited = self.invite_until.is_some_and(|t| Instant::now() < t);
         if self.turn_active {
-            return false;
+            return invited;
         }
         let has_area = self
             .vm
@@ -615,7 +831,7 @@ impl Pipeline {
                 a.pending_age()
                     .is_some_and(|age| age < Duration::from_secs(300))
             });
-        has_area || self.invite_until.is_some_and(|t| Instant::now() < t)
+        has_area || invited
     }
 
     /// «Слушаю» (or a greeting back) after the bare name.
@@ -640,12 +856,17 @@ impl Pipeline {
 
     fn start_turn(&mut self, text: String, heard: Heard) {
         self.turn_seq += 1;
+        self.still_said = 0;
         self.ack_gen = None;
         self.invite_until = None;
         if !heard.may_be_silent() {
             self.ambient_line = None;
         }
         self.turn_active = true;
+        self.muted = false;
+        self.talk_open = false;
+        self.follow_up = false;
+        self.duck();
         self.turn_heard = heard;
         self.turn_text = text.clone();
         self.splitter = PhraseSplitter::default();
@@ -755,8 +976,11 @@ impl Pipeline {
         let agent = self.vm.app.state::<Arc<Agent>>().inner().clone();
         let t = Instant::now();
         self.hush();
-        if self.turn_active {
-            tracing::info!("running voice turn cut off by the name");
+        // The name alone over a task: be quiet and listen, the work goes on.
+        // «Стоп» or «нет, не то» stop it.
+        let only_name = super::wake::addressed(text).is_some_and(|a| a.only_name);
+        if self.turn_active && !only_name {
+            tracing::info!("running voice turn cut off by the user");
             self.cancelled_turn = Some(self.turn_seq);
             self.pending_request = None;
             agent.cancel();
@@ -808,6 +1032,86 @@ impl Pipeline {
         }
     }
 
+    /// Words to JARVIS while he works on a task. The task is dropped only
+    /// for a clear «нет, не то»; sound and player commands are done beside it,
+    /// and anything else is handed to the model as an addition.
+    fn during_task(&mut self, text: String, heard: Heard, continues: bool) {
+        use crate::agent::fast;
+        let agent = self.vm.app.state::<Arc<Agent>>().inner().clone();
+        self.invite_until = None;
+        self.last_activity = Instant::now();
+        let what = intent::mid_task(&text);
+        tracing::info!(?what, ?heard, continues, "voice: words during a task");
+        if what == MidTask::Aside {
+            if let Some(fast::Fast::Call(call)) = fast::command(&text) {
+                tauri::async_runtime::spawn(async move {
+                    let out = agent
+                        .run_tool_external(
+                            &call.name,
+                            &call.arguments,
+                            &text,
+                            CancellationToken::new(),
+                        )
+                        .await;
+                    if !out.contains("\"ok\":true") {
+                        tracing::warn!(tool = %call.name, "command beside the task failed");
+                    }
+                });
+                return;
+            }
+        }
+        if what == MidTask::Correct {
+            self.take_over(text, heard);
+            return;
+        }
+        // Nothing is done yet and the user has only paused mid-thought: one
+        // whole request is clearer than a request with an addition.
+        if continues && !agent.turn_acted() {
+            tracing::info!("phrase merged into the running voice turn");
+            let merged = self.turn_heard.merge(heard);
+            self.hush();
+            self.pending_request = Some((format!("{} {}", self.turn_text, text), merged));
+            self.cancelled_turn = Some(self.turn_seq);
+            agent.cancel();
+            return;
+        }
+        self.hush();
+        if agent.add_to_turn(&text, !heard.may_be_silent()) {
+            self.muted = true;
+            self.turn_text = format!("{} {}", self.turn_text, text);
+        } else {
+            // It is just finishing: the words are the next request.
+            self.pending_request = Some((text, heard));
+        }
+    }
+
+    /// Gemini Live mode: a request that needs a model goes into the call,
+    /// which answers aloud as it thinks, not through the slower chain of
+    /// recognise → text model → voice. Exact commands, a picked screen area
+    /// and whatever already runs stay on this side. `true`: handed over.
+    fn hand_to_live(&mut self, text: &str) -> bool {
+        // Only the early name cue used to be in the way: it woke the local
+        // listener before the words were recognised, so a call by name never
+        // reached Gemini Live (live 2026-12-29: every answer 5–6 s late).
+        if !self.vm.live_mode()
+            || self.gemini_fallback
+            || self.turn_active
+            || answered_here(text)
+            || self.vm.app.state::<Arc<Agent>>().is_busy()
+            || self
+                .vm
+                .app
+                .try_state::<Arc<crate::area::AreaManager>>()
+                .is_some_and(|a| a.has_pending())
+        {
+            return false;
+        }
+        tracing::info!("voice: handing the request to the Gemini Live call");
+        self.hush();
+        self.vm.hand_off_to_live(Some(text.to_string()));
+        true
+    }
+
     /// `heard`: how sure the words are to be for JARVIS (when unsure the
     /// model may stay silent); `opened_by_it`: this phrase called JARVIS from
     /// waiting for the name.
@@ -819,15 +1123,9 @@ impl Pipeline {
         }
         // The rest of a thought is as much the user's as its start was.
         let merged = self.turn_heard.merge(heard);
-        if self.turn_active && continues {
-            // The user paused mid-thought and went on: one request, not two
-            // answers (their speech already hushed any reply).
-            tracing::info!("phrase merged into the running voice turn");
-            self.pending_request = Some((format!("{} {}", self.turn_text, text), merged));
-            self.cancelled_turn = Some(self.turn_seq);
-            agent.cancel();
+        if self.turn_active {
+            self.during_task(text, heard, continues);
         } else if continues
-            && !self.turn_active
             && !self.turn_text.is_empty()
             && self
                 .turn_finished
@@ -839,11 +1137,6 @@ impl Pipeline {
             self.hush();
             let whole = format!("{} {}", self.turn_text, text);
             self.start_turn(whole, merged);
-        } else if self.turn_active {
-            // A new request while one runs: the newest words win at once -
-            // waiting in a queue behind a long task felt like not being heard.
-            tracing::info!("new request replaces the running voice turn");
-            self.take_over(text, heard);
         } else if agent.is_busy() {
             if !heard.may_be_silent() {
                 self.say(
@@ -858,7 +1151,9 @@ impl Pipeline {
     fn derive_state(&self, vad: &Vad) -> VoiceState {
         if !self.awake {
             VoiceState::Dormant
-        } else if vad.is_active() && self.consumed_seq != Some(self.utterance_seq) {
+        } else if self.half.is_some()
+            || (vad.is_active() && self.consumed_seq != Some(self.utterance_seq))
+        {
             VoiceState::Hearing
         } else if self.audio.is_playing() {
             VoiceState::Speaking
@@ -900,7 +1195,13 @@ impl VoiceManager {
                 "Модель распознавания речи не скачана — откройте Настройки → Голос",
             ));
         }
-        let model_path = asr.path();
+        let model_path = models::quick_stt(&cfg.stt_model).path();
+        let exact_path = models::exact_stt(&cfg.stt_model, &cfg.stt_language)
+            .map(|a| a.path())
+            .filter(|p| *p != model_path);
+        if !dormant {
+            self.stt.warm_exact(exact_path.clone());
+        }
         stt::set_language(&cfg.stt_language);
         let mut vad = Vad::new(&silero.path())?;
         let store = &self.app.state::<crate::state::AppState>().store;
@@ -992,7 +1293,7 @@ impl VoiceManager {
             tokio::task::spawn_blocking(move || {
                 let _ = ready_speaker.synthesize(&acknowledgement(address_vy));
                 let _ = ready_speaker.synthesize(&answer_call("привет", address_vy));
-                for f in FILLERS {
+                for f in FILLERS.iter().chain(STILL) {
                     let _ = ready_speaker.synthesize(f);
                 }
             });
@@ -1056,6 +1357,10 @@ impl VoiceManager {
             ev_tx: ev_tx.clone(),
             synth_tx,
             model_path,
+            exact_path,
+            early: None,
+            half: None,
+            still_said: 0,
             transcribing: 0,
             turn_seq: 0,
             turn_active: false,
@@ -1100,6 +1405,10 @@ impl VoiceManager {
             resting_since: None,
             cancelled_turn: None,
             held: None,
+            engaged_until: None,
+            talk_open: false,
+            follow_up: false,
+            muted: false,
             recent_said: VecDeque::new(),
         };
         if let Some(Some(seed)) = fallback {
@@ -1108,6 +1417,7 @@ impl VoiceManager {
         let mut level_tick = tokio::time::interval(Duration::from_millis(33));
         let mut dormant_ticks: u8 = 0;
         let mut last_mic = Instant::now();
+        let mut exact_checked = Instant::now();
         let mut stale_seen = 0;
         let mut utt_levels = UttLevels::default();
         let mut mic_testing = false;
@@ -1149,6 +1459,7 @@ impl VoiceManager {
                     vad.echo_guard = pl.audio.is_playing() && !pl.audio.headphones();
                     vad.wake_preview = !pl.awake && pl.wake_enabled && pl.resting_since.is_none();
                     vad.endpoint_preview = pl.awake;
+                    vad.pause_preview = pl.awake;
                     vad.quick_preview = pl.awake || (pl.wake_enabled && pl.resting_since.is_none());
                     let events = vad.push_pair(&chunk.vad, chunk.stt_samples());
                     if vad.is_active() {
@@ -1197,16 +1508,28 @@ impl VoiceManager {
                             let tx = ev_tx.clone();
                             let dormant = !pl.awake;
                             let seq = pl.utterance_seq;
+                            // Read already while its silence ran out.
+                            if let Some(early) = pl.early.take().filter(|e| e.seq == seq) {
+                                tauri::async_runtime::spawn(async move {
+                                    let res = early
+                                        .job
+                                        .await
+                                        .unwrap_or_else(|e| Err(AppError::internal(e.to_string())));
+                                    let _ = tx.send(Ev::Transcribed(fixed(res), ended, continues, seq));
+                                });
+                                continue;
+                            }
+                            let exact = pl.exact_path.clone();
                             tokio::task::spawn_blocking(move || {
                                 let res = if dormant && utterance.len() > DORMANT_FULL_DECODE {
                                     // Only a call by name matters here: decode the
                                     // opening, and the rest only if it is one.
-                                    match engine.transcribe(&path, &utterance[..DORMANT_HEAD]) {
+                                    match engine.hear(&path, &utterance[..DORMANT_HEAD]) {
                                         Ok(head) if super::wake::addressed(&head.text).is_none() => Ok(head),
-                                        _ => engine.transcribe(&path, &utterance),
+                                        _ => engine.hear_request(&path, exact, &utterance, false, &Default::default()),
                                     }
                                 } else {
-                                    engine.transcribe(&path, &utterance)
+                                    engine.hear_request(&path, exact, &utterance, dormant, &Default::default())
                                 };
                                 let _ = tx.send(Ev::Transcribed(fixed(res), ended, continues, seq));
                             });
@@ -1217,7 +1540,7 @@ impl VoiceManager {
                             let engine=self.stt.clone();
                             let path=pl.model_path.clone();
                             let tx=ev_tx.clone();
-                            tokio::task::spawn_blocking(move || { let res=engine.transcribe(&path,&conditioner::peak_normalize(&pcm));let _=tx.send(Ev::WakePreview(seq,fixed(res))); });
+                            tokio::task::spawn_blocking(move || { let res=engine.hear(&path,&conditioner::peak_normalize(&pcm));let _=tx.send(Ev::WakePreview(seq,fixed(res))); });
                         }
                         VadEvent::Preview(_) => {}
                         VadEvent::Progress(pcm) if pl.awake && pl.progress_job.is_none() => {
@@ -1229,6 +1552,25 @@ impl VoiceManager {
                             tokio::task::spawn_blocking(move || { let res=engine.transcribe(&path,&conditioner::peak_normalize(&pcm));let _=tx.send(Ev::Progress(seq,fixed(res))); });
                         }
                         VadEvent::Progress(_) => {}
+                        VadEvent::Pause(pcm) if pl.awake && pl.consumed_seq != Some(pl.utterance_seq) => {
+                            let engine = self.stt.clone();
+                            let (path, exact) = (pl.model_path.clone(), pl.exact_path.clone());
+                            let stale = Arc::<std::sync::atomic::AtomicBool>::default();
+                            let gone = stale.clone();
+                            pl.early = Some(Early {
+                                seq: pl.utterance_seq,
+                                stale,
+                                job: tokio::task::spawn_blocking(move || {
+                                    engine.hear_request(&path, exact, &conditioner::peak_normalize(&pcm), false, &gone)
+                                }),
+                            });
+                        }
+                        VadEvent::Pause(_) => {}
+                        VadEvent::Resumed => {
+                            if let Some(early) = pl.early.take() {
+                                early.stale.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                        }
                         VadEvent::Quick(pcm) => {
                             let seq=pl.utterance_seq;
                             let engine=self.stt.clone();
@@ -1237,6 +1579,7 @@ impl VoiceManager {
                             tokio::task::spawn_blocking(move || { let res=engine.transcribe(&path,&conditioner::peak_normalize(&pcm));let _=tx.send(Ev::Quick(seq,fixed(res))); });
                         }
                     } }
+                    pl.yield_to_user(&vad);
                     pl.refresh_state(&vad);
                 }
                 Some(ev) = ev_rx.recv() => match ev {
@@ -1335,7 +1678,26 @@ impl VoiceManager {
                     Ev::Transcribed(res, ended, continues, seq) => {
                         pl.transcribing = pl.transcribing.saturating_sub(1);
                         match res {
-                            Ok(t) => {
+                            Ok(mut t) => {
+                                // The rest of a thought that stopped halfway, or
+                                // the sign that nothing more is coming.
+                                let mut waited = false;
+                                if let Some(h) = pl.half.take() {
+                                    waited = h.seq == seq || !stt::is_meaningful(&t.text);
+                                    if h.seq != seq {
+                                        t.text = format!("{} {}", h.text.trim_end_matches(['.', '…', ',']), t.text.trim());
+                                        if pl.woke_seq == Some(h.seq) {
+                                            pl.woke_seq = Some(seq);
+                                        }
+                                    }
+                                }
+                                if pl.awake && !waited && intent::unfinished(&t.text) {
+                                    tracing::info!(words = t.text.split_whitespace().count(), "voice: the thought is not finished, waiting for the rest");
+                                    pl.half = Some(Half { text: t.text, ended, continues, seq, until: Instant::now() + REST_OF_THOUGHT });
+                                    pl.last_activity = Instant::now();
+                                    pl.refresh_state(&vad);
+                                    continue;
+                                }
                                 self.metrics.lock().last_stt_ms = Some(t.ms);
                                 let words = t.text.split_whitespace().count();
                                 tracing::info!(ms = t.ms, words, "speech recognised");
@@ -1354,7 +1716,6 @@ impl VoiceManager {
                                 // While JARVIS works or speaks only a stop word, the name
                                 // or the rest of a thought count — not the film or the
                                 // person next to the user (see `intent`).
-                                let mut t = t;
                                 // Through speakers a loud line of the reply can open the
                                 // detector by itself: that is JARVIS hearing JARVIS.
                                 if pl.held.is_some() && !pl.audio.headphones() && is_echo(&t.text, &pl.recent_said) {
@@ -1398,12 +1759,24 @@ impl VoiceManager {
                                         continues,
                                         turn_age: pl.turn_started.map_or(Duration::ZERO, |s| s.elapsed()),
                                         headphones: pl.audio.headphones(),
-                                        media_playing: crate::platform::media::is_playing(),
+                                        // In headphones the song is not in the microphone.
+                                        media_playing: !pl.audio.headphones() && crate::platform::media::is_playing(),
                                         media_chain: pl.last_media_at.is_some_and(|t| t.elapsed() < MEDIA_CHAIN),
                                         asked: pl.last_answer.trim_end().ends_with('?') && pl.turn_finished.is_some_and(|t| t.elapsed() < SLEEP_AFTER),
                                         invited,
+                                        engaged: pl.engaged() && (!false_cue || words >= 4),
                                     };
-                                    match intent::classify(&t.text, &ctx) {
+                                    let mut verdict = intent::classify(&t.text, &ctx);
+                                    if false_cue {
+                                        // The cue heard the name in its opening, the whole
+                                        // phrase has none: the model is told so. One phrase
+                                        // on trust, not a conversation.
+                                        pl.engaged_until = None;
+                                        if let Intent::Ambient { text, .. } = verdict {
+                                            verdict = Intent::Unsure(text);
+                                        }
+                                    }
+                                    match verdict {
                                         Intent::Ignore => {
                                             let busy = pl.turn_active || reply_busy;
                                             tracing::info!(words, busy, "voice: words not for JARVIS ignored");
@@ -1412,7 +1785,7 @@ impl VoiceManager {
                                             // until called. Not in the middle of a «дальше… дальше…»
                                             // run, where the song itself is what the mic hears.
                                             let chain = pl.last_media_at.is_some_and(|t| t.elapsed() < MEDIA_CHAIN);
-                                            if !busy && !invited && (false_cue || (words >= 3 && !chain)) {
+                                            if !busy && !invited && !ctx.engaged && (false_cue || (words >= 3 && !chain)) {
                                                 tracing::info!("voice: the room is talking, back to waiting for the name");
                                                 pl.sleep_as(true);
                                             }
@@ -1433,6 +1806,12 @@ impl VoiceManager {
                                         }
                                         Intent::Ambient { text, cut } => {
                                             tracing::info!(words, cut, "voice: unnamed words for the model to judge");
+                                            if pl.turn_active {
+                                                pl.emit_transcript("user", &text, true);
+                                                pl.during_task(text, Heard::Unnamed, false);
+                                                pl.refresh_state(&vad);
+                                                continue;
+                                            }
                                             // Shown only once the model answers them.
                                             pl.ambient_line = Some(text.clone());
                                             pl.speech_end_at = Some(ended);
@@ -1471,11 +1850,18 @@ impl VoiceManager {
                                             continue;
                                         }
                                         Intent::Replace(text) => {
+                                            if pl.hand_to_live(&text) {
+                                                continue;
+                                            }
                                             tracing::info!(words, "voice: user spoke over the running turn");
                                             pl.emit_transcript("user", &text, true);
                                             pl.speech_end_at = Some(ended);
                                             pl.first_audio_pending = true;
-                                            pl.take_over(text, Heard::Addressed);
+                                            if pl.turn_active {
+                                                pl.during_task(text, Heard::Addressed, continues);
+                                            } else {
+                                                pl.take_over(text, Heard::Addressed);
+                                            }
                                             pl.refresh_state(&vad);
                                             continue;
                                         }
@@ -1495,10 +1881,15 @@ impl VoiceManager {
                                     self.metrics.lock().last_barge_in_ms = Some(ms);
                                     tracing::info!(ms, "barge-in: speech cleared after recognised words");
                                 }
-                                if meaningful && !pl.awake && pl.vm.live_mode() && super::wake::addressed(&t.text).is_some() {
-                                    // Gemini Live mode: the name opens the call, which answers these words.
-                                    tracing::info!("voice: called by name, opening the Gemini Live call");
-                                    pl.vm.hand_off_to_live(Some(t.text.clone()));
+                                // Awake, whatever got this far is the user's; waiting for
+                                // the name, only a call or a request by name is.
+                                let for_jarvis = pl.awake
+                                    || (super::wake::addressed(&t.text).is_some()
+                                        && matches!(
+                                            intent::classify(&t.text, &intent::Context::default()),
+                                            Intent::Call | Intent::Request(_) | Intent::Replace(_)
+                                        ));
+                                if meaningful && for_jarvis && pl.hand_to_live(&t.text) {
                                     continue;
                                 }
                                 if !meaningful {
@@ -1580,7 +1971,13 @@ impl VoiceManager {
                         }
                         pl.refresh_state(&vad);
                     }
-                    Ev::Delta(seq, d) if seq == pl.turn_seq && pl.cancelled_turn != Some(seq) => {
+                    Ev::Delta(seq, d) if seq == pl.turn_seq && d == crate::agent::WORDS_ADDED => {
+                        // The model has the added words: from here on it is heard again.
+                        pl.muted = false;
+                        pl.splitter = PhraseSplitter::default();
+                        pl.reply.clear();
+                    }
+                    Ev::Delta(seq, d) if seq == pl.turn_seq && pl.cancelled_turn != Some(seq) && !pl.muted => {
                         pl.filler_at = None;
                         if let Some(line) = pl.ambient_line.take() {
                             pl.emit_transcript("user", &line, true);
@@ -1608,7 +2005,12 @@ impl VoiceManager {
                                 pl.turn_text.clear();
                                 pl.last_answer.clear();
                                 if pl.pending_request.is_none() {
-                                    pl.sleep_as(true);
+                                    // One remark aside does not end a conversation.
+                                    if pl.engaged_until.is_some_and(|t| Instant::now() < t) {
+                                        pl.talk_open = true;
+                                    } else {
+                                        pl.sleep_as(true);
+                                    }
                                 }
                             }
                             Ok(final_text) => {
@@ -1627,6 +2029,7 @@ impl VoiceManager {
                                 if !asks_back(&pl.last_answer) {
                                     pl.sleep_after_reply = true;
                                     pl.quiet_sleep = true;
+                                    pl.follow_up = !pl.quiet_reply;
                                 }
                             }
                             Err(e) => {
@@ -1711,7 +2114,10 @@ impl VoiceManager {
                             let speech = self.speech.clone();
                             let live_sp = live_speaker.clone();
                             stt::set_language(&s.voice.stt_language);
-                            pl.model_path = models::stt_asset(&s.voice.stt_model).path();
+                            pl.model_path = models::quick_stt(&s.voice.stt_model).path();
+                            pl.exact_path = models::exact_stt(&s.voice.stt_model, &s.voice.stt_language)
+                                .map(|a| a.path())
+                                .filter(|p| *p != pl.model_path);
                             let v_id = super::tts::voice_for_model(&s.voice.tts_voice, s.local_speech_only());
                             let v_rate = s.voice.tts_rate;
                             let revision = speaker_revision.clone();
@@ -1747,30 +2153,73 @@ impl VoiceManager {
                     // stretch of sound (a film) cannot hold the reply forever.
                     if let Some((_, since)) = pl.held {
                         let quiet = !vad.is_active() && pl.transcribing == 0 && since.elapsed() >= HOLD_MIN;
-                        if quiet || since.elapsed() >= HOLD_MAX {
+                        let phones = pl.audio.headphones();
+                        if phones && !quiet {
+                            if since.elapsed() >= HOLD_DROP {
+                                tracing::info!("barge-in: held reply dropped, the user is still talking");
+                                pl.hush();
+                                pl.refresh_state(&vad);
+                            }
+                        } else if quiet || since.elapsed() >= HOLD_MAX {
                             pl.release(if quiet { "no interruption" } else { "held too long" });
                             pl.refresh_state(&vad);
                         }
                     }
-                    if pl.turn_active && pl.filler_at.is_some_and(|t| Instant::now() >= t) {
+                    if pl.turn_active && !vad.is_active() && pl.filler_at.is_some_and(|t| Instant::now() >= t) {
                         pl.filler_at = None;
                         if pl.queued_phrases == 0 && !pl.audio.is_playing() {
                             pl.say_aside(FILLERS[pl.turn_seq as usize % FILLERS.len()].to_string());
                         }
                     }
+                    // Nothing more came after an unfinished phrase: it is the request.
+                    if !vad.is_active() && pl.transcribing == 0 && pl.half.as_ref().is_some_and(|h| Instant::now() >= h.until) {
+                        if let Some(h) = &pl.half {
+                            pl.transcribing += 1;
+                            let t = Transcript { text: h.text.clone(), ms: 0 };
+                            let _ = ev_tx.send(Ev::Transcribed(Ok(t), h.ended, h.continues, h.seq));
+                        }
+                    }
+                    // A long task is not silent for its whole length.
+                    if pl.turn_active && !pl.turn_heard.may_be_silent() && !pl.quiet_reply && !vad.is_active()
+                        && pl.queued_phrases == 0 && !pl.audio.is_playing() && pl.held.is_none()
+                    {
+                        let ran = pl.turn_started.map_or(0, |t| t.elapsed().as_secs());
+                        if STILL_AFTER.get(pl.still_said).is_some_and(|s| ran >= *s) {
+                            let line = STILL[pl.still_said % STILL.len()];
+                            pl.still_said += 1;
+                            pl.say_aside(line.to_string());
+                        }
+                    }
                     if pl.playback_pending && !pl.turn_active && pl.queued_phrases == 0 && !pl.audio.is_playing() {
                         tracing::info!(turn=pl.turn_seq,"voice playback drained");
                         pl.playback_pending = false;
+                        pl.audio.set_soft(false);
+                        if asks_back(&pl.last_answer) {
+                            pl.engaged_until = Some(Instant::now() + SLEEP_AFTER);
+                        }
                     }
                     // Not while the user is still talking: words over the end of
                     // the answer are theirs to finish.
                     if pl.sleep_after_reply && !pl.turn_active && pl.queued_phrases == 0 && !pl.audio.is_playing() && !vad.is_active() && pl.transcribing == 0 {
                         pl.sleep_after_reply = false;
                         let quiet = std::mem::take(&mut pl.quiet_sleep);
-                        if pl.wake_enabled { pl.sleep_as(quiet) } else { pl.rest_as(quiet) }
+                        if std::mem::take(&mut pl.follow_up) && pl.wake_enabled && pl.audio.headphones() {
+                            pl.engaged_until = Some(Instant::now() + FOLLOW_UP);
+                            pl.talk_open = true;
+                            pl.unduck();
+                        } else if pl.wake_enabled { pl.sleep_as(quiet) } else { pl.rest_as(quiet) }
+                    }
+                    if pl.talk_open && !pl.turn_active && pl.queued_phrases == 0 && !pl.audio.is_playing() && !vad.is_active() && pl.transcribing == 0
+                        && pl.engaged_until.is_none_or(|t| Instant::now() >= t)
+                    {
+                        pl.sleep_as(true);
                     }
                     if last_mic.elapsed()>Duration::from_secs(5) {
                         break Err(AppError::platform("Звук с микрофона перестал поступать. Переподключаю слушатель."));
+                    }
+                    if exact_checked.elapsed() >= Duration::from_secs(60) {
+                        exact_checked = Instant::now();
+                        self.stt.rest_exact();
                     }
                     // Levels only drive the open voice view; none while waiting.
                     if pl.awake {
@@ -1812,9 +2261,68 @@ impl VoiceManager {
     }
 }
 
+/// Words this computer answers at once, with no model: opening a call for
+/// them would only be slower.
+fn answered_here(text: &str) -> bool {
+    use crate::agent::fast::{command, Fast};
+    intent::quick_final(text)
+        || is_stop(text)
+        || matches!(command(text), Some(Fast::Call(_) | Fast::Reply(_)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_exact_reading_wins_unless_it_lost_something() {
+        let t = |s: &str| Transcript {
+            text: s.into(),
+            ms: 1,
+        };
+        let pick = |a: &str, b: &str| better_of(t(a), t(b)).text;
+        assert_eq!(
+            pick(
+                "Создай макет сайта в фильме.",
+                "Создай макет сайта в Figma."
+            ),
+            "Создай макет сайта в Figma."
+        );
+        assert_eq!(pick("Открой почту.", ""), "Открой почту.");
+        // One word out of what the other heard as noise is noise.
+        assert_eq!(pick("", "Угу."), "");
+        assert_eq!(pick("", "Да ну."), "Да ну.");
+        assert_eq!(pick("", "Открой почту."), "Открой почту.");
+        // The name is the small one's strength.
+        assert_eq!(
+            pick("Джарвис, открой почту.", "Дарья, открой почту."),
+            "Джарвис, открой почту."
+        );
+        assert_eq!(
+            pick("Джарвис, открой почту.", "Jarvis, открой почту."),
+            "Jarvis, открой почту."
+        );
+    }
+
+    #[test]
+    fn only_what_needs_a_model_goes_to_the_live_call() {
+        for here in [
+            "Джарвис, громче.",
+            "Стоп.",
+            "Джарвис, сколько времени?",
+            "Джарвис, открой калькулятор.",
+        ] {
+            assert!(answered_here(here), "{here}");
+        }
+        for live in [
+            "Джарвис, расскажи новости на сегодня.",
+            "Что такое чёрная дыра?",
+            "Привет, Джарвис!",
+            "Джарвис.",
+        ] {
+            assert!(!answered_here(live), "{live}");
+        }
+    }
 
     #[test]
     fn unsupported_synthesis_does_not_prevent_microphone_startup() {

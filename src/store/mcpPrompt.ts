@@ -22,6 +22,8 @@ export interface SecretPromptPayload {
   serviceName: string;
   description: string;
   note?: string | null;
+  /** `key` is stored; `password` and `code` are typed into a form and forgotten. */
+  kind?: "key" | "password" | "code";
   fields: SecretFieldPrompt[];
 }
 
