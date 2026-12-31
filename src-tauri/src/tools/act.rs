@@ -2204,6 +2204,8 @@ mod tests {
         ] {
             assert!(parse_line(bad).is_err(), "{bad}");
         }
+        // The names of keys are known only where keys can be pressed.
+        #[cfg(windows)]
         assert!(compile(vec!["down нечто".into()]).is_err());
     }
 
