@@ -10,6 +10,8 @@ use super::{handler, object, parse, str_arg, Risk, Tool, ToolCtx, ToolOutput};
 use crate::error::AppResult;
 use crate::platform::supervisor::{self, Spec};
 
+pub mod refuse;
+
 /// Simple read-only commands (first word, with no metacharacters) allowed at `Risk::Low`.
 const READ_ONLY: &[&str] = &[
     "get-childitem",
@@ -392,6 +394,9 @@ struct ShellArgs {
 
 async fn shell_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let a: ShellArgs = parse(args)?;
+    if let Some(why) = refuse::reason_in(&ctx.task_id, &a.command) {
+        return Err(why);
+    }
     #[cfg(windows)]
     let prelude = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$OutputEncoding=[Text.Encoding]::UTF8;";
     #[cfg(windows)]
@@ -420,6 +425,19 @@ async fn shell_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     };
     let progress = ctx.progress.clone();
     let r = supervisor::run(spec, ctx.cancel.clone(), Some(progress)).await?;
+    if !r.success && refuse::stopped_by_antivirus(&r.output) {
+        tracing::warn!("the antivirus stopped a command of the model");
+        refuse::remember_stop(&ctx.task_id);
+        return Ok(ToolOutput::fail(
+            "Антивирус остановил эту команду",
+            // `declined`: nothing to push for, the turn ends with the truth.
+            json!({
+                "code": "antivirus",
+                "declined": true,
+                "next": "Do not retry it, reword it or do the same through another tool. Tell the user in one sentence what the antivirus stopped and offer a safe way.",
+            }),
+        ));
+    }
     let summary = if r.timed_out {
         "Команда не завершилась вовремя и была остановлена".to_string()
     } else if r.cancelled {

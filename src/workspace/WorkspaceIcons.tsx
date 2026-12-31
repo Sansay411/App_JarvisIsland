@@ -159,7 +159,7 @@ export function routineIconName(icon: string): WsIconName {
   if (icon === "target" || icon === "focus") return "target";
   if (icon === "sun" || icon === "morning") return "sun";
   if (icon === "window" || icon === "layout") return "window";
-  if (icon === "cpu" || icon === "diag") return "cpu";
+  if (icon === "cpu" || icon === "diag" || icon === "activity") return "cpu";
   if (icon === "selection" || icon === "speaker") return "speaker";
   return "bolt";
 }

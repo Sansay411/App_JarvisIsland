@@ -9,6 +9,8 @@ test("the pill says what is being done, about him and not from him", () => {
   expect(doingLine("Ctrl+S", true)).toBe("Нажимает Ctrl+S");
   expect(doingLine("  ", false)).toBe("Работает");
   expect(doingLine("Вставляю", true)).toBe("Вставляет");
+  expect(doingLine("Открываю", false)).toBe("Открывает");
+  expect(doingLine("Ищу «Сохранить»", false)).toBe("Ищет «Сохранить»");
 });
 
 test("time at the controls", () => {

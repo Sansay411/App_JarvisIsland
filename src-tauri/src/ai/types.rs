@@ -58,6 +58,15 @@ impl ChatMessage {
         }
     }
 
+    /// An answer with no words and no calls: a model that spent its limit on
+    /// hidden thinking. Ollama refuses every request that holds one.
+    pub fn is_blank_answer(&self) -> bool {
+        matches!(self.role, Role::Assistant)
+            && self.tool_calls.is_empty()
+            && !self.has_images()
+            && self.joined_text().trim().is_empty()
+    }
+
     pub fn tool_result(call_id: &str, content: impl Into<String>) -> Self {
         ChatMessage {
             role: Role::Tool,

@@ -622,6 +622,7 @@ async fn recipe_run(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         roams: Arc::default(),
     };
     let _let_go = LetGo;
+    stage.show_working("Работаю");
     let seats = Arc::new(parking_lot::Mutex::new(Seats::default()));
     let mut codes: Vec<String> = Vec::new();
     let mut quiet: Vec<usize> = Vec::new();

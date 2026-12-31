@@ -43,9 +43,12 @@ Copyright (c) 2026 Saad Kamal and Opensky contributors, лицензия MIT. К
 
 ## Логотипы сервисов (MIT)
 
-Контуры логотипов в `src/ui/BrandMark.tsx` взяты из набора
+Контуры логотипов в `src/ui/BrandMark.tsx` и часть знаков в
+`src/ui/ServiceMark.tsx` взяты из набора
 [lobehub/icons](https://github.com/lobehub/lobe-icons)
 (`@lobehub/icons-static-svg` 1.107.0, лицензия MIT, Copyright (c) LobeHub).
+Остальные знаки в `ServiceMark.tsx` взяты из
+[simple-icons](https://github.com/simple-icons/simple-icons) 13.0.0 (CC0 1.0).
 Сами знаки принадлежат их владельцам и показывают только, к какому сервису
 относится блок настроек.
 

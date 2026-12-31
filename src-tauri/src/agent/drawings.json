@@ -1,0 +1,365 @@
+{
+ "things": [
+  {
+   "name": "Дом",
+   "words": [
+    "домик",
+    "дом"
+   ],
+   "color": "#E8B07A",
+   "paint": true,
+   "body": "<polygon points=\"100,15 185,90 15,90\" fill=\"#C0392B\"/><rect x=\"30\" y=\"90\" width=\"140\" height=\"100\" fill=\"{c}\"/><rect x=\"85\" y=\"130\" width=\"32\" height=\"60\" fill=\"#6B4226\"/><rect x=\"45\" y=\"105\" width=\"30\" height=\"30\" fill=\"#BDE3FF\"/><rect x=\"128\" y=\"105\" width=\"30\" height=\"30\" fill=\"#BDE3FF\"/>"
+  },
+  {
+   "name": "Дерево",
+   "words": [
+    "дерево"
+   ],
+   "color": "#30A46C",
+   "paint": true,
+   "body": "<rect x=\"88\" y=\"120\" width=\"24\" height=\"75\" fill=\"#8B5E3C\"/><circle cx=\"100\" cy=\"75\" r=\"55\" fill=\"{c}\"/><circle cx=\"60\" cy=\"100\" r=\"35\" fill=\"{c}\"/><circle cx=\"140\" cy=\"100\" r=\"35\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Ёлка",
+   "words": [
+    "ёлку",
+    "ёлочку"
+   ],
+   "color": "#1F7A4D",
+   "paint": true,
+   "body": "<rect x=\"90\" y=\"170\" width=\"20\" height=\"25\" fill=\"#8B5E3C\"/><polygon points=\"100,15 145,75 55,75\" fill=\"{c}\"/><polygon points=\"100,55 160,125 40,125\" fill=\"{c}\"/><polygon points=\"100,95 175,172 25,172\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Солнце",
+   "words": [
+    "солнце",
+    "солнышко"
+   ],
+   "color": "#FFC700",
+   "paint": true,
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"52\" fill=\"{c}\"/><path d=\"M100 8 V28 M100 172 V192 M8 100 H28 M172 100 H192 M35 35 L49 49 M151 151 L165 165 M165 35 L151 49 M49 151 L35 165\" stroke=\"{c}\" stroke-width=\"9\"/>"
+  },
+  {
+   "name": "Облако",
+   "words": [
+    "облако"
+   ],
+   "color": "#FFFFFF",
+   "paint": true,
+   "body": "<circle cx=\"65\" cy=\"110\" r=\"35\" fill=\"{c}\"/><circle cx=\"105\" cy=\"90\" r=\"45\" fill=\"{c}\"/><circle cx=\"145\" cy=\"112\" r=\"32\" fill=\"{c}\"/><rect x=\"60\" y=\"108\" width=\"90\" height=\"37\" rx=\"18\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Луна",
+   "words": [
+    "луну",
+    "месяц"
+   ],
+   "color": "#FFE28A",
+   "paint": true,
+   "body": "<path d=\"M130 20 A85 85 0 1 0 185 150 A70 70 0 0 1 130 20 Z\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Звезда",
+   "words": [
+    "звезду",
+    "звёздочку"
+   ],
+   "color": "#FFC700",
+   "paint": true,
+   "body": "<polygon points=\"100,10 126,72 192,77 142,120 157,185 100,150 43,185 58,120 8,77 74,72\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Сердце",
+   "words": [
+    "сердце",
+    "сердечко"
+   ],
+   "color": "#E5484D",
+   "paint": true,
+   "body": "<path d=\"M100 180 L25 100 A42 42 0 0 1 100 50 A42 42 0 0 1 175 100 Z\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Цветок",
+   "words": [
+    "цветок",
+    "цветочек"
+   ],
+   "color": "#EC4899",
+   "paint": true,
+   "body": "<rect x=\"96\" y=\"80\" width=\"8\" height=\"110\" fill=\"#30A46C\"/><ellipse cx=\"125\" cy=\"150\" rx=\"25\" ry=\"10\" fill=\"#30A46C\"/><circle cx=\"100\" cy=\"35\" r=\"22\" fill=\"{c}\" transform=\"rotate(0 100 70)\"/><circle cx=\"100\" cy=\"35\" r=\"22\" fill=\"{c}\" transform=\"rotate(60 100 70)\"/><circle cx=\"100\" cy=\"35\" r=\"22\" fill=\"{c}\" transform=\"rotate(120 100 70)\"/><circle cx=\"100\" cy=\"35\" r=\"22\" fill=\"{c}\" transform=\"rotate(180 100 70)\"/><circle cx=\"100\" cy=\"35\" r=\"22\" fill=\"{c}\" transform=\"rotate(240 100 70)\"/><circle cx=\"100\" cy=\"35\" r=\"22\" fill=\"{c}\" transform=\"rotate(300 100 70)\"/><circle cx=\"100\" cy=\"70\" r=\"20\" fill=\"#FFC700\"/>"
+  },
+  {
+   "name": "Машина",
+   "words": [
+    "машину",
+    "машинку"
+   ],
+   "color": "#E5484D",
+   "paint": true,
+   "body": "<path d=\"M45 95 L70 55 L135 55 L160 95 Z\" fill=\"{c}\"/><rect x=\"15\" y=\"95\" width=\"170\" height=\"45\" rx=\"12\" fill=\"{c}\"/><path d=\"M60 92 L77 65 L98 65 L98 92 Z\" fill=\"#BDE3FF\"/><path d=\"M106 92 L106 65 L130 65 L146 92 Z\" fill=\"#BDE3FF\"/><circle cx=\"55\" cy=\"142\" r=\"20\" fill=\"#1A1A1A\"/><circle cx=\"145\" cy=\"142\" r=\"20\" fill=\"#1A1A1A\"/><circle cx=\"55\" cy=\"142\" r=\"8\" fill=\"#D1D5DB\"/><circle cx=\"145\" cy=\"142\" r=\"8\" fill=\"#D1D5DB\"/>"
+  },
+  {
+   "name": "Кот",
+   "words": [
+    "кота",
+    "котика",
+    "кошку"
+   ],
+   "color": "#F4A259",
+   "paint": true,
+   "body": "<ellipse cx=\"100\" cy=\"150\" rx=\"50\" ry=\"45\" fill=\"{c}\"/><polygon points=\"55,65 60,15 92,45\" fill=\"{c}\"/><polygon points=\"145,65 140,15 108,45\" fill=\"{c}\"/><circle cx=\"100\" cy=\"80\" r=\"48\" fill=\"{c}\"/><circle cx=\"82\" cy=\"75\" r=\"7\" fill=\"#1A1A1A\"/><circle cx=\"118\" cy=\"75\" r=\"7\" fill=\"#1A1A1A\"/><polygon points=\"94,90 106,90 100,98\" fill=\"#EC4899\"/><path d=\"M85 103 Q100 113 115 103\" stroke=\"#1A1A1A\" stroke-width=\"3\" fill=\"none\"/><path d=\"M145 165 Q190 160 175 110\" stroke=\"{c}\" stroke-width=\"14\" fill=\"none\"/>"
+  },
+  {
+   "name": "Собака",
+   "words": [
+    "собаку",
+    "собачку"
+   ],
+   "color": "#B7794B",
+   "paint": true,
+   "body": "<ellipse cx=\"100\" cy=\"155\" rx=\"52\" ry=\"40\" fill=\"{c}\"/><circle cx=\"100\" cy=\"80\" r=\"50\" fill=\"{c}\"/><ellipse cx=\"50\" cy=\"85\" rx=\"16\" ry=\"38\" fill=\"#7A4A28\"/><ellipse cx=\"150\" cy=\"85\" rx=\"16\" ry=\"38\" fill=\"#7A4A28\"/><circle cx=\"82\" cy=\"72\" r=\"7\" fill=\"#1A1A1A\"/><circle cx=\"118\" cy=\"72\" r=\"7\" fill=\"#1A1A1A\"/><ellipse cx=\"100\" cy=\"100\" rx=\"22\" ry=\"17\" fill=\"#F3E0CC\"/><ellipse cx=\"100\" cy=\"93\" rx=\"9\" ry=\"6\" fill=\"#1A1A1A\"/><path d=\"M90 107 Q100 115 110 107\" stroke=\"#1A1A1A\" stroke-width=\"3\" fill=\"none\"/>"
+  },
+  {
+   "name": "Рыба",
+   "words": [
+    "рыбу",
+    "рыбку"
+   ],
+   "color": "#F97316",
+   "paint": true,
+   "body": "<polygon points=\"140,100 190,60 190,140\" fill=\"{c}\"/><ellipse cx=\"90\" cy=\"100\" rx=\"70\" ry=\"42\" fill=\"{c}\"/><circle cx=\"50\" cy=\"90\" r=\"9\" fill=\"#FFFFFF\"/><circle cx=\"48\" cy=\"90\" r=\"4\" fill=\"#1A1A1A\"/><path d=\"M95 70 Q110 100 95 130\" stroke=\"#FFFFFF\" stroke-width=\"5\" fill=\"none\"/>"
+  },
+  {
+   "name": "Птица",
+   "words": [
+    "птицу",
+    "птичку"
+   ],
+   "color": "#3B82F6",
+   "paint": true,
+   "body": "<ellipse cx=\"100\" cy=\"115\" rx=\"55\" ry=\"38\" fill=\"{c}\"/><circle cx=\"145\" cy=\"80\" r=\"28\" fill=\"{c}\"/><polygon points=\"170,75 195,85 170,92\" fill=\"#F97316\"/><circle cx=\"152\" cy=\"74\" r=\"5\" fill=\"#1A1A1A\"/><polygon points=\"50,110 10,85 15,130\" fill=\"{c}\"/><ellipse cx=\"90\" cy=\"112\" rx=\"30\" ry=\"18\" fill=\"#1E3A8A\"/><rect x=\"90\" y=\"150\" width=\"5\" height=\"25\" fill=\"#F97316\"/><rect x=\"110\" y=\"150\" width=\"5\" height=\"25\" fill=\"#F97316\"/>"
+  },
+  {
+   "name": "Бабочка",
+   "words": [
+    "бабочку"
+   ],
+   "color": "#8B5CF6",
+   "paint": true,
+   "body": "<ellipse cx=\"60\" cy=\"70\" rx=\"42\" ry=\"38\" fill=\"{c}\"/><ellipse cx=\"140\" cy=\"70\" rx=\"42\" ry=\"38\" fill=\"{c}\"/><ellipse cx=\"68\" cy=\"132\" rx=\"32\" ry=\"30\" fill=\"#EC4899\"/><ellipse cx=\"132\" cy=\"132\" rx=\"32\" ry=\"30\" fill=\"#EC4899\"/><rect x=\"94\" y=\"45\" width=\"12\" height=\"115\" rx=\"6\" fill=\"#1A1A1A\"/><path d=\"M98 47 Q85 20 70 18 M102 47 Q115 20 130 18\" stroke=\"#1A1A1A\" stroke-width=\"4\" fill=\"none\"/>"
+  },
+  {
+   "name": "Человек",
+   "words": [
+    "человека",
+    "человечка"
+   ],
+   "color": "#3B82F6",
+   "paint": true,
+   "body": "<circle cx=\"100\" cy=\"40\" r=\"26\" fill=\"#F5C9A3\"/><rect x=\"72\" y=\"70\" width=\"56\" height=\"65\" rx=\"14\" fill=\"{c}\"/><rect x=\"50\" y=\"74\" width=\"16\" height=\"55\" rx=\"8\" fill=\"#F5C9A3\"/><rect x=\"134\" y=\"74\" width=\"16\" height=\"55\" rx=\"8\" fill=\"#F5C9A3\"/><rect x=\"76\" y=\"132\" width=\"20\" height=\"60\" rx=\"6\" fill=\"#374151\"/><rect x=\"104\" y=\"132\" width=\"20\" height=\"60\" rx=\"6\" fill=\"#374151\"/><circle cx=\"91\" cy=\"38\" r=\"3\" fill=\"#1A1A1A\"/><circle cx=\"109\" cy=\"38\" r=\"3\" fill=\"#1A1A1A\"/><path d=\"M91 49 Q100 56 109 49\" stroke=\"#1A1A1A\" stroke-width=\"2\" fill=\"none\"/>"
+  },
+  {
+   "name": "Смайлик",
+   "words": [
+    "смайлик",
+    "весёлую рожицу"
+   ],
+   "color": "#FFC700",
+   "paint": true,
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"85\" fill=\"{c}\"/><circle cx=\"70\" cy=\"80\" r=\"11\" fill=\"#1A1A1A\"/><circle cx=\"130\" cy=\"80\" r=\"11\" fill=\"#1A1A1A\"/><path d=\"M58 118 Q100 165 142 118\" stroke=\"#1A1A1A\" stroke-width=\"8\" stroke-linecap=\"round\" fill=\"none\"/>"
+  },
+  {
+   "name": "Снеговик",
+   "words": [
+    "снеговика"
+   ],
+   "color": "#FFFFFF",
+   "paint": false,
+   "body": "<circle cx=\"100\" cy=\"150\" r=\"45\" fill=\"{c}\" stroke=\"#CBD5E1\" stroke-width=\"3\"/><circle cx=\"100\" cy=\"88\" r=\"33\" fill=\"{c}\" stroke=\"#CBD5E1\" stroke-width=\"3\"/><circle cx=\"100\" cy=\"42\" r=\"23\" fill=\"{c}\" stroke=\"#CBD5E1\" stroke-width=\"3\"/><rect x=\"82\" y=\"2\" width=\"36\" height=\"20\" fill=\"#1A1A1A\"/><circle cx=\"92\" cy=\"38\" r=\"3\" fill=\"#1A1A1A\"/><circle cx=\"108\" cy=\"38\" r=\"3\" fill=\"#1A1A1A\"/><polygon points=\"100,44 124,49 100,51\" fill=\"#F97316\"/><circle cx=\"100\" cy=\"80\" r=\"4\" fill=\"#1A1A1A\"/><circle cx=\"100\" cy=\"97\" r=\"4\" fill=\"#1A1A1A\"/>"
+  },
+  {
+   "name": "Кораблик",
+   "words": [
+    "кораблик",
+    "корабль"
+   ],
+   "color": "#8B5E3C",
+   "paint": true,
+   "body": "<rect x=\"96\" y=\"25\" width=\"7\" height=\"105\" fill=\"#6B4226\"/><polygon points=\"106,30 165,115 106,115\" fill=\"#FFFFFF\" stroke=\"#CBD5E1\" stroke-width=\"2\"/><polygon points=\"92,45 45,115 92,115\" fill=\"#E5484D\"/><path d=\"M20 130 L180 130 L150 170 L50 170 Z\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Ракета",
+   "words": [
+    "ракету"
+   ],
+   "color": "#E5E7EB",
+   "paint": true,
+   "body": "<path d=\"M100 10 Q140 55 135 130 L65 130 Q60 55 100 10 Z\" fill=\"{c}\"/><circle cx=\"100\" cy=\"75\" r=\"16\" fill=\"#3B82F6\"/><polygon points=\"65,95 35,145 65,135\" fill=\"#E5484D\"/><polygon points=\"135,95 165,145 135,135\" fill=\"#E5484D\"/><polygon points=\"80,132 120,132 100,185\" fill=\"#F97316\"/>"
+  },
+  {
+   "name": "Горы",
+   "words": [
+    "горы",
+    "гору"
+   ],
+   "color": "#64748B",
+   "paint": false,
+   "body": "<polygon points=\"80,30 160,180 0,180\" fill=\"{c}\"/><polygon points=\"140,70 200,180 80,180\" fill=\"#475569\"/><polygon points=\"80,30 101,70 88,64 78,76 60,67\" fill=\"#FFFFFF\"/>"
+  },
+  {
+   "name": "Гриб",
+   "words": [
+    "гриб",
+    "мухомор"
+   ],
+   "color": "#E5484D",
+   "paint": true,
+   "body": "<path d=\"M80 105 L120 105 L128 185 L72 185 Z\" fill=\"#F3E0CC\"/><path d=\"M20 110 A80 80 0 0 1 180 110 Z\" fill=\"{c}\"/><circle cx=\"70\" cy=\"75\" r=\"11\" fill=\"#FFFFFF\"/><circle cx=\"115\" cy=\"60\" r=\"13\" fill=\"#FFFFFF\"/><circle cx=\"145\" cy=\"90\" r=\"9\" fill=\"#FFFFFF\"/>"
+  },
+  {
+   "name": "Яблоко",
+   "words": [
+    "яблоко"
+   ],
+   "color": "#E5484D",
+   "paint": true,
+   "body": "<circle cx=\"75\" cy=\"115\" r=\"48\" fill=\"{c}\"/><circle cx=\"125\" cy=\"115\" r=\"48\" fill=\"{c}\"/><rect x=\"96\" y=\"35\" width=\"8\" height=\"40\" rx=\"4\" fill=\"#6B4226\"/><ellipse cx=\"128\" cy=\"48\" rx=\"25\" ry=\"11\" fill=\"#30A46C\" transform=\"rotate(-20 128 48)\"/>"
+  },
+  {
+   "name": "Чашка",
+   "words": [
+    "чашку",
+    "чашку кофе"
+   ],
+   "color": "#3B82F6",
+   "paint": true,
+   "body": "<path d=\"M145 85 A28 28 0 0 1 145 140\" stroke=\"{c}\" stroke-width=\"12\" fill=\"none\"/><rect x=\"45\" y=\"75\" width=\"100\" height=\"90\" rx=\"14\" fill=\"{c}\"/><ellipse cx=\"95\" cy=\"78\" rx=\"46\" ry=\"9\" fill=\"#6B4226\"/><path d=\"M75 55 Q65 40 75 25 M110 55 Q100 40 110 25\" stroke=\"#9CA3AF\" stroke-width=\"5\" fill=\"none\"/>"
+  },
+  {
+   "name": "Шарик",
+   "words": [
+    "воздушный шарик",
+    "шарик"
+   ],
+   "color": "#E5484D",
+   "paint": false,
+   "body": "<ellipse cx=\"100\" cy=\"75\" rx=\"52\" ry=\"62\" fill=\"{c}\"/><polygon points=\"100,134 90,150 110,150\" fill=\"{c}\"/><path d=\"M100 150 Q85 170 100 195\" stroke=\"#6B7280\" stroke-width=\"3\" fill=\"none\"/><ellipse cx=\"80\" cy=\"52\" rx=\"10\" ry=\"16\" fill=\"#FFFFFF\" fill-opacity=\"0.5\"/>"
+  },
+  {
+   "name": "Торт",
+   "words": [
+    "торт",
+    "тортик"
+   ],
+   "color": "#F9A8D4",
+   "paint": true,
+   "body": "<rect x=\"30\" y=\"110\" width=\"140\" height=\"70\" rx=\"10\" fill=\"#8B5E3C\"/><rect x=\"30\" y=\"100\" width=\"140\" height=\"30\" rx=\"12\" fill=\"{c}\"/><rect x=\"65\" y=\"60\" width=\"9\" height=\"40\" fill=\"#3B82F6\"/><rect x=\"96\" y=\"60\" width=\"9\" height=\"40\" fill=\"#30A46C\"/><rect x=\"127\" y=\"60\" width=\"9\" height=\"40\" fill=\"#8B5CF6\"/><circle cx=\"69\" cy=\"52\" r=\"7\" fill=\"#F97316\"/><circle cx=\"100\" cy=\"52\" r=\"7\" fill=\"#F97316\"/><circle cx=\"131\" cy=\"52\" r=\"7\" fill=\"#F97316\"/>"
+  },
+  {
+   "name": "Подарок",
+   "words": [
+    "подарок"
+   ],
+   "color": "#8B5CF6",
+   "paint": true,
+   "body": "<rect x=\"30\" y=\"80\" width=\"140\" height=\"105\" rx=\"6\" fill=\"{c}\"/><rect x=\"20\" y=\"60\" width=\"160\" height=\"30\" rx=\"6\" fill=\"{c}\"/><rect x=\"90\" y=\"60\" width=\"20\" height=\"125\" fill=\"#FFC700\"/><ellipse cx=\"75\" cy=\"45\" rx=\"25\" ry=\"14\" fill=\"#FFC700\"/><ellipse cx=\"125\" cy=\"45\" rx=\"25\" ry=\"14\" fill=\"#FFC700\"/>"
+  },
+  {
+   "name": "Робот",
+   "words": [
+    "робота"
+   ],
+   "color": "#9CA3AF",
+   "paint": true,
+   "body": "<rect x=\"96\" y=\"10\" width=\"8\" height=\"25\" fill=\"{c}\"/><circle cx=\"100\" cy=\"10\" r=\"8\" fill=\"#E5484D\"/><rect x=\"55\" y=\"35\" width=\"90\" height=\"65\" rx=\"12\" fill=\"{c}\"/><circle cx=\"80\" cy=\"62\" r=\"10\" fill=\"#7DD3FC\"/><circle cx=\"120\" cy=\"62\" r=\"10\" fill=\"#7DD3FC\"/><rect x=\"80\" y=\"82\" width=\"40\" height=\"7\" fill=\"#1A1A1A\"/><rect x=\"60\" y=\"108\" width=\"80\" height=\"60\" rx=\"8\" fill=\"#6B7280\"/><rect x=\"35\" y=\"110\" width=\"16\" height=\"50\" rx=\"8\" fill=\"{c}\"/><rect x=\"149\" y=\"110\" width=\"16\" height=\"50\" rx=\"8\" fill=\"{c}\"/><rect x=\"70\" y=\"170\" width=\"20\" height=\"25\" fill=\"{c}\"/><rect x=\"110\" y=\"170\" width=\"20\" height=\"25\" fill=\"{c}\"/>"
+  },
+  {
+   "name": "Телефон",
+   "words": [
+    "телефон"
+   ],
+   "color": "#1A1A1A",
+   "paint": true,
+   "body": "<rect x=\"55\" y=\"10\" width=\"90\" height=\"180\" rx=\"16\" fill=\"{c}\"/><rect x=\"62\" y=\"28\" width=\"76\" height=\"140\" rx=\"4\" fill=\"#7DD3FC\"/><circle cx=\"100\" cy=\"179\" r=\"6\" fill=\"#6B7280\"/>"
+  },
+  {
+   "name": "Ноутбук",
+   "words": [
+    "ноутбук"
+   ],
+   "color": "#374151",
+   "paint": true,
+   "body": "<rect x=\"35\" y=\"40\" width=\"130\" height=\"90\" rx=\"8\" fill=\"{c}\"/><rect x=\"43\" y=\"48\" width=\"114\" height=\"74\" fill=\"#7DD3FC\"/><path d=\"M15 135 L185 135 L175 155 L25 155 Z\" fill=\"#9CA3AF\"/>"
+  },
+  {
+   "name": "Лампочка",
+   "words": [
+    "лампочку"
+   ],
+   "color": "#FFC700",
+   "paint": true,
+   "body": "<circle cx=\"100\" cy=\"80\" r=\"58\" fill=\"{c}\"/><rect x=\"78\" y=\"132\" width=\"44\" height=\"14\" fill=\"#9CA3AF\"/><rect x=\"78\" y=\"149\" width=\"44\" height=\"12\" fill=\"#6B7280\"/><rect x=\"88\" y=\"164\" width=\"24\" height=\"10\" rx=\"5\" fill=\"#374151\"/><path d=\"M82 85 L92 105 L108 105 L118 85\" stroke=\"#F97316\" stroke-width=\"5\" fill=\"none\"/>"
+  },
+  {
+   "name": "Часы",
+   "words": [
+    "часы"
+   ],
+   "color": "#3B82F6",
+   "paint": false,
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"85\" fill=\"{c}\"/><circle cx=\"100\" cy=\"100\" r=\"72\" fill=\"#FFFFFF\"/><rect x=\"96\" y=\"50\" width=\"8\" height=\"54\" rx=\"4\" fill=\"#1A1A1A\"/><rect x=\"97\" y=\"96\" width=\"42\" height=\"7\" rx=\"3\" fill=\"#1A1A1A\"/><circle cx=\"100\" cy=\"100\" r=\"7\" fill=\"#E5484D\"/>"
+  },
+  {
+   "name": "Корона",
+   "words": [
+    "корону"
+   ],
+   "color": "#FFC700",
+   "paint": true,
+   "body": "<polygon points=\"25,150 15,60 60,100 100,35 140,100 185,60 175,150\" fill=\"{c}\"/><rect x=\"25\" y=\"150\" width=\"150\" height=\"22\" fill=\"#F59E0B\"/><circle cx=\"100\" cy=\"125\" r=\"10\" fill=\"#E5484D\"/><circle cx=\"60\" cy=\"130\" r=\"7\" fill=\"#3B82F6\"/><circle cx=\"140\" cy=\"130\" r=\"7\" fill=\"#3B82F6\"/>"
+  },
+  {
+   "name": "Зонт",
+   "words": [
+    "зонт",
+    "зонтик"
+   ],
+   "color": "#E5484D",
+   "paint": true,
+   "body": "<path d=\"M15 100 A85 85 0 0 1 185 100 Z\" fill=\"{c}\"/><path d=\"M100 98 L100 165 A14 14 0 0 1 72 165\" stroke=\"#6B4226\" stroke-width=\"7\" fill=\"none\"/>"
+  },
+  {
+   "name": "Флаг",
+   "words": [
+    "флаг"
+   ],
+   "color": "#3B82F6",
+   "paint": false,
+   "body": "<rect x=\"40\" y=\"15\" width=\"8\" height=\"175\" fill=\"#6B7280\"/><rect x=\"48\" y=\"20\" width=\"125\" height=\"28\" fill=\"#FFFFFF\" stroke=\"#E5E7EB\"/><rect x=\"48\" y=\"48\" width=\"125\" height=\"28\" fill=\"{c}\"/><rect x=\"48\" y=\"76\" width=\"125\" height=\"28\" fill=\"#E5484D\"/>"
+  },
+  {
+   "name": "Забор",
+   "words": [
+    "забор",
+    "заборчик"
+   ],
+   "color": "#D6A56C",
+   "paint": true,
+   "body": "<polygon points=\"10,70 22,50 34,70 34,185 10,185\" fill=\"{c}\"/><polygon points=\"50,70 62,50 74,70 74,185 50,185\" fill=\"{c}\"/><polygon points=\"90,70 102,50 114,70 114,185 90,185\" fill=\"{c}\"/><polygon points=\"130,70 142,50 154,70 154,185 130,185\" fill=\"{c}\"/><polygon points=\"170,70 182,50 194,70 194,185 170,185\" fill=\"{c}\"/><rect x=\"0\" y=\"90\" width=\"200\" height=\"12\" fill=\"{c}\"/><rect x=\"0\" y=\"145\" width=\"200\" height=\"12\" fill=\"{c}\"/>"
+  }
+ ],
+ "sky": [
+  "Звезда",
+  "Луна",
+  "Облако",
+  "Птица",
+  "Ракета",
+  "Солнце",
+  "Шарик"
+ ],
+ "product": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"420\"><rect width=\"320\" height=\"420\" rx=\"24\" fill=\"#FFFFFF\" stroke=\"#E5E7EB\"/><g id=\"Фото\"><rect x=\"16\" y=\"16\" width=\"288\" height=\"200\" rx=\"16\" fill=\"#EEF2F7\"/><circle cx=\"160\" cy=\"116\" r=\"50\" fill=\"{c}\" fill-opacity=\"0.5\"/></g><text x=\"24\" y=\"258\" font-family=\"Inter\" font-size=\"22\" font-weight=\"600\" fill=\"#1A1A1A\">{0}</text><text x=\"24\" y=\"294\" font-family=\"Inter\" font-size=\"20\" fill=\"#6B7280\">{1}</text><g id=\"Кнопка\"><rect x=\"16\" y=\"340\" width=\"288\" height=\"56\" rx=\"14\" fill=\"{c}\"/><text x=\"160\" y=\"375\" font-family=\"Inter\" font-size=\"18\" font-weight=\"600\" text-anchor=\"middle\" fill=\"{ink}\">{2}</text></g></svg>",
+ "login": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"380\"><rect width=\"400\" height=\"380\" rx=\"24\" fill=\"#FFFFFF\" stroke=\"#E5E7EB\"/><text x=\"32\" y=\"68\" font-family=\"Inter\" font-size=\"30\" font-weight=\"700\" fill=\"#1A1A1A\">{0}</text><g id=\"Почта\"><rect x=\"32\" y=\"100\" width=\"336\" height=\"52\" rx=\"12\" fill=\"#F3F4F6\"/><text x=\"48\" y=\"132\" font-family=\"Inter\" font-size=\"16\" fill=\"#9CA3AF\">Почта</text></g><g id=\"Пароль\"><rect x=\"32\" y=\"168\" width=\"336\" height=\"52\" rx=\"12\" fill=\"#F3F4F6\"/><text x=\"48\" y=\"200\" font-family=\"Inter\" font-size=\"16\" fill=\"#9CA3AF\">Пароль</text></g><g id=\"Кнопка\"><rect x=\"32\" y=\"250\" width=\"336\" height=\"56\" rx=\"14\" fill=\"{c}\"/><text x=\"200\" y=\"285\" font-family=\"Inter\" font-size=\"18\" font-weight=\"600\" text-anchor=\"middle\" fill=\"{ink}\">Войти</text></g><text x=\"200\" y=\"345\" font-family=\"Inter\" font-size=\"15\" text-anchor=\"middle\" fill=\"#6B7280\">Забыли пароль?</text></svg>",
+ "visit": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"540\" height=\"300\"><rect width=\"540\" height=\"300\" rx=\"20\" fill=\"#FFFFFF\" stroke=\"#E5E7EB\"/><rect width=\"24\" height=\"300\" fill=\"{c}\"/><text x=\"64\" y=\"120\" font-family=\"Inter\" font-size=\"36\" font-weight=\"700\" fill=\"#1A1A1A\">{0}</text><text x=\"64\" y=\"158\" font-family=\"Inter\" font-size=\"20\" fill=\"#6B7280\">{1}</text><text x=\"64\" y=\"230\" font-family=\"Inter\" font-size=\"18\" fill=\"#1A1A1A\">name@example.com</text><text x=\"64\" y=\"258\" font-family=\"Inter\" font-size=\"18\" fill=\"#1A1A1A\">+7 700 000 00 00</text></svg>",
+ "banner": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1200\" height=\"400\"><rect width=\"1200\" height=\"400\" rx=\"32\" fill=\"{c}\"/><text x=\"80\" y=\"160\" font-family=\"Inter\" font-size=\"64\" font-weight=\"700\" fill=\"{ink}\">{0}</text><text x=\"80\" y=\"215\" font-family=\"Inter\" font-size=\"26\" fill=\"{ink}\">{1}</text><g id=\"Кнопка\"><rect x=\"80\" y=\"260\" width=\"240\" height=\"68\" rx=\"18\" fill=\"#FFC700\"/><text x=\"200\" y=\"302\" font-family=\"Inter\" font-size=\"22\" font-weight=\"600\" text-anchor=\"middle\" fill=\"#1A1A1A\">{2}</text></g><circle cx=\"980\" cy=\"200\" r=\"120\" fill=\"#FFC700\"/></svg>",
+ "profile": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"360\"><rect width=\"320\" height=\"360\" rx=\"24\" fill=\"#FFFFFF\" stroke=\"#E5E7EB\"/><rect width=\"320\" height=\"110\" rx=\"24\" fill=\"{c}\"/><circle cx=\"160\" cy=\"110\" r=\"50\" fill=\"#E5E7EB\" stroke=\"#FFFFFF\" stroke-width=\"6\"/><text x=\"160\" y=\"205\" font-family=\"Inter\" font-size=\"24\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#1A1A1A\">{0}</text><text x=\"160\" y=\"235\" font-family=\"Inter\" font-size=\"16\" text-anchor=\"middle\" fill=\"#6B7280\">{1}</text><g id=\"Кнопка\"><rect x=\"60\" y=\"275\" width=\"200\" height=\"50\" rx=\"14\" fill=\"{c}\"/><text x=\"160\" y=\"306\" font-family=\"Inter\" font-size=\"16\" font-weight=\"600\" text-anchor=\"middle\" fill=\"#FFFFFF\">Написать</text></g></svg>"
+}

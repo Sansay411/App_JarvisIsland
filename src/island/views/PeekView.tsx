@@ -1,4 +1,4 @@
-// The opened island: two icon tabs (Обзор, Полка; Звук opens from the headset
+// The opened island: two tabs in words (Обзор, Полка; Звук opens from the headset
 // chip), the face in the middle, chat and settings on the right. «Обзор» holds
 // the cover and the day. The chat line is under every deck (`AskView`).
 // Alt+1, Alt+2 and a horizontal swipe switch tabs. The pin shows up under the
@@ -14,7 +14,7 @@ import { usePrefs } from "../../store/prefs";
 import { hasActiveMedia, useSystem } from "../../store/system";
 import { useTts } from "../../store/tts";
 import { instant, useInterfaceReducedMotion } from "../../styles/motion";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { AgentMissionBar } from "./AgentMissionBar";
 import { AskView } from "./AskView";
@@ -26,9 +26,9 @@ import { HeadsetChip, SoundDeck } from "./SoundDeck";
 import { TrayDeck } from "./TrayDeck";
 import "./peek.css";
 
-const DECKS: Array<{ id: TopLevelDeck; label: string; icon: IconName }> = [
-  { id: "nook", label: "Обзор", icon: "nook" },
-  { id: "tray", label: "Полка", icon: "tray" },
+const DECKS: Array<{ id: TopLevelDeck; label: string }> = [
+  { id: "nook", label: "Обзор" },
+  { id: "tray", label: "Полка" },
 ];
 
 function NookPlayer() {
@@ -93,35 +93,36 @@ export function PeekView() {
     <div className="view view-peek" onWheel={onWheel}>
       {/* Top Brow: 3-column grid reserving an untouchable 72px center slot for Eyes.tsx */}
       <div className="brow brow-split pk-brow">
-        <div className="brow-left" role="tablist" aria-label="Разделы острова">
-          {DECKS.map((d) => {
-            const active = peekDeck === d.id;
-            return (
-              <button
-                key={d.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-label={d.id === "tray" && shelfCount > 0 ? `${d.label}, вещей: ${shelfCount}` : d.label}
-                title={d.label}
-                className={`pk-tab${active ? " is-active" : ""}`}
-                onClick={() => {
-                  useAsk.getState().close();
-                  setDeck(d.id);
-                }}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="peek-deck-pill"
-                    className="pk-tab-bg"
-                    transition={reduced ? instant : { type: "spring", stiffness: 520, damping: 36 }}
-                  />
-                )}
-                <Icon name={d.icon} size={15} />
-                {d.id === "tray" && shelfCount > 0 && <span className="pk-tab-badge">{shelfCount}</span>}
-              </button>
-            );
-          })}
+        <div className="brow-left">
+          <div className="pk-tabs" role="tablist" aria-label="Разделы острова">
+            {DECKS.map((d) => {
+              const active = peekDeck === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={d.id === "tray" && shelfCount > 0 ? `${d.label}, вещей: ${shelfCount}` : d.label}
+                  className={`pk-tab${active ? " is-active" : ""}`}
+                  onClick={() => {
+                    useAsk.getState().close();
+                    setDeck(d.id);
+                  }}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="peek-deck-pill"
+                      className="pk-tab-bg"
+                      transition={reduced ? instant : { type: "spring", stiffness: 520, damping: 36 }}
+                    />
+                  )}
+                  <span className="pk-tab-word">{d.label}</span>
+                  {d.id === "tray" && shelfCount > 0 && <span className="pk-tab-count">{shelfCount}</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Center 72px clear zone for JARVIS's Eyes */}

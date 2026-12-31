@@ -609,6 +609,7 @@ fn quick_math(s: &str) -> Option<String> {
     // Binary op: +, -, *, /, x, ×, ÷, or Russian words
     let normalized = expr
         .replace(" умножить на ", " * ")
+        .replace(" помножить на ", " * ")
         .replace(" разделить на ", " / ")
         .replace(" поделить на ", " / ")
         .replace(" плюс ", " + ")
@@ -618,8 +619,12 @@ fn quick_math(s: &str) -> Option<String> {
     for (op, sym) in [('+', "+"), ('-', "-"), ('*', "*"), ('/', "/")] {
         let parts: Vec<&str> = normalized.split(sym).collect();
         if parts.len() == 2 {
-            let a_str = parts[0].trim().replace(',', ".");
-            let b_str = parts[1].trim().replace(',', ".");
+            // «семнадцать умножить на шесть»: speech comes in words.
+            let digits = |p: &str| match small_number(p) {
+                Some(n) => n.to_string(),
+                None => p.trim().replace(',', "."),
+            };
+            let (a_str, b_str) = (digits(parts[0]), digits(parts[1]));
             if let Some(result) = decimal_result(&a_str, &b_str, op) {
                 return Some(result);
             }
@@ -2415,6 +2420,23 @@ mod tests {
         ] {
             assert_eq!(media_of(text, true), None, "{text}");
         }
+    }
+
+    #[test]
+    fn sums_said_in_words_are_counted_here() {
+        for (said, answer) in [
+            ("сколько будет семнадцать умножить на шесть", "102"),
+            ("сколько будет двадцать пять плюс семь", "32"),
+            ("посчитай 90 разделить на четыре", "22.5"),
+            ("сколько будет 15 * 24?", "360"),
+        ] {
+            assert_eq!(
+                quick_math(said).map(|a| a.replace(',', ".")).as_deref(),
+                Some(answer),
+                "{said}"
+            );
+        }
+        assert_eq!(quick_math("сколько будет стоить один минус кофе"), None);
     }
 
     #[test]

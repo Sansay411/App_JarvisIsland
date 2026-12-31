@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskItem } from "../lib/types";
-import { dayRows, eventsOn, focusBlock, inLabel, nowAndNext, upcoming } from "./agenda";
+import { comingUp, dayRows, eventsOn, focusBlock, inLabel, nowAndNext, upcoming } from "./agenda";
 import type { CalEvent } from "./planner";
 import type { Reminder } from "./reminders";
 
@@ -163,5 +163,18 @@ describe("island reminder history", () => {
     useAgenda.setState({ events: [first] });
     useAgenda.getState().tick(now);
     expect(useAgenda.getState().card?.event).toBe(first);
+  });
+});
+
+describe("comingUp", () => {
+  it("names the nearest events after today and nothing further than a week", () => {
+    const list = [
+      ev("2026-11-23T18:00", "2026-11-23T19:00", "Сегодня"),
+      ev("2026-12-05T10:00", "2026-12-05T11:00", "Далеко"),
+      ev("2026-11-26", "2026-11-27", "День рождения"),
+      ev("2026-11-24T10:00", "2026-11-24T11:00", "Созвон"),
+      ev("2026-11-24T09:00", "2026-11-24T09:30", "Сделано", { done: true }),
+    ];
+    expect(comingUp(list, now).map((e) => e.title)).toEqual(["Созвон", "День рождения"]);
   });
 });

@@ -881,20 +881,43 @@ UNNAMED = "- Heard WITHOUT your name (may be room/video/song): answer only if cl
 UNSURE = "- Heard with your name but reads like ambient talk (TV/call/story): if not meant for you, reply with exact `∅` and nothing else; else answer normally.\n"
 
 
-def context(now, voice, heard=""):
+CITIES = ["Казань, Россия", "Алматы, Казахстан", "Самара, Россия", "Минск, Беларусь", "Астана, Казахстан", "Пермь, Россия"]
+# Apart from `R`: what is added for the look of life must not move the choices
+# above, or the other people's words would no longer fit their requests.
+LOOK = random.Random(7)
+
+
+def monitors():
+    side, x = LOOK.choice([("left", -1920), ("right", 1920)])
+    active, mouse = LOOK.randrange(2), LOOK.randrange(2)
+    marks = [(", active window" if active == i else "") + (", mouse" if mouse == i else "") for i in range(2)]
+    return f"- Monitors: 1 = primary, 1920x1080 at 0,0{marks[0]}; 2 = {side} of 1, 1920x1080 at {x},0{marks[1]}\n"
+
+
+def context(now, voice, heard="", asked="", front=None):
     """The block the app adds to a request (`turn_context` in agent/prompt.rs)."""
     h = now.hour
     part = "ночь" if h < 5 else "утро" if h < 12 else "день" if h < 17 else "вечер" if h < 23 else "поздний вечер"
     near = f"; полночь через {24 * 60 - h * 60 - now.minute} мин" if h >= 21 else ""
     out = f"[Контекст запроса]\n- Local time: {RU_DAYS[now.weekday()]}, {now:%d.%m.%Y %H:%M} ({part}{near})\n"
+    if LOOK.random() < 0.6:
+        out += f"- Location: {LOOK.choice(CITIES)}\n"
     seen = R.sample(WINDOWS, 4)
-    if R.random() < 0.85:
+    shown = R.random() < 0.85
+    if front:
+        seen[0], shown = (front, "Figma.exe" if "Figma" in front and " - " in front else "browser.exe"), True
+    if shown:
         out += f'- Active window: "{seen[0][0]}" ({seen[0][1]})\n'
+    if LOOK.random() < 0.45:
+        out += monitors()
     if R.random() < 0.6:
         out += "- Recent windows: " + "; ".join(f'"{t}" ({p})' for t, p in seen[1 : R.randint(2, 4)]) + "\n"
     if R.random() < 0.2:
         by, song = R.choice(SONGS)
         out += f"- Player: «{song}»{' — ' + by if by else ''} ({R.choice(['playing', 'paused'])})\n"
+    # The app's hint about the program that is named or in front.
+    if re.search("figma|фигм", asked.lower()) or shown and "figma" in seen[0][0].lower():
+        out += PROMPT["figma"]
     return out + (PROMPT["voice_note"] if voice else "") + heard
 
 
@@ -928,6 +951,8 @@ def dictated(steps):
     for s in steps:
         if s[0] == "do":
             for n, a, _ in s[1]:
+                if "text" in a and n == "computer_do":  # a drawing, not dictated words
+                    continue
                 if n in EXACT or any(l.split()[0] in EXACT for l in a.get("lines", [])):
                     return True
     return False
@@ -951,7 +976,7 @@ def key(text):
 
 
 SCHEMAS = {t["function"]["name"]: t["function"]["parameters"] for t in PROMPT["tools"]}
-VERBS = {"open", "focus", "press", "double_press", "type", "key", "scroll", "wait", "wait_for", "password", "code"}
+VERBS = {"open", "focus", "press", "double_press", "type", "key", "scroll", "wait", "wait_for", "password", "code", "click", "paste"}
 KINDS_OF_VALUE = {"string": str, "integer": int, "number": (int, float), "array": list, "object": dict, "boolean": bool}
 
 
@@ -984,13 +1009,58 @@ def episode(now, kind):
     return build(now, kind, steps, memories)
 
 
-def build(now, kind, steps, memories, said=None):
+SCREENS = [
+    ("browser.exe", 'button "Свернуть"\nbutton "Развернуть"\nbutton "Закрыть"\nbutton "Назад"\nbutton "Вперёд" (disabled)\nbutton "Обновить"\nedit "Умная строка" = "{0}"\ndocument "{0}" = "https://example.com/page"\nlink "Главная"\nlink "О нас"\nlink "Контакты"\nbutton "Меню"\nedit "Поиск"\n', 'link "Статья {0}"\ntext "Читать дальше"\n'),
+    ("telegram.exe", 'button "Меню"\nedit "Поиск"\nlistitem "Работа"\nlistitem "Семья"\nlistitem "Избранное"\n', 'text "Сообщение {0}"\ntext "12:0{0}"\n'),
+    ("explorer.exe", 'button "Назад"\nbutton "Вверх"\nedit "Поиск"\nbutton "Создать"\nbutton "Сортировать"\ntreeitem "Этот компьютер"\ntreeitem "Загрузки"\n', 'listitem "Файл {0}.docx"\n'),
+    ("winword.exe", 'button "Сохранить"\nbutton "Отменить"\ntab "Файл"\ntab "Главная"\ntab "Вставка"\ntab "Макет"\ncombobox "Шрифт" = "Calibri"\ncombobox "Размер шрифта" = "11"\n', 'button "Стиль {0}"\n'),
+    ("app.exe", 'menuitem "Файл"\nmenuitem "Правка"\nmenuitem "Вид"\nmenuitem "Справка"\n', 'button "Элемент {0}"\n'),
+]
+SAID_OF = {"press": "«{}»", "double_press": "«{}»", "type": "в поле есть", "key": "нажато", "scroll": "прокручено", "focus": "«{}»", "open": "{}: окно открыто", "wait_for": "появилось через 1.4 с", "password": "введено пользователем, текст скрыт", "code": "введено пользователем, текст скрыт"}
+
+
+def lifelike(name, result):
+    """The results of the templates, as long and in the words of the app."""
+    if name != "computer_do" or "data" not in result:
+        return result
+    data = dict(result["data"])
+    title = data["foreground"]["title"]
+    real = lambda t: re.sub(r"не нашёл поле «(.+?)»", r"Нет поля «\1»", re.sub(r"(?<!Сделано )не нашёл «(.+?)»", rf"В окне «{title}» нет «\1»", t))
+    steps = []
+    for s in data["steps"]:
+        verb = s.split()[1]
+        if " → " not in s and " ✗ " not in s and verb in SAID_OF:
+            named = re.search(r'"((?:[^"\\\\]|\\\\.)*)"', s)
+            s += " → " + SAID_OF[verb].format(named[1] if named else "")
+        steps.append(real(s))
+    data["steps"] = steps
+    if data.get("code") == "not_found" and not data.get("next", "").startswith("The page"):
+        data["next"] = "Do not repeat the same name. Pick one from namesOnScreen/controls, open the menu that holds it, or look with screen_read / screen_capture. The finished steps stay done: continue from here."
+    # An empty list is a fact when the script stopped with no names at all.
+    if len(data["controls"]) < 200 and not (data.get("code") and not data.get("namesOnScreen")) and LOOK.random() < 0.45:
+        exe, head, more = next((x for x in SCREENS if x[0] == data["foreground"]["process"].lower().replace("chrome", "browser").replace("msedge", "browser")), SCREENS[-1])
+        names = "".join(f'button "{n}"\n' for n in data.get("namesOnScreen", []) if n not in data["controls"])
+        data["controls"] = head.replace("{0}", title) + names + data["controls"] + "".join(more.replace("{0}", str(i)) for i in range(1, LOOK.choice([4, 9, 20, 45])))
+    summary = real(result["summary"])
+    return {**result, "summary": steps[0] if len(steps) == 1 and data["finished"] else summary, "data": data}
+
+
+def written(result):
+    """What the app sends: keys in order of the alphabet, 4000 characters at most."""
+    text = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return text if len(text) <= 4000 else text[:4000] + "…"
+
+
+def build(now, kind, steps, memories, said=None, front=None, exact=False):
     """One conversation as chat messages, or None when it may not be used.
-    `said`: the request in other words (`phrases.py`)."""
+    `said`: the request in other words (`phrases.py`), `front`: the window in
+    front, `exact`: the words are to stay as they are.
+    What is not to be learned (a mistake that is put right later) carries
+    `"learn": false`; `practice.py` has such steps."""
     asks = [s[1] for s in steps if s[0] == "user"]
     voice, silent = R.random() < 0.6, kind is room
     heard = R.choice([UNNAMED, UNNAMED, UNSURE]) if silent else R.choice([UNNAMED, UNSURE]) if R.random() < 0.06 else ""
-    rough = not dictated(steps) and not silent and R.random() < 0.3
+    rough = not dictated(steps) and not silent and not exact and R.random() < 0.3
     texts = [t if silent else spoken(t, i == 0, rough, kind in (talk, knows)) for i, t in enumerate(asks)]
     if said:
         texts = [roughen(said) if rough and R.random() < 0.5 else said]
@@ -1001,17 +1071,19 @@ def build(now, kind, steps, memories, said=None):
         if s[0] == "user":
             messages.append({"role": "user", "content": texts[turn]})
             turn += 1
-        elif s[0] == "say":
-            messages.append({"role": "assistant", "content": s[1]})
+        elif s[0] in ("say", "said"):
+            messages.append({"role": "assistant", "content": s[1]} | ({"learn": False} if s[0] == "said" else {}))
+        elif s[0] == "note":
+            messages.append({"role": "user", "content": s[1], "note": True})
         else:
-            for n, a, _ in s[1]:
+            for n, a, _ in s[1] if s[0] == "do" else []:
                 check(n, a)
             ids = [f"call_{len(messages)}_{i}" for i in range(len(s[1]))]
-            messages.append({"role": "assistant", "content": "", "tool_calls": [{"id": c, "type": "function", "function": {"name": n, "arguments": a}} for c, (n, a, _) in zip(ids, s[1])]})
-            messages += [{"role": "tool", "tool_call_id": c, "name": n, "content": json.dumps(r, ensure_ascii=False)} for c, (n, _, r) in zip(ids, s[1]) if r is not None]
+            messages.append({"role": "assistant", "content": "", "tool_calls": [{"id": c, "type": "function", "function": {"name": n, "arguments": a}} for c, (n, a, _) in zip(ids, s[1])]} | ({"learn": False} if s[0] == "slip" else {}))
+            messages += [{"role": "tool", "tool_call_id": c, "name": n, "content": written(lifelike(n, r))} for c, (n, _, r) in zip(ids, s[1]) if r is not None]
     # The app adds the block to the newest request only.
-    last = max(i for i, m in enumerate(messages) if m["role"] == "user")
-    messages[last]["content"] += "\n\n" + context(now, voice, heard)
+    last = max(i for i, m in enumerate(messages) if m["role"] == "user" and "note" not in m)
+    messages[last]["content"] += "\n\n" + context(now, voice, heard, messages[last]["content"], front)
     row = {"kind": kind.__name__, "messages": messages}
     if memories:
         row["memories"] = memories
@@ -1194,6 +1266,18 @@ def main():
             seen[made[0]] += 1
             fresh["talk"] += 1
             rows.append(made[1])
+    # Small talk by Gemma itself before the training, so that it does not
+    # unlearn to talk: the first training made it curt (31.12.2026).
+    for t in read("talks_base.jsonl"):
+        ask, reply = t["turns"]
+        if good_reply(reply) and bare(ask) not in HELD:
+            now = dt.datetime(2026, R.randint(1, 12), R.randint(1, 28), R.randint(7, 23), R.randint(0, 59))
+            for _ in range(2):
+                made = build(now, talk, [("user", ask), ("say", reply)], [])
+                if made and not seen[made[0]]:
+                    seen[made[0]] += 1
+                    fresh["talk"] += 1
+                    rows.append(made[1] | {"lesson": 2})
     for t in read("room.jsonl"):
         if good_phrase(t["said"], []) and not seen[key(t["said"])]:
             seen[key(t["said"])] += 1
@@ -1201,6 +1285,9 @@ def main():
             rows.append(build(now, room, [("user", t["said"]), ("say", "∅")], [])[1])
     print("other words by rule:", dict(left_out.most_common()))
     print("in other words:", dict(fresh))
+    import practice
+
+    rows += [r | {"lesson": 2} for r in practice.rows()]
     R.shuffle(rows)
     # The check part shares no request with the training part.
     asked = lambda r: bare(r["ask"])
@@ -1210,7 +1297,7 @@ def main():
     for name, part in parts.items():
         with open(HERE / f"{name}.jsonl", "w", encoding="utf-8", newline="\n") as f:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in part)
-    used = collections.Counter(c["function"]["name"] for r in rows for m in r["messages"] for c in m.get("tool_calls", []))
+    used = collections.Counter(c["function"]["name"] for r in rows for m in r["messages"] if m.get("learn", True) for c in m.get("tool_calls", []))
     print({k: len(v) for k, v in parts.items()}, "distinct requests:", len({asked(r) for r in rows}))
     print("kinds:", dict(collections.Counter(r["kind"] for r in rows).most_common()))
     print("calls:", dict(used.most_common()))

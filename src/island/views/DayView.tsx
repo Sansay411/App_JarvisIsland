@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "../../lib/ipc";
 import { durationLabel, parseLocal } from "../../planner/dates";
-import { type AgendaRow, dayRows, focusable, inLabel, useAgenda } from "../../store/agenda";
+import { type AgendaRow, type CalEvent, comingUp, dayRows, focusable, inLabel, useAgenda } from "../../store/agenda";
 import { emote } from "../../store/emote";
 import { localDateIso, useHub } from "../../store/hub";
 import { reminderCancel, reminderDone, useReminders } from "../../store/reminders";
@@ -72,6 +72,32 @@ function EventRow({ row, now }: { row: Extract<AgendaRow, { kind: "event" }>; no
   );
 }
 
+/** Nothing on the day: today says what comes next, any day can be planned. */
+function EmptyDay({ today, iso, ahead, now }: { today: boolean; iso: string; ahead: CalEvent[]; now: Date }) {
+  return (
+    <div className="day-free">
+      <p>{today ? "Свободный день" : "Ничего не запланировано"}</p>
+      {ahead.map((e) => {
+        const date = e.start.slice(0, 10);
+        const day = dayTitle(date, now);
+        return (
+          <button key={e.id} type="button" className="day-ahead" onClick={() => openPlanner(date)}>
+            <span className="day-ahead-title">{e.title}</span>
+            <span className="agenda-time">
+              {day.name === "Завтра" ? "завтра" : day.date}
+              {!e.allDay && `, ${e.start.slice(11, 16)}`}
+            </span>
+          </button>
+        );
+      })}
+      <button type="button" className="day-plan" onClick={() => openPlanner(iso)}>
+        <Icon name="plus" size={13} />
+        Запланировать
+      </button>
+    </div>
+  );
+}
+
 export function DayView() {
   useTick(30_000);
   const now = new Date();
@@ -91,6 +117,7 @@ export function DayView() {
   }, [loadHere]);
 
   const rows = dayRows(events, tasks, reminders, iso, now);
+  const ahead = rows.length === 0 && iso === todayIso ? comingUp(events, now) : [];
   const title = dayTitle(iso, now);
   const go = (dir: 1 | -1) => {
     const next = stepDay(iso, dir, now);
@@ -147,7 +174,7 @@ export function DayView() {
 
       <div ref={listRef} className="day-list scroll">
         {rows.length === 0 ? (
-          <p className="day-empty">{iso === todayIso ? "Дел на сегодня нет" : "На этот день ничего нет"}</p>
+          <EmptyDay today={iso === todayIso} iso={iso} ahead={ahead} now={now} />
         ) : (
           rows.map((row) =>
             row.kind === "event" ? (

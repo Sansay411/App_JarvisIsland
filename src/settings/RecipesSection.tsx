@@ -7,7 +7,8 @@ import { errorMessage } from "../lib/ipc";
 import { tone } from "../lib/tone";
 import { hasTauri } from "../lib/workspace-ipc";
 import { Icon } from "../ui/Icon";
-import { ConfirmButton, Group } from "./controls";
+import show from "./art/show.webp";
+import { ConfirmButton } from "./controls";
 import { describeRecipe, type RecipeSummary, SAMPLE_RECIPES, sayToRun } from "./recipesModel";
 
 interface Props {
@@ -63,74 +64,56 @@ export function RecipesSection({ notify, vy }: Props) {
 
   if (list === null) return null;
   return (
-    <Group title={tone(vy, "Дела, которые вы показали", "Дела, которые ты показал")}>
-      <div className="skills-toolbar">
-        <p className="note recipe-lead">
-          {tone(
-            vy,
-            "Сделайте что-нибудь один раз, а Джарвис запомнит кнопки, текст и жесты и повторит сам. Пароли он не записывает.",
-            "Сделай что-нибудь один раз, а Джарвис запомнит кнопки, текст и жесты и повторит сам. Пароли он не записывает.",
-          )}
-        </p>
-        <button type="button" className="btn" onClick={() => void call("recipe_record_start", {})}>
-          <Icon name="record" size={14} />
-          <span>Показать дело</span>
+    <section className="group" aria-label={tone(vy, "Дела, которые вы показали", "Дела, которые ты показал")}>
+      <h2 className="is-over-cards">{tone(vy, "Дела, которые вы показали", "Дела, которые ты показал")}</h2>
+      <div className="show-once">
+        <img src={show} alt="" draggable={false} />
+        <div>
+          <strong>{tone(vy, "Покажите один раз, дальше он сам", "Покажи один раз, дальше он сам")}</strong>
+          <p>
+            {tone(
+              vy,
+              "Джарвис запомнит кнопки, текст и жесты. Пароли он не записывает. Голосом: «смотри, как я делаю», а в конце «готово».",
+              "Джарвис запомнит кнопки, текст и жесты. Пароли он не записывает. Голосом: «смотри, как я делаю», а в конце «готово».",
+            )}
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => void call("recipe_record_start", {})}>
+          Показать дело
         </button>
       </div>
-      {list.length === 0 ? (
-        <p className="empty">
-          {tone(
-            vy,
-            "Пока ничего. Скажите «смотри, как я делаю», а в конце «готово».",
-            "Пока ничего. Скажи «смотри, как я делаю», а в конце «готово».",
-          )}
-        </p>
-      ) : (
-        <ul className="skills-list">
+      {list.length > 0 && (
+        <ul className="cards2 is-after">
           {list.map((r) => {
             const isOpen = open === r.id;
+            const failed = r.last && !r.last.ok;
             return (
-              <li key={r.id} className="skill-item">
-                <div className="skill-row">
-                  <button type="button" className="skill-main" aria-expanded={isOpen} onClick={() => toggle(r)}>
-                    <div className="skill-top">
-                      <span className="skill-name">{r.name}</span>
-                    </div>
-                    <div className="skill-desc">{describeRecipe(r)}</div>
+              <li key={r.id} className={`card2${isOpen ? " is-open" : ""}`}>
+                <span className="card2-words">
+                  <button type="button" className="card2-open" aria-expanded={isOpen} onClick={() => toggle(r)}>
+                    <span className="card2-name">{r.name}</span>
                   </button>
-                  <div className="skill-controls">
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() =>
-                        void call("agent_send", {
-                          text: sayToRun(r),
-                          attachments: [],
-                          turnId: crypto.randomUUID(),
-                          displayText: null,
-                        })
-                      }
-                    >
-                      Повторить
-                    </button>
-                    <ConfirmButton
-                      label="Удалить"
-                      ariaLabel={`Удалить дело ${r.name}`}
-                      onConfirm={() => call("recipe_delete", { id: r.id }, `Дело «${r.name}» удалено`)}
-                    />
-                  </div>
-                </div>
+                  <span className="card2-about">{describeRecipe(r)}</span>
+                </span>
+                <button
+                  type="button"
+                  className="round-btn"
+                  aria-label={`Повторить «${r.name}»`}
+                  title="Повторить"
+                  onClick={() =>
+                    void call("agent_send", {
+                      text: sayToRun(r),
+                      attachments: [],
+                      turnId: crypto.randomUUID(),
+                      displayText: null,
+                    })
+                  }
+                >
+                  <Icon name="play" size={14} />
+                </button>
                 {isOpen && (
                   <div className="recipe-open">
-                    <input
-                      value={name}
-                      maxLength={80}
-                      aria-label="Название дела"
-                      onChange={(e) => setName(e.target.value)}
-                      onBlur={() => rename(r)}
-                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                    />
-                    {r.last && !r.last.ok && <p className="note">{r.last.note}</p>}
+                    {failed && <p className="callout">{r.last!.note}</p>}
                     <ol className="recipe-steps">
                       {r.steps.map((s, i) => (
                         // The list never changes while it is shown.
@@ -138,6 +121,22 @@ export function RecipesSection({ notify, vy }: Props) {
                         <li key={i}>{s}</li>
                       ))}
                     </ol>
+                    <div className="scene-foot">
+                      <input
+                        value={name}
+                        maxLength={80}
+                        aria-label="Название дела"
+                        onChange={(e) => setName(e.target.value)}
+                        onBlur={() => rename(r)}
+                        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                      />
+                      <span className="scene-gap" />
+                      <ConfirmButton
+                        label="Удалить"
+                        ariaLabel={`Удалить дело ${r.name}`}
+                        onConfirm={() => call("recipe_delete", { id: r.id }, `Дело «${r.name}» удалено`)}
+                      />
+                    </div>
                   </div>
                 )}
               </li>
@@ -145,6 +144,6 @@ export function RecipesSection({ notify, vy }: Props) {
           })}
         </ul>
       )}
-    </Group>
+    </section>
   );
 }

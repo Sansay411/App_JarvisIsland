@@ -30,7 +30,8 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
 
 * The opened island has two tabs, «Обзор» and «Полка» («Звук» opens from the
   headset chip). Don't add tabs without the owner's word: they were removed on
-  purpose in 0.14. The day is `views/DayView.tsx`
+  purpose in 0.14. They are named in words: the owner did not like two icons
+  (2026-12-31). The day is `views/DayView.tsx`
   (a short list; the date in words is `dayTitle.ts`, tested).
 * `store/agenda.ts` mirrors the planner's events for the island (a week back
   to four weeks ahead, reloaded on `planner:changed`) and decides the
@@ -106,6 +107,11 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   a choice made of blocks (`.blocks`, `.block`), services with their logos
   (`ui/BrandMark.tsx`). A framed, flat look like Codex was tried and rejected by
   the owner on 2026-12-31.
+* Scenarios and connections are cards (`cards.css`): the name is a button
+  stretched over the card, other controls stand above it. Scenario pictures and
+  ideas are in `scenes.ts` (`art/`, same clay style as `src/mentor/art`), logos of
+  the catalog in `ui/ServiceMark.tsx`: a new catalog entry needs one there. QA
+  `scene=settings-skills` and `scene=settings-mcp`.
 
 ## Building fast
 
@@ -200,6 +206,11 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   hand). Everything that runs needs a signature: `jarvis.exe`,
   `jarvis-uninstall.exe`, the NSIS package and its `uninstall.exe`, and
   `jarvis-setup.exe`. Don't add packers (UPX) or self-deleting scripts.
+* `tools/shell/refuse.rs`: hidden or encoded scripts, downloaded code and changes
+  to the protection are never run, also when confirmed. On 2026-12-31 one hidden
+  widget script made Kaspersky delete `jarvis.exe` (`PDM:Trojan.Win32.Generic`,
+  judged by behaviour). After the antivirus stops a command, the turn runs only
+  commands that look. Never reword a command to get it past an antivirus.
 * Update packages are signed: `npm run tauri build` needs
   `TAURI_SIGNING_PRIVATE_KEY` (the file `~/.tauri/jarvis-updater.key`) and
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (`~/.tauri/jarvis-updater.password`).
@@ -250,6 +261,12 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   the screen settles, says whether it changed, attaches a fresh screenshot when
   the action was aimed by one) and `end` at the end of the turn. New input tools
   must go through it. `note_own_keys` keeps our own Esc from stopping the turn.
+* While he works the second cursor and the pill are on screen from the first
+  line, also when no place is known: `show_vworking` (opening, looking for a
+  name, waiting) and `work_point` (caret, else the last place in the front
+  window, else its middle). The pill lives only with the cursor. Browsers and
+  Figma name no caret: scripts of keys alone used to show nothing. The log says
+  «JARVIS's cursor is on screen».
 * `screen_read` returns OCR text with click coordinates (`find`, `wait_s`).
   The pill is `src/overlay/ControlFrame.tsx`: black like the island, with the
   face, what is being done, the time and a «Стоп Esc» button that calls
@@ -320,6 +337,22 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   it alone gets `TRAINED_OFFLINE_TOOLS` and `prompt::trained_core`. Never train
   on Gemini or ChatGPT output (their terms). `training_scripts_would_start`
   checks every script of the set with the app's own parser.
+* Ollama refuses a whole conversation over one assistant message with neither
+  words nor calls (`is_blank_answer`: never saved, never sent). It came from
+  hidden thinking eating the token limit: a trained model gets
+  `reasoning_effort: none` (`body` in `ai/openai.rs`).
+* `practice.py` (with `drawings.py`) is the second lesson, for what failed in
+  real use. It has its own random stream: never change the older generators,
+  the rewordings in `phrases.jsonl` match them by the words of the request.
+  A step with `"learn": false` is a mistake the model reads but does not learn.
+* `agent/mend.rs` puts the trained model's calls right before they run: a drawing
+  comes from `agent/drawings.json` (exported from `training/drawings.py`: change
+  both), a message goes only to a name the user has said («Оле» once became
+  «Олег»). `RAW=1` with `local_models_live` judges the model without it.
+* `local_models_live` also plays the `life` cases (`bench.rs`): a long day
+  before the request, errors in the app's own words. A small model draws in
+  Figma by one SVG in `text` (`prompt::SMALL_FIGMA`), and gets a program guide
+  only when it has `computer_do`.
 * On Kaggle `kaggle.ipynb` learns on both T4 cards (`torchrun`), then
   `train.py --finish` checks the result and writes the GGUF on one. Its
   half-made files need 21 GB: keep them out of `/kaggle/working`.

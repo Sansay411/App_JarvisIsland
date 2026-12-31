@@ -14,4 +14,5 @@ out/
 .wrangler/
 training/*.jsonl
 !training/talks_read.jsonl
+!training/talks_base.jsonl
 training/out/

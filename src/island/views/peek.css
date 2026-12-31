@@ -6,49 +6,43 @@
   padding: 0 14px;
   margin-top: 0;
 }
-.pk-brow .brow-left {
-  gap: 2px;
+/* The sections are named in words, on one dark track; the chosen one is lit. */
+.pk-tabs {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: #19191c;
 }
 .pk-tab {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 27px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 13px;
   border-radius: var(--r-pill);
-  color: var(--text-3);
+  color: #8e8e96;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   transition: color var(--dur-fast) var(--ease-out);
 }
 .pk-tab:hover,
 .pk-tab.is-active {
   color: #fff;
 }
-.pk-tab > svg {
+.pk-tab > :not(.pk-tab-bg) {
   position: relative;
-  transition: scale var(--dur-med) var(--ease-out);
-}
-.pk-tab:active > svg {
-  scale: 0.86;
 }
 .pk-tab-bg {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: #2b2b2f;
+  background: #3a3a40;
 }
-.pk-tab-badge {
-  position: absolute;
-  top: 1px;
-  right: 3px;
-  min-width: 13px;
-  height: 13px;
-  padding: 0 3px;
-  border-radius: var(--r-pill);
-  background: var(--live);
-  color: var(--on-live);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 13px;
+.pk-tab-count {
+  color: var(--live);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 .pk-btn {
@@ -98,8 +92,9 @@
   font-size: 74px;
   line-height: 0.95;
   font-weight: 540;
-  letter-spacing: -0.065em;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.055em;
+  font-feature-settings: "ss01", "cv11";
+  font-variant-numeric: proportional-nums;
   color: #fff;
 }
 .pk-clock + .idle-track {

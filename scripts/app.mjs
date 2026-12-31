@@ -5,6 +5,7 @@
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, renameSync, rmSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
 import { join, resolve } from "node:path";
 
 const install = process.argv.includes("--install");
@@ -27,25 +28,35 @@ if (!windows) {
 
 const dir = join(process.env.LOCALAPPDATA ?? "", "Jarvis");
 const target = join(dir, "jarvis.exe");
-if (!existsSync(target)) {
+// An antivirus may have taken the program and left the rest of the folder.
+const had = existsSync(target);
+if (!had && !existsSync(join(dir, "uninstall.exe"))) {
   console.error(`Jarvis не найден в ${dir}. Сначала установите его обычным установщиком.`);
   process.exit(1);
 }
 
-// Only the installed copy is stopped; a development one keeps running.
+// Only the installed copy is stopped; a development one keeps running. Without
+// `exit 0` an app that is not running counts as a failure.
 execFileSync("powershell", [
   "-NoProfile",
   "-Command",
-  `Get-Process jarvis -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${target.replaceAll("'", "''")}' } | ForEach-Object { Stop-Process -Id $_.Id -Force; [void]$_.WaitForExit(5000) }`,
+  `Get-Process jarvis -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${target.replaceAll("'", "''")}' } | ForEach-Object { Stop-Process -Id $_.Id -Force; [void]$_.WaitForExit(5000) }; exit 0`,
 ]);
 const previous = join(dir, "jarvis.previous.exe");
-rmSync(previous, { force: true });
-renameSync(target, previous);
+if (had) {
+  rmSync(previous, { force: true });
+  renameSync(target, previous);
+}
 try {
   copyFileSync(built, target);
 } catch (error) {
-  renameSync(previous, target);
+  if (had) renameSync(previous, target);
   throw error;
 }
 spawn(target, [], { detached: true, stdio: "ignore", cwd: dir }).unref();
+await wait(5000);
+if (!existsSync(target)) {
+  console.error("Файл программы пропал сразу после запуска: похоже, его удалил антивирус. Смотрите его отчёт.");
+  process.exit(1);
+}
 console.log("Новая версия установлена и запущена.");

@@ -22,12 +22,21 @@ const ABOUT_HIM: Record<string, string> = {
   Печатаю: "Печатает",
   Ввожу: "Вводит",
   Вставляю: "Вставляет",
+  Открываю: "Открывает",
+  Работаю: "Работает",
 };
+/** The same with a name after it: «Ищу «Сохранить»». */
+const WITH_NAME: [string, string][] = [
+  ["Ищу «", "Ищет «"],
+  ["Жду «", "Ждёт «"],
+];
 
 /** What the pill says: the thing under the cursor, or what the hands do. */
 export function doingLine(label: string | null | undefined, typing: boolean): string {
   const said = label?.trim() ?? "";
   if (said === "") return typing ? "Печатает" : "Работает";
+  const named = WITH_NAME.find(([mine]) => said.startsWith(mine));
+  if (named) return named[1] + said.slice(named[0].length);
   return ABOUT_HIM[said] ?? (typing ? `Нажимает ${said}` : said);
 }
 

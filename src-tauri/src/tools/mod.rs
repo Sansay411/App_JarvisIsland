@@ -24,7 +24,7 @@ pub mod quick;
 pub mod recipes;
 mod reminders;
 pub mod screen;
-mod shell;
+pub mod shell;
 mod skills;
 mod system;
 mod weather;
@@ -325,7 +325,7 @@ pub fn compact_offline_spec(spec: &mut ToolSpec) {
         "reminders_list" => "List active timers, reminders and actions. Optional kind: timer, reminder or action.".into(),
         "reminder_cancel" => "Cancel by id from reminders_list; without id cancel the running timer that ends first.".into(),
         "reminder_skip" => "Skip only the next occurrence of a repeating reminder by id, keeping the series.".into(),
-        "computer_do" => "Work inside programs by a script of lines: open \"App|URL\"; focus \"Window\"; press \"Name\"; double_press \"Name\"; type \"text\" (at the cursor) or type \"Field\" \"text\"; key ctrl+s; scroll down 5; wait_for \"text\" 10; password \"Field\"; code \"Field\". Stops at the first line that fails and returns the controls on screen.".into(),
+        "computer_do" => "Work inside programs by a script of lines: open \"App|URL\"; focus \"Window\"; press \"Name\"; double_press \"Name\"; type \"text\" (at the cursor) or type \"Field\" \"text\"; key ctrl+s; scroll down 5; wait_for \"text\" 10; wait 2; click X Y (a point from screen_read); paste (puts the `text` argument in: a drawing as SVG, long text); password \"Field\"; code \"Field\". Stops at the first line that fails and returns the controls on screen.".into(),
         "screen_read" => "Read the text on screen; `find` looks for exact words, `wait_s` waits until they appear.".into(),
         "desktop_scroll" => "Scroll the active window: down>0 down, down<0 up, or to=top|bottom.".into(),
         "calendar_manage" => "User's calendar: list (date or from/to YYYY-MM-DD), create (title, start, end as YYYY-MM-DDTHH:MM), move/update/delete by id from list, free (date).".into(),
