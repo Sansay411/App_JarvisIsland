@@ -912,14 +912,54 @@ pub(crate) fn caret_point() -> Option<(i32, i32)> {
     None
 }
 
-/// Typing or pressing keys: the second cursor waits at the caret (or where
-/// it last clicked) with «печатает…».
+/// Where the second cursor waits when the work has no point of its own: at the
+/// caret, else where it already is in the front window, else in the middle of
+/// that window. Browsers, Figma and Electron programs name no caret: until
+/// 2026-12-31 a script of keys alone went on with nothing on screen, not even
+/// the stop button.
+fn work_point(
+    caret: Option<(i32, i32)>,
+    cursor: Option<(i32, i32)>,
+    front: Option<Rect>,
+) -> Option<(i32, i32)> {
+    let front = front.filter(|r| r.width > 0 && r.height > 0);
+    caret
+        .or_else(|| cursor.filter(|&(x, y)| front.is_none_or(|r| r.contains(x, y))))
+        .or_else(|| front.map(|r| r.center()))
+}
+
+fn front_or_main() -> Option<Rect> {
+    winmgr::foreground_window().map(|w| w.rect).or_else(|| {
+        display::list_monitors()
+            .into_iter()
+            .find(|m| m.primary)
+            .map(|m| m.bounds)
+    })
+}
+
+/// Typing or pressing keys: the second cursor waits where the text goes, with
+/// «печатает…».
 pub(super) fn show_vtyping(app: &tauri::AppHandle, enabled: bool, label: &str) {
     if !enabled {
         return;
     }
-    if let Some((x, y)) = caret_point().or_else(crate::overlay::cursor_pos) {
+    let at = work_point(caret_point(), crate::overlay::cursor_pos(), front_or_main());
+    if let Some((x, y)) = at {
         let _ = crate::overlay::cursor_show(app, x, y, Some(label), "typing", 160);
+    }
+}
+
+/// Work without a place yet: opening, looking for a name, waiting. The cursor
+/// and the stop button are on screen from the first moment. Does not wait for
+/// the flight.
+pub(super) fn show_vworking(app: &tauri::AppHandle, enabled: bool, label: &str) {
+    if !enabled {
+        return;
+    }
+    let from = crate::overlay::cursor_pos();
+    if let Some((x, y)) = work_point(None, from, front_or_main()) {
+        let travel = flight_ms(from, x, y);
+        let _ = crate::overlay::cursor_show(app, x, y, Some(label), "moving", travel);
     }
 }
 
@@ -1973,6 +2013,28 @@ pub fn tools() -> Vec<Tool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_second_cursor_always_has_a_place() {
+        let front = Some(Rect {
+            x: -1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        });
+        // Figma and browsers name no caret, and nothing was clicked yet.
+        assert_eq!(work_point(None, None, front), Some((-960, 540)));
+        // It stays where it worked, unless another window has come up.
+        assert_eq!(
+            work_point(None, Some((-100, 200)), front),
+            Some((-100, 200))
+        );
+        assert_eq!(work_point(None, Some((300, 200)), front), Some((-960, 540)));
+        assert_eq!(
+            work_point(Some((5, 6)), Some((-100, 200)), front),
+            Some((5, 6))
+        );
+    }
 
     #[test]
     fn unsupported_explanation_returns_an_actionable_result_without_an_image() {

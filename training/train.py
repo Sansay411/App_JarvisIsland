@@ -38,6 +38,9 @@ def arguments():
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--finish", action="store_true", help="look at the trained model and write the GGUF")
     p.add_argument("--hours", type=float, default=9.5, help="stop learning after this long and keep the result")
+    p.add_argument("--start", default="", help="folder of an earlier LoRA to go on from")
+    p.add_argument("--old", type=float, default=1, help="share of the first lesson to go over again, with --start")
+    p.add_argument("--rate", type=float, default=2e-4)
     p.add_argument("--resume", action="store_true", help="go on from the last saved step in --out")
     p.add_argument("--push", default="", help="private Hugging Face repository for the result")
     return p.parse_args()
@@ -61,6 +64,12 @@ def head(prompt, row):
 def size(row):
     """Characters of a conversation; about three to a token."""
     return sum(len(m["content"]) + len(json.dumps(m.get("tool_calls", ""), ensure_ascii=False)) for m in row["messages"])
+
+
+def again(rows, share, seed=5):
+    """The new lesson whole, of the first one only a share, so it is not forgotten."""
+    rand = random.Random(seed)
+    return [r for r in rows if r.get("lesson") == 2 or rand.random() < share]
 
 
 def joined(rows, seed=7, room=10000):
@@ -92,15 +101,17 @@ def pieces(render, prompt, row):
     """[(text, learned?), …] of one conversation: the model learns its own
     words, the rest is only read. One pass over the long prompt covers all
     the replies."""
-    messages, out, done = row["messages"], [], ""
-    msgs = head(prompt, row) + messages
+    out, done = [], ""
+    # A mistake that is put right later is read, not learned.
+    learned = [True] + [m.get("learn", True) for m in row["messages"]]
+    msgs = head(prompt, row) + [{k: v for k, v in m.items() if k not in ("learn", "note")} for m in row["messages"]]
     for i, m in enumerate(msgs):
         if m["role"] != "assistant":
             continue
         given, whole = render(msgs[:i], True), render(msgs[: i + 1], False)
         assert whole.startswith(given), "the chat template does not continue its own prompt"
         assert given.startswith(done), "the chat template rewrites earlier replies"
-        out += [(given[len(done) :], False), (whole[len(given) :], True)]
+        out += [(given[len(done) :], False), (whole[len(given) :], learned[i])]
         done = whole
     return out
 
@@ -126,30 +137,37 @@ def fresh(rank):
     return model, tokenizer
 
 
+def learned(model, folder):
+    """Puts a saved LoRA into the model and makes sure that it is there."""
+    from peft import load_peft_weights, set_peft_model_state_dict
+
+    weights = load_peft_weights(folder)
+    lost = set_peft_model_state_dict(model, weights).unexpected_keys
+    taught = sum(bool(p.any()) for n, p in model.named_parameters() if "lora_B" in n)
+    assert taught and not lost, f"the model did not get what was learned: {len(lost)} without a place, {taught} changed"
+    return len(weights)
+
+
 def finish(a, folder, prompt):
     """What the model writes now, on requests it has not learned from, and the
     file for Ollama. Apart from the learning: a failure here loses nothing."""
     from unsloth import FastModel
-    from peft import load_peft_weights, set_peft_model_state_dict
 
     # Opening the saved folder itself takes Unsloth many minutes on the CPU.
     model, tokenizer = fresh(a.rank)
-    learned = load_peft_weights(f"{a.out}/lora")
-    lost = set_peft_model_state_dict(model, learned).unexpected_keys
-    taught = sum(bool(p.any()) for n, p in model.named_parameters() if "lora_B" in n)
-    print(f"{len(learned)} learned pieces, {len(lost)} without a place, {taught} parts of the model changed", flush=True)
-    assert taught and not lost, "the model did not get what was learned"
+    print(f"{learned(model, f'{a.out}/lora')} learned pieces", flush=True)
     text = getattr(tokenizer, "tokenizer", tokenizer)
     render = lambda msgs, more: tokenizer.apply_chat_template(msgs, tools=prompt["tools"], tokenize=False, add_generation_prompt=more)
     FastModel.for_inference(model)
     right, asked, by = 0, 0, {}
     for row in load(folder, "valid")[: 10 if a.smoke else 150]:
         (given, _), (wanted, _) = pieces(render, prompt, row)[:2]
-        if "tool_calls" not in row["messages"][1]:
+        first = row["messages"][1]
+        if "tool_calls" not in first or not first.get("learn", True):
             continue
         ids = text(given, add_special_tokens=False, return_tensors="pt").to(model.device)
         stop = [text.convert_tokens_to_ids(t) for t in ("<turn|>", "<|tool_response>")]
-        out = model.generate(**ids, max_new_tokens=300, do_sample=False, eos_token_id=stop)
+        out = model.generate(**ids, max_new_tokens=900, do_sample=False, eos_token_id=stop)
         got = text.decode(out[0][ids["input_ids"].shape[1] :], skip_special_tokens=False)
         same = got.split("<|tool_response>")[0].strip() == wanted.split("<|tool_response>")[0].strip()
         asked += 1
@@ -192,13 +210,15 @@ def main():
         return finish(a, folder, prompt)
 
     model, tokenizer = fresh(a.rank)
+    if a.start:
+        print(f"goes on from {a.start}: {learned(model, a.start)} pieces", flush=True)
     text = getattr(tokenizer, "tokenizer", tokenizer)
 
     render = lambda msgs, more: tokenizer.apply_chat_template(msgs, tools=prompt["tools"], tokenize=False, add_generation_prompt=more)
 
     def rows(name, most=None):
         out = []
-        source = joined(load(folder, name)) if name == "train" else load(folder, name)
+        source = joined(again(load(folder, name), a.old)) if name == "train" else load(folder, name)
         if most:  # The trial starts with the longest: memory runs out there or nowhere.
             source.sort(key=size, reverse=True)
             source = source[: most // 10] + source[most // 10 :: max(1, len(source) // most)]
@@ -255,7 +275,7 @@ def main():
             gradient_accumulation_steps=max(1, 8 // (a.batch * CARDS)),
             num_train_epochs=a.epochs,
             max_steps=10 if a.smoke else -1,
-            learning_rate=2e-4,
+            learning_rate=a.rate,
             warmup_steps=10,
             lr_scheduler_type="cosine",
             bf16=bf16,
@@ -275,7 +295,7 @@ def main():
     )
     done = trainer.train(resume_from_checkpoint=a.resume)
     per_step = done.metrics["train_runtime"] / max(1, trainer.state.global_step)
-    steps = -(-len(joined(load(folder, "train"))) // 8) * a.epochs
+    steps = -(-len(joined(again(load(folder, "train"), a.old))) // 8) * a.epochs
     if not FIRST:
         return
     print(f"most memory taken: {torch.cuda.max_memory_reserved() / 2**30:.1f} GB")

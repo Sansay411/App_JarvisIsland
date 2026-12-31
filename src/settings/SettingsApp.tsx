@@ -12,14 +12,7 @@ import { DEFAULT_SKIN, normalizeSkin, type SkinId } from "../island/skins/types"
 import { errorMessage } from "../lib/ipc";
 import { settingsPlatformCopy } from "../lib/platform";
 import { taskStatusLabel, tone } from "../lib/tone";
-import {
-  ensureWorkspaceFeeds,
-  hasTauri,
-  type RoutineItem,
-  useWorkspaceRoutines,
-  useWorkspaceTts,
-  workspaceIpc,
-} from "../lib/workspace-ipc";
+import { ensureWorkspaceFeeds, hasTauri, useWorkspaceTts, workspaceIpc } from "../lib/workspace-ipc";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
 import { Accounts } from "./Accounts";
 import type { CliAccount } from "./accountText";
@@ -36,6 +29,7 @@ import {
 } from "./settingsMode";
 import { filterSections, parseSectionParam, resolveInitialSection, type Section } from "./settingsNavigation";
 import "./settings.css";
+import "./cards.css";
 import type {
   SettingsNavigatePayload,
   ShortcutAction,
@@ -50,7 +44,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { SkyStill } from "../ui/SkyStill";
 import { normalizeTheme, type ThemeChoice, useSurfaceTheme } from "../ui/surfaceTheme";
-import { LiveAudioBars, routineIconName, WsIcon } from "../workspace/WorkspaceIcons";
+import { LiveAudioBars, WsIcon } from "../workspace/WorkspaceIcons";
 import { BrainSection, type BrainSettings } from "./BrainSection";
 import { ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Segmented, Switch } from "./controls";
 import { CalendarSection, MentorSection, TelegramSection } from "./GrowthSections";
@@ -60,6 +54,7 @@ import { MicCheck } from "./MicCheck";
 import { ModelSection, type ModelSectionQaMock } from "./ModelSection";
 import type { MicGainMode, NoiseMode } from "./micLevels";
 import { RecipesSection } from "./RecipesSection";
+import { ScenesSection } from "./ScenesSection";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { SkillsSection } from "./SkillsSection";
 import { SkinGallery } from "./SkinGallery";
@@ -913,220 +908,6 @@ function OfflinePackControl({
         {error ? "Попробовать снова" : `Скачать, ${mb(size)}`}
       </button>
     </span>
-  );
-}
-
-// ---------- Routines Manager in Settings (Агент и управление) ----------
-
-function RoutinesSettingsManager({ notify }: { notify: (tone: Tone, text: string) => void }) {
-  const routines = useWorkspaceRoutines((s) => s.routines);
-  const loadRoutines = useWorkspaceRoutines((s) => s.load);
-  const saveRoutine = useWorkspaceRoutines((s) => s.save);
-  const removeRoutine = useWorkspaceRoutines((s) => s.remove);
-  const runRoutine = useWorkspaceRoutines((s) => s.run);
-
-  const [editing, setEditing] = useState<{
-    id: string | null;
-    title: string;
-    subtitle: string;
-    icon: string;
-    prompt: string;
-    autonomy: boolean;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    void loadRoutines();
-  }, [loadRoutines]);
-
-  const startNew = () =>
-    setEditing({
-      id: null,
-      title: "",
-      subtitle: "",
-      icon: "bolt",
-      prompt: "",
-      autonomy: true,
-    });
-
-  const startEdit = (r: RoutineItem) =>
-    setEditing({
-      id: r.id,
-      title: r.title,
-      subtitle: r.subtitle,
-      icon: r.icon,
-      prompt: r.prompt,
-      autonomy: r.autonomy,
-    });
-
-  const handleSave = async () => {
-    if (!editing || !editing.title.trim() || !editing.prompt.trim()) return;
-    setBusy(true);
-    try {
-      await saveRoutine({
-        id: editing.id,
-        title: editing.title.trim(),
-        subtitle: editing.subtitle.trim() || "Сценарий",
-        icon: editing.icon,
-        prompt: editing.prompt.trim(),
-        autonomy: editing.autonomy,
-      });
-      setEditing(null);
-      notify("ok", "Сценарий сохранён");
-    } catch (e) {
-      notify("error", errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRemove = async (id: string, title: string) => {
-    try {
-      await removeRoutine(id);
-      notify("ok", `Сценарий «${title}» удалён`);
-    } catch (e) {
-      notify("error", errorMessage(e));
-    }
-  };
-
-  const handleRun = async (r: RoutineItem) => {
-    try {
-      await runRoutine(r.id);
-      notify("ok", `Запущен сценарий «${r.title}»`);
-    } catch (e) {
-      notify("error", errorMessage(e));
-    }
-  };
-
-  return (
-    <Group title="Быстрые сценарии">
-      <p className="note" style={{ marginTop: 10, marginBottom: 14 }}>
-        Готовые многошаговые поручения для ручного запуска в один клик — на стартовом экране и в нижней панели активного
-        чата.
-      </p>
-
-      <div className="settings-routines-list">
-        {routines.map((r) => (
-          <div key={r.id} className="settings-routine-row">
-            <span className="settings-routine-icon">
-              <WsIcon name={routineIconName(r.icon)} size={16} />
-            </span>
-            <div className="settings-routine-body">
-              <div className="settings-routine-head">
-                <span className="settings-routine-title">{r.title}</span>
-                {r.autonomy && (
-                  <span className="settings-routine-badge">
-                    <WsIcon name="bolt" size={10} />
-                    Автопилот
-                  </span>
-                )}
-                <span className="settings-routine-sub">{r.subtitle}</span>
-              </div>
-              <div className="settings-routine-prompt mono">{r.prompt}</div>
-            </div>
-            <div className="settings-routine-actions">
-              <button type="button" className="btn" onClick={() => void handleRun(r)} title="Запустить сейчас">
-                <WsIcon name="play" size={11} />
-                <span>Запустить</span>
-              </button>
-              <button type="button" className="btn" onClick={() => startEdit(r)} title="Изменить">
-                Изменить
-              </button>
-              <ConfirmButton
-                label="Удалить"
-                confirmLabel="Удалить?"
-                title="Удалить"
-                onConfirm={() => handleRemove(r.id, r.title)}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {editing ? (
-        <div className="settings-routine-editor">
-          <div className="settings-routine-editor-title">
-            {editing.id ? `Редактирование сценария «${editing.title}»` : "Новый сценарий автопилота"}
-          </div>
-          <Row label="Название">
-            {({ id }) => (
-              <input
-                id={id}
-                value={editing.title}
-                placeholder="Например, Глубокая работа"
-                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-              />
-            )}
-          </Row>
-          <Row label="Краткое описание">
-            {({ id }) => (
-              <input
-                id={id}
-                value={editing.subtitle}
-                placeholder="Фокус 45 мин · чистый стол · код + браузер"
-                onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
-              />
-            )}
-          </Row>
-          <Row label="Значок">
-            <Segmented
-              label="Значок сценария"
-              value={editing.icon as "target" | "sun" | "window" | "cpu" | "bolt"}
-              options={[
-                { id: "target", label: "Фокус" },
-                { id: "sun", label: "Брифинг" },
-                { id: "window", label: "Окна" },
-                { id: "cpu", label: "ПК" },
-                { id: "bolt", label: "Авто" },
-              ]}
-              onChange={(v) => setEditing({ ...editing, icon: v })}
-            />
-          </Row>
-          <Row label="Инструкция для агента" hint="Какие инструменты вызвать и какой результат получить.">
-            {({ id, hintId }) => (
-              <textarea
-                id={id}
-                aria-describedby={hintId}
-                rows={3}
-                value={editing.prompt}
-                placeholder="Сверни лишние окна и включи фокус на 45 минут…"
-                onChange={(e) => setEditing({ ...editing, prompt: e.target.value })}
-              />
-            )}
-          </Row>
-          <Row
-            label="Выполнять в режиме Автопилота"
-            hint="Разрешить умеренные действия с окнами и таймером без лишних вопросов."
-          >
-            <Switch
-              label="Выполнять в режиме Автопилота"
-              checked={editing.autonomy}
-              onChange={(v) => setEditing({ ...editing, autonomy: v })}
-            />
-          </Row>
-          <div className="actions" style={{ gap: 8 }}>
-            <button type="button" className="btn" disabled={busy} onClick={() => setEditing(null)}>
-              Отмена
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || !editing.title.trim() || !editing.prompt.trim()}
-              onClick={() => void handleSave()}
-            >
-              {busy ? "Сохраняю…" : "Сохранить сценарий"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="actions">
-          <button type="button" className="btn btn-primary" onClick={startNew}>
-            <WsIcon name="plus" size={13} />
-            <span>Добавить сценарий</span>
-          </button>
-        </div>
-      )}
-    </Group>
   );
 }
 
@@ -2498,8 +2279,8 @@ export default function SettingsApp({
 
             {section === "skills" && (
               <>
+                <ScenesSection notify={notify} vy={vy} />
                 <RecipesSection notify={notify} vy={vy} />
-                <RoutinesSettingsManager notify={notify} />
                 <details className="more">
                   <summary>Навыки, которым Джарвис научился</summary>
                   <SkillsSection draft={draft} set={set} notify={notify} vy={vy} />

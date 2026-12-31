@@ -1,0 +1,457 @@
+/* Cards of Settings: scenarios with their pictures, services with their logos.
+   A card is pressed as a whole: its name is the button, stretched over it. */
+
+.group h2.is-over-cards {
+  margin-bottom: 12px;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--text-1);
+}
+
+/* ---------- scenarios ---------- */
+
+.scenes,
+.cards2 {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scenes {
+  grid-template-columns: repeat(auto-fill, minmax(214px, 1fr));
+}
+.scene,
+.card2,
+.show-once {
+  position: relative;
+  background: var(--card);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.scene {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 212px;
+  padding: 16px 16px 14px;
+  border-radius: 24px;
+}
+.scene:hover,
+.card2:not(.is-open):hover {
+  background: color-mix(in srgb, var(--card), rgb(var(--ink-rgb)) 4%);
+}
+.scene-art,
+.scene-plus {
+  width: 76px;
+  height: 76px;
+  margin: -2px 0 10px -4px;
+}
+.scene-art {
+  transition: transform 420ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.scene:hover .scene-art {
+  transform: translateY(-3px) rotate(-4deg) scale(1.05);
+}
+.scene-plus {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 8px 0 20px 2px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--text-1);
+}
+.scene-open,
+.card2-open {
+  max-width: 100%;
+  padding: 0;
+  text-align: left;
+}
+.scene-open::after,
+.card2-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+}
+.card2-open::after {
+  border-radius: 20px;
+}
+.settings .scene-open:focus-visible,
+.settings .card2-open:focus-visible {
+  outline: none;
+}
+.scene-open:focus-visible::after,
+.card2-open:focus-visible::after {
+  outline: 2px solid rgba(var(--live-rgb), 0.7);
+}
+.scene-name,
+.card2-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--text-1);
+}
+.scene-about,
+.card2-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.scene-about {
+  margin: 3px 0 14px;
+}
+/* Pressed on its own, above the button stretched over the card. */
+.scene-run {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-top: auto;
+  padding: 0 14px 0 11px;
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 580;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.scene-run:hover {
+  background: var(--bone);
+  color: var(--on-bone);
+}
+.scene-editor {
+  grid-column: 1 / -1;
+  padding: 18px 20px 16px;
+  border-radius: 24px;
+  background: var(--card);
+}
+.scene-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.scene-picture {
+  width: 62px;
+  height: 62px;
+  padding: 6px;
+  border-radius: 18px;
+}
+.scene-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.scene-picture:hover {
+  background: rgba(var(--ink-rgb), 0.05);
+}
+.scene-picture.is-on {
+  background: var(--raised);
+  box-shadow: 0 0 0 2px var(--on);
+}
+.scene-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+}
+.scene-gap {
+  flex: 1;
+}
+
+/* ---------- cards in two columns: ideas, services, shown tasks ---------- */
+
+.cards2 {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.cards2.is-after {
+  margin-top: 12px;
+}
+.card2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 13px;
+  min-width: 0;
+  padding: 13px 14px 13px 13px;
+  border-radius: 20px;
+}
+.card2.is-open {
+  grid-column: 1 / -1;
+}
+.card2-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.card2-name {
+  font-size: 14px;
+}
+.card2-needs {
+  font-size: 11.5px;
+  color: var(--text-3);
+  opacity: 0.8;
+}
+.card2-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+.card2-state i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-4);
+  opacity: 0.6;
+}
+.is-running .card2-state i {
+  background: var(--ok);
+  opacity: 1;
+}
+.is-failed .card2-state,
+.is-failed .card2-state i {
+  color: var(--danger);
+}
+.is-failed .card2-state i {
+  background: var(--danger);
+  opacity: 1;
+}
+.is-connecting .card2-state i {
+  background: var(--live);
+  animation: mcp-pulse 1s var(--ease-out) infinite alternate;
+}
+@keyframes mcp-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+.card2 > .switch,
+.card2 .round-btn {
+  position: relative;
+  z-index: 1;
+}
+/* What a card opens into takes its whole width, above the stretched button. */
+.card2 > .mcp-body,
+.card2 > .mcp-error,
+.card2 > .mcp-cat-form,
+.card2 > .recipe-open {
+  position: relative;
+  z-index: 1;
+  flex-basis: 100%;
+  min-width: 0;
+}
+.card2 > .mcp-error {
+  margin: 10px 0 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.idea-art {
+  flex: none;
+  width: 54px;
+  height: 54px;
+}
+.round-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--text-1);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+button.round-btn:hover:not(:disabled) {
+  background: var(--bone);
+  color: var(--on-bone);
+}
+.round-btn.is-done {
+  background: none;
+  color: var(--ok);
+}
+.round-btn.is-busy svg {
+  animation: card-turn 1s linear infinite;
+}
+@keyframes card-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- logos ---------- */
+
+.service-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: var(--raised);
+  color: var(--text-1);
+  box-shadow: 0 2px 8px rgba(var(--shade-rgb), 0.1);
+}
+.service-mark > svg {
+  width: 25px;
+  height: 25px;
+}
+.service-mark.is-sign {
+  color: #ffffff;
+}
+.service-mark.is-graphite {
+  background: linear-gradient(#4b5160, #2b2f39);
+}
+.service-mark.is-blue {
+  background: linear-gradient(#5db4ff, #2f7fe8);
+}
+.service-mark.is-green {
+  background: linear-gradient(#46c98b, #1c9a62);
+}
+.service-mark.is-amber {
+  background: linear-gradient(#ffbf47, #f0901d);
+}
+.service-mark.is-violet {
+  background: linear-gradient(#a08bff, #6d58e6);
+}
+
+/* ---------- catalog ---------- */
+
+.mcp-cat-find {
+  position: relative;
+}
+.mcp-cat-find svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  translate: 0 -50%;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.settings .mcp-cat-find input {
+  width: 100%;
+  height: 42px;
+  padding-left: 38px;
+  border-radius: 14px;
+}
+.mcp-cat-chips {
+  margin-top: 10px;
+}
+.mcp-cat-part h3 {
+  margin: 24px 0 10px;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.mcp-cat-part > .cards2:first-child {
+  margin-top: 16px;
+}
+.settings .mcp-add {
+  padding-top: 0;
+}
+.mcp-where {
+  margin: 14px 0 10px;
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+/* ---------- a task shown once ---------- */
+
+.show-once {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px 14px 14px;
+  border-radius: 24px;
+}
+.show-once img {
+  flex: none;
+  width: 84px;
+  height: 84px;
+}
+.show-once > div {
+  flex: 1;
+  min-width: 0;
+}
+.show-once strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.show-once p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.show-once .btn {
+  flex: none;
+}
+.recipe-steps {
+  max-height: 280px;
+  margin: 14px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  counter-reset: step;
+}
+.recipe-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  counter-increment: step;
+}
+.recipe-steps li::before {
+  content: counter(step);
+  flex: none;
+  min-width: 18px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.recipe-open .callout {
+  margin: 12px 0 0;
+}
+.recipe-open input {
+  width: 280px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-art,
+  .round-btn.is-busy svg {
+    transition: none;
+    animation: none;
+  }
+}
+.settings[data-motion="reduce"] :is(.scene-art, .round-btn.is-busy svg, .card2-state i) {
+  transition: none;
+  animation: none;
+}

@@ -85,11 +85,56 @@
   min-height: 0;
   margin: 0 -6px;
 }
-.day-empty {
-  margin: 0;
-  padding: 4px 6px;
+.day-free {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 6px 0;
+}
+.day-free p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.day-ahead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: stretch;
+  height: 28px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 7px;
+  text-align: left;
+}
+.day-ahead:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.day-ahead-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   font-size: 12.5px;
-  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+.day-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 13px 0 10px;
+  border-radius: var(--r-pill);
+  background: #232327;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 560;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.day-plan:hover {
+  background: #323238;
 }
 .agenda-row {
   display: flex;

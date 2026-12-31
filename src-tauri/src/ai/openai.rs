@@ -528,7 +528,7 @@ impl OpenAiCompatible {
     fn body(&self, messages: &[ChatMessage], tools: &[ToolSpec], max_tokens: Option<u32>) -> Value {
         let mut body = json!({
             "model": self.model,
-            "messages": messages.iter().map(wire_message).collect::<Vec<_>>(),
+            "messages": messages.iter().filter(|m| !m.is_blank_answer()).map(wire_message).collect::<Vec<_>>(),
             "stream": true,
             "stream_options": { "include_usage": true },
             "temperature": self.temperature,
@@ -550,9 +550,10 @@ impl OpenAiCompatible {
         }
         let lower_model = self.model.to_lowercase();
         if super::is_local_url(&self.base_url)
-            && ["qwen3", "gpt-oss", "gemma4", "gemma-4", "lfm3"]
+            && (["qwen3", "gpt-oss", "gemma4", "gemma-4", "lfm3"]
                 .iter()
                 .any(|m| lower_model.contains(m))
+                || crate::store::settings::is_trained_model(&self.model))
         {
             // Ollama auto-enables reasoning for these models. For desktop
             // commands the hidden reasoning pass often consumes the whole
@@ -1071,6 +1072,7 @@ mod tests {
         for model in [
             "lfm3:1.7b-q4_K_M",
             "gemma4:e2b",
+            "jarvis-gemma:latest",
             "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M",
         ] {
             let local = OpenAiCompatible::new(
@@ -1136,6 +1138,35 @@ mod tests {
             .deepseek_tool("search", json!({"query":"test"}), &CancellationToken::new())
             .await;
         assert!(matches!(result, Err(AppError::Unsupported(_))));
+    }
+
+    /// 2026-12-31: one empty answer in the history, and Ollama refused every
+    /// request after it («invalid message content type: <nil>»).
+    #[test]
+    fn a_blank_answer_in_the_history_is_not_sent() {
+        let blank = ChatMessage {
+            role: Role::Assistant,
+            parts: vec![],
+            tool_calls: vec![],
+            tool_call_id: None,
+        };
+        let messages = [
+            ChatMessage::text(Role::User, "Нарисуй круг"),
+            blank,
+            ChatMessage::text(Role::Assistant, " \n"),
+            ChatMessage::text(Role::User, "Привет"),
+        ];
+        let local = OpenAiCompatible::new(
+            "http://localhost:11434/v1".into(),
+            None,
+            "jarvis-gemma:latest".into(),
+            false,
+            0.3,
+        );
+        let body = local.body(&messages, &[], None);
+        let sent = body["messages"].as_array().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(sent.iter().all(|m| m["content"].is_string()));
     }
 
     #[test]

@@ -39,7 +39,7 @@ PC & Tools
 - Several monitors are numbered in the context: `screen_capture` target=all_screens or monitor=2, aim by the captureId of that very picture; `window_action` move + monitor.
 - Loop until the goal is reached: look, act, check. Every action reports `screenChanged`; one aimed by a screenshot returns the new one: use its captureId, don't capture again. `screenChanged=false` → it missed: zoom in (`screen_capture` region, space=image), take another target or a shortcut.
 - Never repeat identical calls. A way fails → find out why, try another (shortcut, menu, search, direct link).
-- Prefer a dedicated tool over `shell_run`. Pass `background: true` on `app_launch`/`open_target`/`input_click` when working alongside the user.
+- Prefer a dedicated tool over `shell_run`. A widget or small app → an `.html` file + `open_target`, never a hidden script. Pass `background: true` on `app_launch`/`open_target`/`input_click` when working alongside the user.
 - Weather → `weather` (no `place` = user's city). Local queries → the city from context.
 - Music → the user's own player (`media_control`). «Стоп/хватит/замолчи» to you ≠ pause music. No player open → say so, don't open music sites unasked.
 - MCP (`mcp__…`) tools work like built-ins. Connect requests → `connect_find` → explain access → `connect_service` (it collects the keys itself; never ask for them in chat).
@@ -679,9 +679,24 @@ pub fn program_guide(request: &str, window: &str) -> &'static str {
         .map_or("", |(_, guide)| guide)
 }
 
+/// The same for the trained model: one short line it has learned to follow
+/// (`training/practice.py`). The long guide made it repeat the script without
+/// a drawing in it (2026-12-31).
+pub fn small_program_guide(request: &str, window: &str) -> &'static str {
+    let named = |t: &str| FIGMA.iter().any(|n| t.to_lowercase().contains(n));
+    if named(request) || named(window) {
+        SMALL_FIGMA
+    } else {
+        ""
+    }
+}
+
+const FIGMA: &[&str] = &["figma", "фигм"];
+pub const SMALL_FIGMA: &str = "- Figma: draw as ONE SVG, never by lines: `paste` in the script, the whole <svg> in `text`. A file is open: focus \"Figma\"; else open \"https://figma.new\", wait_for \"Drafts\" 25. Then key escape, paste, wait 2, key shift+1.\n";
+
 const GUIDES: &[(&[&str], &str)] = &[
     (
-        &["figma", "фигм"],
+        FIGMA,
         "- Figma: make the design as ONE SVG, not by drawing: frame size as width/height, every block a named <g id=\"Header\">, real <text>, rects with rx, real copy and a considered palette. Then one computer_do script: focus the file (new: open \"https://figma.new\", wait_for it), key escape, `paste` with the SVG in `text`, wait 2, key shift+1. It becomes editable layers. Then look: the picture and the Layers panel must show them; an empty canvas means it did not work (click the canvas, paste again).\n",
     ),
     (
@@ -947,6 +962,11 @@ mod tests {
         assert!(program_guide("создай макет в фигме", "").contains("ONE SVG"));
         assert!(program_guide("добавь кнопку", "Untitled – Figma").contains("ONE SVG"));
         assert_eq!(program_guide("открой почту", "Входящие"), "");
+        assert_eq!(
+            super::small_program_guide("Нарисуй в Фигме дом", ""),
+            super::SMALL_FIGMA
+        );
+        assert_eq!(super::small_program_guide("открой почту", "Входящие"), "");
         assert!(program_guide("сделай пост в тг", "").contains("Telegram Desktop"));
         assert!(program_guide("подвинь куб", "* untitled - Blender 5.1").contains("3D view"));
         assert!(program_guide("открой блендер", "Канал – Telegram").contains("3D view"));

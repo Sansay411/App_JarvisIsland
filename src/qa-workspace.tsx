@@ -30,6 +30,7 @@ type QaScene =
   | "settings-voice"
   | "settings-behaviour"
   | "settings-skills"
+  | "settings-mcp"
   | "settings-model"
   | "settings-mode"
   | "settings-accounts"
@@ -566,6 +567,7 @@ function getInitialScene(): QaScene {
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
+    p === "settings-mcp" ||
     p === "settings-model" ||
     p === "settings-mode" ||
     p === "settings-accounts" ||
@@ -671,6 +673,8 @@ function QaWorkspaceApp() {
         />
       ) : scene === "settings-skills" ? (
         <SettingsApp initialSection="skills" />
+      ) : scene === "settings-mcp" ? (
+        <SettingsApp key={scene} initialSection="mcp" />
       ) : scene === "settings-model" ? (
         <SettingsApp
           key={scene}
@@ -718,6 +722,7 @@ function QaWorkspaceApp() {
               ["settings-voice", "4 · Голос"],
               ["settings-behaviour", "4 · Настройки: Автопилот"],
               ["settings-skills", "5 · Сценарии и навыки"],
+              ["settings-mcp", "5 · Подключения"],
               ["settings-model", "6 · Локальная модель"],
               ["settings-persona", "7 · Настройки: Облик и Характер"],
               ["settings-memory", "8 · Настройки: Память и уроки"],

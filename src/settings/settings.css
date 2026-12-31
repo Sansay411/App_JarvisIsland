@@ -1361,72 +1361,10 @@
 
 /* ---------- MCP servers ---------- */
 
-.mcp-servers,
 .mcp-tools {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-.mcp-server {
-  border-bottom: 1px solid var(--line);
-}
-.mcp-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 0;
-}
-.mcp-title {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 8px auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 12px;
-  row-gap: 3px;
-  align-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.mcp-name {
-  font-size: var(--fs-14);
-  font-weight: 500;
-  color: var(--text-1);
-}
-.mcp-meta {
-  font-size: var(--fs-12);
-  color: var(--text-3);
-}
-.mcp-where {
-  grid-column: 2 / 4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  color: var(--text-4);
-}
-.mcp-dot-running {
-  background: var(--ok);
-}
-.mcp-dot-connecting {
-  background: var(--live);
-  animation: mcp-pulse 1s var(--ease-out) infinite alternate;
-}
-.mcp-dot-failed {
-  background: var(--danger);
-}
-.mcp-dot-idle {
-  background: var(--text-3);
-}
-@keyframes mcp-pulse {
-  to {
-    opacity: 0.35;
-  }
 }
 .mcp-error {
   margin: 0 0 12px;
@@ -1499,15 +1437,6 @@
 
 /* ---------- MCP catalog ---------- */
 
-.mcp-cat-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-}
-.mcp-cat-search {
-  width: 100%;
-}
 .mcp-cat-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1531,76 +1460,6 @@
   border-color: transparent;
   background: var(--text-1);
   color: var(--obsidian);
-}
-.mcp-cat-list {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 10px;
-}
-.mcp-cat-card {
-  padding: 14px 14px 13px;
-  border-radius: 16px;
-  background: var(--card);
-  border: 1px solid transparent;
-  transition: border-color 160ms ease, background 160ms ease;
-}
-.mcp-cat-card:hover {
-  background: color-mix(in srgb, var(--card), rgb(var(--ink-rgb)) 4%);
-}
-.mcp-cat-card.is-open {
-  grid-column: 1 / -1;
-  background: var(--card);
-}
-.mcp-cat-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.mcp-cat-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mcp-cat-name {
-  font-size: var(--fs-14);
-  font-weight: 560;
-  color: var(--text-1);
-}
-.mcp-cat-desc {
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text-3);
-}
-.mcp-cat-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-.mcp-cat-tag {
-  padding: 1px 8px;
-  border-radius: 9px;
-  background: var(--field-hi);
-  color: var(--text-3);
-  font-size: 11px;
-}
-.mcp-cat-tag.is-free {
-  color: var(--ok);
-}
-.mcp-cat-done {
-  flex: none;
-  padding: 5px 10px;
-  border-radius: 8px;
-  color: var(--ok);
-  font-size: var(--fs-12);
-}
-.mcp-cat-card.is-installed {
-  opacity: 0.75;
 }
 .mcp-cat-form {
   margin-top: 12px;
@@ -1631,97 +1490,6 @@
   font-size: 12.5px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
-}
-
-/* ---------- Autopilot Hero Card & Routines Manager in Settings ---------- */
-
-.settings-routines-list {
-  display: flex;
-  flex-direction: column;
-}
-.settings-routine-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-.settings-routine-icon {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--field);
-  border: 1px solid var(--line-card);
-  color: var(--text-1);
-  display: grid;
-  place-items: center;
-  margin-top: 2px;
-}
-.settings-routine-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.settings-routine-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.settings-routine-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-.settings-routine-badge {
-  height: 19px;
-  padding: 0 7px;
-  border-radius: var(--r-pill);
-  background: rgba(var(--live-rgb), 0.12);
-  color: var(--live-hi);
-  font-size: 11px;
-  font-weight: 560;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.settings-routine-sub {
-  font-size: 12.5px;
-  color: var(--text-3);
-}
-.settings-routine-prompt {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-2);
-  word-break: break-word;
-}
-.settings-routine-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.settings-routine-editor {
-  margin-top: 16px;
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: var(--panel);
-  border: 1px solid var(--line-card);
-}
-.settings-routine-editor-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-1);
-  margin-bottom: 6px;
-}
-
-@media (max-width: 900px) {  .settings-routine-row {
-    flex-direction: column;
-  }
 }
 
 /* ---------- design pass (2026-11-21) ----------
@@ -1944,28 +1712,6 @@ details.more[open] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.recipe-lead {
-  flex: 1;
-  margin: 0;
-}
-.recipe-open {
-  display: grid;
-  gap: 12px;
-  padding: 0 0 18px;
-}
-.recipe-open input {
-  max-width: 340px;
-}
-.recipe-steps {
-  max-height: 280px;
-  margin: 0;
-  padding: 0 0 0 26px;
-  overflow-y: auto;
-  color: var(--text-2);
-  font-size: 12.5px;
-  line-height: 1.7;
-  font-variant-numeric: tabular-nums;
 }
 .skill-drawer,
 .skill-new-wrap,

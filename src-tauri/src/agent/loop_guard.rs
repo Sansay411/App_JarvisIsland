@@ -53,7 +53,10 @@ impl LoopGuard {
             any = true;
             let h = hash(result);
             let prev = self.seen.insert((name.to_string(), args.to_string()), h);
-            if prev != Some(h) {
+            // The same script stopping again is no progress, though the
+            // screen it reports has changed meanwhile.
+            let stops_again = prev.is_some() && result.contains("\"finished\":false");
+            if prev != Some(h) && !stops_again {
                 all_same = false;
             }
             if is_error_result(result) {
@@ -103,6 +106,19 @@ mod tests {
         assert!(!g.step([("screen_capture", "{}", "b")]));
         assert!(!g.step([("screen_capture", "{}", "b")]));
         assert!(g.step([("screen_capture", "{}", "b")]));
+    }
+
+    #[test]
+    fn a_script_that_stops_again_is_no_progress() {
+        let mut g = LoopGuard::default();
+        let args = "{\"lines\":[\"press \\\"Домик\\\"\"]}";
+        let at = |screen: &str| {
+            format!("{{\"data\":{{\"controls\":\"{screen}\",\"finished\":false}},\"ok\":true}}")
+        };
+        let (a, b, c) = (at("one"), at("two"), at("three"));
+        assert!(!g.step([("computer_do", args, a.as_str())]));
+        assert!(!g.step([("computer_do", args, b.as_str())]));
+        assert!(g.step([("computer_do", args, c.as_str())]));
     }
 
     #[test]

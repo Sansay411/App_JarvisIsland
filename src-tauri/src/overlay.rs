@@ -659,6 +659,7 @@ fn ensure_window(app: &AppHandle) -> AppResult<()> {
         .build()?;
     let _ = win.set_ignore_cursor_events(true);
     style_overlay_window(&win);
+    tracing::info!("overlay window created");
     Ok(())
 }
 
@@ -845,6 +846,9 @@ fn emit_cursor(
     let monitors = display::list_monitors();
     let (cursor, mon) = {
         let mut inner = state().inner.lock();
+        if inner.cursor.is_none() {
+            tracing::info!(mode, "JARVIS's cursor is on screen");
+        }
         update_cursor_state(&mut inner, &monitors, x, y, label, mode, click, travel_ms)
     };
     ensure_window(app)?;

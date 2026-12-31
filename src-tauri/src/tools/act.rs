@@ -310,10 +310,24 @@ pub(crate) fn parse_line(line: &str) -> Result<Line, String> {
     parse_tokens(&t)
 }
 
+fn is_chord(s: &str) -> bool {
+    let held = input::chord_parts(s).into_iter().next();
+    s.contains('+')
+        && !s.contains(char::is_whitespace)
+        && held.is_some_and(|h| matches!(h.as_str(), "ctrl" | "shift" | "alt" | "win"))
+        && input::check_chord(s).is_ok()
+}
+
 fn parse_tokens(t: &[Token]) -> Result<Line, String> {
     let Some(verb) = t.first().map(|v| v.text().to_lowercase()) else {
         return Err("пустая строка".into());
     };
+    // `ctrl+t` alone: the small model at times leaves out `key`.
+    if let [Token::Word(keys)] = t {
+        if is_chord(keys) {
+            return Ok(Line::Key(keys.clone()));
+        }
+    }
     let rest = &t[1..];
     let all = || {
         let s = rest.iter().map(Token::text).collect::<Vec<_>>().join(" ");
@@ -519,8 +533,31 @@ impl Script {
         .into_iter()
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty())
-        .collect()
+        .fold(Vec::new(), |mut out: Vec<String>, l| {
+            match out.last_mut() {
+                Some(verb) if torn(verb, &l) => {
+                    let quoted = l.starts_with(['"', '«', '“']) || verb == "key";
+                    let what = match quoted {
+                        true => l,
+                        false => format!("\"{}\"", l.replace('\\', "\\\\").replace('"', "\\\"")),
+                    };
+                    *verb = format!("{verb} {what}");
+                }
+                _ => out.push(l),
+            }
+            out
+        })
     }
+}
+
+/// The small trained model at times writes one line as two: `press`, then the
+/// name (2026-12-31). A second line that is a command itself is left alone.
+fn torn(verb: &str, next: &str) -> bool {
+    if verb == "key" && is_chord(next) {
+        return true;
+    }
+    matches!(verb, "press" | "type" | "open" | "focus" | "key")
+        && matches!(parse_line(next), Err(e) if e.starts_with("неизвестная команда"))
 }
 
 #[derive(Deserialize)]
@@ -957,6 +994,18 @@ impl Stage {
         }
     }
 
+    /// No place to point at yet: opening, looking for, waiting.
+    fn show_working(&self, label: &str) {
+        // In the middle of a gesture nothing else may move.
+        if let Some(app) = self
+            .app
+            .as_ref()
+            .filter(|_| !self.roams.load(Ordering::SeqCst))
+        {
+            screen::show_vworking(app, self.vcursor, label);
+        }
+    }
+
     fn yield_to_user(&self) -> Result<(), Stop> {
         let started = Instant::now();
         let mut still = Instant::now();
@@ -1043,6 +1092,7 @@ impl Stage {
     /// Waits for a control or a word called `name` in the front window.
     fn locate(&self, name: &str, role: Option<&str>) -> Result<Found, Stop> {
         let started = Instant::now();
+        let mut told = false;
         loop {
             if self.halted() {
                 return Err(AppError::Cancelled.into());
@@ -1052,6 +1102,10 @@ impl Stage {
             let hit = snap
                 .as_ref()
                 .and_then(|s| pick(&s.elements, name, role).cloned());
+            if hit.is_none() && !told {
+                told = true;
+                self.show_working(&format!("Ищу «{}»", short(name, 40)));
+            }
             if let (Some(s), Some(e)) = (&snap, hit) {
                 let at = center(e.rect);
                 return Ok(Found {
@@ -1186,6 +1240,7 @@ impl Stage {
                 self.may_touch(*p, None)?;
             }
         }
+        self.show_at(self.vcursor, x, y, label.as_deref(), false);
         input::touch(&paths, ms)?;
         Ok(format!("@{x},{y}"))
     }
@@ -1482,6 +1537,7 @@ impl Stage {
             }
             Line::HoldKey(keys, ms) => {
                 self.allow_keys(keys)?;
+                self.show_typing(keys);
                 control::note_own_keys(keys);
                 input::hold_keys(keys, *ms)?;
                 Ok(format!("удержано {ms} мс"))
@@ -1519,12 +1575,16 @@ impl Stage {
             }
             Line::Focus(query) => {
                 screen::ensure_target_window(None, Some(query))?;
+                self.show_working("Работаю");
                 Ok(format!("«{}»", short(&self.window()?.title, 60)))
             }
             Line::Wait(ms) => self
                 .pause(Duration::from_millis(*ms))
                 .map(|()| String::new()),
-            Line::WaitFor { text, secs } => self.wait_for(text, *secs),
+            Line::WaitFor { text, secs } => {
+                self.show_working(&format!("Жду «{}»", short(text, 40)));
+                self.wait_for(text, *secs)
+            }
             Line::Open(_) | Line::Secret { .. } => Err(stop("failed", "open")),
         }
     }
@@ -1727,10 +1787,14 @@ async fn computer_do(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let _let_go = LetGo;
     let history = state.history.clone();
     let window = a.window.clone();
+    let hands = stage.clone();
     platform::blocking(move || {
         // The request may have been typed into Jarvis itself.
         super::quick::leave_jarvis(&history, "input_key", "");
-        screen::ensure_target_window(None, window.as_deref())
+        screen::ensure_target_window(None, window.as_deref())?;
+        // The user sees who is at the computer before the first line runs.
+        hands.show_working("Работаю");
+        Ok(())
     })
     .await?;
 
@@ -1765,7 +1829,13 @@ async fn computer_do(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
         control::begin(&ctx, None)?;
         (ctx.progress)(&format!("{}/{total} {}", i + 1, short(&source, 80)));
         let outcome = match &line {
-            Line::Open(what) => open(&ctx, what).await,
+            Line::Open(what) => {
+                stage.show_working("Открываю");
+                let r = open(&ctx, what).await;
+                // Over to the window that has come up.
+                stage.show_working("Работаю");
+                r
+            }
             Line::Secret { field, code } => {
                 // The island has to take clicks while it asks.
                 island.suppress_pointer(false);
@@ -1995,6 +2065,36 @@ mod tests {
             rect: Rect::default(),
             monitor: String::new(),
         }
+    }
+
+    #[test]
+    fn a_line_torn_in_two_is_put_together() {
+        let read = |l: &[&str]| Script::Lines(l.iter().map(|s| s.to_string()).collect()).lines();
+        assert_eq!(read(&["press", "Продолжить"]), [r#"press "Продолжить""#]);
+        assert_eq!(
+            read(&["press", "Город", "type", "Алматы"]),
+            [r#"press "Город""#, r#"type "Алматы""#]
+        );
+        assert_eq!(
+            read(&["press", "«ОК»", "key", "ctrl+s"]),
+            ["press «ОК»", "key ctrl+s"]
+        );
+        // The text comes out as it was written.
+        let odd = read(&["type", r#"путь C:\new и "кавычки""#]);
+        assert_eq!(
+            parse_line(&odd[0]).unwrap(),
+            Line::Type {
+                field: None,
+                text: r#"путь C:\new и "кавычки""#.into(),
+            }
+        );
+        // A command after a bare verb stays a command, and the script an error.
+        let two = read(&["press", "key enter"]);
+        assert_eq!(two, ["press", "key enter"]);
+        assert!(compile(two).is_err());
+        assert_eq!(read(&["key enter", "Город"]), ["key enter", "Город"]);
+        assert_eq!(parse_line("ctrl+t").unwrap(), Line::Key("ctrl+t".into()));
+        assert!(parse_line("enter").is_err() && parse_line("1+1").is_err());
     }
 
     #[test]

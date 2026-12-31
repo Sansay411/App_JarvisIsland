@@ -105,6 +105,16 @@ export function focusBlock(
   return null;
 }
 
+/** The nearest events after today, for a day with nothing on it: a week ahead. */
+export function comingUp(events: CalEvent[], now: Date, count = 2): CalEvent[] {
+  const from = isoDate(addDays(now, 1));
+  const to = isoDate(addDays(now, 8));
+  return events
+    .filter((e) => !e.done && e.start.slice(0, 10) >= from && e.start.slice(0, 10) < to)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(0, count);
+}
+
 export type EventState = "allday" | "past" | "now" | "next" | "later";
 
 export type AgendaRow =

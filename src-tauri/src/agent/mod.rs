@@ -14,6 +14,7 @@ pub mod events;
 pub(crate) mod fast;
 mod finish;
 mod loop_guard;
+mod mend;
 pub(crate) mod prompt;
 mod verdict;
 
@@ -1972,6 +1973,9 @@ impl Agent {
         tool_ok: Option<bool>,
         persist: bool,
     ) {
+        if msg.is_blank_answer() {
+            return;
+        }
         self.push_history_with_stored(conversation_id, msg, None, tool_title, tool_ok, persist)
             .await;
     }
@@ -2228,6 +2232,26 @@ impl Agent {
         .flatten()
     }
 
+    /// What was said and read in this conversation, and what is remembered.
+    async fn said_and_remembered(&self) -> String {
+        let mut seen: String = {
+            let i = self.inner.lock();
+            i.history
+                .iter()
+                .filter(|m| matches!(m.role, Role::User | Role::Tool))
+                .map(|m| m.joined_text() + "\n")
+                .collect()
+        };
+        let store = self.state().store.clone();
+        if let Ok(Ok(memories)) = tokio::task::spawn_blocking(move || store.memories()).await {
+            for m in memories {
+                seen += &m.text;
+                seen.push('\n');
+            }
+        }
+        seen
+    }
+
     /// `Ok(true)`: an ambient turn the model judged not meant for JARVIS.
     async fn turn_loop(
         &self,
@@ -2238,6 +2262,7 @@ impl Agent {
     ) -> AppResult<bool> {
         let persist = turn.settings.privacy.store_history;
         let compact_offline = crate::store::settings::is_compact_offline_model(&client.model);
+        let trained = crate::store::settings::is_trained_model(&client.model);
         let mut request = self
             .inner
             .lock()
@@ -2538,7 +2563,13 @@ impl Agent {
                     .map(|m| m.joined_text())
                     .unwrap_or_default()
             };
-            extra.push_str(prompt::program_guide(&asked, &front));
+            // A guide to a script is no help to a model that can't run one:
+            // it called the tool it was not given, again and again.
+            extra.push_str(match names.contains(&"computer_do") {
+                false => "",
+                true if compact_offline => prompt::small_program_guide(&asked, &front),
+                true => prompt::program_guide(&asked, &front),
+            });
             extra.push_str(&crate::ask::pointed_block());
         }
         let turn_context = prompt::turn_context(
@@ -2681,7 +2712,12 @@ impl Agent {
                 &specs
             };
             let max_out = if compact_offline {
-                Some(512)
+                // A drawing or a letter in a tool call takes more than a reply.
+                Some(if trained && finish::is_command(&request) {
+                    2048
+                } else {
+                    512
+                })
             } else if wrapping_up {
                 Some(600)
             } else if finish::is_command(&request) {
@@ -2697,8 +2733,9 @@ impl Agent {
             // with advice: that is not said before it has been judged
             // (`finish`). A long text goes out as it comes.
             let held: Arc<Mutex<String>> = Arc::default();
-            let holds_reply =
-                !compact_offline && !turn.heard.may_be_silent() && finish::is_command(&request);
+            let holds_reply = (!compact_offline || trained)
+                && !turn.heard.may_be_silent()
+                && finish::is_command(&request);
             let completion = loop {
                 let model = if use_vision && !on_backup {
                     client.with_model(vision_model)
@@ -2852,6 +2889,17 @@ impl Agent {
                 }
             };
             let mut msg = completion.message;
+            // The small model's drawings and names are checked before anybody
+            // sees them: the chat keeps what was really done.
+            let mut refused: HashMap<String, String> = HashMap::new();
+            if trained && msg.tool_calls.iter().any(|c| c.name == "computer_do") {
+                let seen = self.said_and_remembered().await;
+                for call in &mut msg.tool_calls {
+                    if let Some(why) = mend::mend(call, &request, &seen) {
+                        refused.insert(call.id.clone(), why);
+                    }
+                }
+            }
             let original_calls = msg.tool_calls.clone();
             let held = std::mem::take(&mut *held.lock());
             if let Some(checked) = audited.take() {
@@ -2891,7 +2939,13 @@ impl Agent {
                 let sure = !turn.heard.may_be_silent() || progress.acted();
                 let may_push = !active_specs.is_empty() && *steps < max_steps && sure;
                 let mut nudge = None;
-                if may_push && !held.is_empty() && progress.wants_look(&request, &reply) {
+                // A small model has no eyes for a second look, and a silent
+                // check only confuses it.
+                if may_push
+                    && !compact_offline
+                    && !held.is_empty()
+                    && progress.wants_look(&request, &reply)
+                {
                     let eyes = if !on_backup && !vision_model.is_empty() {
                         client.with_model(vision_model)
                     } else {
@@ -2907,7 +2961,9 @@ impl Agent {
                     }
                 }
                 if may_push && nudge.is_none() {
-                    nudge = progress.before_finishing(&request, &reply);
+                    nudge = progress
+                        .before_finishing(&request, &reply)
+                        .filter(|n| !(compact_offline && n.audit));
                 }
                 // What was not said yet stays unsaid, and out of the chat.
                 let unsaid = !held.is_empty() && nudge.is_some();
@@ -2967,6 +3023,7 @@ impl Agent {
             } else {
                 None
             };
+            calls.retain(|c| !refused.contains_key(&c.id));
             let batch = self.execute_calls(turn, &calls, vision.as_ref()).await;
             let cancelled = batch.cancelled || turn.cancel.is_cancelled();
             let mut valid_by_id: HashMap<String, (ToolCall, AppResult<ToolOutput>)> = batch
@@ -2974,6 +3031,12 @@ impl Agent {
                 .into_iter()
                 .map(|(call, result)| (call.id.clone(), (call, result)))
                 .collect();
+            for call in original_calls.iter().filter(|_| !cancelled) {
+                if let Some(why) = refused.remove(&call.id) {
+                    valid_by_id
+                        .insert(call.id.clone(), (call.clone(), Err(AppError::invalid(why))));
+                }
+            }
             // Keep the protocol complete for calls the model invented outside
             // this turn's tool set, but make their refusal explicit so the
             // next step can choose an offered tool instead of disappearing.
@@ -3666,7 +3729,15 @@ impl Agent {
                         Arc::clone(&turn.attachments),
                     )
                     .await;
-                    Ok((a, scope))
+                    // Said before the user is asked to confirm it.
+                    let refused = matches!(call.name.as_str(), "shell_run" | "terminal_open")
+                        .then(|| a["command"].as_str())
+                        .flatten()
+                        .and_then(|c| crate::tools::shell::refuse::reason_in(&turn.id, c));
+                    match refused {
+                        Some(why) => Err(why),
+                        None => Ok((a, scope)),
+                    }
                 }
                 Err(e) => Err(e),
             };

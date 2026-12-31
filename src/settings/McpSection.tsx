@@ -12,6 +12,8 @@ import { tone } from "../lib/tone";
 import { useAsyncData } from "../lib/useAsyncData";
 import { hasTauri } from "../lib/workspace-ipc";
 import { AsyncErrorBanner } from "../ui/AsyncErrorBanner";
+import { Icon } from "../ui/Icon";
+import { ServiceMark } from "../ui/ServiceMark";
 import { ConfirmButton, Group, Row, Segmented, Switch } from "./controls";
 import { build, CATALOG, CATEGORIES, type CatalogCategory, type CatalogEntry, NEEDS_LABEL, ready } from "./mcpCatalog";
 
@@ -46,11 +48,11 @@ interface ServerView {
 type Tone = "ok" | "error" | "info";
 
 const STATE_LABEL: Record<ServerView["state"], string> = {
-  off: "выключен",
-  idle: "запустится по требованию",
-  connecting: "подключаюсь…",
-  running: "работает",
-  failed: "ошибка",
+  off: "Выключен",
+  idle: "Наготове",
+  connecting: "Подключаюсь…",
+  running: "Работает",
+  failed: "Не подключился",
 };
 
 const RISK_LABEL: Record<ToolView["risk"], string> = {
@@ -133,6 +135,45 @@ function sameOrigin(a: string, b: string): boolean {
     return false;
   }
 }
+
+/** The catalog entry a server came from: its logo, also when it was added by hand. */
+function markOf(c: ServerConfig): string {
+  const name = c.name.trim().toLowerCase();
+  const known = CATALOG.find((e) => e.id === c.id || e.name.toLowerCase() === name || (e.aliases ?? []).includes(name));
+  return known?.id ?? c.id;
+}
+
+/** «12 инструментов», or «9 из 12». */
+function toolsLine(all: number, on: number): string {
+  if (on !== all) return `инструментов: ${on} из ${all}`;
+  const d = all % 10;
+  const h = all % 100;
+  const word =
+    d === 1 && h !== 11 ? "инструмент" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "инструмента" : "инструментов";
+  return `${all} ${word}`;
+}
+
+/** Shown in the browser, where there is no app to ask. */
+const sample = (id: string, name: string, state: ServerView["state"], tools: string[]): ServerView => ({
+  config: {
+    id,
+    name,
+    enabled: state !== "off",
+    transport: { type: "http", url: `https://${id}.example/mcp` },
+    envKeys: [],
+    headerKeys: [],
+    disabledTools: [],
+  },
+  state,
+  error: state === "failed" ? "Ключ не подошёл" : null,
+  serverInfo: "",
+  tools: tools.map((title) => ({ name: title, title, description: "", risk: "low", enabled: true })),
+});
+const SAMPLE_SERVERS: ServerView[] = [
+  sample("github", "GitHub", "running", ["Поиск по коду", "Задачи", "Запросы на слияние"]),
+  sample("notion", "Notion", "idle", ["Поиск", "Страница"]),
+  sample("home-assistant", "Home Assistant", "failed", []),
+];
 
 function where(t: Transport): string {
   return t.type === "stdio" ? [t.command, ...t.args].join(" ") : t.url;
@@ -390,6 +431,19 @@ function ImportForm({
   );
 }
 
+/** What it takes to connect: «без ключа, нужен Node.js». */
+function needsLine(e: CatalogEntry): string {
+  const has = (...targets: string[]) => e.fields.some((f) => !f.optional && targets.includes(f.target));
+  const access = has("env", "header")
+    ? "нужен ключ"
+    : has("url")
+      ? "нужен адрес"
+      : has("arg")
+        ? "нужна папка"
+        : "без ключа";
+  return [access, e.needs && NEEDS_LABEL[e.needs]].filter(Boolean).join(", ");
+}
+
 function CatalogCard({
   entry,
   installed,
@@ -443,29 +497,32 @@ function CatalogCard({
   };
 
   return (
-    <li className={`mcp-cat-card${open ? " is-open" : ""}${installed ? " is-installed" : ""}`}>
-      <div className="mcp-cat-head">
-        <div className="mcp-cat-text">
-          <span className="mcp-cat-name">{entry.name}</span>
-          <span className="mcp-cat-desc">{entry.description}</span>
-          <span className="mcp-cat-tags">
-            {entry.fields.length === 0 && <span className="mcp-cat-tag is-free">без ключа</span>}
-            {entry.needs && <span className="mcp-cat-tag">{NEEDS_LABEL[entry.needs]}</span>}
-            {entry.transport.type === "http" && <span className="mcp-cat-tag">в облаке</span>}
-          </span>
-        </div>
-        {installed ? (
-          <span className="mcp-cat-done">Подключён</span>
-        ) : (
-          <button
-            className="btn"
-            disabled={busy}
-            onClick={() => (entry.fields.length === 0 ? void connect() : setOpen((v) => !v))}
-          >
-            {busy ? "Подключаю…" : entry.fields.length === 0 ? "Подключить" : open ? "Свернуть" : "Подключить"}
-          </button>
-        )}
-      </div>
+    <li className={`card2${open && !installed ? " is-open" : ""}`}>
+      <ServiceMark id={entry.id} />
+      <span className="card2-words">
+        <span className="card2-name">{entry.name}</span>
+        <span className="card2-about" title={entry.description}>
+          {entry.description}
+        </span>
+        <span className="card2-needs">{needsLine(entry)}</span>
+      </span>
+      {installed ? (
+        <span className="round-btn is-done" role="img" aria-label="Подключён" title="Подключён">
+          <Icon name="check" size={16} />
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={`round-btn${busy ? " is-busy" : ""}`}
+          disabled={busy}
+          aria-expanded={entry.fields.length > 0 ? open : undefined}
+          aria-label={open ? `Свернуть ${entry.name}` : `Подключить ${entry.name}`}
+          title={open ? "Свернуть" : "Подключить"}
+          onClick={() => (entry.fields.length === 0 ? void connect() : setOpen((v) => !v))}
+        >
+          <Icon name={busy ? "sync" : open ? "close" : "plus"} size={16} />
+        </button>
+      )}
       {open && !installed && (
         <div className="mcp-cat-form">
           {entry.note && <p className="note">{entry.note}</p>}
@@ -539,39 +596,54 @@ function Catalog({
       (cat === "all" || e.category === cat) &&
       (!q || `${e.name} ${(e.aliases ?? []).join(" ")} ${e.description}`.toLowerCase().includes(q)),
   );
+  // Everything at once is read by subject, a chosen subject or a search is one list.
+  const parts =
+    cat === "all" && !q
+      ? CATEGORIES.filter((c) => c.id !== "all").map((c) => ({
+          title: c.label,
+          list: list.filter((e) => e.category === c.id),
+        }))
+      : [{ title: "", list }];
   return (
     <div className="mcp-catalog">
-      <div className="mcp-cat-bar">
+      <div className="mcp-cat-find">
+        <Icon name="search" size={15} />
         <input
-          className="mcp-cat-search"
           aria-label="Поиск серверов в каталоге MCP"
           value={query}
-          placeholder="Найти: почта, поиск, GitHub, умный дом…"
+          placeholder="Почта, поиск, GitHub, умный дом…"
           onChange={(e) => setQuery(e.target.value)}
         />
-        <div className="mcp-cat-chips" role="tablist">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={cat === c.id}
-              className={`mcp-cat-chip${cat === c.id ? " is-on" : ""}`}
-              onClick={() => setCat(c.id)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
+      </div>
+      <div className="mcp-cat-chips" role="tablist">
+        {CATEGORIES.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={cat === c.id}
+            className={`mcp-cat-chip${cat === c.id ? " is-on" : ""}`}
+            onClick={() => setCat(c.id)}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
       {list.length === 0 ? (
-        <p className="empty">Ничего не нашлось. Любой другой сервер можно добавить вручную или вставить его JSON.</p>
+        <p className="empty">Ничего не нашлось. Любой другой сервер можно добавить вручную ниже.</p>
       ) : (
-        <ul className="mcp-cat-list">
-          {list.map((e) => (
-            <CatalogCard key={e.id} entry={e} installed={have.has(e.id)} notify={notify} onDone={onDone} />
-          ))}
-        </ul>
+        parts
+          .filter((p) => p.list.length > 0)
+          .map((p) => (
+            <div key={p.title} className="mcp-cat-part">
+              {p.title && <h3>{p.title}</h3>}
+              <ul className="cards2">
+                {p.list.map((e) => (
+                  <CatalogCard key={e.id} entry={e} installed={have.has(e.id)} notify={notify} onDone={onDone} />
+                ))}
+              </ul>
+            </div>
+          ))
       )}
     </div>
   );
@@ -606,25 +678,24 @@ function ServerCard({
   };
 
   return (
-    <li className={`mcp-server is-${s.state}`}>
-      <div className="mcp-head">
-        <button className="mcp-title" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className={`dot mcp-dot-${s.state}`} />
-          <span className="mcp-name">{s.config.name}</span>
-          <span className="mcp-meta">
-            {STATE_LABEL[s.state]}
-            {s.tools.length > 0 &&
-              ` · ${enabledTools === s.tools.length ? s.tools.length : `${enabledTools} из ${s.tools.length}`} инстр.`}
-          </span>
-          <span className="mcp-where mono">{where(s.config.transport)}</span>
+    <li className={`card2 is-server is-${s.state}${open ? " is-open" : ""}`}>
+      <ServiceMark id={markOf(s.config)} />
+      <span className="card2-words">
+        <button type="button" className="card2-open" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="card2-name">{s.config.name}</span>
         </button>
-        <Switch
-          label={`Сервер ${s.config.name}`}
-          checked={s.config.enabled}
-          onChange={(v) => void act(() => invoke("mcp_set_enabled", { id, enabled: v }))}
-        />
-      </div>
-      {s.error && <div className="callout mcp-error">{s.error}</div>}
+        <span className="card2-state">
+          <i aria-hidden="true" />
+          {STATE_LABEL[s.state]}
+          {s.state !== "failed" && s.tools.length > 0 && `, ${toolsLine(s.tools.length, enabledTools)}`}
+        </span>
+      </span>
+      <Switch
+        label={`Сервер ${s.config.name}`}
+        checked={s.config.enabled}
+        onChange={(v) => void act(() => invoke("mcp_set_enabled", { id, enabled: v }))}
+      />
+      {s.error && <div className="mcp-error">{s.error}</div>}
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
@@ -634,7 +705,9 @@ function ServerCard({
             exit={{ height: 0, opacity: 0 }}
             transition={{ type: "spring", stiffness: 420, damping: 38 }}
           >
-            {s.serverInfo && <p className="note">Сервер: {s.serverInfo}</p>}
+            <p className="mcp-where mono" title={s.serverInfo || undefined}>
+              {where(s.config.transport)}
+            </p>
             {s.tools.length === 0 ? (
               <p className="empty">Инструменты ещё не прочитаны — {tone(vy, "нажмите", "нажми")} «Проверить».</p>
             ) : (
@@ -689,7 +762,7 @@ function ServerCard({
 export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) => void; vy: boolean }) {
   const serversState = useAsyncData<ServerView[]>(() => invoke<ServerView[]>("mcp_list"), [], {
     enabled: hasTauri(),
-    initialData: [],
+    initialData: hasTauri() ? [] : SAMPLE_SERVERS,
   });
   const [form, setForm] = useState<Draft | "import" | null>(null);
 
@@ -710,60 +783,66 @@ export function McpSection({ notify, vy }: { notify: (tone: Tone, text: string) 
 
   return (
     <>
-      <p className="note">
-        GitHub, Notion, файлы, умный дом и другие программы. Перед важным действием Джарвис{" "}
-        {tone(vy, "спросит вас", "спросит тебя")}, как и всегда.
-      </p>
       {total > 60 && (
         <div className="callout">
-          Включено {total} инструментов MCP. Описание каждого уходит модели в каждом запросе —{" "}
-          {tone(vy, "отключите", "отключи")} лишние, чтобы я отвечал быстрее и точнее.
+          Включено {total} инструментов. Описание каждого уходит модели в каждом запросе.{" "}
+          {tone(vy, "Отключите", "Отключи")} лишние, чтобы я отвечал быстрее и точнее.
         </div>
       )}
 
-      <Group title="Серверы">
-        {serversState.status === "error" ? (
+      {serversState.status === "error" ? (
+        <section className="group">
           <AsyncErrorBanner
             title="Не удалось загрузить список MCP-серверов"
             detail={serversState.error}
             onRetry={serversState.retry}
             compact
           />
-        ) : servers.length === 0 ? (
-          <p className="empty">
-            Пока ни одного. {tone(vy, "Подключите", "Подключи")} готовый из каталога ниже в один клик.
-          </p>
-        ) : (
-          <ul className="mcp-servers">
-            {servers.map((s) => (
-              <ServerCard key={s.config.id} s={s} notify={notify} vy={vy} onEdit={() => setForm(draftOf(s))} />
-            ))}
-          </ul>
-        )}
-      </Group>
+        </section>
+      ) : (
+        servers.length > 0 && (
+          <section className="group" aria-label="Подключено">
+            <h2 className="is-over-cards">Подключено</h2>
+            <ul className="cards2">
+              {servers.map((s) => (
+                <ServerCard key={s.config.id} s={s} notify={notify} vy={vy} onEdit={() => setForm(draftOf(s))} />
+              ))}
+            </ul>
+          </section>
+        )
+      )}
 
-      <Group title="Каталог">
+      {form !== null && form !== "import" && form.previousId && (
+        <Group title={`Изменить «${form.name}»`}>
+          <ServerForm key={form.previousId} initial={form} onDone={close} notify={notify} vy={vy} />
+        </Group>
+      )}
+
+      <section className="group" aria-label="Каталог">
+        <h2 className="is-over-cards">Каталог</h2>
         <Catalog servers={servers} notify={notify} onDone={serversState.retry} />
-      </Group>
+      </section>
 
-      {form === null ? (
-        <Group title="Свой сервер">
-          <div className="mcp-add">
-            <button className="btn" onClick={() => setForm(emptyDraft())}>
-              Новый сервер
-            </button>
-            <button className="btn" onClick={() => setForm("import")}>
-              Вставить JSON
-            </button>
-          </div>
+      {form === "import" ? (
+        <Group title="Импорт">
+          <ImportForm onDone={close} notify={notify} vy={vy} />
+        </Group>
+      ) : form !== null && !form.previousId ? (
+        <Group title="Новый сервер">
+          <ServerForm key="new" initial={form} onDone={close} notify={notify} vy={vy} />
         </Group>
       ) : (
-        <Group title={form === "import" ? "Импорт" : form.previousId ? `Изменить «${form.name}»` : "Новый сервер"}>
-          {form === "import" ? (
-            <ImportForm onDone={close} notify={notify} vy={vy} />
-          ) : (
-            <ServerForm key={form.previousId ?? "new"} initial={form} onDone={close} notify={notify} vy={vy} />
-          )}
+        <Group title="Нет в каталоге?">
+          <Row label="Свой сервер MCP" hint="Программа на этом компьютере или адрес в сети.">
+            <div className="mcp-add">
+              <button type="button" className="btn" onClick={() => setForm("import")}>
+                Вставить JSON
+              </button>
+              <button type="button" className="btn" onClick={() => setForm(emptyDraft())}>
+                Добавить
+              </button>
+            </div>
+          </Row>
         </Group>
       )}
     </>

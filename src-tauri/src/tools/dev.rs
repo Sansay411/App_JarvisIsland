@@ -801,9 +801,12 @@ fn build_terminal_command(has_wt: bool, command: &str) -> AppResult<(&'static st
     }
 }
 
-async fn terminal_open(_: ToolCtx, args: Value) -> AppResult<ToolOutput> {
+async fn terminal_open(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
     let cwd = str_arg(&args, "cwd").to_string();
     let command = str_arg(&args, "command").to_string();
+    if let Some(why) = super::shell::refuse::reason_in(&ctx.task_id, &command) {
+        return Err(why);
+    }
     let dir = if cwd.is_empty() {
         dirs::home_dir().unwrap_or_default()
     } else {
