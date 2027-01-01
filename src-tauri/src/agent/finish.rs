@@ -31,6 +31,15 @@ const NOT_WORK: &[&str] = &[
     "wait",
 ];
 
+/// Getting ready: a program in front is not yet what was asked of it.
+const GETTING_READY: &[&str] = &[
+    "app_launch",
+    "apps_find",
+    "window_action",
+    "windows_list",
+    "window_layout",
+];
+
 /// So many pushes in one turn, whatever the reasons.
 const MAX_NUDGES: usize = 6;
 /// The same push again only after new work, and not more often than this.
@@ -42,6 +51,8 @@ pub struct Progress {
     acted: bool,
     /// How many calls have worked.
     worked: usize,
+    /// Something besides opening and arranging windows has run.
+    beyond_opening: bool,
     /// The user said no to an action: nothing to push for any more.
     declined: bool,
     /// Why the latest action is not known to have worked.
@@ -95,6 +106,7 @@ impl Progress {
             return;
         }
         self.acted = true;
+        self.beyond_opening |= !GETTING_READY.contains(&tool);
         let on_screen = ON_SCREEN.contains(&tool);
         let trouble = match result {
             // The user said no, or has to act themself: nothing to push for.
@@ -227,7 +239,22 @@ impl Progress {
                 "Ты отказался, не попробовав. У тебя есть инструменты: экран, мышь и клавиатура (`computer_do`), файлы, буфер, браузер. Найди путь и сделай. Если после попытки правда не выходит, назови точную причину."
             };
             push("refusal", note.into())
-        } else if command && self.may_tell("choice") && asks_to_choose(reply, asks, self.acted) {
+        } else if command
+            && self.acted
+            && !self.beyond_opening
+            && !asks
+            && self.may_tell("opened")
+            && wants_work(request)
+        {
+            let asked: String = without_notes(request).chars().take(300).collect();
+            push("opened", format!(
+                "Программа только открыта, а сама просьба «{asked}» не выполнена. Окно больше не трогай и в ответе ничего не обещай: сделай работу сейчас (`computer_do`)."
+            ))
+        } else if command
+            && crate::voice::intent::verbs_in(without_notes(request)) > 0
+            && self.may_tell("choice")
+            && asks_to_choose(reply, asks, self.acted)
+        {
             push("choice", "Пользователь просил сделать, а не выбирать. Возьми самый разумный вариант сам и сделай, выбор упомяни в ответе. Спрашивай, только если без ответа нельзя начать или ошибка необратима: тогда повтори свой вопрос.".into())
         } else if !self.acted && self.may_tell("promise") && only_promises(reply) {
             push(
@@ -332,6 +359,7 @@ fn without_notes(request: &str) -> &str {
 }
 
 const LEAD_INS: &[&str] = &[
+    "ты",
     "джарвис",
     "а",
     "и",
@@ -344,9 +372,54 @@ const LEAD_INS: &[&str] = &[
     "смотри",
 ];
 
+/// Work inside a program was asked for, not only the program itself.
+fn wants_work(request: &str) -> bool {
+    const WORK: &[&str] = &[
+        "нарисуй",
+        "нарисовать",
+        "рисуй",
+        "изобрази",
+        "напиши",
+        "написать",
+        "впиши",
+        "запиши",
+        "введи",
+        "набери",
+        "напечатай",
+        "вставь",
+        "вставить",
+        "создай",
+        "создать",
+        "добавь",
+        "отправь",
+        "отправить",
+        "нажми",
+        "заполни",
+        "посчитай",
+        "удали",
+        "найди",
+        "сохрани",
+        "переименуй",
+        "перекрась",
+        "draw",
+        "write",
+        "type",
+        "paste",
+        "send",
+        "create",
+    ];
+    own_words(without_notes(request))
+        .iter()
+        .any(|w| WORK.contains(&w.as_str()))
+}
+
 /// The user wants something done, not told: the first word decides.
 pub fn is_command(request: &str) -> bool {
     const TELL: &[&str] = &[
+        "че",
+        "чо",
+        "шо",
+        "умеешь",
         "как",
         "что",
         "чего",
@@ -797,6 +870,48 @@ mod tests {
         ] {
             assert!(!is_command(t), "{t}");
         }
+    }
+
+    /// «Чё ты умеешь?» was answered, and the answer ended with a question: the
+    /// push about choices made the model talk about choices (2027-01-01).
+    #[test]
+    fn a_talk_is_not_pushed_to_work() {
+        for ask in [
+            "Чё ты умеешь?",
+            "Ты умеешь рисовать?",
+            "Он только проснулся после нового года.",
+        ] {
+            assert!(
+                Progress::default()
+                    .before_finishing(ask, "Музыка, окна, файлы. Могу и поболтать. Что включить?")
+                    .is_none(),
+                "{ask}"
+            );
+        }
+        assert!(Progress::default()
+            .before_finishing("Открой фигму", "Какой вариант удобнее?")
+            .is_some());
+    }
+
+    /// Figma was opened and maximised nine times, the house never drawn.
+    #[test]
+    fn an_open_program_is_not_the_work() {
+        let mut p = Progress::default();
+        let ask = "Открой фигму и нарисуй домик.";
+        p.note("app_launch", &ok(json!({ "verified": true })));
+        p.note("window_action", &ok(json!({ "verified": true })));
+        let n = p
+            .before_finishing(ask, "Открыл, домик готов к работе!")
+            .unwrap();
+        assert!(!n.audit && n.note.contains("только открыта"));
+        p.note("computer_do", &ok(json!({ "finished": true })));
+        assert!(p
+            .before_finishing(ask, "Дом в Фигме.")
+            .is_none_or(|n| n.audit));
+
+        let mut p = Progress::default();
+        p.note("app_launch", &ok(json!({ "verified": true })));
+        assert!(p.before_finishing("Открой фигму", "Открыл.").is_none());
     }
 
     #[test]

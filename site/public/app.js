@@ -115,34 +115,34 @@ const EN = {
   "road.later": "Later",
   "road.later.p": "Any app by voice with no buttons, routines it learns on its own, your phone as the computer’s microphone.",
   "price.kicker": "Pricing",
-  "price.title": "Free forever. Pro when you want more.",
+  "price.title": "The app is free. The cloud is a subscription.",
   "price.monthly": "Monthly",
   "price.yearly": "Yearly",
   "price.save": "-30%",
   "price.free.sub": "The whole app, no card, no sign-up",
   "price.free.1": "Every island, voice and agent feature",
-  "price.free.2": "Jarvis Cloud: 300 requests a day",
+  "price.free.2": "Your own ChatGPT or Gemini account",
   "price.free.3": "Voice replies and speech recognition: no limits",
-  "price.free.4": "Your own key or Ollama: no limits",
+  "price.free.4": "Your own key or Ollama",
   "price.free.5": "Offline voice and on-device recognition",
   "price.free.cta": "Download free",
-  "price.pro.tag": "For people who talk a lot",
+  "price.pro.tag": "Nothing to set up",
   "price.pro.sub": "Cancel in one click",
   "price.per.month": "/mo",
   "price.per.year": "/yr",
-  "price.pro.1": "10× higher cloud limits",
-  "price.pro.2": "A stronger model for long, hard tasks",
-  "price.pro.3": "Premium cloud voices",
-  "price.pro.4": "New features first",
+  "price.pro.1": "200 model requests a day",
+  "price.pro.2": "No keys, accounts or setup",
+  "price.pro.3": "Web search and screen understanding",
+  "price.pro.4": "Up to three computers with one code",
   "price.pro.5": "Support straight from the developer",
-  "price.pro.cta": "Get Pro",
-  "price.fine": "Prices in USD; taxes are handled by our payment partner. The money pays for the cloud and the project.",
+  "price.pro.cta": "Subscribe in Telegram",
+  "price.fine": "Paid in Telegram Stars. The money pays for the cloud and the project.",
   "faq.kicker": "FAQ",
   "faq.title": "The short version",
   "faq.1.q": "Is it really free?",
-  "faq.1.a": "Yes. Free is the whole app. The default cloud has a daily limit, and with your own model key or a local Ollama there is no limit at all. Pro is for people who talk to Jarvis through the cloud a lot.",
+  "faq.1.a": "Yes, the whole app is free: with your own ChatGPT or Gemini account, your own key or a local Ollama there is nothing to pay us for. Only our cloud is paid, and it needs no setup.",
   "faq.2.q": "Do I need API keys?",
-  "faq.2.a": "No. Right after install it works through Jarvis Cloud: model, voice and speech recognition without a single key. You can add your own key in settings any time.",
+  "faq.2.a": "Not necessarily. You can sign in to your ChatGPT or Gemini, put a model on the computer, or use Jarvis Cloud by subscription. Your own key works too. Speech is recognised on the computer.",
   "faq.3.q": "Does it work offline?",
   "faq.3.a": "Speech recognition (TinyASR or GigaAM v4) and the Pokka voice run on your computer. For smart offline answers, settings install a small Qwen model through Ollama. Volume, music, timers, simple reminders, opening apps and short window or tab lists need no model at all. Web search, fresh weather and cloud voices need internet.",
   "faq.4.q": "Which languages does it understand?",
@@ -151,8 +151,8 @@ const EN = {
   "faq.5.a": "Reading happens right away, changes ask first, and deleting, installing, sending and buying always wait for your “Allow”, even on autopilot. Every risky action is written to a local log.",
   "faq.6.q": "Windows warns about an unknown publisher",
   "faq.6.a": "Builds aren’t code-signed yet: signing through SignPath Foundation is on its way. Until then click “More info” → “Run anyway”. The source code is open on GitHub.",
-  "faq.7.q": "How do I cancel Pro?",
-  "faq.7.a": "Your payment e-mail has a link to the customer portal: cancel in one click and Pro keeps working until the end of the paid period. Free stays with you.",
+  "faq.7.q": "How do I cancel the subscription?",
+  "faq.7.a": "In Telegram settings, under Stars. The cloud works until the paid time ends, and the app stays with you.",
   "final.title": "Call it by its name",
   "final.lead": "A one-minute install, no admin rights. It updates itself after that.",
   "dl.win": "10 and 11, x64",
@@ -173,7 +173,7 @@ const META = {
     title: document.title,
     stats: ["0%", "~0,45 c", "36 мс", "0"],
     yearNote: (m) => `$${m}/мес при оплате за год`,
-    monthNote: "Отмена в один клик",
+    monthNote: "Отмена в любой момент",
     sent: "Готово! Напишем, как только Pro откроется.",
     bad: "Проверьте адрес почты.",
     fail: "Не получилось отправить. Попробуйте ещё раз.",
@@ -182,7 +182,7 @@ const META = {
     title: "Jarvis: say “Jarvis”, your computer does the rest",
     stats: ["0%", "~0.45 s", "36 ms", "0"],
     yearNote: (m) => `$${m}/mo billed yearly`,
-    monthNote: "Cancel in one click",
+    monthNote: "Cancel any time",
     sent: "Done! We’ll write as soon as Pro opens.",
     bad: "Please check the e-mail address.",
     fail: "Couldn’t send it. Please try again.",
@@ -290,7 +290,19 @@ function renderMarquee() {
 let period = "monthly";
 const price = CFG.price || { monthly: 7, yearly: 59 };
 
+/** Without Paddle the cloud is sold by the bot, for Telegram Stars. */
+const byCard = !!CFG.paddle?.token;
+const STARS_URL = "https://t.me/desk_voice_bot?start=pro";
+
 function renderPrice() {
+  $(".period").style.display = byCard ? "" : "none";
+  if (!byCard) {
+    $("#proPrice").textContent = CFG.stars;
+    $("#proPer").removeAttribute("data-i18n");
+    $("#proPer").textContent = lang === "en" ? " Stars/mo" : " звёзд/мес";
+    $("#proNote").textContent = META[lang].monthNote;
+    return;
+  }
   const yearly = period === "yearly";
   $("#proPrice").textContent = `$${yearly ? price.yearly : price.monthly}`;
   const per = $("#proPer");
@@ -356,6 +368,10 @@ function loadPaddle() {
 }
 
 $("#buyPro").addEventListener("click", async () => {
+  if (!byCard) {
+    window.open(STARS_URL, "_blank", "noopener");
+    return;
+  }
   const priceId = CFG.paddle?.prices?.[period];
   if (CFG.paddle?.token && priceId) {
     try {

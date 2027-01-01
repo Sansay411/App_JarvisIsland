@@ -9,6 +9,8 @@ export interface QuotaCounter {
 export interface CloudStatus {
   day: string;
   resetsIn: number;
+  /** Null without a subscription. */
+  plan: { until: number; devices: number } | null;
   chat: QuotaCounter;
 }
 
@@ -74,10 +76,16 @@ export function formatCountUsage(counter: QuotaCounter): string {
   return `${used} / ${limit}`;
 }
 
+/** «Оплачено до 2 февраля, до 3 компьютеров». */
+export function planLine(plan: NonNullable<CloudStatus["plan"]>, timeZone?: string): string {
+  const day = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone }).format(plan.until);
+  return `Оплачено до ${day}, до ${plan.devices} компьютеров`;
+}
+
 export function sanitizeCloudStatusError(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return "Не удалось получить дневной лимит Jarvis Cloud. Проверьте подключение и повторите попытку.";
+    return "Не удалось узнать о подписке Jarvis Cloud. Проверьте подключение и повторите попытку.";
   }
   const hasSensitiveOrInternal =
     /\bj1\.[A-Za-z0-9._-]+/.test(trimmed) ||
@@ -85,7 +93,7 @@ export function sanitizeCloudStatusError(raw: string): string {
     /\n\s*at\s+/.test(trimmed) ||
     /panicked at|stack backtrace/i.test(trimmed);
   if (hasSensitiveOrInternal) {
-    return "Не удалось получить дневной лимит Jarvis Cloud. Проверьте подключение и повторите попытку.";
+    return "Не удалось узнать о подписке Jarvis Cloud. Проверьте подключение и повторите попытку.";
   }
   if (/^[А-Яа-яЁё]/.test(trimmed) && trimmed.length <= 180) {
     return trimmed;

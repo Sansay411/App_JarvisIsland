@@ -45,6 +45,10 @@ describe("screens", () => {
         S.settings(u),
         S.wipe(u),
         S.askHint(u),
+        S.pro(u, { stars: 400, perDay: 200, devices: 3, link: "https://t.me/$x", paid: null }),
+        S.pro(u, { stars: 400, perDay: 200, devices: 3, link: null, paid: null }),
+        S.pro(u, { stars: 400, perDay: 200, devices: 3, link: null, paid: { until: 1, code: "JV-1" } }),
+        S.pro(u, { stars: 400, perDay: 200, devices: 3, link: null, paid: { until: 1, code: null } }),
         ...RELEASES.map((_, i) => S.news(u, RELEASES, i)),
       ];
       for (const s of list) {

@@ -161,12 +161,12 @@ fn card_title(args: &Value) -> String {
 fn card_schema() -> Value {
     object(
         json!({
-            "title": { "type": "string", "description": "Heading <=120 chars" },
+            "title": { "type": "string", "description": "<=120 chars" },
             "subtitle": { "type": "string" },
-            "keep": { "type": "boolean", "description": "Keep existing cards" },
+            "keep": { "type": "boolean" },
             "anchor": {
                 "type": "object",
-                "description": "{snapshot_id,element_id} or {x,y,w?,h?,space,capture_id?}",
+                "description": "an element or a box",
                 "properties": {
                     "x": { "type": "number" },
                     "y": { "type": "number" },

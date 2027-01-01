@@ -29,7 +29,6 @@ npx wrangler secret put BOT_TOKEN     # токен от @BotFather
 npx wrangler secret put HOOK_SECRET   # любая длинная случайная строка
 npx wrangler secret put OWNER_CODE    # код для ссылки автора
 npm run deploy
-npm run setup                         # с BOT_TOKEN и HOOK_SECRET в окружении
 ```
 
 Автором становится первый, кто откроет `https://t.me/desk_voice_bot?start=own_<OWNER_CODE>`;
@@ -37,7 +36,9 @@ npm run setup                         # с BOT_TOKEN и HOOK_SECRET в окру�
 обращения, статистика, рассылка. Сменить автора: удалить строку `owner` из
 таблицы `kv` и открыть ссылку снова.
 
-После смены токена в @BotFather: `wrangler secret put BOT_TOKEN`, затем `npm run setup`.
+После смены токена в @BotFather: `wrangler secret put BOT_TOKEN`. Команды, настройки и webhook бот
+прописывает в Telegram сам (`src/setup.ts`): по расписанию, в течение минуты после
+публикации, где они изменились, или после смены токена.
 
 ## Эмодзи
 
@@ -56,7 +57,7 @@ python art/emoji.py <папка> <папка>/emoji [имя,…]   # затем 
 ## Анимации
 
 Предметы нарисованы в Codex (`art/props.json`), пчела снята в Blender
-(`art/bee_acts.py`, модель из `site/next/art/bee.py`). Кадры лежат вне
+(`art/bee_acts.py`, модель из `art/bee.py`). Кадры лежат вне
 репозитория.
 
 ```bash
@@ -69,3 +70,23 @@ node scripts/gifs.mjs <папка>/web      # имена с хешем и src/gi
 
 Telegram забирает каждую анимацию один раз, дальше бот шлёт её `file_id` из
 таблицы `media`. Новая картинка получает новое имя и загружается сама.
+
+## Selling Jarvis Cloud
+
+The bot takes Telegram Stars for 30 days of Jarvis Cloud (`/pro`, price `CLOUD_STARS`) and hands out an access code.
+Order of the first deploy, because the bot is bound to the cloud Worker:
+
+1. `cd cloud && npx wrangler d1 migrations apply jarvis-cloud --remote && npx wrangler deploy`. From this moment
+   nobody uses the cloud without a code.
+2. `cd bot && npx wrangler d1 migrations apply jarvis-bot --remote && npx wrangler deploy`. Within a minute the bot
+   tells Telegram which updates it wants (`src/setup.ts`).
+
+Nothing is sold while DeepSeek has no money on its account (`balance` of the cloud): the screen offers to write when
+sales open, and the cron does it. The author hears once a day when less than $3 is left.
+
+The closed chat: make a private group, add the bot as an administrator who may add and ban members. The bot itself lets
+subscribers in and asks those whose paid time is over to leave. Without the group the bot does not mention it, but the
+landing does: make it before sales open. Early builds and new models are posted there by hand.
+
+Author's commands: `/gift 30` makes a code for 30 days, `/gift 30 <user id>` opens a subscription for a person of the
+bot, `/refund <user id>` returns the last payment.

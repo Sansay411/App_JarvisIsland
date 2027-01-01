@@ -266,6 +266,27 @@ export const useAgenda = create<AgendaStore>((set, get) => ({
   hide: () => set({ card: null }),
 }));
 
+/** Only the events, for a widget in a window of its own: the reminders about
+ *  them are the island's, a second reader would mark them as already shown. */
+export async function startAgendaMirror() {
+  if (!isTauri()) return;
+  const read = async () => {
+    const today = new Date();
+    try {
+      const events = await invoke<CalEvent[]>("planner_events", {
+        from: isoDate(addDays(today, -7)),
+        to: isoDate(addDays(today, 29)),
+      });
+      useAgenda.setState({ events });
+    } catch {
+      /* the last list stays */
+    }
+  };
+  await read();
+  await listen("planner:changed", () => void read());
+  window.setInterval(() => void read(), 10 * 60_000);
+}
+
 let fed = false;
 
 export async function startAgendaFeed() {

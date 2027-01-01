@@ -156,10 +156,10 @@ pub fn tools() -> Vec<Tool> {
                 json!({
                     "action": { "type": "string", "enum": ["save", "forget"] },
                     "kind": { "type": "string", "enum": ["preference", "hearing", "alias", "humor"] },
-                    "text": { "type": "string", "description": "preference/humor rule or alias target" },
-                    "heard": { "type": "string", "description": "hearing misheard / alias user word" },
-                    "meant": { "type": "string", "description": "hearing intended / alias exact name" },
-                    "id": { "type": "integer", "description": "lesson id for forget" }
+                    "text": { "type": "string", "description": "rule or alias target" },
+                    "heard": { "type": "string", "description": "misheard word or alias" },
+                    "meant": { "type": "string", "description": "right word or exact name" },
+                    "id": { "type": "integer" }
                 }),
                 &["action"],
             ),

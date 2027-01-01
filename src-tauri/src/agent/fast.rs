@@ -2040,7 +2040,19 @@ fn app_to_open(s: &str) -> Option<String> {
     ]
     .iter()
     .find_map(|p| s.strip_prefix(p))?;
+    // «Открой фигму на компьютере»: the program, not its site.
     let rest = rest.trim();
+    let rest = [
+        " на компьютере",
+        " на моем компьютере",
+        " на компе",
+        " на пк",
+        " на ноутбуке",
+    ]
+    .iter()
+    .find_map(|p| rest.strip_suffix(p))
+    .unwrap_or(rest)
+    .trim();
     let words: Vec<&str> = rest.split_whitespace().collect();
     if words.is_empty()
         || words.len() > 3
@@ -2482,6 +2494,11 @@ mod tests {
             ),
             ("Включи музыку", "media_control", json!({"action":"play"})),
             ("Открой телеграм", "app_launch", json!({"query":"телеграм"})),
+            (
+                "Открой фигму на компьютере.",
+                "app_launch",
+                json!({"query":"фигму"}),
+            ),
             (
                 "Джарвис, запусти Visual Studio Code.",
                 "app_launch",

@@ -89,6 +89,18 @@ if (label === "areapick") {
       </WindowErrorBoundary>
     </StrictMode>,
   );
+} else if (label.startsWith("widget-") || label.startsWith("tile-")) {
+  const WidgetWindow = lazy(() => import("./widgets/WidgetWindow"));
+  document.body.classList.add("widget-window");
+  root.render(
+    <StrictMode>
+      <WindowErrorBoundary windowLabel="widget" variant="compact">
+        <Suspense fallback={null}>
+          <WidgetWindow id={label.slice(label.indexOf("-") + 1)} />
+        </Suspense>
+      </WindowErrorBoundary>
+    </StrictMode>,
+  );
 } else {
   document.body.classList.add("island-window");
   void Promise.all([
@@ -108,6 +120,7 @@ if (label === "areapick") {
     import("./store/mcpPrompt"),
     import("./store/area"),
     import("./store/shortcuts"),
+    import("./store/widgets"),
   ]).then(
     async ([
       { Island },
@@ -126,6 +139,7 @@ if (label === "areapick") {
       mcpPrompt,
       area,
       shortcuts,
+      widgets,
     ]) => {
       root.render(
         <StrictMode>
@@ -151,6 +165,7 @@ if (label === "areapick") {
         mcpPrompt.startMcpPromptFeed(),
         area.startAreaFeed(),
         shortcuts.startShortcutsFeed(),
+        widgets.startWidgetsFeed(),
       ]);
     },
   );

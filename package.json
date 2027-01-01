@@ -1,12 +1,13 @@
 {
   "name": "jarvis",
   "private": true,
-  "version": "0.15.1",
+  "version": "0.16.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "app": "node scripts/app.mjs",
+    "model": "node scripts/model.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint src cloud/src site/src bot",
     "lint:fix": "biome check --write src cloud/src site/src bot",

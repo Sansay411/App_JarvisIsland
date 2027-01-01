@@ -151,6 +151,8 @@ const TOOL_ACTIVITY: Record<string, Activity> = {
   guide_step: "draw",
   explain_card: "draw",
   explain_clear: "draw",
+  widget_make: "draw",
+  widget_manage: "draw",
   screen_clear: "draw",
 
   // Files & folders

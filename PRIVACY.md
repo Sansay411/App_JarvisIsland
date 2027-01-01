@@ -43,7 +43,7 @@
 
 | Когда | Куда | Что |
 |---|---|---|
-| Вы просите что-то у Джарвиса без своего ключа (по умолчанию) | Jarvis Cloud → DeepSeek | То же, что ниже для провайдера; сервер пересылает запрос и считает его в дневном лимите |
+| Вы просите что-то у Джарвиса через Jarvis Cloud (по подписке) | Jarvis Cloud → DeepSeek | То же, что ниже для провайдера; сервер пересылает запрос и считает его в дневном лимите |
 | Вы просите что-то у Джарвиса, и в настройках есть ключ модели | Провайдер, которого вы выбрали: DeepSeek, Google Gemini, Qwen (Alibaba Cloud Model Studio), OpenAI, Anthropic, OpenRouter, свой OpenAI-совместимый адрес или ваш аккаунт ChatGPT либо Google (через установленные у вас Codex CLI и Antigravity CLI, по их условиям) | Текст просьбы и разговора, местное время, город (если он уже известен), заголовки активного и недавних окон. Снимок экрана — когда для вашей просьбы нужно посмотреть на экран |
 | Выбран локальный Ollama или LM Studio на этом компьютере | Никуда | Просьба обрабатывается локальным сервером на этом же компьютере |
 | Вы скачиваете локальную модель через Ollama | Серверы Ollama | Скачиваются файлы модели; содержимое просьб туда не отправляется |
@@ -57,7 +57,7 @@
 | Карточки для ленты знаний (если есть ключ модели) | Ваш провайдер модели | Тема (программирование или английский) и список уже известных карточек — без ваших данных |
 | Проверка обновлений (раз в шесть часов; выключается в «Настройки → Основное → Обновления») | github.com | Запрос файла `latest.json` этого репозитория |
 
-Без своего ключа запросы к ИИ идут через Jarvis Cloud. Ключ уходит только на
+С подпиской Jarvis Cloud запросы к ИИ идут через него. Сервер хранит отпечаток кода доступа, срок оплаты, номер плательщика в Telegram и номера подключённых компьютеров. Ключ уходит только на
 тот адрес, для которого он сохранён. Сайты, которые вы просите открыть,
 открываются в вашем браузере.
 
@@ -99,7 +99,7 @@ kept on the computer: window and button names, typed text, mouse movements and
 small pictures around the places you clicked. Passwords, codes, card numbers and
 text typed into terminals are left out. The AI provider sees the steps of a task
 when you ask it to repeat or change that task.
-Without an own key, requests go through Jarvis Cloud to DeepSeek. Otherwise
+With a Jarvis Cloud subscription, requests go through it to DeepSeek. The server keeps a hash of the access code, the paid period, the payer's Telegram id and the ids of connected computers. Otherwise
 requests go only to the
 services the user configures: the AI provider for which the user saved an API
 key (the request text, conversation, local time, city if

@@ -4,7 +4,7 @@
 /** Names of the presets without the explanations their labels carry. */
 const PRESETS: Record<string, { name: string; about: string }> = {
   auto: { name: "Авто", about: "Gemini с ключом, иначе Jarvis Cloud" },
-  "jarvis-cloud": { name: "Jarvis Cloud", about: "Без ключа, дневной лимит" },
+  "jarvis-cloud": { name: "Jarvis Cloud", about: "По подписке, без настройки" },
   chatgpt: { name: "ChatGPT", about: "Своя подписка" },
   antigravity: { name: "Gemini", about: "Аккаунт Google" },
   anthropic: { name: "Claude", about: "Ключ Claude Console" },

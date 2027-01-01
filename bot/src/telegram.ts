@@ -37,6 +37,13 @@ export interface TgUser {
   language_code?: string;
 }
 
+export interface TgChat {
+  id: number;
+  type: string;
+  title?: string;
+  username?: string;
+}
+
 export interface TgFile {
   file_id: string;
   file_size?: number;
@@ -46,7 +53,7 @@ export interface TgFile {
 export interface TgMessage {
   message_id: number;
   date: number;
-  chat: { id: number; type: string };
+  chat: TgChat;
   from?: TgUser;
   text?: string;
   caption?: string;
@@ -57,6 +64,22 @@ export interface TgMessage {
   audio?: TgFile;
   voice?: TgFile;
   video_note?: TgFile;
+  successful_payment?: TgPayment;
+  /** Also when the Stars went back without our asking. */
+  refunded_payment?: { telegram_payment_charge_id: string };
+  /** The group has become a supergroup with another number. */
+  migrate_to_chat_id?: number;
+}
+
+export interface TgPayment {
+  currency: string;
+  total_amount: number;
+  invoice_payload: string;
+  telegram_payment_charge_id: string;
+  /** Unix seconds; only for subscriptions. */
+  subscription_expiration_date?: number;
+  is_recurring?: boolean;
+  is_first_recurring?: boolean;
 }
 
 export interface Update {
@@ -64,7 +87,19 @@ export interface Update {
   message?: TgMessage;
   callback_query?: { id: string; from: TgUser; message?: TgMessage; data?: string };
   inline_query?: { id: string; from: TgUser; query: string };
-  my_chat_member?: { chat: { id: number; type: string }; from: TgUser; new_chat_member: { status: string } };
+  pre_checkout_query?: {
+    id: string;
+    from: TgUser;
+    currency: string;
+    total_amount: number;
+    invoice_payload: string;
+  };
+  my_chat_member?: {
+    chat: TgChat;
+    from: TgUser;
+    new_chat_member: { status: string; can_invite_users?: boolean; can_restrict_members?: boolean };
+  };
+  chat_join_request?: { chat: TgChat; from: TgUser };
 }
 
 export class Telegram {

@@ -35,7 +35,7 @@ function hmacKey(secret: string): Promise<CryptoKey> {
   return pending;
 }
 
-async function hmac(secret: string, data: string): Promise<ArrayBuffer> {
+export async function hmac(secret: string, data: string): Promise<ArrayBuffer> {
   return crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(data));
 }
 
@@ -57,8 +57,10 @@ export async function verifyToken(secret: string, token: string): Promise<string
 }
 
 export interface Limits {
-  /** Per device and UTC day. */
+  /** Per subscription and UTC day. */
   chat: number;
+  /** Searches and pages read; each is a request of `chat` too. */
+  web: number;
   tts: number;
   sttSeconds: number;
   /** Per IP and day: new devices. */
@@ -141,7 +143,7 @@ export function usageFromSse(sse: string): TokenUsage | null {
   return found;
 }
 
-export type Kind = "chat" | "tts" | "stt" | "reg" | "usd" | "tenge";
+export type Kind = "chat" | "web" | "tts" | "stt" | "reg" | "code" | "usd" | "tenge";
 export type Counters = Partial<Record<Kind, number>>;
 
 /** What blocks a request, or null when it may go. */
@@ -159,7 +161,7 @@ export function overLimit(
     kind === "stt" ? Math.round((used + units) * STT_BYTES_PER_SECOND) / STT_BYTES_PER_SECOND : used + units;
   if (used >= own || total > own) {
     const what = { chat: "запросов к модели", tts: "озвучек", stt: "распознавания речи" }[kind];
-    return `Дневной лимит Jarvis Cloud для этого устройства (${what}) исчерпан. Он обновится в 00:00 UTC, или добавьте свой ключ в настройках.`;
+    return `Дневной лимит вашей подписки Jarvis Cloud (${what}) исчерпан. Он обновится в 00:00 UTC, или добавьте свой ключ в настройках.`;
   }
   const spent = (kind === "chat" ? global.usd : global.tenge) ?? 0;
   const budget = kind === "chat" ? l.usd : l.tenge;

@@ -43,6 +43,7 @@ export function home(u: User, o: { latest?: Release; unread: boolean; tickets: b
       ...(o.unread ? [[btn(c.nav.ticketsNew, "tks", "success", "love")]] : []),
       [btn(c.nav.download, "dl", "primary")],
       [btn(c.nav.skills, "sk:fast", undefined, "star"), btn(c.nav.news, "news:0")],
+      [btn(c.nav.pro, "pro", undefined, "crown")],
       [btn(c.nav.help, "help"), btn(c.nav.feedback, "fb")],
       ...(o.tickets && !o.unread ? [[btn(c.nav.tickets, "tks")]] : []),
       [btn(c.nav.settings, "set"), { text: c.nav.share, switch_inline_query: "", icon: "plane" }],
@@ -377,8 +378,87 @@ export function wiped(u: User): Screen {
   return { scene: "sent", html: `<p>${em("check")}${t(u).settings.wiped}</p>`, keys: [] };
 }
 
+// ----------------------------------------------------------- Jarvis Cloud
+export interface ProState {
+  stars: number;
+  perDay: number;
+  devices: number;
+  /** Null: not on sale now. */
+  link: string | null;
+  /** The person will be told when it is. */
+  waits: boolean;
+  /** The way into the closed chat; null while the author has not made one. */
+  club: string | null;
+  /** `code` is null while the cloud has not answered yet. */
+  paid: { until: number; code: string | null } | null;
+}
+
+export function pro(u: User, s: ProState): Screen {
+  const c = t(u);
+  const p = c.pro;
+  const support = btn(p.support, "fb:question");
+  if (s.paid) {
+    const { until, code } = s.paid;
+    const body = code ? `<p>${p.code}<br><code>${esc(code)}</code></p><p>${p.how}</p>` : `<p>${p.later}</p>`;
+    return {
+      scene: "sent",
+      html: `<h2>${em("check")}${p.activeTitle}</h2><p>${fill(p.until, { d: when(until, u.lang) })}</p>${body}${details(p.termsTitle, p.terms)}`,
+      keys: [
+        ...(code ? [[copyBtn(p.copy, code)]] : []),
+        ...(s.club ? [[link(p.enter, s.club, "primary")]] : []),
+        [support],
+        homeRow(c),
+      ],
+    };
+  }
+  // Only what there is now: the chat is not promised before it exists.
+  const list = [...p.list, ...(s.club ? p.club : []), p.first]
+    .map((x) => `<li>${fill(x, { n: s.perDay, d: s.devices })}</li>`)
+    .join("");
+  return {
+    scene: "skills",
+    html: `<h2>${em("crown")}${p.title}</h2><p>${p.lead}</p><ul>${list}</ul><p>${fill(p.price, { s: s.stars })}</p>${s.link ? "" : `<p><b>${s.waits ? p.waiting : p.down}</b></p>`}${details(p.termsTitle, p.terms)}<footer>${p.free}</footer>`,
+    keys: [
+      ...(s.link
+        ? [[link(fill(p.buy, { s: s.stars }), s.link, "primary")]]
+        : s.waits
+          ? []
+          : [[btn(p.wait, "wait", "primary", "bell")]]),
+      [support],
+      homeRow(c),
+    ],
+  };
+}
+
+const CLUB_SETUP =
+  "<ol><li>Создай в Telegram частную группу.</li><li>Добавь в неё этого бота.</li><li>Назначь его администратором с правами «Добавление участников» и «Блокировка участников».</li></ol><p>Дальше бот сам пускает подписчиков и провожает тех, у кого подписка закончилась. Ранние сборки и новые модели выкладывай прямо туда.</p>";
+
+/** A line for the author, after a command of theirs. */
+export function ownerNote(text: string, code?: string): Screen {
+  return {
+    scene: "admin",
+    html: `<p>${esc(text)}</p>${code ? `<p><code>${esc(code)}</code></p>` : ""}`,
+    keys: [...(code ? [[copyBtn("Скопировать код", code)]] : []), [btn("Панель", "adm")]],
+  };
+}
+
+const dollars = (n: number) => `$${n.toFixed(2)}`;
+export function lowBalance(left: number, payers: number): Screen {
+  return {
+    scene: "admin",
+    html: `<h2>${em("bell")}Пора пополнить DeepSeek</h2><p>Осталось ${dollars(left)}, подписчиков: ${payers}. Когда деньги закончатся, облако перестанет отвечать и тем, кто заплатил.</p>`,
+    keys: [[link("Пополнить", "https://platform.deepseek.com/top_up", "primary")], [btn("Панель", "adm")]],
+  };
+}
+
 // ------------------------------------------------- the author's own panel
-export function admin(s: Awaited<ReturnType<Store["stats"]>>): Screen {
+export function admin(
+  s: Awaited<ReturnType<Store["stats"]>>,
+  cloud: { left: number | null; club: boolean } = { left: null, club: false },
+): Screen {
+  const { left, club } = cloud;
+  const sales =
+    left === null ? "облако не ответило" : left > 0 ? `открыта, на счету ${dollars(left)}` : "закрыта, на счету пусто";
   const rows = [
     ["Людей всего", s.people],
     ["Новых сегодня", s.today],
@@ -389,10 +469,15 @@ export function admin(s: Awaited<ReturnType<Store["stats"]>>): Screen {
     ["Обращений всего", s.tickets],
     ["Ответ помог", s.helped],
     ["Вопросов к ИИ сегодня", s.asked],
+    ["Продажа Jarvis Cloud", sales],
+    ["Подписчиков Jarvis Cloud", s.payers],
+    ["Ждут открытия продажи", s.waiting],
+    ["В закрытом чате", club ? s.club : "чата нет"],
+    ["Звёзд за 30 дней", s.stars],
   ].map(([a, b]) => [String(a), `<b>${b}</b>`]);
   return {
     scene: "admin",
-    html: `<h2>${em("crown")}Панель автора</h2>${table(["Показатель", "Сейчас"], rows)}`,
+    html: `<h2>${em("crown")}Панель автора</h2>${table(["Показатель", "Сейчас"], rows)}${club ? "" : details("Как открыть закрытый чат", CLUB_SETUP)}`,
     keys: [
       [btn(s.open ? `Ждут ответа: ${s.open}` : "Все отвечены", "inbox", s.open ? "success" : undefined)],
       [btn("Рассылка", "cast"), btn("Обновить", "adm", undefined, "gear")],
@@ -409,10 +494,10 @@ export function inbox(list: Awaited<ReturnType<Store["inbox"]>>): Screen {
     keys: [
       ...list.map((x) => [
         btn(
-          cut(`№${x.id} ${kinds[x.kind]}, ${x.name}: ${x.text || "вложение"}`, 60),
+          cut(`№${x.id} ${kinds[x.kind]}, ${x.paid ? "подписчик " : ""}${x.name}: ${x.text || "вложение"}`, 60),
           `own:${x.id}`,
           undefined,
-          KIND[x.kind],
+          x.paid ? "crown" : KIND[x.kind],
         ),
       ]),
       [btn("Панель", "adm"), btn("На главную", "home")],
@@ -420,13 +505,19 @@ export function inbox(list: Awaited<ReturnType<Store["inbox"]>>): Screen {
   };
 }
 
-export function ownerTicket(x: Ticket, person: User | null, posts: Post[], note = ""): Screen {
+export function ownerTicket(
+  x: Ticket & { paid?: number | boolean },
+  person: User | null,
+  posts: Post[],
+  note = "",
+): Screen {
   const c = copy.ru;
   const { html, files } = threadHtml(posts, { you: person?.name || "Человек", author: "Ты" }, "ru");
   const facts = [
     person
       ? `<a href="tg://user?id=${person.id}">${esc(person.name || "Без имени")}</a>${person.username ? ` @${esc(person.username)}` : ""}`
       : "Данные стёрты",
+    x.paid ? "<b>подписчик Jarvis Cloud</b>" : "",
     { win: "Windows", mac: "macOS" }[x.os ?? ""] ?? "",
     person?.lang === "en" ? "пишет по-английски" : "",
     person?.blocked ? "остановил бота" : "",
@@ -443,24 +534,32 @@ export function ownerTicket(x: Ticket, person: User | null, posts: Post[], note 
   };
 }
 
-export function castWrite(count: number, text: string | null): Screen {
+export function castWrite(to: { subscribed: number; payers: number }, text: string | null): Screen {
   return {
     scene: "news",
     html: text
-      ? `<h2>${em("horn")}Проверь рассылку</h2>${mdToHtml(text)}<p><i>Получат подписчики: ${count}. Отменить после отправки нельзя.</i></p>`
-      : `<h2>${em("horn")}Рассылка</h2><p>Напиши текст сюда. Его получат те, кто подписан на новости: ${count}. Можно **жирный** и списки через дефис.</p>`,
+      ? `<h2>${em("horn")}Проверь рассылку</h2>${mdToHtml(text)}<p><i>Отменить после отправки нельзя.</i></p>`
+      : `<h2>${em("horn")}Рассылка</h2><p>Напиши текст сюда. Перед отправкой выберешь, кому: всем, кто подписан на новости (${to.subscribed}), или подписчикам Jarvis Cloud (${to.payers}). Можно **жирный** и списки через дефис.</p>`,
     keys: [
-      ...(text ? [[btn(`Отправить: ${count}`, "cast!", "success"), btn("Стереть", "cast", "danger")]] : []),
+      ...(text
+        ? [
+            [btn(`Всем: ${to.subscribed}`, "cast!", "success")],
+            [btn(`Подписчикам Cloud: ${to.payers}`, "cast!:club", "success", "crown")],
+            [btn("Стереть", "cast", "danger")],
+          ]
+        : []),
       [btn("Панель", "adm")],
     ],
   };
 }
 
-export function castMessage(u: User, text: string): Screen {
+export function castMessage(u: User, text: string, club = false): Screen {
   const c = t(u);
   return {
     scene: "news",
     html: mdToHtml(text),
-    keys: [[btn(c.nav.news, "news:0"), btn(c.nav.home, "home")], [btn(c.news.unsubscribe, "sub:0:home")]],
+    keys: club
+      ? [[btn(c.nav.pro, "pro", undefined, "crown"), btn(c.nav.home, "home")]]
+      : [[btn(c.nav.news, "news:0"), btn(c.nav.home, "home")], [btn(c.news.unsubscribe, "sub:0:home")]],
   };
 }

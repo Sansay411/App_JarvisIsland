@@ -1,6 +1,6 @@
 [package]
 name = "jarvis"
-version = "0.15.1"
+version = "0.16.0"
 description = "JARVIS — native AI desktop agent for Windows 11"
 edition = "2021"
 rust-version = "1.85"

@@ -74,7 +74,7 @@ MCP servers, Home Assistant, Telegram bot and your own skills.
 <td width="33%" valign="top">
 
 **🧠 Any model**<br>
-Free Jarvis Cloud, your own API key, or fully local with Ollama.
+Your own ChatGPT or Gemini account, your own API key, fully local with Ollama, or Jarvis Cloud by subscription.
 
 </td>
 </tr>
@@ -147,7 +147,7 @@ flowchart LR
 
 - No accounts, telemetry or analytics.
 - Microphone audio stays on the computer, except in the optional Gemini Live mode.
-- Without your own key, requests go through Jarvis Cloud to DeepSeek; it stores only daily counters.
+- With a Jarvis Cloud subscription, requests go through it to DeepSeek; it stores only daily counters and until when the access code is paid.
 - Risky actions always ask first, and **Esc** stops Jarvis while it controls the mouse.
 
 The full list of what is sent and where: [PRIVACY.md](PRIVACY.md).
@@ -174,7 +174,7 @@ cd src-tauri && cargo test --lib
 - The interface and voice commands are in Russian.
 - Windows is the main platform; instant mouse and keyboard commands are Windows only.
 - Conversation without a network needs a local model.
-- Jarvis Cloud has daily limits.
+- Jarvis Cloud is paid (Telegram Stars, in @desk_voice_bot) and has daily limits. Web search with most other models goes through it too.
 - Speech recognition can mishear and a model can pick a wrong step: read the confirmation.
 
 </details>

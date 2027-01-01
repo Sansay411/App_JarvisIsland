@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "widget-pages",
+  "description": "Windows with a page JARVIS wrote: they may only be dragged and stretched, and hear no events",
+  "windows": ["widget-*"],
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-start-resize-dragging"]
+}

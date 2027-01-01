@@ -1,6 +1,6 @@
 [package]
 name = "jarvis-setup"
-version = "0.15.1"
+version = "0.16.0"
 description = "Установщик и удаление Джарвиса"
 edition = "2021"
 publish = false

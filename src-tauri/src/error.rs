@@ -26,6 +26,9 @@ pub enum AppError {
         message: String,
         retry_after_secs: Option<u64>,
     },
+    /// Jarvis Cloud without a paid plan.
+    #[error("{0}")]
+    CloudPaid(String),
     #[error("Задача отменена")]
     Cancelled,
     /// Provider rate limit; seconds the server asked us to wait.
@@ -50,6 +53,7 @@ impl AppError {
             AppError::Network(_) => "network",
             AppError::Provider(_) => "provider",
             AppError::CloudLimit { .. } => "jarvis_limit",
+            AppError::CloudPaid(_) => "jarvis_paid",
             AppError::Cancelled => "cancelled",
             AppError::RateLimited(_) => "rate_limited",
             AppError::Timeout(_) => "timeout",

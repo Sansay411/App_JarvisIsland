@@ -2,7 +2,7 @@
 
   blender -b --factory-startup -P bot/art/bee_acts.py -- <act|all> <out dir> [samples] [step]
 
-The model, materials and light rigs come from the landing (site/next/art/bee.py),
+The model, materials and light rigs come from bee.py (once the bee of the landing),
 so the bee is the same everywhere. Frames are transparent PNG; `compose.py`
 puts them together with the Codex props.
 """
@@ -11,7 +11,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = os.path.join(HERE, "..", "..", "site", "next", "art", "bee.py")
+MODEL = os.path.join(HERE, "bee.py")
 own = sys.argv[sys.argv.index("--") + 1 :]
 ACT, DEST = own[0], own[1]
 QUALITY = int(own[2]) if len(own) > 2 else 32

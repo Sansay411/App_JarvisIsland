@@ -41,7 +41,10 @@ export function WeatherGlyph({
       body = (
         <>
           {night ? <path d="M9.4 6.3A3.6 3.6 0 0 1 5 2.6a3.9 3.9 0 1 0 4.4 3.7Z" /> : <Sun small />}
-          <path d="M7.5 16.5h7.2a2.9 2.9 0 0 0 .3-5.78A4 4 0 0 0 7.3 10a3.25 3.25 0 0 0 .2 6.5Z" fill="#0a0a0c" />
+          <path
+            d="M7.5 16.5h7.2a2.9 2.9 0 0 0 .3-5.78A4 4 0 0 0 7.3 10a3.25 3.25 0 0 0 .2 6.5Z"
+            fill="var(--glyph-ground, #0a0a0c)"
+          />
         </>
       );
       break;

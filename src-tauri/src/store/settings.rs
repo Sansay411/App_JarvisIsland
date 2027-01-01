@@ -20,7 +20,7 @@ pub struct ProviderPreset {
 pub const PRESETS: &[ProviderPreset] = &[
     ProviderPreset {
         id: "jarvis-cloud",
-        label: "Jarvis Cloud — бесплатно, без ключа",
+        label: "Jarvis Cloud — по подписке, без ключа",
         base_url: crate::cloud::API,
         default_model: "deepseek-flash",
         needs_key: false,
@@ -433,6 +433,9 @@ pub const SKINS: [&str; 9] = [
 /// Light or dark for the chat and the settings; the first follows Windows.
 pub const THEMES: [&str; 3] = ["system", "light", "dark"];
 
+/// Widgets on the island: cards, without their cards, or none at all.
+pub const BOARDS: [&str; 3] = ["cards", "bare", "hidden"];
+
 /// Visual look of JARVIS's eyes and matching island accent (Settings → Характер).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -441,6 +444,8 @@ pub struct AppearanceSettings {
     pub skin: String,
     /// One of [`THEMES`].
     pub theme: String,
+    /// One of [`BOARDS`].
+    pub board: String,
 }
 
 impl Default for AppearanceSettings {
@@ -448,6 +453,7 @@ impl Default for AppearanceSettings {
         AppearanceSettings {
             skin: SKINS[0].into(),
             theme: THEMES[0].into(),
+            board: BOARDS[0].into(),
         }
     }
 }
@@ -460,6 +466,9 @@ impl AppearanceSettings {
         }
         if !THEMES.contains(&self.theme.as_str()) {
             self.theme = THEMES[0].into();
+        }
+        if !BOARDS.contains(&self.board.as_str()) {
+            self.board = BOARDS[0].into();
         }
     }
 }
@@ -765,6 +774,12 @@ pub fn is_trained_model(model: &str) -> bool {
     model.trim().to_lowercase().starts_with("jarvis-gemma")
 }
 
+/// The trained model of the fourth lesson and later: it reads the short prompt
+/// of `agent/light.rs`. The ones before it do not know that form.
+pub fn is_light_model(model: &str) -> bool {
+    model.trim().to_lowercase().starts_with("jarvis-gemma-lite")
+}
+
 /// Whether the first-run «Знакомство» window should open on island start.
 /// Existing users who already set a persona name or have saved memories are
 /// treated as done so they are never interrupted.
@@ -832,6 +847,10 @@ mod tests {
         assert!(!is_compact_offline_model("jarvis-llama"));
         assert!(is_compact_offline_model("jarvis-gemma") && is_trained_model("jarvis-gemma:e2b"));
         assert!(!is_trained_model("jarvis-qwen3.5:2b"));
+        assert!(
+            is_light_model("jarvis-gemma-lite:latest") && is_trained_model("jarvis-gemma-lite")
+        );
+        assert!(!is_light_model("jarvis-gemma-slim4") && !is_light_model("jarvis-gemma"));
     }
 
     #[test]

@@ -1,27 +1,27 @@
 // The opened island: two tabs in words (Обзор, Полка; Звук opens from the headset
-// chip), the face in the middle, chat and settings on the right. «Обзор» holds
-// the cover and the day. The chat line is under every deck (`AskView`).
+// chip), the face in the middle, chat and settings on the right. «Обзор» is the
+// board of widgets. The chat line is under every deck (`AskView`).
 // Alt+1, Alt+2 and a horizontal swipe switch tabs. The pin shows up under the
 // pointer and stays when it is on.
 
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type WheelEvent } from "react";
+import { useEffect, useRef, type WheelEvent } from "react";
 import { ipc } from "../../lib/ipc";
 import { useAsk } from "../../store/ask";
 import { useHub } from "../../store/hub";
 import { type TopLevelDeck, useIsland } from "../../store/island";
 import { usePrefs } from "../../store/prefs";
-import { hasActiveMedia, useSystem } from "../../store/system";
 import { useTts } from "../../store/tts";
+import { useWidgets } from "../../store/widgets";
 import { instant, useInterfaceReducedMotion } from "../../styles/motion";
 import { Icon } from "../../ui/Icon";
+import { Board } from "../../widgets/Board";
 import { DECK_SPRING, deckFadeVariants, deckVariants, resolveSwipeDeck } from "../motion";
 import { AgentMissionBar } from "./AgentMissionBar";
 import { AskView } from "./AskView";
 import { ClocksStrip } from "./ClocksStrip";
-import { DayView } from "./DayView";
 import { JobsStrip } from "./JobsStrip";
-import { EqualizerBars, IdlePlayer, MediaCard } from "./MediaCard";
+import { EqualizerBars } from "./MediaCard";
 import { HeadsetChip, SoundDeck } from "./SoundDeck";
 import { TrayDeck } from "./TrayDeck";
 import "./peek.css";
@@ -30,23 +30,6 @@ const DECKS: Array<{ id: TopLevelDeck; label: string }> = [
   { id: "nook", label: "Обзор" },
   { id: "tray", label: "Полка" },
 ];
-
-function NookPlayer() {
-  const media = useSystem((s) => s.media);
-  const active = hasActiveMedia(media);
-  return (
-    <div className={`pk-left${active ? "" : " is-now"}`}>
-      {active ? (
-        <MediaCard media={media} />
-      ) : (
-        <>
-          <Clock />
-          <IdlePlayer />
-        </>
-      )}
-    </div>
-  );
-}
 
 export function PeekView() {
   const peekDeck = useIsland((s) => s.peekDeck);
@@ -58,6 +41,10 @@ export function PeekView() {
   const talking = useAsk((s) => s.from !== null);
   const togglePinned = useIsland((s) => s.togglePinned);
   const reduced = useInterfaceReducedMotion(usePrefs((s) => s.reduceMotion));
+
+  const editing = useWidgets((s) => s.editing);
+  const look = usePrefs((s) => s.board);
+  const setBoard = usePrefs((s) => s.setBoard);
 
   const shelfCount = useHub((s) => s.shelf.length);
 
@@ -152,6 +139,17 @@ export function PeekView() {
             <Icon name={pinned ? "pinned" : "pin"} size={14} />
           </button>
 
+          {peekDeck === "nook" && !talking && (
+            <button
+              type="button"
+              className={`pk-word${editing ? " is-on" : ""}`}
+              title={editing ? "Закончить настройку" : "Добавить, переставить и настроить виджеты"}
+              onClick={() => useWidgets.getState().setEditing(!editing)}
+            >
+              {editing ? "Готово" : "Изменить"}
+            </button>
+          )}
+
           <HeadsetChip />
 
           <button
@@ -195,12 +193,7 @@ export function PeekView() {
               exit="exit"
               transition={reduced ? instant : DECK_SPRING}
             >
-              {peekDeck === "nook" && (
-                <div className="pk-nook">
-                  <NookPlayer />
-                  <DayView />
-                </div>
-              )}
+              {peekDeck === "nook" && <Board look={look} onLook={(v) => void setBoard(v)} />}
 
               {peekDeck === "tray" && <TrayDeck />}
               {peekDeck === "sound" && <SoundDeck />}
@@ -210,25 +203,4 @@ export function PeekView() {
       </div>
     </div>
   );
-}
-
-/** Without music the column's face is the time. */
-function Clock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    // Tick on the minute, not every second.
-    let t = 0;
-    const plan = () => {
-      t = window.setTimeout(
-        () => {
-          setNow(new Date());
-          plan();
-        },
-        60_000 - (Date.now() % 60_000) + 50,
-      );
-    };
-    plan();
-    return () => window.clearTimeout(t);
-  }, []);
-  return <time className="pk-clock">{now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</time>;
 }

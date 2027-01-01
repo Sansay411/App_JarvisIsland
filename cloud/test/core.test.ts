@@ -66,7 +66,7 @@ describe("device tokens", () => {
 describe("limits", () => {
   it("stops a device at its own limit and everyone at the budget", () => {
     expect(overLimit("chat", { chat: 299 }, {}, limits)).toBeNull();
-    expect(overLimit("chat", { chat: 300 }, {}, limits)).toMatch(/устройства/);
+    expect(overLimit("chat", { chat: 300 }, {}, limits)).toMatch(/подписки/);
     expect(overLimit("chat", {}, { usd: 3 }, limits)).toMatch(/бюджет/);
     expect(overLimit("tts", {}, { usd: 3 }, limits)).toBeNull();
     expect(overLimit("stt", { stt: 1200 }, {}, limits)).toMatch(/распознавания/);

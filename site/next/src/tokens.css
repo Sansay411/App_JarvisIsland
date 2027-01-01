@@ -1,10 +1,12 @@
-/* The project's fixed colours: bee yellow, white, black. See docs/DESIGN.md, «Цвета проекта».
-   Anything else on the page is one of these, or black/white at reduced strength. */
+/* The landing's colours: white, black, a pale sky and one blue. See docs/DESIGN.md, «Лендинг».
+   Anything else on the page is one of these at reduced strength, or a render. */
 :root {
-  --honey: #ffc700;
   --white: #ffffff;
   --black: #000000;
-  --smoke: #5a5a5a; /* quiet text on white */
-  --ash: #b4b4b4; /* quiet text on black */
-  --soot: #333333; /* hairlines on black */
+  --sky: #dcebf9;
+  --blue: #0b57ff;
+  --quiet: #4d5b6b; /* quiet text on white and on the sky */
+  --pale: #e2ecff; /* quiet text on blue */
+  --ash: #a9b3c0; /* quiet text on black */
+  --line: rgb(0 20 60 / 0.14);
 }

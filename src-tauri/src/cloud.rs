@@ -1,12 +1,12 @@
-//! Jarvis Cloud: the free tier a fresh install starts on. DeepSeek and
-//! Yandex SpeechKit sit behind a Cloudflare Worker (`cloud/` in the repo)
-//! that holds the keys; the app never sees them. Each install registers
-//! once and keeps a signed device token in the credential store. The Worker
-//! caps every device and the whole service per day and answers 429 with
-//! `error.code = "jarvis_limit"` when a cap is reached.
+//! Jarvis Cloud, by subscription. DeepSeek and Yandex SpeechKit sit behind a
+//! Cloudflare Worker (`cloud/` in the repo) that holds the keys; the app never
+//! sees them. Each install registers once and keeps a signed device token in
+//! the credential store; an access code from the bot opens the cloud for it.
+//! Without a plan the Worker answers 424 with `jarvis_paid`, over a daily cap
+//! 429 with `jarvis_limit`.
 
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -28,15 +28,55 @@ pub fn is_cloud(base_url: &str) -> bool {
 static TOKEN: Mutex<Option<String>> = Mutex::new(None);
 static REGISTERING: Mutex<()> = Mutex::new(());
 
+/// Code and message of an error of the Worker's own.
+fn own_error(body: &str) -> Option<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let text = |p| {
+        v.pointer(p)
+            .and_then(|m| m.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let code = text("/error/code");
+    code.starts_with("jarvis_")
+        .then(|| (code, text("/error/message")))
+}
+
 /// The message of a `jarvis_limit` refusal.
 pub fn limit_message(body: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(body).ok()?;
-    (v.pointer("/error/code")?.as_str()? == "jarvis_limit").then(|| {
-        v.pointer("/error/message")
-            .and_then(|m| m.as_str())
-            .unwrap_or("Дневной лимит Jarvis Cloud исчерпан.")
-            .to_string()
+    let (code, message) = own_error(body)?;
+    (code == "jarvis_limit").then(|| {
+        if message.is_empty() {
+            "Дневной лимит Jarvis Cloud исчерпан.".into()
+        } else {
+            message
+        }
     })
+}
+
+/// A refusal about the subscription or the service itself (HTTP 424): its own
+/// words, because there is nothing to repeat and nothing to fix in the request.
+pub fn refusal(body: &str) -> Option<AppError> {
+    let (code, message) = own_error(body)?;
+    match code.as_str() {
+        "jarvis_paid" => Some(AppError::CloudPaid(message)),
+        "jarvis_down" => Some(AppError::Provider(message)),
+        _ => None,
+    }
+}
+
+static UNPAID_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Remembers whether the cloud answers this computer.
+pub fn note_plan(paid: bool) {
+    *UNPAID_SINCE.lock() = (!paid).then(Instant::now);
+}
+
+/// The cloud has lately said there is no plan: no use as a backup model.
+pub fn known_unpaid() -> bool {
+    UNPAID_SINCE
+        .lock()
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(3600))
 }
 
 fn register() -> AppResult<String> {
@@ -121,9 +161,20 @@ pub struct QuotaCounter {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CloudPlan {
+    /// Epoch milliseconds.
+    pub until: i64,
+    /// Computers one code opens.
+    pub devices: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CloudStatus {
     pub day: String,
     pub resets_in: u64,
+    #[serde(default)]
+    pub plan: Option<CloudPlan>,
     pub chat: QuotaCounter,
     pub tts: QuotaCounter,
     pub stt_seconds: QuotaCounter,
@@ -145,6 +196,8 @@ fn status_http_client() -> reqwest::Client {
 async fn fetch_status_with<FToken, Fut, FForget>(
     client: &reqwest::Client,
     base_url: &str,
+    // An access code to open the cloud with; None only looks.
+    code: Option<&str>,
     mut get_token: FToken,
     mut forget: FForget,
 ) -> AppResult<CloudStatus>
@@ -155,24 +208,26 @@ where
 {
     for attempt in 0..2 {
         let tok = get_token().await?;
-        let res = client
-            .get(format!("{}/v1/status", base_url.trim_end_matches('/')))
-            .bearer_auth(&tok)
-            .send()
-            .await
-            .map_err(|e| {
-                let e = e.without_url();
-                if e.is_timeout() {
-                    AppError::Timeout("Jarvis Cloud не ответил вовремя".into())
-                } else {
-                    AppError::Network(
-                        "Нет связи с Jarvis Cloud. Проверьте подключение к интернету.".into(),
-                    )
-                }
-            })?;
-        let code = res.status().as_u16();
+        let base = base_url.trim_end_matches('/');
+        let request = match code {
+            Some(code) => client
+                .post(format!("{base}/v1/subscription"))
+                .json(&serde_json::json!({ "code": code })),
+            None => client.get(format!("{base}/v1/status")),
+        };
+        let res = request.bearer_auth(&tok).send().await.map_err(|e| {
+            let e = e.without_url();
+            if e.is_timeout() {
+                AppError::Timeout("Jarvis Cloud не ответил вовремя".into())
+            } else {
+                AppError::Network(
+                    "Нет связи с Jarvis Cloud. Проверьте подключение к интернету.".into(),
+                )
+            }
+        })?;
+        let status = res.status().as_u16();
         let body = res.text().await.unwrap_or_default();
-        match code {
+        match status {
             200 => {
                 return serde_json::from_str::<CloudStatus>(&body).map_err(|_| {
                     AppError::Provider("Jarvis Cloud вернул неожиданный ответ".into())
@@ -193,6 +248,12 @@ where
                         .unwrap_or_else(|| "Превышен лимит запросов Jarvis Cloud".into()),
                 ));
             }
+            // A wrong or an ended code, in the Worker's words.
+            404 | 410 if own_error(&body).is_some_and(|(c, _)| c == "jarvis_code") => {
+                return Err(AppError::InvalidInput(
+                    own_error(&body).map(|(_, m)| m).unwrap_or_default(),
+                ));
+            }
             s => {
                 return Err(AppError::Provider(format!(
                     "Jarvis Cloud временно недоступен (HTTP {s})"
@@ -205,11 +266,22 @@ where
     ))
 }
 
-/// Fetch today's per-device Jarvis Cloud quota usage (`GET /v1/status`).
+/// The plan of this computer and what is used of it today (`GET /v1/status`).
 /// On HTTP 401, forgets the stored device token, registers a fresh one, and
 /// retries once.
 pub async fn status() -> AppResult<CloudStatus> {
-    fetch_status_with(&status_http_client(), BASE, token, forget_token).await
+    connect(None).await
+}
+
+/// Opens the cloud on this computer with an access code from the bot.
+pub async fn activate(code: &str) -> AppResult<CloudStatus> {
+    connect(Some(code)).await
+}
+
+async fn connect(code: Option<&str>) -> AppResult<CloudStatus> {
+    let now = fetch_status_with(&status_http_client(), BASE, code, token, forget_token).await?;
+    note_plan(now.plan.is_some());
+    Ok(now)
 }
 
 #[cfg(test)]
@@ -235,6 +307,45 @@ mod tests {
             None
         );
         assert_eq!(limit_message("<html>"), None);
+    }
+
+    #[test]
+    fn a_missing_plan_is_told_from_a_service_that_is_down() {
+        let paid = refusal(r#"{"error":{"message":"По подписке","code":"jarvis_paid"}}"#).unwrap();
+        assert_eq!(
+            (paid.code(), paid.to_string().as_str()),
+            ("jarvis_paid", "По подписке")
+        );
+        let down = refusal(r#"{"error":{"message":"Недоступен","code":"jarvis_down"}}"#).unwrap();
+        assert_eq!(down.code(), "provider");
+        assert!(refusal(r#"{"error":{"message":"x","code":"jarvis_limit"}}"#).is_none());
+        assert!(refusal("Failed Dependency").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_code_opens_the_plan_and_a_wrong_one_says_why() {
+        let (base, rx, handle) = spawn_mock_status_server(vec![
+            (
+                "200 OK",
+                r#"{"day":"2027-01-02","resetsIn":1,"plan":{"until":1800000000000,"devices":3},"chat":{"used":0,"limit":200},"tts":{"used":0,"limit":300},"sttSeconds":{"used":0,"limit":1200}}"#,
+            ),
+            (
+                "404 Not Found",
+                r#"{"error":{"message":"Такого кода нет.","code":"jarvis_code"}}"#,
+            ),
+        ]);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let token = || async { Ok("j1.a.b".to_string()) };
+        let open = fetch_status_with(&client, &base, Some("JV-1"), token, || {})
+            .await
+            .unwrap();
+        assert_eq!(open.plan.unwrap().devices, 3);
+        assert!(rx.recv().unwrap().starts_with("POST /v1/subscription "));
+        let wrong = fetch_status_with(&client, &base, Some("JV-2"), token, || {})
+            .await
+            .unwrap_err();
+        assert_eq!(wrong.to_string(), "Такого кода нет.");
+        handle.join().unwrap();
     }
 
     fn spawn_mock_status_server(
@@ -327,6 +438,7 @@ mod tests {
         let result = fetch_status_with(
             &client,
             &base,
+            None,
             move || {
                 let tok = tokens_ref.lock().pop().expect("token");
                 async move { Ok(tok) }
@@ -378,6 +490,7 @@ mod tests {
         let err = fetch_status_with(
             &client,
             &base,
+            None,
             move || {
                 calls_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 async { Ok("j1.secret.device-token".to_string()) }

@@ -2,7 +2,8 @@
 // Worker: no process to keep alive, answers from the data centre next to
 // Telegram's. Secrets: BOT_TOKEN, HOOK_SECRET, OWNER_CODE.
 import type { Ai } from "./ask";
-import { Bot } from "./bot";
+import { Bot, type Cloud } from "./bot";
+import { setup } from "./setup";
 import { Store } from "./store";
 import { Telegram, type Update } from "./telegram";
 
@@ -20,6 +21,8 @@ function bot(env: Env, tg = new Telegram(env.BOT_TOKEN)): Bot {
     },
     askPerPerson: num(env.ASK_PER_PERSON, 20),
     askPerDay: num(env.ASK_PER_DAY, 300),
+    stars: num(env.CLOUD_STARS, 400),
+    cloud: env.CLOUD as unknown as Cloud,
   });
 }
 
@@ -44,6 +47,16 @@ export default {
       return new Response("Forbidden", { status: 403 });
     }
     const update = await request.json<Update>();
+    // Money is written down before Telegram hears «ok»: on an error it sends the update again.
+    if (update.message?.successful_payment || update.message?.refunded_payment) {
+      try {
+        await bot(env).handle(update);
+        return new Response(null, { status: 200 });
+      } catch (e) {
+        console.error("payment:", e instanceof Error ? e.message : e);
+        return new Response(null, { status: 500 });
+      }
+    }
     const started = Date.now();
     const tg = new Telegram(env.BOT_TOKEN);
     const what = update.callback_query ? `button ${update.callback_query.data}` : (Object.keys(update)[1] ?? "update");
@@ -60,6 +73,13 @@ export default {
   },
 
   async scheduled(event, env): Promise<void> {
+    await setup(new Telegram(env.BOT_TOKEN), new Store(env.DB), {
+      origin: env.ORIGIN,
+      token: env.BOT_TOKEN,
+      secret: env.HOOK_SECRET,
+    })
+      .then((done) => done && console.log("setup: done"))
+      .catch((e) => console.error("setup:", e instanceof Error ? e.message : e));
     await bot(env).tick(new Date(event.scheduledTime).getUTCMinutes());
   },
 } satisfies ExportedHandler<Env>;

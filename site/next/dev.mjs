@@ -9,7 +9,7 @@ import { GET as releases } from "./api/releases.js";
 import { build } from "./build.mjs";
 
 const port = Number(process.argv[2] ?? 4173);
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain", ".xml": "text/xml" };
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain", ".xml": "text/xml" };
 const { headers } = JSON.parse(await readFile(new URL("vercel.json", import.meta.url), "utf8"));
 const common = Object.fromEntries(headers[0].headers.map((h) => [h.key, h.value]));
 

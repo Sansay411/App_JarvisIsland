@@ -1,40 +1,12 @@
-import { readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueToken } from "../src/core";
 import worker from "../src/index";
+import { localDb, schema } from "./db";
 
 const secret = "test-secret";
 const first = "123e4567-e89b-42d3-a456-426614174000";
 const second = "123e4567-e89b-42d3-a456-426614174001";
-const schema = readFileSync(new URL("../migrations/0001_usage.sql", import.meta.url), "utf8");
-
-function localDb(sqlite: DatabaseSync) {
-  return {
-    prepare(sql: string) {
-      const stmt = sqlite.prepare(sql);
-      return {
-        bind(...params: SQLInputValue[]) {
-          const run = () => ({ meta: { changes: Number(stmt.run(...params).changes) }, results: [] });
-          const all = () => ({ results: stmt.all(...params) });
-          return { run, all, execute: /^SELECT/i.test(sql) ? all : run };
-        },
-      };
-    },
-    async batch(stmts: { execute(): unknown }[]) {
-      sqlite.exec("BEGIN");
-      try {
-        const results = stmts.map((stmt) => stmt.execute());
-        sqlite.exec("COMMIT");
-        return results;
-      } catch (e) {
-        sqlite.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  };
-}
-
 describe("cloud quota", () => {
   let sqlite: DatabaseSync;
   let db: ReturnType<typeof localDb>;
@@ -45,11 +17,17 @@ describe("cloud quota", () => {
     sqlite.exec(schema);
     db = localDb(sqlite);
     background = [];
+    // Two people who have paid, a computer each.
+    for (const device of [first, second]) {
+      sqlite.prepare("INSERT INTO subs VALUES (?, ?, ?, 0)").run(device, `gift:${device}`, Date.now() + 86_400_000);
+      sqlite.prepare("INSERT INTO sub_devices VALUES (?, ?, 0)").run(device, device);
+    }
   });
 
   afterEach(() => {
     sqlite.close();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   async function call(path: string, id: string, body: BodyInit, caps: Record<string, string> = {}) {
@@ -66,7 +44,8 @@ describe("cloud quota", () => {
   }
 
   function used(subject: string, kind: string) {
-    return sqlite.prepare("SELECT amount FROM usage WHERE subject = ? AND kind = ?").get(subject, kind)?.amount ?? 0;
+    const who = subject === first || subject === second ? `sub:${subject}` : subject;
+    return sqlite.prepare("SELECT amount FROM usage WHERE subject = ? AND kind = ?").get(who, kind)?.amount ?? 0;
   }
 
   async function expectLimit(response: Response, message: RegExp) {
@@ -82,7 +61,7 @@ describe("cloud quota", () => {
       call("tts", first, JSON.stringify({ text: "hello" }), { LIMIT_TTS: "1" }),
     ));
     expect(responses.filter((r) => r.ok)).toHaveLength(1);
-    await Promise.all(responses.filter((r) => !r.ok).map((r) => expectLimit(r, /устройства/)));
+    await Promise.all(responses.filter((r) => !r.ok).map((r) => expectLimit(r, /подписки/)));
     expect(upstream).toHaveBeenCalledTimes(1);
     expect(used(first, "tts")).toBe(1);
     expect(used("global", "tenge")).toBe(1);
@@ -108,6 +87,24 @@ describe("cloud quota", () => {
     expect(used("global", "tenge")).toBe(2);
     expect((await call("tts", blockedDevice, small, caps)).status).toBe(200);
     expect(used("global", "tenge")).toBe(3);
+  });
+
+  it.each([401, 402])("says in words that our DeepSeek account was refused (%i), and charges nobody", async (status) => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const loud = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "Insufficient Balance" } }, { status })));
+    const chat = JSON.stringify({ model: "deepseek-flash", messages: [{ role: "user", content: "привет" }], max_tokens: 5 });
+    for (const [path, body] of [["chat/completions", chat], ["tools/search", "{}"]] as const) {
+      const res = await call(path, first, body);
+      expect(res.status).toBe(424);
+      const { error } = (await res.json()) as { error: { code: string; message: string } };
+      expect(error.code).toBe("jarvis_down");
+      expect(error.message).toMatch(/недоступен.*Настройки/);
+      expect(error.message).not.toMatch(/Balance|временно/);
+    }
+    expect(loud).toHaveBeenCalledTimes(2);
+    expect(used(first, "chat")).toBe(0);
+    expect(used("global", "usd")).toBe(0);
   });
 
   it("allows STT recordings that exactly fill the remaining fractional seconds", async () => {
@@ -154,7 +151,7 @@ describe("cloud quota", () => {
     const upstream = vi.fn(async () => Response.json({ usage: { prompt_tokens: 10, completion_tokens: 2 } }));
     upstream.mockResolvedValueOnce(new Response(stream));
     vi.stubGlobal("fetch", upstream);
-    const caps = { BUDGET_USD: "0.015" };
+    const caps = { BUDGET_USD: "0.015", BUDGET_USD_PER_PLAN: "0" };
     const pending = await call("chat/completions", first, JSON.stringify({ stream: true }), caps);
     expect(pending.status).toBe(200);
     await expectLimit(await call("chat/completions", second, "{}", caps), /бюджет/);
@@ -173,7 +170,7 @@ describe("cloud quota", () => {
     const upstream = vi.fn(async () => Response.json({ choices: [] }));
     vi.stubGlobal("fetch", upstream);
     const payload = (content: string) => JSON.stringify({ messages: [{ role: "user", content }], max_tokens: 10 });
-    const caps = { BUDGET_USD: "0.001" };
+    const caps = { BUDGET_USD: "0.001", BUDGET_USD_PER_PLAN: "0" };
     const short = payload("hello");
     expect((await call("chat/completions", first, short, caps)).status).toBe(200);
     await Promise.all(background);

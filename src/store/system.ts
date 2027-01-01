@@ -180,6 +180,11 @@ export async function startSystemFeeds() {
   void startTtsFeed();
   void startBluetoothFeed();
   void startUpdatesFeed();
+  await startMediaFeed();
+}
+
+/** What is playing, without the rest of the island's feeds. */
+export async function startMediaFeed() {
   if (!isTauri()) return;
 
   const s = useSystem.setState;

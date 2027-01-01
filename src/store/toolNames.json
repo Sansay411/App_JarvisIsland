@@ -84,6 +84,8 @@
   "weather",
   "web_fetch",
   "web_search",
+  "widget_make",
+  "widget_manage",
   "window_action",
   "window_layout",
   "windows_list"

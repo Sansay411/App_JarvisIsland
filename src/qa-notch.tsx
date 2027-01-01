@@ -16,6 +16,7 @@ import { primeShelfThumbs } from "./island/shelfThumbs";
 import { normalizeSkin, SKINS, type SkinId } from "./island/skins/types";
 import type { BtDevice } from "./lib/types";
 import { isoDateTime } from "./planner/dates";
+import { WidgetWindows } from "./qa-widget-windows";
 import { type CalEvent, remember, upcoming, useAgenda } from "./store/agenda";
 import { type ChatItem, useAgent } from "./store/agent";
 import { useAsk } from "./store/ask";
@@ -33,7 +34,10 @@ import { useSystem } from "./store/system";
 import { useTts } from "./store/tts";
 import { outputLevel, useVoice } from "./store/voice";
 import { useWeather, type Weather } from "./store/weather";
+import { useWidgets } from "./store/widgets";
 import { LiveAnnouncer } from "./ui/LiveAnnouncer";
+import { normalizeLook, type Widget } from "./widgets/model";
+import { QA_PAGES } from "./widgets/PageFrame";
 
 const SAMPLE_WEATHER: Weather = {
   place: {
@@ -86,6 +90,9 @@ type PresetId =
   | "compact"
   | "compact-live"
   | "nook"
+  | "nook-edit"
+  | "nook-more"
+  | "widget-windows"
   | "focus"
   | "tray"
   | "tray-empty"
@@ -431,10 +438,57 @@ function buildSampleShelf(): ShelfItem[] {
   ];
 }
 
+/** What a page of JARVIS looks like inside: his styles and his own script. */
+const SAMPLE_PAGE = `<!doctype html><style>
+  html{color-scheme:dark;--text:#fff;--dim:#9c9ca5;--accent:#4db5ff}
+  body{margin:0;height:100vh;display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:0 16px;box-sizing:border-box;font:560 12.5px Onest,system-ui;color:var(--text)}
+  b{display:block;font-size:30px;letter-spacing:-.04em;line-height:1.05}span{color:var(--dim)}
+  button{width:44px;height:44px;border:0;border-radius:50%;background:var(--accent);color:#00233d;font:600 24px/1 Onest,system-ui}
+</style><div><b id=n>4</b><span>стакана из 8</span></div><button aria-label="Ещё стакан" onclick="n.textContent=+n.textContent+1">+</button>`;
+
+const tile = (w: Partial<Widget> & Pick<Widget, "id" | "kind" | "title" | "size">): Widget => ({
+  place: "island",
+  shown: true,
+  color: "graphite",
+  onTop: false,
+  locked: false,
+  config: null,
+  hosts: [],
+  net: false,
+  rev: 0,
+  src: "",
+  ...w,
+});
+const SAMPLE_WIDGETS: Widget[] = [
+  tile({ id: "qa-player", kind: "player", title: "Плеер", size: "l" }),
+  tile({ id: "qa-weather", kind: "weather", title: "Погода", size: "m" }),
+  tile({
+    id: "qa-count",
+    kind: "countdown",
+    title: "Отпуск",
+    size: "s",
+    color: "coral",
+    config: { date: `${new Date().getFullYear() + 1}-01-20`, label: "до отпуска" },
+  }),
+  tile({
+    id: "qa-note",
+    kind: "note",
+    title: "Заметка",
+    size: "s",
+    color: "sun",
+    config: { text: "Забрать посылку\nдо семи" },
+  }),
+  tile({ id: "qa-water", kind: "html", title: "Вода", size: "m" }),
+  tile({ id: "qa-focus", kind: "focus", title: "Фокус", size: "m", color: "violet" }),
+];
+
 const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "compact", label: "1. Compact (Покой)" },
   { id: "compact-live", label: "2. Compact + Медиа + Фокус" },
   { id: "nook", label: "3. Обзор: Плеер + Календарь (NotchNook)" },
+  { id: "nook-edit", label: "3c. Обзор: расстановка виджетов" },
+  { id: "nook-more", label: "3d. Обзор: другие виджеты" },
+  { id: "widget-windows", label: "3e. Виджеты окнами (&size=s|m|l)" },
   { id: "focus", label: "4. Обзор: идёт фокус" },
   { id: "tray", label: "6. Deck: Полка (Tray)" },
   { id: "tray-empty", label: "6b. Полка пустая" },
@@ -918,7 +972,16 @@ function QaHarness() {
         break;
 
       case "nook":
+      case "nook-edit":
+      case "nook-more":
+      case "widget-windows":
         seedMedia(srcIndex, true);
+        if (id === "nook-more") {
+          QA_PAGES["qa-water"] = SAMPLE_PAGE;
+          useWidgets.setState({ list: SAMPLE_WIDGETS });
+        }
+        usePrefs.setState({ board: normalizeLook(new URLSearchParams(location.search).get("look")) });
+        if (id === "nook-edit") window.setTimeout(() => useWidgets.getState().setEditing(true), 900);
         useHub.setState({ focus: EMPTY_FOCUS });
         useIsland.setState({
           hovered: true,
@@ -1203,7 +1266,7 @@ function QaHarness() {
       <div style={styles.bezelHairline} aria-hidden="true" />
 
       {/* Real Dynamic Island component */}
-      <Island />
+      {params.get("preset") === "widget-windows" ? <WidgetWindows page={SAMPLE_PAGE} /> : <Island />}
 
       {/* Visual QA State Switcher Dock at bottom */}
       <div style={params.get("dock") === "0" ? { display: "none" } : styles.dockWrap}>

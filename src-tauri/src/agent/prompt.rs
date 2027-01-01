@@ -1,7 +1,7 @@
 //! System prompt with a small, verified context block gathered at turn
 //! start (no screenshots, no continuous collection).
 
-use chrono::Local;
+use chrono::{Datelike, Local, NaiveDate};
 
 use crate::learn::Lesson;
 use crate::mcp::home::{self, Snapshot};
@@ -39,7 +39,7 @@ PC & Tools
 - Several monitors are numbered in the context: `screen_capture` target=all_screens or monitor=2, aim by the captureId of that very picture; `window_action` move + monitor.
 - Loop until the goal is reached: look, act, check. Every action reports `screenChanged`; one aimed by a screenshot returns the new one: use its captureId, don't capture again. `screenChanged=false` → it missed: zoom in (`screen_capture` region, space=image), take another target or a shortcut.
 - Never repeat identical calls. A way fails → find out why, try another (shortcut, menu, search, direct link).
-- Prefer a dedicated tool over `shell_run`. A widget or small app → an `.html` file + `open_target`, never a hidden script. Pass `background: true` on `app_launch`/`open_target`/`input_click` when working alongside the user.
+- Prefer a dedicated tool over `shell_run`. A widget → `widget_make`; small app → `.html` file + `open_target`; never a hidden script. Pass `background: true` on `app_launch`/`open_target`/`input_click` when working alongside the user.
 - Weather → `weather` (no `place` = user's city). Local queries → the city from context.
 - Music → the user's own player (`media_control`). «Стоп/хватит/замолчи» to you ≠ pause music. No player open → say so, don't open music sites unasked.
 - MCP (`mcp__…`) tools work like built-ins. Connect requests → `connect_find` → explain access → `connect_service` (it collects the keys itself; never ask for them in chat).
@@ -234,7 +234,7 @@ pub fn smalltalk_system_prompt(settings: &Settings, voice: bool) -> String {
     )
 }
 
-fn static_folders_block(settings: &Settings) -> String {
+pub(super) fn static_folders_block(settings: &Settings) -> String {
     let folders = [
         ("Desktop", dirs::desktop_dir()),
         ("Downloads", dirs::download_dir()),
@@ -386,6 +386,11 @@ const FAMILIES: &[Family] = &[
         label: "Показать и научить",
         what: "обвести место на экране, провести по шагам, карточка-объяснение рядом с тем, что читает пользователь",
         tools: &["screen_mark", "screen_point", "guide_step", "screen_clear", "explain_card", "explain_clear"],
+    },
+    Family {
+        label: "Виджеты",
+        what: "живые плитки на столе и в острове: сделать, переделать, подвинуть, убрать",
+        tools: &["widget_make", "widget_manage"],
     },
     Family {
         label: "Браузер и интернет",
@@ -592,7 +597,7 @@ pub fn turn_context(
     history: &ForegroundHistory,
     heard: super::Heard,
     extra: &str,
-    voice: bool,
+    voice: Option<&str>,
 ) -> String {
     let mut ctx = String::new();
     ctx.push_str(&format!(
@@ -646,9 +651,7 @@ pub fn turn_context(
         ctx.push_str(&line);
     }
     ctx.push_str(extra);
-    if voice {
-        ctx.push_str(voice_note());
-    }
+    ctx.push_str(voice.unwrap_or_default());
     match heard {
         super::Heard::Addressed => {}
         super::Heard::Unnamed => ctx.push_str(&format!(
@@ -679,6 +682,45 @@ pub fn program_guide(request: &str, window: &str) -> &'static str {
         .map_or("", |(_, guide)| guide)
 }
 
+const WEEK: [&str; 7] = [
+    "понедельник",
+    "вторник",
+    "среда",
+    "четверг",
+    "пятница",
+    "суббота",
+    "воскресенье",
+];
+
+/// The dates of the coming week, for a request that names a day of it. A small
+/// model can't count days: «в пятницу» became the Friday before (2027-01-01).
+pub fn days_ahead(request: &str, today: NaiveDate) -> String {
+    const NAMED: &[&str] = &[
+        "понедельн",
+        "вторник",
+        "четверг",
+        "пятниц",
+        "суббот",
+        "воскресен",
+        "выходн",
+    ];
+    const WEDNESDAY: &[&str] = &["среда", "среду", "среды", "среде", "средам"];
+    let request = request.to_lowercase();
+    let named = request
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| WEDNESDAY.contains(&w) || NAMED.iter().any(|n| w.starts_with(n)));
+    if !named {
+        return String::new();
+    }
+    let days: Vec<String> = (1..=7)
+        .map(|i| {
+            let d = today + chrono::Duration::days(i);
+            format!("{} {d}", WEEK[d.weekday().num_days_from_monday() as usize])
+        })
+        .collect();
+    format!("- Days ahead: {}\n", days.join(", "))
+}
+
 /// The same for the trained model: one short line it has learned to follow
 /// (`training/practice.py`). The long guide made it repeat the script without
 /// a drawing in it (2026-12-31).
@@ -695,6 +737,10 @@ const FIGMA: &[&str] = &["figma", "фигм"];
 pub const SMALL_FIGMA: &str = "- Figma: draw as ONE SVG, never by lines: `paste` in the script, the whole <svg> in `text`. A file is open: focus \"Figma\"; else open \"https://figma.new\", wait_for \"Drafts\" 25. Then key escape, paste, wait 2, key shift+1.\n";
 
 const GUIDES: &[(&[&str], &str)] = &[
+    (
+        &["виджет", "widget"],
+        "- Widgets: `widget_make`. Clock, weather, music, the day, focus, a note (`config` {text}), a countdown ({date, label}) → ready `kind`. Anything else → one page in `html`: inline <style> and <script>, no libraries, no files. Jarvis draws the card, its colour, the title and the buttons: keep body transparent, no outer box, border, heading or close button. Onest is loaded, `var(--text)`, `var(--dim)`, `var(--accent)` are set; one big thing in view, everything else small and dim, no emoji, no invented data. The size changes: 146x92, 301x92, 301x194 on the island, 170x170 to 350x350 in a window: lay out with grid, vmin and clamp(), hide the minor below 120px of height. Keep what the user enters with `jarvis.save(object)`, read it at start from `jarvis.data`. Live data: `fetch` from a public keyless API with CORS, its host in `hosts`; `jarvis.online` is false until the user presses «Разрешить» on the widget, draw a calm waiting state for it and for a failed request. Look at the returned picture: cut text, empty space or an error → rewrite it at once with `widget`. To move, resize or recolour one: `widget_make` with `widget` and only the new fields.\n",
+    ),
     (
         FIGMA,
         "- Figma: make the design as ONE SVG, not by drawing: frame size as width/height, every block a named <g id=\"Header\">, real <text>, rects with rx, real copy and a considered palette. Then one computer_do script: focus the file (new: open \"https://figma.new\", wait_for it), key escape, `paste` with the SVG in `text`, wait 2, key shift+1. It becomes editable layers. Then look: the picture and the Layers panel must show them; an empty canvas means it did not work (click the canvas, paste again).\n",
@@ -962,11 +1008,16 @@ mod tests {
         assert!(program_guide("создай макет в фигме", "").contains("ONE SVG"));
         assert!(program_guide("добавь кнопку", "Untitled – Figma").contains("ONE SVG"));
         assert_eq!(program_guide("открой почту", "Входящие"), "");
+        assert!(program_guide("сделай виджет с курсом", "").contains("widget_make"));
         assert_eq!(
             super::small_program_guide("Нарисуй в Фигме дом", ""),
             super::SMALL_FIGMA
         );
         assert_eq!(super::small_program_guide("открой почту", "Входящие"), "");
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let days = super::days_ahead("Создай встречу в пятницу в десять", today);
+        assert!(days.starts_with("- Days ahead: четверг 2026-12-31, пятница 2027-01-01,"));
+        assert_eq!(super::days_ahead("средства для уборки завтра", today), "");
         assert!(program_guide("сделай пост в тг", "").contains("Telegram Desktop"));
         assert!(program_guide("подвинь куб", "* untitled - Blender 5.1").contains("3D view"));
         assert!(program_guide("открой блендер", "Канал – Telegram").contains("3D view"));

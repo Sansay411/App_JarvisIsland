@@ -450,6 +450,19 @@ impl OpenAiCompatible {
                 }
                 return Err(AppError::RateLimited(5));
             }
+            if self.is_cloud() && status.as_u16() == 424 {
+                let body = response.text().await.unwrap_or_default();
+                return Err(match crate::cloud::refusal(&body) {
+                    // Also asked for by models of the user's own, so the words
+                    // are about the search, not about the model.
+                    Some(AppError::CloudPaid(_)) => {
+                        crate::cloud::note_plan(false);
+                        AppError::CloudPaid("Поиск в интернете и чтение сайтов идут через Jarvis Cloud, а он работает по подписке: Настройки → Модель → Jarvis Cloud.".into())
+                    }
+                    Some(error) => error,
+                    None => AppError::Provider("Jarvis Cloud сейчас недоступен.".into()),
+                });
+            }
             if matches!(status.as_u16(), 408 | 429 | 500..=599) && attempt < 2 {
                 let delay = response
                     .headers()
@@ -533,7 +546,9 @@ impl OpenAiCompatible {
             "stream_options": { "include_usage": true },
             "temperature": self.temperature,
         });
-        if !tools.is_empty() {
+        // The light model has its tools in the prompt, a line each, and was
+        // trained that way.
+        if !tools.is_empty() && !crate::store::settings::is_light_model(&self.model) {
             let mut wired = tool_wire_json(tools);
             if super::gemini::is_gemini_url(&self.base_url) {
                 for tool in &mut wired {
@@ -728,6 +743,12 @@ impl OpenAiCompatible {
             }
             let body = String::from_utf8_lossy(&body);
             if self.is_cloud() {
+                if let Some(error) = crate::cloud::refusal(&body) {
+                    if matches!(error, AppError::CloudPaid(_)) {
+                        crate::cloud::note_plan(false);
+                    }
+                    return Err(error);
+                }
                 if let Some((error, device_token_rejected)) = cloud_chat_auth_error(status, &body) {
                     if device_token_rejected {
                         crate::cloud::forget_token();

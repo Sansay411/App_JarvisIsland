@@ -2362,6 +2362,68 @@ details.more[open] {
   gap: 8px;
   flex-wrap: wrap;
 }
+.cloud-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 14px 0;
+}
+.cloud-offer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+}
+.cloud-offer h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.cloud-offer p {
+  margin: 0;
+  max-width: 58ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.cloud-offer .btn {
+  flex: none;
+}
+.cloud-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 440px;
+}
+.cloud-code label {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-1);
+}
+.cloud-code-row {
+  display: flex;
+  gap: 8px;
+}
+.cloud-code-row input {
+  flex: 1;
+  min-width: 0;
+}
+.cloud-offer-free {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
 @media (max-width: 760px) {
   .cloud-quota-meters {
     grid-template-columns: minmax(0, 1fr);

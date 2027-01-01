@@ -1815,7 +1815,7 @@ pub fn tools() -> Vec<Tool> {
                     "monitor": { "type": "string", "description": "With target=screen: 1, 2, left, right, other" },
                     "hwnd": { "type": "integer" },
                     "query": { "type": "string" },
-                    "explanation_question": { "type": "string", "description": "Question about a region. Returns Gemini analysis or the crop when using another provider." },
+                    "explanation_question": { "type": "string", "description": "about a region" },
                     "region": { "type": "object", "properties": { "x": {"type":"integer"}, "y": {"type":"integer"}, "width": {"type":"integer"}, "height": {"type":"integer"} } },
                     "space": { "type": "string", "enum": ["screen", "image"], "description": "What region is measured in (screen by default)" },
                     "capture_id": { "type": "integer" }

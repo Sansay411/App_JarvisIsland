@@ -7,6 +7,7 @@ import {
   formatResetCountdown,
   needsUpgradeHint,
   overallSeverity,
+  planLine,
   remainingResetSeconds,
   sanitizeCloudStatusError,
   usagePercent,
@@ -17,8 +18,13 @@ describe("cloudQuota helpers", () => {
   const baseStatus: CloudStatus = {
     day: "2026-12-24",
     resetsIn: 5 * 3600 + 18 * 60,
+    plan: { until: Date.UTC(2027, 1, 2, 12), devices: 3 },
     chat: { used: 42, limit: 300 },
   };
+
+  it("says until when the subscription is paid", () => {
+    expect(planLine(baseStatus.plan!, "UTC")).toBe("Оплачено до 2 февраля, до 3 компьютеров");
+  });
 
   it("computes usage ratio, percent, and severity thresholds at 80% and 100%", () => {
     expect(usageRatio({ used: 239, limit: 300 })).toBeCloseTo(0.7967, 3);

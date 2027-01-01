@@ -259,7 +259,7 @@ pub fn client_from_settings(s: &Settings, store: &Store) -> AppResult<OpenAiComp
         let (key, _) = llm_key_binding(store)?;
         if key.is_none() {
             // DeepSeek without an own key (installs from before Jarvis
-            // Cloud): the same model through the free tier.
+            // Cloud): the same model through the cloud.
             return Ok(OpenAiCompatible::new(
                 crate::cloud::API.into(),
                 None,
@@ -303,6 +303,7 @@ pub fn unavailable(e: &AppError) -> bool {
     match e {
         AppError::RateLimited(_)
         | AppError::CloudLimit { .. }
+        | AppError::CloudPaid(_)
         | AppError::Network(_)
         | AppError::Timeout(_) => true,
         AppError::Provider(m) => {
@@ -365,6 +366,19 @@ pub(crate) fn vision_model(settings: &Settings) -> &str {
     }
 }
 
+fn is_cloud_without_plan(c: &OpenAiCompatible) -> bool {
+    crate::cloud::is_cloud(&c.base_url) && crate::cloud::known_unpaid()
+}
+
+/// What to tell when every model has failed. A backup that needs a subscription
+/// says nothing about why the user's own model did not answer.
+pub(crate) fn worth_telling(first: Option<AppError>, last: AppError) -> AppError {
+    match (first, last) {
+        (Some(first), AppError::CloudPaid(_)) => first,
+        (_, last) => last,
+    }
+}
+
 /// Clients for the backup models in `s.provider.fallbacks`, in order:
 /// each built like the main one (so keys stay bound to their origins),
 /// skipping the ones that can't be built and the main model itself.
@@ -380,7 +394,7 @@ pub fn fallback_clients(
     let compact_offline = settings::is_compact_offline_model(&primary.model);
     if s.provider.preset == "auto" {
         let cloud = settings::preset("jarvis-cloud");
-        if !compact_offline && primary.base_url != cloud.base_url {
+        if !compact_offline && primary.base_url != cloud.base_url && !crate::cloud::known_unpaid() {
             let client = OpenAiCompatible::new(
                 cloud.base_url.into(),
                 None,
@@ -431,7 +445,8 @@ pub fn fallback_clients(
         let Ok(c) = client_from_settings(&alt, store) else {
             continue;
         };
-        if (c.base_url == primary.base_url && c.model == primary.model)
+        if is_cloud_without_plan(&c)
+            || (c.base_url == primary.base_url && c.model == primary.model)
             || out
                 .iter()
                 .any(|(_, o)| o.base_url == c.base_url && o.model == c.model)
@@ -592,6 +607,7 @@ mod tests {
             message: "Дневной лимит Jarvis Cloud исчерпан.".into(),
             retry_after_secs: Some(3600),
         }));
+        assert!(unavailable(&AppError::CloudPaid("По подписке.".into())));
         assert!(unavailable(&AppError::Provider(
             "Провайдер временно недоступен (HTTP 503)".into()
         )));
@@ -606,6 +622,17 @@ mod tests {
         assert!(!unavailable(&AppError::Provider(
             "Модель «x» не поддерживает вызов инструментов".into()
         )));
+    }
+
+    #[test]
+    fn a_backup_by_subscription_does_not_hide_the_first_error() {
+        use super::worth_telling;
+        use crate::error::AppError;
+        let key = || AppError::Provider("Провайдер отклонил API-ключ".into());
+        let paid = || AppError::CloudPaid("По подписке.".into());
+        assert_eq!(worth_telling(Some(key()), paid()).code(), "provider");
+        assert_eq!(worth_telling(None, paid()).code(), "jarvis_paid");
+        assert_eq!(worth_telling(Some(paid()), key()).code(), "provider");
     }
 
     #[test]

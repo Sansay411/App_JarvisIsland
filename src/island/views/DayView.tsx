@@ -1,4 +1,4 @@
-// The right half of «Обзор»: one day as a short list of events, tasks and
+// The day on its widget: one day as a short list of events, tasks and
 // reminders. A block opens in the planner; one on now or next starts focus
 // right here. The arrows to other days appear under the pointer.
 
@@ -11,15 +11,13 @@ import { emote } from "../../store/emote";
 import { localDateIso, useHub } from "../../store/hub";
 import { reminderCancel, reminderDone, useReminders } from "../../store/reminders";
 import { useTick } from "../../store/stopwatch";
-import { deg, useWeather } from "../../store/weather";
 import { Icon } from "../../ui/Icon";
-import { WeatherGlyph } from "../../ui/WeatherGlyph";
 import { dayTitle, stepDay } from "./dayTitle";
 import "./day.css";
 
 const toFocus = (ms: number) => Math.min(240, Math.max(5, Math.round(ms / 300_000) * 5));
 
-function openPlanner(date: string) {
+export function openPlanner(date: string) {
   if (isTauri()) void invoke("planner_open", { date });
   else window.open("/qa/planner.html?plan=1", "_blank");
 }
@@ -109,12 +107,6 @@ export function DayView() {
   const taskToggle = useHub((s) => s.taskToggle);
   const reminders = useReminders((s) => s.list);
   const events = useAgenda((s) => s.events);
-  const here = useWeather((s) => s.here);
-  const showWeather = useWeather((s) => s.show);
-  const loadHere = useWeather((s) => s.loadHere);
-  useEffect(() => {
-    void loadHere();
-  }, [loadHere]);
 
   const rows = dayRows(events, tasks, reminders, iso, now);
   const ahead = rows.length === 0 && iso === todayIso ? comingUp(events, now) : [];
@@ -150,17 +142,10 @@ export function DayView() {
           <strong>{title.name}</strong>
           <span>{title.date}</span>
         </button>
-        {iso !== todayIso ? (
+        {iso !== todayIso && (
           <button type="button" className="day-back" onClick={() => setPicked(null)}>
             К сегодня
           </button>
-        ) : (
-          here && (
-            <button type="button" className="day-weather" title={here.text} onClick={() => showWeather(here)}>
-              <WeatherGlyph kind={here.kind} night={!here.isDay} size={14} />
-              <span>{deg(here.temp)}</span>
-            </button>
-          )
         )}
         <div className="day-nav">
           <button type="button" className="icon-btn" aria-label="Предыдущий день" onClick={() => go(-1)}>

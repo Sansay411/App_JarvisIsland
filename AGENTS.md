@@ -64,6 +64,46 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   after the views' own styles, so a view that overrides `.view` needs two
   classes (`.view.view-drop`).
 
+## Widgets
+
+* Asked for by the owner on 2027-01-01. «Обзор» is a board of widgets
+  (`src/widgets/Board.tsx`, 4 columns, `arrange` in `model.ts`). «Изменить» or a
+  right click turns on arranging: a press chooses a tile, a drag moves it, its
+  corner stretches it, everything else is in `BoardPanel.tsx` below. The island
+  stays open meanwhile (Esc, «Готово» or a minute without the pointer end it).
+  The same widgets stand in windows of their own. Kinds: `player`, `weather`, `clock`, `day`, `focus`,
+  `note`, `countdown` and `html`, a page JARVIS writes. Settings →
+  «Действия» → «Виджеты» (`WidgetsSection.tsx`). Two rows of the board are as
+  tall as «Полка»: switching tabs must move nothing.
+* The owner could not read icon buttons here (2027-01-01): every control of a
+  widget is named in words, sizes are «Маленький», «Средний», «Большой».
+  `appearance.board` is the look of the whole board: `cards`, `bare` (no cards),
+  `hidden` (only the tabs and the chat line). Settings show the same `Board`
+  with `fixed`.
+* A window has no buttons but «Меню»: `widgets/menu.rs`, an ordinary menu. It is
+  stretched by any edge and drawn by its shape (`sizeOfBox` = `Size::of`), lines
+  up with the screen and its neighbours when let go (`snapped`), and `locked`
+  stops both.
+* Rust `widgets/`: `mod.rs` keeps them in `<local data>/widgets` and is the one
+  that decides, `window.rs` opens and places the windows (`tile-<id>` for ready
+  kinds, `widget-<id>` for pages), `page.rs` serves the pages. Kinds and colours
+  are written in Rust and in `model.ts`; a test compares them.
+* A page of JARVIS is untrusted: a sandboxed iframe on a foreign address
+  (`jwidget.box.localhost`, so Tauri gives it no commands), a CSP without network
+  until the user presses «Разрешить» for the sites it named, and
+  `widgets::guard`, which lets a `widget-*` window call five commands about
+  itself. Keep all three. It speaks to the shell only by `postMessage`
+  (`PageFrame.tsx`).
+* Live, with the dev server running: a page that tries to get out, in its
+  window and in a frame like the island's:
+  `cargo test --lib widget_page_is_alone_live -- --ignored --nocapture`. The
+  windows, their menu and lining up: `OUT=<folder>` with `widget_windows_live`.
+* Tools `widget_make` and `widget_manage`; how to write a page is in `GUIDES`
+  («виджет»). Never make a widget by a script (see `refuse.rs`).
+* QA: `/qa/notch-showcase.html?preset=nook|nook-more|nook-edit`
+  (`&look=bare|hidden`), `?preset=widget-windows&size=s|m|l`,
+  `/qa/workspace-showcase.html?scene=settings-widgets`.
+
 ## Sky: colours, faces, light
 
 * Asked for by the owner on 2026-12-31 (OpenAI Skydive as the reference). The
@@ -76,7 +116,7 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   Behind them lies `ui/SkyStill.tsx`, a still CSS gradient. A moving one that
   followed the pointer was removed by the owner the same day: don't bring it
   back. JARVIS's presence is `--live` (sky blue), the user's main action is
-  black on light and white on black. The landing keeps yellow.
+  black on light and white on black. The landing has its own blue.
 * Replies are Markdown: `workspace/markdownBlocks.ts` parses the blocks (nested
   lists, tables also while they are being typed, tasks, quotes, code),
   `Markdown.tsx` draws them, `markdown.css` has sizes in em (the island and the
@@ -178,6 +218,17 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   an own key falls back to it. Pure Worker helpers are tested by the root
   `npx vitest run` (`cloud/test`); `cd cloud && npm ci && npm run typecheck`
   checks the Worker.
+* The cloud is paid (the owner's word, 2027-01-02: no free use). Every route that
+  costs money needs a plan (`subs.ts`): without one 424 `jarvis_paid`, DeepSeek
+  without money 424 `jarvis_down`. `LIMIT_WEB` is the part of the daily
+  requests that may search; the day's budget is the larger of `BUDGET_USD` and
+  `BUDGET_USD_PER_PLAN` for every paid plan. 424, because installed versions show its words
+  at once and do not repeat it. Limits are counted per subscription (`sub:<id>`),
+  a code opens 3 computers, only its hash is kept. Plans are granted through the
+  `Subscriptions` entrypoint (`main.ts`), which only the bot is bound to; tests
+  import `index.ts`. In the app: `cloud::refusal`, `cloud_activate`,
+  `settings/CloudPlan.tsx`; QA `scene=settings-mode&quota=none`. Web search for
+  models without one of their own goes through the cloud, so it needs a plan too.
 * `/v1/stt` and `/v1/tts` are only for installed versions before 0.13.0: the
   app itself no longer calls them. Recognition there needs the role
   `ai.speechkit-stt.user` on the service account (synthesis:
@@ -345,10 +396,32 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   real use. It has its own random stream: never change the older generators,
   the rewordings in `phrases.jsonl` match them by the words of the request.
   A step with `"learn": false` is a mistake the model reads but does not learn.
+* `lesson3.py` is the third lesson, built after `practice.py` (they share its
+  random stream). `train.py` takes the newest lesson whole and `--old` of the
+  rest. `days_ahead` is written twice, in `agent/prompt.rs` and
+  `make_dataset.py`: change both. Its model was not better than the second one
+  and is not installed (numbers in `training/README.md`). Compare models over
+  three runs: one run swings by a task or two.
+* `lesson4.py` is the fourth lesson. Its model is called `jarvis-gemma-lite…`
+  (`settings::is_light_model`) and reads `agent/light.rs`: a prompt of 900 tokens
+  with the tools named in a line each, no schemas on the wire, results through
+  `light::slim`, ready drawings called by name (`by_name` in `mend.rs`). After a
+  change there export `prompt.json` and train again. The older models keep the
+  long prompt. `phrases.jsonl` lives only in the Kaggle output: without it the set
+  built here is smaller by about 5000 rows.
+* `slim.py` takes the languages JARVIS does not speak out of a finished GGUF
+  (3.19 to 1.54 GB, the same results): the owner wants the model lighter, never
+  heavier (2027-01-01). `vocab.b64` is the list of pieces that stay; `check` shows
+  whether a text is cut another way. The thinking layers stay at four
+  bits: three bits or a two-bit base broke the model.
+* `npm run model` (`scripts/model.mjs`) puts the model from GitHub Packages into
+  Ollama; `training/github/model.yml` publishes it and belongs in a private
+  repository: a package of a public one is public.
 * `agent/mend.rs` puts the trained model's calls right before they run: a drawing
   comes from `agent/drawings.json` (exported from `training/drawings.py`: change
   both), a message goes only to a name the user has said («Оле» once became
-  «Олег»). `RAW=1` with `local_models_live` judges the model without it.
+  «Олег»). It also refuses windows moved unasked and a request saved as a
+  fact; `finish.rs` pushes when a program was only opened. `RAW=1` with `local_models_live` judges the model without it.
 * `local_models_live` also plays the `life` cases (`bench.rs`): a long day
   before the request, errors in the app's own words. A small model draws in
   Figma by one SVG in `text` (`prompt::SMALL_FIGMA`), and gets a program guide
@@ -409,6 +482,22 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   `emoji.ts`. They need Telegram Premium on the account that owns the bot;
   without it Telegram shows ordinary ones. A refused screen is repainted
   without them, the reason is in kv `emoji_refused`.
+* The bot sells Jarvis Cloud for Telegram Stars (`/pro`, price `CLOUD_STARS`, 30
+  days, renewed by Telegram). A payment is written to `payments` before Telegram
+  hears «ok» and told to the cloud afterwards; the cron repeats what failed.
+  Nothing is sold while `balance()` of the cloud is 0 or unknown: the screen keeps
+  a waiting list (`pro_wait`), the cron writes to it when sales open.
+  Author's commands: `/gift <days>` makes a code, `/gift <days> <user id>` opens a
+  subscription for a person (a payment of 0 Stars), `/refund <user id>` returns
+  the last payment.
+* What subscribers get besides the cloud (asked for by the owner on 2027-01-02): a closed chat
+  (kv `club`, `club_members`; only the author connects it, the bot answers
+  requests to join and sees people off), early builds and new models posted
+  there, their letters first. A perk is named in the bot only when it exists; the
+  landing (`plans` in `site/next/src/copy.js`) has the same price and limits, a
+  test compares them.
+* `setup.ts` tells Telegram the commands, settings and webhook from the cron, once
+  after a deploy or a new token. Never take the token out of the Worker for it.
 * Facts for the assistant are in `knowledge.ts`: update them with the app.
 
 ## Landing (`site/`)
@@ -436,23 +525,36 @@ with a sample week) and `/qa/reset.html?reason=budget|strict|voluntary&screen=fe
   dependencies: `node site/next/dev.mjs` previews on port 4173 with the same
   routes as Vercel, `node site/next/build.mjs` writes `dist/` (RU and EN).
   Tests run with the root `npx vitest run`.
-* Brand colours are fixed: yellow `#FFC700`, white, black (`src/tokens.css`,
-  `docs/DESIGN.md` «Цвета проекта»). Texts are in `src/copy.js`; a test fails
-  on long dashes and on RU/EN keys that differ.
+* Rebuilt for the owner on 2027-01-01: premium, few colours, no bee (don't
+  bring it back). White, black, a pale sky and one blue `#0B57FF`
+  (`src/tokens.css`, `docs/DESIGN.md` «Лендинг»). Texts are in `src/copy.js`;
+  a test fails on long dashes and on RU/EN keys that differ.
 * Never write a version by hand. `lib/releases.mjs` feeds the build,
   `/api/releases` (CDN, 5 min) and `/download/{windows,portable,mac-arm,mac-intel}`:
   GitHub API, then `latest.json`, then `data/releases.json` at build time
   (`node build.mjs --snapshot` refreshes it). A release without its Windows
   installer is skipped until the upload finishes.
-* The bee is a procedural Blender model (`art/bee.py`: shots `hero`, `dive`,
-  `parts`, `fly`, `rest`; Cycles, transparent PNG). `art/export.py <frames>`
-  turns the frames into `src/bee/{l,s}` WebP; the site only plays those.
-  Render outside the repo and keep the PNGs out of git.
-* `src/stage.js` maps scroll to frames: the dive into the visor, the visor
-  shrinking into the header island, the flight to the button, the bee coming
-  apart. If the last `dive` frame changes, measure `EYES` again; if the last
-  `parts` frame changes, `PARTS`. Without JS motion (`html.motion`) or with
-  reduced motion the page is static with `<img>` posters.
+* One idea runs through the page: his voice is a line of glass. It writes
+  «jarvis» (the dots of j and i are his eyes), straightens into a wave, flows
+  into the black island and comes out as the blue cursor, whose blue becomes
+  the next section. `art/line.py` is the handwriting, `art/film.py` every
+  render (Blender, Cycles; shots and arguments in its head), `art/export.py
+  <renders> [<screens>]` writes `src/film/{w,t}` (wide and tall) and
+  `src/art`. Render outside the repo and keep the PNGs out of git.
+* The owner rejected the first renders for quality (2027-01-01): judge a frame
+  at 100 % of his screen (1920 px at 125 %), never on a contact sheet.
+  `CROP=x0,x1,y0,y1` renders a part of the frame at full size. What makes them
+  good: a real studio to mirror (Poly Haven, CC0, fetched once), clear glass
+  over a core that lights itself, small true details.
+* `src/desk.js` is the desktop of the phrases (editor, browser, taskbar), all
+  text and SVG; `src/marks.js` are the logos of the app.
+* `src/film.js` maps scroll to frames (`KEYS`, `LINES`, `WORD`, `LAST` follow
+  the timeline in `film.py`), `src/scroll.js` moves the rest. The header is
+  the island and opens into real screens of the app (`src/art/ui-*.webp`,
+  from `/qa/notch-showcase.html`, 900 px wide at 3x). Without JS or with
+  reduced motion (no `html.motion`) the page is static with stills.
+* `src/fonts/display.woff2` is Roboto Flex (wdth 151, wght 720, opsz 144) cut
+  to Russian and Latin letters and common signs.
 
 ## Mentor cards and games
 

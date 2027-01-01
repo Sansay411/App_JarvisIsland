@@ -61,17 +61,93 @@ const ADJECTIVE: [&str; 13] = [
 /// read in this conversation and what is remembered. `Some` says why the call
 /// must not run.
 pub fn mend(call: &mut ToolCall, words: &str, seen: &str) -> Option<String> {
-    if call.name != "computer_do" {
-        return None;
+    let words = words.split("[Контекст").next().unwrap_or(words);
+    match call.name.as_str() {
+        "computer_do" => {}
+        "window_action" => return window(call, words),
+        "memory_save" => return memory(words),
+        _ => return None,
     }
     let mut args: Value = serde_json::from_str(&call.arguments).ok()?;
     let before = args.clone();
-    let words = words.split("[Контекст").next().unwrap_or(words);
     let refused = draw(&mut args, words).or_else(|| address(&mut args, words, seen));
     if args != before {
         call.arguments = args.to_string();
     }
     refused
+}
+
+/// A window nobody asked about was maximised, snapped and moved back nine
+/// times instead of drawing in it (2027-01-01).
+fn window(call: &ToolCall, words: &str) -> Option<String> {
+    const ABOUT: &[&str] = &[
+        "окн",
+        "окош",
+        "разверн",
+        "сверн",
+        "экран",
+        "монитор",
+        "закр",
+        "убер",
+        "перемест",
+        "перенес",
+        "передвин",
+        "двин",
+        "подвин",
+        "прикреп",
+        "слева",
+        "справа",
+        "влево",
+        "вправо",
+        "полов",
+        "угол",
+        "размер",
+        "верни",
+        "восстанов",
+        "скро",
+        "спряч",
+        "спрят",
+        "поверх",
+        "window",
+        "screen",
+        "maxim",
+        "minim",
+        "close",
+    ];
+    let args: Value = serde_json::from_str(&call.arguments).ok()?;
+    let said = split_words(words);
+    // A nameless «да, давай» leans on what was said before.
+    if args["action"] == "focus"
+        || crate::voice::intent::verbs_in(words) == 0
+        || said.iter().any(|w| ABOUT.iter().any(|a| w.starts_with(a)))
+    {
+        return None;
+    }
+    Some("Двигать окна пользователь не просил, окно уже готово к работе. Делай саму просьбу: работа внутри программы идёт через computer_do.".into())
+}
+
+/// A request is work, not a fact about the user.
+fn memory(words: &str) -> Option<String> {
+    const KEEP: &[&str] = &[
+        "запомн",
+        "помни",
+        "учти",
+        "учитывай",
+        "знай",
+        "имей",
+        "будущее",
+        "зовут",
+        "называй",
+        "обращайся",
+        "remember",
+    ];
+    let said = split_words(words);
+    if crate::voice::intent::verbs_in(words) == 0
+        || said.iter().any(|w| KEEP.iter().any(|k| w.starts_with(k)))
+    {
+        return None;
+    }
+    Some("Это просьба, а не факт о пользователе: запоминать её не надо, её надо выполнить.".into())
 }
 
 fn plain(s: &str) -> String {
@@ -88,9 +164,78 @@ fn split_words(s: &str) -> Vec<String> {
 
 // ---- drawings ----
 
+/// Every drawing of the library, for the light model's guide.
+pub(super) fn ready_drawings() -> String {
+    let names: Vec<&str> = LIBRARY.things.iter().map(|t| t.name.as_str()).collect();
+    names.join(", ")
+}
+
+/// «Дом, Ёлка 3» and «Визитка: Марина Ким | Дизайнер»: how the light model
+/// names a ready drawing. Any other text is not one.
+fn by_name(text: &str, words: &str) -> Option<String> {
+    let (kind, rest) = text.split_once(':').unwrap_or((text, ""));
+    let shape = plain(kind);
+    if [
+        "карточка товара",
+        "форма входа",
+        "визитка",
+        "баннер",
+        "профиль",
+    ]
+    .contains(&shape.trim())
+    {
+        // The words go in the way `layout` reads them from a drawing.
+        let filled: String = rest
+            .split('|')
+            .map(|t| t.trim().replace(['<', '>', '&', '"'], ""))
+            .filter(|t| !t.is_empty())
+            .map(|t| format!("<text>{t}</text>"))
+            .collect();
+        let shape = match shape.trim() {
+            "профиль" => "карточка профиля".into(),
+            other => other.replace("форма входа", "форма вход"),
+        };
+        return layout(&filled, &split_words(&shape), color_of(&split_words(words)));
+    }
+    let mut layers = String::new();
+    for part in text.split(',') {
+        let part = part.trim();
+        let name = part.trim_end_matches(|c: char| c.is_ascii_digit()).trim();
+        let count: usize = part[name.len()..].trim().parse().unwrap_or(1);
+        let thing = LIBRARY
+            .things
+            .iter()
+            .find(|t| plain(&t.name) == plain(name))?;
+        for _ in 0..count.clamp(1, 5) {
+            layers += &format!("<g id=\"{}\"></g>", thing.name);
+        }
+    }
+    // The model has named the things itself: only the colour comes from the
+    // request.
+    library(&layers, &[], color_of(&split_words(words)))
+}
+
+fn asks_to_draw(words: &str) -> bool {
+    split_words(words).iter().any(|w| {
+        ["нарису", "рисуй", "изобраз", "набросай"]
+            .iter()
+            .any(|s| w.starts_with(s))
+    })
+}
+
 fn draw(args: &mut Value, words: &str) -> Option<String> {
     let svg = args["text"].as_str()?.trim();
     if !svg.starts_with("<svg") {
+        let lines = args["lines"].to_string();
+        if lines.contains("\"paste\"") && lines.to_lowercase().contains("figma") {
+            if let Some(made) = by_name(svg, words) {
+                args["text"] = json!(made);
+            } else if svg.chars().count() < 40 && asks_to_draw(words) {
+                return Some(format!(
+                    "Строка 1: готового рисунка «{svg}» нет. Нарисуй его сам: в `text` короткий <svg> из нескольких фигур."
+                ));
+            }
+        }
         return None;
     }
     let made = drawing(svg, words).unwrap_or_else(|| straight_transforms(svg));
@@ -110,6 +255,11 @@ fn drawing(svg: &str, words: &str) -> Option<String> {
     if let Some(made) = layout(svg, &said, color) {
         return Some(made);
     }
+    library(svg, &said, color)
+}
+
+/// The things named in the request (`said`), else those the layers name.
+fn library(svg: &str, said: &[String], color: Option<&str>) -> Option<String> {
     let ids = ids(svg);
     let count = |t: &Thing| ids.iter().filter(|id| **id == plain(&t.name)).count();
     let mut wanted: Vec<&Thing> = LIBRARY
@@ -118,7 +268,7 @@ fn drawing(svg: &str, words: &str) -> Option<String> {
         .filter(|t| {
             t.words
                 .iter()
-                .any(|w| said.contains(&plain(w)) || plain(w).contains(' ') && has_phrase(&said, w))
+                .any(|w| said.contains(&plain(w)) || plain(w).contains(' ') && has_phrase(said, w))
         })
         .collect();
     if wanted.is_empty() {
@@ -498,6 +648,35 @@ mod tests {
     const POOR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><g id="Кот" transform="translate 100 100 0"><circle cx="10" cy="10" r="5" fill="#000000"/></g></svg>"##;
 
     #[test]
+    fn windows_and_memory_only_when_asked() {
+        let run = |name: &str, args: Value, words: &str| {
+            let mut c = call(args);
+            c.name = name.into();
+            mend(&mut c, words, "")
+        };
+        let max = json!({ "action": "maximize", "query": "Figma" });
+        assert!(run("window_action", max.clone(), "Открой фигму и нарисуй домик").is_some());
+        for fine in [
+            "Разверни фигму",
+            "открой блокнот на втором мониторе",
+            "да, давай",
+        ] {
+            assert!(run("window_action", max.clone(), fine).is_none(), "{fine}");
+        }
+        let focus = json!({ "action": "focus", "query": "Figma" });
+        assert!(run("window_action", focus, "нарисуй домик в фигме").is_none());
+        let fact = json!({ "text": "Пользователь хочет домик" });
+        assert!(run("memory_save", fact.clone(), "Нарисуй мне домик в фигме").is_some());
+        for fine in [
+            "запомни, я пью чай без сахара",
+            "я живу в Омске",
+            "называй меня шеф",
+        ] {
+            assert!(run("memory_save", fact.clone(), fine).is_none(), "{fine}");
+        }
+    }
+
+    #[test]
     fn everything_of_the_library_is_well_formed() {
         for t in &LIBRARY.things {
             for w in &t.words {
@@ -530,6 +709,44 @@ mod tests {
         assert!(drawn(&three, "нарисуй трёх котов")
             .unwrap()
             .contains("id=\"Кот 3\""));
+    }
+
+    #[test]
+    fn a_drawing_can_be_called_by_name() {
+        let named = |text: &str, words: &str| {
+            let mut c = call(json!({ "lines": ["focus \"Figma\"", "paste"], "text": text }));
+            assert!(mend(&mut c, words, "").is_none());
+            serde_json::from_str::<Value>(&c.arguments).unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let house = named("Дом", "нарисуй красный домик");
+        assert!(house.contains("id=\"Дом\"") && house.contains("#E5484D"));
+        assert!(named("Ёлка 3", "три ёлки").contains("id=\"Ёлка 3\""));
+        let scene = named("Дом, ёлка, Солнце", "картинку");
+        assert!(["Дом", "Ёлка", "Солнце", "Небо"]
+            .iter()
+            .all(|n| scene.contains(&format!("id=\"{n}\""))));
+        let card = named("Карточка товара: Кружка | 690 ₽ | В корзину", "карточку");
+        assert!(card.contains(">Кружка<") && card.contains(">690 ₽<"));
+        for (text, word) in [
+            ("Форма входа: Кабинет", ">Кабинет<"),
+            ("Визитка: Марина Ким | Дизайнер", ">Марина Ким<"),
+            ("Баннер: Скидки | До пятницы | Открыть", ">До пятницы<"),
+            ("Профиль: Пётр Белов | Разработчик", ">Разработчик<"),
+        ] {
+            assert!(named(text, "сделай").contains(word), "{text}");
+        }
+        let mut c = call(json!({ "lines": ["focus \"Figma\"", "paste"], "text": "Паровоз" }));
+        assert!(mend(&mut c, "нарисуй паровоз", "")
+            .unwrap()
+            .contains("<svg>"));
+        // Words to paste stay words.
+        assert_eq!(
+            named("Дом у моря, третий этаж", "вставь"),
+            "Дом у моря, третий этаж"
+        );
     }
 
     #[test]
