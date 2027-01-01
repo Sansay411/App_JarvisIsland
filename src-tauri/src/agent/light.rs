@@ -142,9 +142,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// An argument and its values, when they are a fixed choice.
+    type Arg = (String, Vec<String>);
+
     /// `name(a, b: x|y, c | d, e[], f{g, h: i|j})` of a line: the arguments,
     /// with the values of those that have a fixed choice.
-    fn named(line: &str) -> Option<(String, Vec<(String, Vec<String>)>)> {
+    fn named(line: &str) -> Option<(String, Vec<Arg>)> {
         let (name, rest) = line.split_once('(')?;
         let mut depth = 0;
         let inner: String = rest
@@ -159,7 +162,7 @@ mod tests {
             })
             .collect();
         // What is inside {…} belongs to one argument and has its own test.
-        let (flat, _) = inner.split_once('{').map_or((inner.as_str(), ""), |x| x);
+        let (flat, _) = inner.split_once('{').unwrap_or((inner.as_str(), ""));
         let tail = inner.split_once('}').map_or("", |x| x.1);
         let mut out = vec![];
         for part in format!("{flat}{tail}").split(',').flat_map(|p| {
