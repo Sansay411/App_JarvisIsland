@@ -1,7 +1,7 @@
-// Jarvis Cloud: the free tier every fresh install starts on. Holds the
-// DeepSeek and Yandex SpeechKit keys as Worker secrets, hands each device a
-// signed token, and forwards chat, web tools, speech synthesis and speech
-// recognition with per-device and service-wide daily limits.
+// Jarvis Cloud, by subscription. Holds the DeepSeek and Yandex SpeechKit keys
+// as Worker secrets, hands each device a signed token, and forwards chat, web
+// tools, speech synthesis and speech recognition for devices with a paid plan,
+// with daily limits per subscription and for the whole service.
 
 import {
   type Counters,
@@ -22,6 +22,7 @@ import {
   utf8ByteLength,
   verifyToken,
 } from "./core";
+import { activate, DEVICES, planOf } from "./subs";
 
 const DEEPSEEK = "https://api.deepseek.com";
 const SPEECHKIT_TTS = "https://tts.api.ml.yandexcloud.kz/tts/v3/utteranceSynthesis";
@@ -33,6 +34,8 @@ const MAX_PROMPT_TOKENS = 1_048_576;
 const MAX_CHAT_BODY = 12 * 1024 * 1024;
 const MAX_TOOL_BODY = 64 * 1024;
 const MAX_TTS_CHARS = 1200;
+/** Access codes one address may try in a day. */
+const CODE_TRIES = 20;
 /** 30 s of 16 kHz mono LINEAR16. */
 const MAX_STT_BYTES = 30 * STT_BYTES_PER_SECOND;
 
@@ -40,7 +43,8 @@ const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) && v !=
 
 function limits(env: Env): Limits {
   return {
-    chat: num(env.LIMIT_CHAT, 300),
+    chat: num(env.LIMIT_CHAT, 200),
+    web: num(env.LIMIT_WEB, 40),
     tts: num(env.LIMIT_TTS, 300),
     sttSeconds: num(env.LIMIT_STT_SECONDS, 1200),
     registrations: num(env.LIMIT_REGISTRATIONS, 5),
@@ -71,6 +75,29 @@ function json(body: unknown, status = 200, headers: HeadersInit = {}): Response 
 function fail(status: number, message: string, code = "jarvis_error", headers: HeadersInit = {}): Response {
   return json({ error: { message, code } }, status, headers);
 }
+
+/** DeepSeek turned our own account away: no money on it (402) or a dead key
+ *  (401). Installed versions show the words of a 424 at once and go to a
+ *  backup; a 5xx they tried three times and showed only as «HTTP 503», a
+ *  `jarvis_limit` the chat calls a daily limit. The words must not say
+ *  «временно»: the app takes it as a reason to try again. */
+function accountRefused(upstream: number): Response | null {
+  if (upstream !== 401 && upstream !== 402) return null;
+  console.error(JSON.stringify({ event: "deepseek_account", status: upstream, topUp: upstream === 402 }));
+  return fail(
+    424,
+    "Jarvis Cloud сейчас недоступен. Чтобы не ждать, подключите свой аккаунт или ключ: Настройки → Модель.",
+    "jarvis_down",
+  );
+}
+
+/** No paid plan. A 424 for the same reasons as above. */
+const unpaid = () =>
+  fail(
+    424,
+    "Jarvis Cloud работает по подписке. Её можно оформить в Telegram-боте @desk_voice_bot. Бесплатно: подключите свой аккаунт, ключ или модель на компьютере в разделе Настройки → Модель.",
+    "jarvis_paid",
+  );
 
 function readCounters(db: D1Database, today: string, subjects: string[]): D1PreparedStatement {
   const marks = subjects.map(() => "?").join(",");
@@ -129,13 +156,35 @@ async function register(req: Request, env: Env, now: Date): Promise<Response> {
   return json({ token: await issueToken(env.TOKEN_SECRET, id) });
 }
 
+/** An access code typed in the app. */
+async function connect(req: Request, env: Env, id: string, now: Date): Promise<Response> {
+  const body = await toolBody(req);
+  let code: unknown;
+  try {
+    code = (JSON.parse(body ?? "") as { code?: unknown }).code;
+  } catch {
+    // answered below
+  }
+  if (typeof code !== "string") return fail(400, "Нет кода доступа.");
+  const ip = `ip:${req.headers.get("cf-connecting-ip") ?? "unknown"}`;
+  if (!(await reserve(env.DB, day(now), [[ip, "code", 1, CODE_TRIES]]).run()).meta.changes)
+    return fail(429, "Слишком много попыток. Попробуйте завтра.", "jarvis_limit");
+  const plan = await activate(env.DB, id, code, now.getTime());
+  if (plan === "unknown") return fail(404, "Такого кода нет. Проверьте, что он скопирован целиком.", "jarvis_code");
+  if (plan === "ended") return fail(410, "Подписка с этим кодом закончилась. Продлите её в боте.", "jarvis_code");
+  return status(id, env, now);
+}
+
 async function status(id: string, env: Env, now: Date): Promise<Response> {
   const c: Counters = {};
-  for (const r of (await readCounters(env.DB, day(now), [id]).all<UsageRow>()).results) c[r.kind] = r.amount;
+  const plan = await planOf(env.DB, id, now.getTime());
+  const subject = plan ? `sub:${plan.id}` : id;
+  for (const r of (await readCounters(env.DB, day(now), [subject]).all<UsageRow>()).results) c[r.kind] = r.amount;
   const l = limits(env);
   return json({
     day: day(now),
     resetsIn: secondsToMidnight(now),
+    plan: plan && { until: plan.until, devices: DEVICES },
     chat: { used: c.chat ?? 0, limit: l.chat },
     tts: { used: c.tts ?? 0, limit: l.tts },
     sttSeconds: { used: Math.round(c.stt ?? 0), limit: l.sttSeconds },
@@ -221,11 +270,7 @@ async function chat(req: Request, env: Env, ctx: ExecutionContext, id: string, n
   if (!upstream.ok) {
     await refund(env.DB, today, charges);
     console.log(JSON.stringify({ event: "deepseek_refused", status: upstream.status }));
-    const code = upstream.status === 402 ? 503 : upstream.status;
-    return fail(
-      code,
-      code === 503 ? "Jarvis Cloud временно недоступен." : `Модель ответила ошибкой ${upstream.status}.`,
-    );
+    return accountRefused(upstream.status) ?? fail(upstream.status, `Модель ответила ошибкой ${upstream.status}.`);
   }
   const settle = async (u: TokenUsage | null) => {
     // Without trustworthy usage, keep the estimated reservation; output may include unseen reasoning.
@@ -312,18 +357,37 @@ async function tool(req: Request, env: Env, id: string, name: string, now: Date)
   if (name !== "search" && name !== "fetch") return fail(404, "Нет такого инструмента.");
   const body = await toolBody(req);
   if (body === null) return fail(413, "Запрос слишком большой.");
-  const blocked = await reserveRequest(env, now, [
+  const charges: RequestCharges = [
     [id, "chat", 1],
     ["global", "usd", Math.max(0, prices(env).tool)],
-  ]);
-  if (blocked) return blocked;
+  ];
+  const search: Charge = [id, "web", 1];
+  if (!(await reserve(env.DB, day(now), [[...search, limits(env).web]]).run()).meta.changes)
+    return fail(
+      429,
+      "Поиски в интернете по подписке на сегодня закончились. Они обновятся в 00:00 UTC.",
+      "jarvis_limit",
+      {
+        "retry-after": String(secondsToMidnight(now)),
+      },
+    );
+  const blocked = await reserveRequest(env, now, charges);
+  if (blocked) {
+    await refund(env.DB, day(now), [search]);
+    return blocked;
+  }
   const upstream = await fetch(`${DEEPSEEK}/v1/tools/${name}`, {
     method: "POST",
     headers: { authorization: `Bearer ${env.DEEPSEEK_KEY}`, "content-type": "application/json" },
     body,
   });
+  const refused = accountRefused(upstream.status);
+  if (refused) {
+    await refund(env.DB, day(now), [...charges, search]);
+    return refused;
+  }
   return new Response(upstream.body, {
-    status: upstream.status === 401 || upstream.status === 402 ? 503 : upstream.status,
+    status: upstream.status,
     headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
   });
 }
@@ -429,11 +493,20 @@ export default {
       if (req.method === "GET" && path === "/v1/models")
         return json({ object: "list", data: MODELS.map((m) => ({ id: m, object: "model" })) });
       if (req.method !== "POST") return fail(405, "Метод не поддерживается.");
-      if (path === "/v1/chat/completions") return chat(req, env, ctx, id, now);
-      if (path.startsWith("/v1/tools/")) return tool(req, env, id, path.slice("/v1/tools/".length), now);
-      if (path === "/v1/tts") return tts(req, env, id, now);
-      if (path === "/v1/stt") return stt(req, env, id, now);
-      return fail(404, "Нет такого адреса.");
+      if (path === "/v1/subscription") return connect(req, env, id, now);
+      const costs = path === "/v1/chat/completions" || path === "/v1/tts" || path === "/v1/stt";
+      if (!costs && !path.startsWith("/v1/tools/")) return fail(404, "Нет такого адреса.");
+      const plan = await planOf(env.DB, id, now.getTime());
+      if (!plan) return unpaid();
+      // The limits belong to the subscription, not to each of its computers.
+      const who = `sub:${plan.id}`;
+      // The budget of the service grows with what has been paid for.
+      const budget = Math.max(num(env.BUDGET_USD, 3), plan.active * num(env.BUDGET_USD_PER_PLAN, 0.4));
+      const paid: Env = { ...env, BUDGET_USD: String(budget) as Env["BUDGET_USD"] };
+      if (path === "/v1/chat/completions") return chat(req, paid, ctx, who, now);
+      if (path === "/v1/tts") return tts(req, paid, who, now);
+      if (path === "/v1/stt") return stt(req, paid, who, now);
+      return tool(req, paid, who, path.slice("/v1/tools/".length), now);
     } catch (e) {
       console.log(JSON.stringify({ event: "error", path, message: e instanceof Error ? e.message : String(e) }));
       return fail(500, "Внутренняя ошибка Jarvis Cloud.");

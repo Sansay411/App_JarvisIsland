@@ -1,31 +1,50 @@
+import { film } from "./film.js";
 import { fields, historyHtml, notesHtml } from "./release-view.js";
-import { mount } from "./stage.js";
+import { cell, scroll, states, warm } from "./scroll.js";
 
 const $ = (id) => document.getElementById(id);
 const data = JSON.parse($("data").textContent);
-const still = matchMedia("(prefers-reduced-motion: reduce)");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-mount(data.frames, still.matches);
+const island = states();
+if (still) island.items.forEach((li, i) => li.firstElementChild.addEventListener("click", () => island.show(i)));
+else {
+  document.documentElement.classList.add("motion");
+  film(data.film, warm);
+  scroll(island);
+}
 
-/* ---- Phrases ---- */
+/* ---- Phrases: the island hears one, then the desktop does it ---- */
 const scene = $("scene");
 let sceneClock;
+let hearing;
+function act(id) {
+  scene.dataset.phase = "do";
+  scene.dataset.scene = id;
+  if (id === "numbers") {
+    // Where the third button will be once the windows are back in their places (see .win-b).
+    const em = scene.clientWidth / 100;
+    const [button, page, win] = [".third", ".web", ".win-b"].map((s) => scene.querySelector(s).getBoundingClientRect());
+    scene.style.setProperty("--cx", 36 + (button.left - win.left + button.width * 0.62) / em);
+    scene.style.setProperty("--cy", 27.4 + (button.top - page.top + button.height * 0.45) / em);
+  }
+  if (id !== "timer") return;
+  let left = 25 * 60;
+  const out = $("clock");
+  out.textContent = "25:00";
+  sceneClock = setInterval(() => {
+    left -= 1;
+    out.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
+  }, 1000);
+}
 function play(button) {
   for (const b of $("say").querySelectorAll("button")) b.setAttribute("aria-pressed", b === button);
-  const id = button.dataset.scene;
-  // Leave the state for a frame so that pressing the same phrase plays it again.
-  scene.dataset.scene = "";
-  requestAnimationFrame(() => requestAnimationFrame(() => (scene.dataset.scene = id)));
   clearInterval(sceneClock);
-  if (id === "timer") {
-    let left = 25 * 60;
-    const out = scene.querySelector(".s-time");
-    out.textContent = "25:00";
-    sceneClock = setInterval(() => {
-      left -= 1;
-      out.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
-    }, 1000);
-  }
+  clearTimeout(hearing);
+  $("heard").textContent = button.textContent;
+  scene.dataset.scene = "";
+  scene.dataset.phase = "hear";
+  hearing = setTimeout(() => act(button.dataset.scene), still ? 0 : 1250);
 }
 $("say").addEventListener("click", (e) => e.target.dataset.scene && play(e.target));
 scene.dataset.scene = "";
@@ -35,7 +54,7 @@ new IntersectionObserver(
     io.disconnect();
     if (!scene.dataset.scene) play($("say").querySelector("[aria-pressed=true]"));
   },
-  { threshold: 0.6 },
+  { threshold: 0.5 },
 ).observe(scene);
 
 /* ---- Permission card ---- */
@@ -54,6 +73,100 @@ confirmCard.addEventListener("click", (e) => {
   confirmCard.querySelector(".eyes").classList.toggle("happy", !reset);
   if (!reset) allow.focus({ preventScroll: true });
 });
+
+/* ---- Memory: any entry can be erased ---- */
+$("memory").addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  const item = button?.parentElement;
+  if (!item || item.classList.contains("is-gone")) return;
+  const rest = [...$("memory").children].filter((li) => li !== item && !li.classList.contains("is-gone"));
+  item.classList.add("is-gone");
+  button.disabled = true;
+  if (rest.length) rest[0].querySelector("button").focus({ preventScroll: true });
+  else $("empty").textContent = data.empty;
+});
+
+/* ---- Esc stops the work, here as in the app ---- */
+const key = $("key");
+const pill = $("pill");
+const TOTAL = 48;
+let sorted = 3;
+let working = true;
+let seen = false;
+let down = 0;
+let keyClock;
+const count = () => ($("pill-count").textContent = working ? `${sorted} ${data.work.of} ${TOTAL}` : "");
+/** The cap has seven frames: 0 is up, 6 is down. */
+function press(to) {
+  clearInterval(keyClock);
+  keyClock = setInterval(() => {
+    down += Math.sign(to - down);
+    cell(key.firstElementChild, down, 4, 2);
+    if (down === to) clearInterval(keyClock);
+  }, 16);
+}
+function work(on) {
+  if (on === working) return;
+  working = on;
+  if (on) sorted = 3;
+  pill.classList.toggle("is-off", !on);
+  pill.querySelector(".eyes").classList.toggle("happy", !on);
+  $("pill-text").textContent = on ? data.work.t : data.work.done;
+  $("pill-stop").textContent = on ? data.work.stop : data.work.again;
+  count();
+}
+new IntersectionObserver(([entry]) => (seen = entry.isIntersecting), { threshold: 0.3 }).observe(key);
+setInterval(() => {
+  if (!seen || !working || document.hidden) return;
+  sorted = sorted < TOTAL ? sorted + 1 : 3;
+  count();
+}, 700);
+count();
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !seen || e.repeat) return;
+  press(6);
+  work(false);
+});
+addEventListener("keyup", (e) => e.key === "Escape" && down && press(0));
+key.addEventListener("pointerdown", () => press(6));
+for (const end of ["pointerup", "pointerleave", "pointercancel"]) key.addEventListener(end, () => down && press(0));
+key.addEventListener("click", () => work(false));
+$("pill-stop").addEventListener("click", () => work(!working));
+
+/* ---- Eyes: they blink, and follow the pointer ---- */
+const face = $("face");
+const pairs = [...document.querySelectorAll(".island .eyes, .face .eyes")];
+if (!still) {
+  const blink = () => {
+    for (const p of pairs) p.classList.add("shut");
+    setTimeout(() => pairs.forEach((p) => p.classList.remove("shut")), 130);
+    setTimeout(blink, 2800 + Math.random() * 4200);
+  };
+  setTimeout(blink, 2400);
+  if (matchMedia("(hover: hover)").matches) {
+    addEventListener(
+      "pointermove",
+      (e) => {
+        for (const p of pairs) {
+          const box = p.getBoundingClientRect();
+          if (box.bottom < 0 || box.top > innerHeight) continue;
+          const dx = e.clientX - (box.left + box.width / 2);
+          const dy = e.clientY - (box.top + box.height / 2);
+          const far = Math.hypot(dx, dy) || 1;
+          const k = Math.min(1, far / 320);
+          p.style.setProperty("--x", ((dx / far) * k).toFixed(3));
+          p.style.setProperty("--y", ((dy / far) * k).toFixed(3));
+        }
+      },
+      { passive: true },
+    );
+  }
+}
+for (const a of document.querySelectorAll(".platforms a")) {
+  for (const [event, on] of [["pointerenter", true], ["focus", true], ["pointerleave", false], ["blur", false]]) {
+    a.addEventListener(event, () => face.querySelector(".eyes").classList.toggle("happy", on));
+  }
+}
 
 /* ---- Which download is yours ---- */
 const cta = $("cta");
@@ -115,8 +228,8 @@ async function refresh() {
     const list = await res.json();
     if (!list[0]?.version || list[0].version === data.latest) return;
     data.latest = list[0].version;
-    for (const [key, value] of Object.entries(fields(list, data.release, data.lang))) {
-      for (const node of document.querySelectorAll(`[data-release="${key}"]`)) node.textContent = value;
+    for (const [name, value] of Object.entries(fields(list, data.release, data.lang))) {
+      for (const node of document.querySelectorAll(`[data-release="${name}"]`)) node.textContent = value;
     }
     notes.innerHTML = notesHtml(list);
     document.querySelector("[data-release-html=history]").innerHTML = historyHtml(list, data.release, data.lang);
@@ -128,20 +241,3 @@ async function refresh() {
 }
 refresh();
 document.addEventListener("visibilitychange", () => !document.hidden && refresh());
-
-/* The island over black sections: a lighter body and a clear edge. */
-const island = $("island");
-const blacks = [$("hero"), ...document.querySelectorAll(".on-black")];
-function lift() {
-  const y = island.offsetTop + island.offsetHeight / 2;
-  const over = blacks.some((el) => {
-    const box = el.getBoundingClientRect();
-    return el.style.visibility !== "hidden" && box.top <= y && box.bottom > y;
-  });
-  island.classList.toggle("is-lifted", over);
-}
-addEventListener("scroll", () => requestAnimationFrame(lift), { passive: true });
-addEventListener("resize", lift);
-// The stage hides the hero a few frames after the scroll has stopped.
-new MutationObserver(lift).observe($("hero"), { attributes: true, attributeFilter: ["style"] });
-lift();

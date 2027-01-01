@@ -30,6 +30,7 @@ type QaScene =
   | "settings-voice"
   | "settings-behaviour"
   | "settings-skills"
+  | "settings-widgets"
   | "settings-mcp"
   | "settings-model"
   | "settings-mode"
@@ -529,12 +530,17 @@ function getQaCloudMock(): ModelSectionQaMock {
       cloudStatusLoading: false,
     };
   }
+  if (q === "none") {
+    return { cloudStatus: { day: "2027-01-02", resetsIn: 3600, plan: null, chat: { used: 0, limit: 200 } } };
+  }
+  const plan = { until: Date.now() + 23 * 86_400_000, devices: 3 };
   if (q === "warn") {
     return {
       cloudStatus: {
         day: "2026-12-24",
         resetsIn: 4 * 3600 + 25 * 60,
-        chat: { used: 252, limit: 300 },
+        plan,
+        chat: { used: 168, limit: 200 },
       },
     };
   }
@@ -543,7 +549,8 @@ function getQaCloudMock(): ModelSectionQaMock {
       cloudStatus: {
         day: "2026-12-24",
         resetsIn: 2 * 3600 + 12 * 60,
-        chat: { used: 300, limit: 300 },
+        plan,
+        chat: { used: 200, limit: 200 },
       },
     };
   }
@@ -551,7 +558,8 @@ function getQaCloudMock(): ModelSectionQaMock {
     cloudStatus: {
       day: "2026-12-24",
       resetsIn: 7 * 3600 + 42 * 60,
-      chat: { used: 42, limit: 300 },
+      plan,
+      chat: { used: 42, limit: 200 },
     },
   };
 }
@@ -567,6 +575,7 @@ function getInitialScene(): QaScene {
     p === "settings-voice" ||
     p === "settings-behaviour" ||
     p === "settings-skills" ||
+    p === "settings-widgets" ||
     p === "settings-mcp" ||
     p === "settings-model" ||
     p === "settings-mode" ||
@@ -673,6 +682,8 @@ function QaWorkspaceApp() {
         />
       ) : scene === "settings-skills" ? (
         <SettingsApp initialSection="skills" />
+      ) : scene === "settings-widgets" ? (
+        <SettingsApp key={scene} initialSection="widgets" />
       ) : scene === "settings-mcp" ? (
         <SettingsApp key={scene} initialSection="mcp" />
       ) : scene === "settings-model" ? (
@@ -722,6 +733,7 @@ function QaWorkspaceApp() {
               ["settings-voice", "4 · Голос"],
               ["settings-behaviour", "4 · Настройки: Автопилот"],
               ["settings-skills", "5 · Сценарии и навыки"],
+              ["settings-widgets", "5 · Виджеты"],
               ["settings-mcp", "5 · Подключения"],
               ["settings-model", "6 · Локальная модель"],
               ["settings-persona", "7 · Настройки: Облик и Характер"],

@@ -13,6 +13,7 @@ pub mod desktop;
 pub mod events;
 pub(crate) mod fast;
 mod finish;
+pub mod light;
 mod loop_guard;
 mod mend;
 pub(crate) mod prompt;
@@ -2263,6 +2264,7 @@ impl Agent {
         let persist = turn.settings.privacy.store_history;
         let compact_offline = crate::store::settings::is_compact_offline_model(&client.model);
         let trained = crate::store::settings::is_trained_model(&client.model);
+        let light = crate::store::settings::is_light_model(&client.model);
         let mut request = self
             .inner
             .lock()
@@ -2453,6 +2455,7 @@ impl Agent {
         // switch lasts for the rest of the turn.
         let mut client = client.clone();
         let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
+        let mut first_error: Option<AppError> = None;
         let mut on_backup = false;
         crate::tools::screen::aim_for_model(&client);
         let mut specs = self.registry.specs();
@@ -2565,11 +2568,17 @@ impl Agent {
             };
             // A guide to a script is no help to a model that can't run one:
             // it called the tool it was not given, again and again.
-            extra.push_str(match names.contains(&"computer_do") {
-                false => "",
-                true if compact_offline => prompt::small_program_guide(&asked, &front),
-                true => prompt::program_guide(&asked, &front),
+            let small = prompt::small_program_guide(&asked, &front);
+            extra.push_str(&match names.contains(&"computer_do") {
+                false => String::new(),
+                true if light && !small.is_empty() => light::figma_guide(),
+                true if compact_offline => small.into(),
+                true => prompt::program_guide(&asked, &front).into(),
             });
+            if compact_offline {
+                let today = chrono::Local::now().date_naive();
+                extra.push_str(&prompt::days_ahead(&asked, today));
+            }
             extra.push_str(&crate::ask::pointed_block());
         }
         let turn_context = prompt::turn_context(
@@ -2577,7 +2586,13 @@ impl Agent {
             &self.state().history,
             turn.heard,
             &extra,
-            turn.voice,
+            turn.voice.then(|| {
+                if light {
+                    light::VOICE
+                } else {
+                    prompt::voice_note()
+                }
+            }),
         );
         let skills_index = self
             .app
@@ -2603,16 +2618,19 @@ impl Agent {
             } else {
                 Vec::new()
             };
-            let mut system = prompt::system_prompt(&prompt::PromptInputs {
-                settings: &turn.settings,
-                memories: &memories,
-                lessons: &lessons,
-                skills: &skills_index,
-                tools: &names,
-                home: home.as_ref(),
-                voice: turn.voice,
-                compact: compact_offline,
-            });
+            let mut system = match light {
+                true => light::system_prompt(&turn.settings, &memories),
+                false => prompt::system_prompt(&prompt::PromptInputs {
+                    settings: &turn.settings,
+                    memories: &memories,
+                    lessons: &lessons,
+                    skills: &skills_index,
+                    tools: &names,
+                    home: home.as_ref(),
+                    voice: turn.voice,
+                    compact: compact_offline,
+                }),
+            };
             if names.contains(&"brain_search") {
                 system.push_str(&crate::brain::prompt_block(&turn.settings));
             }
@@ -2859,10 +2877,11 @@ impl Agent {
                             backups = Some(list.into_iter());
                         }
                         let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else {
-                            return Err(e);
+                            return Err(ai::worth_telling(first_error, e));
                         };
                         tracing::warn!(from = %model.model, to = %next.model, "model failed, switching to backup: {e}");
                         self.fallback_notice(&label);
+                        first_error.get_or_insert(e);
                         client = next;
                         on_backup = true;
                         crate::tools::screen::aim_for_model(&client);
@@ -2892,7 +2911,7 @@ impl Agent {
             // The small model's drawings and names are checked before anybody
             // sees them: the chat keeps what was really done.
             let mut refused: HashMap<String, String> = HashMap::new();
-            if trained && msg.tool_calls.iter().any(|c| c.name == "computer_do") {
+            if trained && !msg.tool_calls.is_empty() {
                 let seen = self.said_and_remembered().await;
                 for call in &mut msg.tool_calls {
                     if let Some(why) = mend::mend(call, &request, &seen) {
@@ -3094,6 +3113,9 @@ impl Agent {
                         if let Some(note) = loop_note {
                             body["loop_warning"] = json!(note);
                         }
+                        if light {
+                            light::slim(&mut body);
+                        }
                         (
                             truncate_chars(
                                 &body.to_string(),
@@ -3274,6 +3296,7 @@ impl Agent {
         messages.extend(tail);
 
         let mut backups: Option<std::vec::IntoIter<(String, OpenAiCompatible)>> = None;
+        let mut first_error: Option<AppError> = None;
         let mut active = client.clone();
         let completion = loop {
             let turn_id = turn.id.clone();
@@ -3329,10 +3352,11 @@ impl Agent {
                         backups = Some(list.into_iter());
                     }
                     let Some((label, next)) = backups.as_mut().and_then(Iterator::next) else {
-                        return Err(error);
+                        return Err(ai::worth_telling(first_error, error));
                     };
                     tracing::warn!(from = %active.model, to = %next.model, "{kind_name} model failed, switching to backup: {error}");
                     self.fallback_notice(&label);
+                    first_error.get_or_insert(error);
                     active = next;
                 }
                 Err(error) => return Err(error),

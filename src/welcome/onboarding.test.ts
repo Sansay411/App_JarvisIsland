@@ -37,7 +37,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
       micGainDb: 0,
       noiseSuppression: "auto",
     },
-    appearance: { skin: "octopus", theme: "system" },
+    appearance: { skin: "octopus", theme: "system", board: "cards" },
     persona: { userName: "", address: "ty", style: "witty", humor: 65 },
     shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
     privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: false },

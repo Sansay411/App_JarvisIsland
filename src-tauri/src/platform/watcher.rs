@@ -55,6 +55,7 @@ unsafe extern "system" fn on_win_event(
     if let Some(ctx) = CTX.get() {
         ctx.history.record(hwnd);
         check_fullscreen(ctx);
+        crate::widgets::window::on_foreground();
     }
 }
 
@@ -72,7 +73,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER => {
             if let Some(ctx) = CTX.get() {
                 match wparam.0 {
-                    TIMER_FULLSCREEN => check_fullscreen(ctx),
+                    TIMER_FULLSCREEN => {
+                        check_fullscreen(ctx);
+                        crate::widgets::window::on_foreground();
+                    }
                     TIMER_REPLACE => {
                         let _ = unsafe { KillTimer(Some(hwnd), TIMER_REPLACE) };
                         if let Err(e) = ctx.island.place() {

@@ -1,4 +1,4 @@
-/* The day in «Обзор»: its name, the weather and a short list. Sky blue is
+/* The day on its widget: its name and a short list. Sky blue is
    what is on now and nothing else. */
 
 .day {
@@ -34,7 +34,6 @@
 .day-title:hover span {
   color: var(--text-1);
 }
-.day-weather,
 .day-back {
   display: inline-flex;
   align-items: center;
@@ -46,7 +45,6 @@
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
-.day-weather:hover,
 .day-back:hover {
   color: var(--text-1);
   background: rgba(255, 255, 255, 0.08);

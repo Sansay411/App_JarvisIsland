@@ -10,6 +10,7 @@ export interface AppErrorPayload {
     | "network"
     | "provider"
     | "jarvis_limit"
+    | "jarvis_paid"
     | "rate_limited"
     | "cancelled"
     | "timeout"

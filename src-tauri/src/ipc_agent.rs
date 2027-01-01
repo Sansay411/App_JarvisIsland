@@ -587,10 +587,16 @@ pub async fn antigravity_logout(app: AppHandle) -> AppResult<()> {
     Ok(())
 }
 
-/// Fetch today's per-device Jarvis Cloud quota usage (`GET /v1/status`).
+/// The Jarvis Cloud plan of this computer and today's use of it.
 #[tauri::command]
 pub async fn cloud_status() -> AppResult<crate::cloud::CloudStatus> {
     crate::cloud::status().await
+}
+
+/// Opens Jarvis Cloud on this computer with an access code from the bot.
+#[tauri::command]
+pub async fn cloud_activate(code: String) -> AppResult<crate::cloud::CloudStatus> {
+    crate::cloud::activate(code.trim()).await
 }
 
 // ---------- Ollama model downloads ----------
@@ -1154,6 +1160,7 @@ const SETTINGS_SECTIONS: &[&str] = &[
     "privacy",
     "memory",
     "skills",
+    "widgets",
     "mcp",
 ];
 

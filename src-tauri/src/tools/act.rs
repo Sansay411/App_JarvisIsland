@@ -318,6 +318,13 @@ fn is_chord(s: &str) -> bool {
         && input::check_chord(s).is_ok()
 }
 
+/// `key_enter`: the third lesson writes the key like this after a message
+/// (2027-01-01), and the whole script was refused for it.
+fn joined_key(word: &str) -> Option<&str> {
+    word.strip_prefix("key_")
+        .filter(|key| input::check_chord(key).is_ok())
+}
+
 fn parse_tokens(t: &[Token]) -> Result<Line, String> {
     let Some(verb) = t.first().map(|v| v.text().to_lowercase()) else {
         return Err("пустая строка".into());
@@ -326,6 +333,9 @@ fn parse_tokens(t: &[Token]) -> Result<Line, String> {
     if let [Token::Word(keys)] = t {
         if is_chord(keys) {
             return Ok(Line::Key(keys.clone()));
+        }
+        if let Some(key) = joined_key(keys) {
+            return Ok(Line::Key(key.into()));
         }
     }
     let rest = &t[1..];
@@ -2144,6 +2154,8 @@ mod tests {
                 },
             ),
             ("key Ctrl + S", Line::Key("Ctrl+S".into())),
+            ("key_enter", Line::Key("enter".into())),
+            ("key_ctrl+s", Line::Key("ctrl+s".into())),
             (
                 "password \"Пароль\"",
                 Line::Secret {

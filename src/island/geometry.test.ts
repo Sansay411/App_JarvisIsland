@@ -34,7 +34,17 @@ describe("notch geometry", () => {
 
   it("preserves Windows and missing-geometry dimensions", () => {
     expect(dimsFor("compact", ctx)).toEqual({ w: 174, h: 36 });
-    expect(dimsFor("peek", ctx)).toEqual({ w: 640, h: 280 });
+    expect(dimsFor("peek", ctx)).toEqual({ w: 640, h: 300 });
+    // Switching tabs moves nothing while the board has its two rows.
+    expect(dimsFor("peek", { ...ctx, peekDeck: "tray" })).toEqual(
+      dimsFor("peek", { ...ctx, peekDeck: "nook", boardRows: 2 }),
+    );
+    expect(dimsFor("peek", { ...ctx, peekDeck: "nook", boardRows: 3 }).h).toBe(402);
+    // Hidden widgets leave the tabs and the chat line.
+    expect(dimsFor("peek", { ...ctx, peekDeck: "nook", boardRows: 0 }).h).toBe(98);
+    // Arranged, even the tallest board ends inside the island's window.
+    expect(dimsFor("peek", { ...ctx, peekDeck: "nook", boardRows: 2, boardEditing: true }).h).toBe(442);
+    expect(dimsFor("peek", { ...ctx, peekDeck: "nook", boardRows: 4, boardEditing: true }).h).toBe(612);
     expect(dimsFor("compact", { ...ctx, notch: null })).toEqual(dimsFor("compact", ctx));
   });
 

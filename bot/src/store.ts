@@ -41,7 +41,8 @@ export interface Post {
 }
 export interface Cast {
   id: number;
-  kind: "release" | "text";
+  /** `club` goes to those who have paid. */
+  kind: "release" | "text" | "club";
   body: string;
   after_id: number;
   sent: number;
@@ -112,6 +113,7 @@ export class Store {
         .bind(id),
       this.db.prepare("DELETE FROM tickets WHERE user_id = ?").bind(id),
       this.db.prepare("DELETE FROM usage WHERE subject = ?").bind(String(id)),
+      this.db.prepare("DELETE FROM pro_wait WHERE user_id = ?").bind(id),
       this.db.prepare("DELETE FROM users WHERE id = ?").bind(id),
     ]);
   }
@@ -203,13 +205,15 @@ export class Store {
     return results;
   }
 
-  async inbox(): Promise<(Ticket & { name: string; text: string })[]> {
+  /** Subscribers of Jarvis Cloud first, then those who wait longest. */
+  async inbox(): Promise<(Ticket & { name: string; text: string; paid: number })[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT t.*, u.name, (SELECT text FROM posts WHERE ticket_id = t.id AND owner = 0 AND text <> '' ORDER BY id DESC LIMIT 1) AS text
-         FROM tickets t LEFT JOIN users u ON u.id = t.user_id WHERE t.status = 'open' ORDER BY t.updated_at LIMIT 10`,
+        `SELECT t.*, u.name, EXISTS (SELECT 1 FROM payments WHERE user_id = t.user_id AND refunded = 0 AND until > ?) AS paid, (SELECT text FROM posts WHERE ticket_id = t.id AND owner = 0 AND text <> '' ORDER BY id DESC LIMIT 1) AS text
+         FROM tickets t LEFT JOIN users u ON u.id = t.user_id WHERE t.status = 'open' ORDER BY paid DESC, t.updated_at LIMIT 10`,
       )
-      .all<Ticket & { name: string; text: string }>();
+      .bind(Date.now())
+      .all<Ticket & { name: string; text: string; paid: number }>();
     return results;
   }
 
@@ -269,6 +273,96 @@ export class Store {
     await this.db.prepare("DELETE FROM usage WHERE day < ?").bind(day()).run();
   }
 
+  // ------------------------------------------------------------ payments
+  /** False when this payment is already written down: Telegram may repeat an update. */
+  async pay(p: { charge: string; userId: number; stars: number; until: number }): Promise<boolean> {
+    const done = await this.db
+      .prepare(
+        "INSERT INTO payments (charge_id, user_id, stars, until, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (charge_id) DO NOTHING",
+      )
+      .bind(p.charge, p.userId, p.stars, p.until, Date.now())
+      .run();
+    return done.meta.changes > 0;
+  }
+  /** Until when a person has paid, 0 when never. */
+  async paidUntil(userId: number): Promise<number> {
+    const until = await this.db
+      .prepare("SELECT MAX(until) AS until FROM payments WHERE user_id = ? AND refunded = 0")
+      .bind(userId)
+      .first<number>("until");
+    return until ?? 0;
+  }
+  lastPayment(userId: number): Promise<{ charge_id: string; stars: number } | null> {
+    return this.db
+      .prepare(
+        "SELECT charge_id, stars FROM payments WHERE user_id = ? AND refunded = 0 AND stars > 0 ORDER BY at DESC LIMIT 1",
+      )
+      .bind(userId)
+      .first<{ charge_id: string; stars: number }>();
+  }
+  /** Whose payment was given back; null when it is unknown or already marked. */
+  refunded(charge: string): Promise<number | null> {
+    return this.db
+      .prepare("UPDATE payments SET refunded = 1, settled = 0 WHERE charge_id = ? AND refunded = 0 RETURNING user_id")
+      .bind(charge)
+      .first<number>("user_id");
+  }
+  /** `until` is what the cloud was told: a payment that came in meanwhile stays waiting. */
+  async settled(userId: number, until: number): Promise<void> {
+    await this.db
+      .prepare("UPDATE payments SET settled = 1 WHERE user_id = ? AND (refunded = 1 OR until <= ?)")
+      .bind(userId, until)
+      .run();
+  }
+  async unsettled(): Promise<number[]> {
+    const { results } = await this.db
+      .prepare("SELECT DISTINCT user_id FROM payments WHERE settled = 0 ORDER BY at LIMIT 20")
+      .all<{ user_id: number }>();
+    return results.map((r) => r.user_id);
+  }
+
+  async wait(userId: number): Promise<void> {
+    await this.db
+      .prepare("INSERT INTO pro_wait (user_id, at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING")
+      .bind(userId, Date.now())
+      .run();
+  }
+  async waits(userId: number): Promise<boolean> {
+    return (await this.db.prepare("SELECT at FROM pro_wait WHERE user_id = ?").bind(userId).first("at")) !== null;
+  }
+  async waiting(limit: number): Promise<number[]> {
+    const { results } = await this.db
+      .prepare("SELECT user_id FROM pro_wait ORDER BY at LIMIT ?")
+      .bind(limit)
+      .all<{ user_id: number }>();
+    return results.map((r) => r.user_id);
+  }
+  async told(userId: number): Promise<void> {
+    await this.db.prepare("DELETE FROM pro_wait WHERE user_id = ?").bind(userId).run();
+  }
+
+  // --------------------------------------------------------- closed chat
+  async joined(userId: number): Promise<void> {
+    await this.db
+      .prepare("INSERT INTO club_members (user_id, at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING")
+      .bind(userId, Date.now())
+      .run();
+  }
+  async left(userId: number): Promise<void> {
+    await this.db.prepare("DELETE FROM club_members WHERE user_id = ?").bind(userId).run();
+  }
+  /** Members whose paid time is over. */
+  async lapsed(limit: number): Promise<number[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT user_id FROM club_members m WHERE NOT EXISTS
+           (SELECT 1 FROM payments WHERE user_id = m.user_id AND refunded = 0 AND until > ?) LIMIT ?`,
+      )
+      .bind(Date.now(), limit)
+      .all<{ user_id: number }>();
+    return results.map((r) => r.user_id);
+  }
+
   // ------------------------------------------------------------ mailings
   async addCast(kind: Cast["kind"], body: string): Promise<void> {
     await this.db
@@ -279,10 +373,13 @@ export class Store {
   nextCast(): Promise<Cast | null> {
     return this.db.prepare("SELECT * FROM casts WHERE done = 0 ORDER BY id LIMIT 1").first<Cast>();
   }
-  async audience(afterId: number, limit: number): Promise<User[]> {
+  async audience(afterId: number, limit: number, club = false): Promise<User[]> {
+    const who = club
+      ? "EXISTS (SELECT 1 FROM payments WHERE user_id = users.id AND refunded = 0 AND until > ?3)"
+      : "subscribed = 1 AND ?3 > 0";
     const { results } = await this.db
-      .prepare("SELECT * FROM users WHERE subscribed = 1 AND blocked = 0 AND id > ? ORDER BY id LIMIT ?")
-      .bind(afterId, limit)
+      .prepare(`SELECT * FROM users WHERE ${who} AND blocked = 0 AND id > ?1 ORDER BY id LIMIT ?2`)
+      .bind(afterId, limit, Date.now())
       .all<User>();
     return results;
   }
@@ -295,7 +392,20 @@ export class Store {
 
   async stats(): Promise<
     Record<
-      "people" | "today" | "week" | "active" | "subscribed" | "blocked" | "open" | "tickets" | "helped" | "asked",
+      | "people"
+      | "today"
+      | "week"
+      | "active"
+      | "subscribed"
+      | "blocked"
+      | "open"
+      | "tickets"
+      | "helped"
+      | "asked"
+      | "payers"
+      | "club"
+      | "waiting"
+      | "stars",
       number
     >
   > {
@@ -313,9 +423,13 @@ export class Store {
           (SELECT COUNT(*) FROM tickets WHERE status = 'open') AS open,
           (SELECT COUNT(*) FROM tickets) AS tickets,
           (SELECT COUNT(*) FROM tickets WHERE helped = 1) AS helped,
-          (SELECT COALESCE(SUM(amount), 0) FROM usage WHERE day = ?3 AND subject = 'all' AND kind = 'ask') AS asked`,
+          (SELECT COALESCE(SUM(amount), 0) FROM usage WHERE day = ?3 AND subject = 'all' AND kind = 'ask') AS asked,
+          (SELECT COUNT(DISTINCT user_id) FROM payments WHERE refunded = 0 AND until > ?4) AS payers,
+          (SELECT COUNT(*) FROM club_members) AS club,
+          (SELECT COUNT(*) FROM pro_wait) AS waiting,
+          (SELECT COALESCE(SUM(stars), 0) FROM payments WHERE refunded = 0 AND at >= ?5) AS stars`,
       )
-      .bind(start, now - 7 * 86_400_000, day(now))
+      .bind(start, now - 7 * 86_400_000, day(now), now, now - 30 * 86_400_000)
       .first<Record<string, number>>();
     return row as Awaited<ReturnType<Store["stats"]>>;
   }

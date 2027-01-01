@@ -44,6 +44,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { useLiveAnnouncer } from "../ui/LiveAnnouncer";
 import { SkyStill } from "../ui/SkyStill";
 import { normalizeTheme, type ThemeChoice, useSurfaceTheme } from "../ui/surfaceTheme";
+import { type BoardLook, normalizeLook } from "../widgets/model";
 import { LiveAudioBars, WsIcon } from "../workspace/WorkspaceIcons";
 import { BrainSection, type BrainSettings } from "./BrainSection";
 import { ClampedNumberInput, ConfirmButton, Group, ListTextarea, Row, Segmented, Switch } from "./controls";
@@ -73,6 +74,7 @@ import {
 import { TitleBar } from "./TitleBar";
 import { RecogniserCards, VoiceCards } from "./VoiceEngines";
 import { LOCAL_AUTO_VOICE, type RecogniserId, type SpeechLanguage } from "./voiceChoices";
+import { WidgetsSection } from "./WidgetsSection";
 
 export type { Section } from "./settingsNavigation";
 
@@ -117,7 +119,7 @@ export interface Settings {
     noiseSuppression: NoiseMode;
   };
   persona: { userName: string; address: "ty" | "vy"; style: PersonaStyle; humor: number };
-  appearance: { skin: SkinId; theme: ThemeChoice };
+  appearance: { skin: SkinId; theme: ThemeChoice; board: BoardLook };
   shortcuts: { workspace: string; voice: string; clipboard: string; area: string };
   privacy: { storeHistory: boolean; allowScreen: boolean; allowClipboardRead: boolean };
   clipboard: { enabled: boolean; maxItems: number; keepDays: number; skipSecrets: boolean; ignoredApps: string[] };
@@ -271,7 +273,7 @@ const FALLBACK_SETTINGS_VIEW: SettingsView = {
       noiseSuppression: "auto",
     },
     persona: { userName: "", address: "ty", style: "witty", humor: 65 },
-    appearance: { skin: DEFAULT_SKIN, theme: "system" },
+    appearance: { skin: DEFAULT_SKIN, theme: "system", board: "cards" },
     shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
     privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: true },
     clipboard: { enabled: true, maxItems: 200, keepDays: 30, skipSecrets: true, ignoredApps: ["KeepassXC.exe"] },
@@ -444,6 +446,7 @@ function normalizeSettingsView(v: SettingsView): SettingsView {
       appearance: {
         skin: normalizeSkin(v.settings.appearance?.skin),
         theme: normalizeTheme(v.settings.appearance?.theme),
+        board: normalizeLook(v.settings.appearance?.board),
       },
       updates: v.settings.updates ?? { autoCheck: true },
       agent: {
@@ -2103,7 +2106,7 @@ export default function SettingsApp({
                       {
                         id: "cloud",
                         name: "Jarvis Cloud",
-                        about: "Без ключей и настройки",
+                        about: "По подписке, без настройки",
                         mark: <BrandMark brand="jarvis" />,
                       },
                       {
@@ -2286,6 +2289,14 @@ export default function SettingsApp({
                   <SkillsSection draft={draft} set={set} notify={notify} vy={vy} />
                 </details>
               </>
+            )}
+            {section === "widgets" && (
+              <WidgetsSection
+                notify={notify}
+                vy={vy}
+                look={draft.appearance.board}
+                onLook={(board) => set((s) => ({ ...s, appearance: { ...s.appearance, board } }))}
+              />
             )}
             {section === "mcp" && <McpSection notify={notify} vy={vy} />}
             {section === "mentor" && <MentorSection draft={draft} set={set} notify={notify} />}

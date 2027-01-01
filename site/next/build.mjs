@@ -31,14 +31,17 @@ export async function build() {
   // Dependencies first: a file is rewritten to the hashed names of what it refers to.
   const assets = {};
   for (const path of [
+    "fonts/display.woff2",
     "fonts/onest-cyrillic.woff2",
     "fonts/onest-latin.woff2",
     "icon.svg",
-    "share.png",
+    "share-ru.jpg",
+    "share-en.jpg",
     "tokens.css",
     "styles.css",
     "release-view.js",
-    "stage.js",
+    "film.js",
+    "scroll.js",
     "app.js",
   ]) {
     let body = await readFile(at(`src/${path}`));
@@ -56,13 +59,15 @@ export async function build() {
     await writeFile(at(`dist${assets[name]}`), body);
   }
 
-  // Rendered frames keep their names inside one folder named after their content.
-  const sum = createHash("sha256");
-  for (const file of (await readdir(at("src/bee"), { recursive: true })).sort()) {
-    if (file.endsWith(".webp")) sum.update(file).update(await readFile(at(`src/bee/${file}`)));
+  // Renders keep their names inside a folder named after its content.
+  for (const folder of ["film", "art"]) {
+    const sum = createHash("sha256");
+    for (const file of (await readdir(at(`src/${folder}`), { recursive: true })).sort()) {
+      if (file.endsWith(".webp")) sum.update(file).update(await readFile(at(`src/${folder}/${file}`)));
+    }
+    assets[folder] = `/assets/${folder}-${sum.digest("hex").slice(0, 10)}`;
+    await cp(at(`src/${folder}`), at(`dist${assets[folder]}`), { recursive: true });
   }
-  assets.bee = `/assets/bee-${sum.digest("hex").slice(0, 10)}`;
-  await cp(at("src/bee"), at(`dist${assets.bee}`), { recursive: true });
 
   await writeFile(at("dist/index.html"), page({ t: copy.ru, lang: "ru", releases: list, assets }));
   await writeFile(at("dist/en/index.html"), page({ t: copy.en, lang: "en", releases: list, assets }));

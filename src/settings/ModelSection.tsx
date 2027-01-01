@@ -4,12 +4,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorMessage } from "../lib/ipc";
+import { errorMessage, ipc } from "../lib/ipc";
 import { hasTauri } from "../lib/workspace-ipc";
 import { BrandMark, brandOf } from "../ui/BrandMark";
 import { Combobox, ComboboxInput, ComboboxListbox, ComboboxOption } from "../ui/Combobox";
 import type { SaveMode } from "./autoSave";
 import { Blocks } from "./Blocks";
+import { CloudOffer, CodeForm, SUBSCRIBE_URL } from "./CloudPlan";
 import {
   type CloudStatus,
   counterSeverity,
@@ -18,6 +19,7 @@ import {
   formatResetCountdown,
   needsUpgradeHint,
   overallSeverity,
+  planLine,
   remainingResetSeconds,
   sanitizeCloudStatusError,
   usagePercent,
@@ -833,7 +835,7 @@ export function ModelSection({
       label="Модель"
       hint={
         preset.id === "jarvis-cloud"
-          ? "DeepSeek V4.1 Flash через Jarvis Cloud: без ключа, с дневным лимитом на устройство."
+          ? "DeepSeek V4.1 Flash через Jarvis Cloud: без ключа, по подписке."
           : preset.id === "deepseek"
             ? "V4.1 Flash: быстрые ответы, понимание экрана и поиск в интернете."
             : isAccount
@@ -930,7 +932,7 @@ export function ModelSection({
     ? [
         {
           id: "chat",
-          label: "Чат",
+          label: "Запросы сегодня",
           value: formatCountUsage(cloudStatus.chat),
           percent: usagePercent(cloudStatus.chat),
           severity: counterSeverity(cloudStatus.chat),
@@ -938,11 +940,19 @@ export function ModelSection({
       ]
     : [];
 
+  const openedCloud = (next: CloudStatus) => {
+    const now = Date.now();
+    setCloudStatus(next);
+    setCloudFetchedAt(now);
+    setCloudNowMs(now);
+    setCloudError(null);
+  };
+
   const cloudQuotaCard = (
     <div
       className={`probe-card cloud-quota-card${cloudSeverity ? ` is-${cloudSeverity}` : cloudError ? " is-bad" : ""}`}
       role="region"
-      aria-label="Дневной лимит Jarvis Cloud"
+      aria-label="Подписка Jarvis Cloud"
     >
       <div className="probe-head">
         <div className="cloud-quota-head-main">
@@ -959,14 +969,14 @@ export function ModelSection({
               }`}
               aria-hidden="true"
             />
-            <span>DeepSeek Flash через Jarvis Cloud</span>
+            <span>{cloudStatus?.plan ? "Подписка работает" : "Jarvis Cloud"}</span>
           </span>
           <span className="cloud-quota-sub">
             {cloudStatus && cloudRemainingSec !== null && cloudResetLocalTime
-              ? `Сброс через ${formatResetCountdown(cloudRemainingSec)} · в ${cloudResetLocalTime}`
+              ? `${cloudStatus.plan ? `${planLine(cloudStatus.plan)}. ` : ""}Лимит обновится через ${formatResetCountdown(cloudRemainingSec)}, в ${cloudResetLocalTime}`
               : cloudLoading
-                ? "Проверяю дневной лимит Jarvis Cloud…"
-                : "Работает через Jarvis Cloud. Ключ не нужен."}
+                ? "Проверяю подписку…"
+                : "Модель без ключей, по подписке."}
           </span>
         </div>
         <div className="probe-actions">
@@ -1054,11 +1064,31 @@ export function ModelSection({
           />
         </div>
       )}
-      {accounts}
+      {!cloud && accounts}
       <div className="group">
-        <h2>{cloud ? "Лимит на сегодня" : "Модель"}</h2>
+        <h2>{cloud ? "Подписка" : "Модель"}</h2>
         <div className="group-rows">
-          {cloud && cloudQuotaCard}
+          {cloud &&
+            (cloudStatus && !cloudStatus.plan ? (
+              <CloudOffer onOpened={openedCloud} onChooseMode={onChooseMode} />
+            ) : (
+              cloudQuotaCard
+            ))}
+          {cloud && cloudStatus?.plan && (
+            <details className="more">
+              <summary>Чат подписчиков, продление и код</summary>
+              <div className="cloud-offer">
+                <p className="cloud-quota-sub">
+                  Код не меняется, когда вы продлеваете подписку в том же Telegram. На новом компьютере введите его ещё
+                  раз. Там же вход в закрытый чат.
+                </p>
+                <button type="button" className="btn" onClick={() => void ipc.openUrl(SUBSCRIBE_URL)}>
+                  Открыть подписку в Telegram
+                </button>
+                <CodeForm onOpened={openedCloud} />
+              </div>
+            </details>
+          )}
 
           {invalidLocalEndpoint && (
             <p className="error-text">Укажите адрес на этом компьютере, например http://localhost:11434/v1.</p>
@@ -1216,6 +1246,7 @@ export function ModelSection({
           </Row>
         </div>
       </div>
+      {cloud && accounts}
     </>
   );
 }

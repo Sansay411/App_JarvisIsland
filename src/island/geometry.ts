@@ -2,6 +2,8 @@
 // hardware notch: flat top at y = 0, smooth 14px concave shoulders that fuse
 // into the bezel, and calm bottom corners whose radius scales with height.
 
+import { CELL_H, GAP, MIN_ROWS } from "../widgets/model";
+
 export const CANVAS_W = 760;
 export const CANVAS_H = 640;
 /** Radius of the concave shoulders at the top corners. */
@@ -12,6 +14,8 @@ export const BROW_H = 36;
 export const LIP_H = 10;
 /** The chat line under every deck. */
 export const ASK_H = 54;
+/** The panel under the board while the widgets are arranged. */
+export const BOARD_PANEL_H = 142;
 
 /** Shoulders shrink with very short shapes so the lip stays a clean tab. */
 export function shoulderFor(h: number): number {
@@ -85,6 +89,10 @@ export interface DimsContext {
   ttsSpeaking?: boolean;
   missionActive?: boolean;
   peekDeck?: PeekDeck;
+  /** Rows of widgets on «Обзор»; 0 when the widgets are hidden. */
+  boardRows?: number;
+  /** The board is being arranged: its panel stands below. */
+  boardEditing?: boolean;
   /** Running background jobs shown as rows in the peek view (max 2). */
   jobRows: number;
   /** Focus, timer and stopwatch rows in the peek view (max 4). */
@@ -138,8 +146,14 @@ function baseDimsFor(mode: IslandMode, ctx: DimsContext): Dims {
         const talk = Math.min(400, Math.max(64, Math.round(ctx.askH)));
         return { w: W, h: BROW_H + talk + ASK_H + extraH };
       }
-      // «Обзор» is as tall as «Полка»: switching tabs moves nothing.
-      return { w: W, h: (ctx.peekDeck === "sound" ? 262 : 226) + ASK_H + extraH };
+      // Two rows of widgets are as tall as «Полка»: switching tabs moves nothing.
+      const nook = ctx.peekDeck === undefined || ctx.peekDeck === "nook";
+      const rows = nook ? (ctx.boardRows ?? MIN_ROWS) : MIN_ROWS;
+      const board = rows === 0 ? BROW_H + 8 : BROW_H + 16 + rows * CELL_H + (rows - 1) * GAP;
+      const panel = nook && ctx.boardEditing ? BOARD_PANEL_H : 0;
+      const h = (ctx.peekDeck === "sound" ? 262 : board + panel) + ASK_H + extraH;
+      // A tall board scrolls: the window of the island ends below it.
+      return { w: W, h: panel ? Math.min(h, 612) : h };
     }
     case "voice":
       return { w: 420, h: 112 + (ctx.voiceClock ? 34 : 0) + (ctx.voiceArea ? 34 : 0) + (ctx.confirm ? 48 : 0) };

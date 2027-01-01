@@ -284,7 +284,7 @@
 
   <section class="section" id="pricing">
     <p class="kicker" data-i18n="price.kicker">Цены</p>
-    <h2 data-i18n="price.title">Бесплатно навсегда. Pro, когда хочется больше.</h2>
+    <h2 data-i18n="price.title">Приложение бесплатное. Облако по подписке.</h2>
     <div class="period" role="tablist" aria-label="Период оплаты">
       <button type="button" id="period-monthly" role="tab" aria-selected="true" aria-controls="pricingPlans" tabindex="0" class="on" data-period="monthly" data-i18n="price.monthly">Помесячно</button>
       <button type="button" id="period-yearly" role="tab" aria-selected="false" aria-controls="pricingPlans" tabindex="-1" data-period="yearly"><span data-i18n="price.yearly">За год</span> <em data-i18n="price.save">-30%</em></button>
@@ -297,43 +297,43 @@
         <p class="plan-sub" data-i18n="price.free.sub">Всё приложение, без карты и регистрации</p>
         <ul>
           <li data-i18n="price.free.1">Все возможности острова, голоса и агента</li>
-          <li data-i18n="price.free.2">Jarvis Cloud: 300 просьб в день</li>
+          <li data-i18n="price.free.2">Свой аккаунт ChatGPT или Gemini</li>
           <li data-i18n="price.free.3">Озвучка и распознавание речи без лимитов</li>
-          <li data-i18n="price.free.4">Свой ключ или Ollama: без лимитов</li>
+          <li data-i18n="price.free.4">Свой ключ или Ollama</li>
           <li data-i18n="price.free.5">Офлайн-голос и распознавание на компьютере</li>
         </ul>
         <a class="btn btn-ghost btn-block" data-download href="/download/windows" data-i18n="price.free.cta">Скачать бесплатно</a>
       </article>
       <article class="plan plan-pro tilt">
-        <span class="plan-tag" data-i18n="price.pro.tag">Для тех, кто говорит много</span>
+        <span class="plan-tag" data-i18n="price.pro.tag">Ничего не настраивать</span>
         <img class="plan-art" src="/img/gem.webp" width="640" height="640" loading="lazy" alt="">
-        <h3>Pro</h3>
+        <h3>Jarvis Cloud</h3>
         <p class="plan-price"><b id="proPrice">$7</b><span id="proPer" data-i18n="price.per.month">/мес</span></p>
         <p class="plan-sub" id="proNote" data-i18n="price.pro.sub">Отмена в один клик</p>
         <ul>
-          <li data-i18n="price.pro.1">В 10 раз больше облачных лимитов</li>
-          <li data-i18n="price.pro.2">Сильная модель для длинных и сложных задач</li>
-          <li data-i18n="price.pro.3">Премиальные облачные голоса</li>
-          <li data-i18n="price.pro.4">Новые функции раньше всех</li>
+          <li data-i18n="price.pro.1">200 запросов к модели в день</li>
+          <li data-i18n="price.pro.2">Без ключей, аккаунтов и настройки</li>
+          <li data-i18n="price.pro.3">Поиск в интернете и понимание экрана</li>
+          <li data-i18n="price.pro.4">До трёх компьютеров с одним кодом</li>
           <li data-i18n="price.pro.5">Поддержка напрямую от разработчика</li>
         </ul>
-        <button class="btn btn-amber btn-block" type="button" id="buyPro" data-i18n="price.pro.cta">Получить Pro</button>
+        <button class="btn btn-amber btn-block" type="button" id="buyPro" data-i18n="price.pro.cta">Оформить в Telegram</button>
       </article>
     </div>
-    <p class="fine center" data-i18n="price.fine">Цены в долларах, налоги считает платёжный партнёр. Деньги идут на облако и развитие проекта.</p>
+    <p class="fine center" data-i18n="price.fine">Оплата звёздами Telegram. Деньги идут на облако и развитие проекта.</p>
   </section>
 
   <section class="section" id="faq">
     <p class="kicker" data-i18n="faq.kicker">Вопросы</p>
     <h2 data-i18n="faq.title">Коротко о главном</h2>
     <div class="faq">
-      <details><summary data-i18n="faq.1.q">Это правда бесплатно?</summary><p data-i18n="faq.1.a">Да. Free включает всё приложение целиком. Облако по умолчанию даёт дневной лимит, а со своим ключом модели или с локальной Ollama лимита нет вовсе. Pro нужен тем, кто много говорит с Джарвисом через облако.</p></details>
-      <details><summary data-i18n="faq.2.q">Нужны ли ключи API?</summary><p data-i18n="faq.2.a">Нет. После установки он сразу работает через Jarvis Cloud: модель и голос без единого ключа, а речь распознаётся на компьютере. Свой ключ можно добавить в настройках в любой момент.</p></details>
+      <details><summary data-i18n="faq.1.q">Это правда бесплатно?</summary><p data-i18n="faq.1.a">Да, приложение бесплатное целиком: со своим аккаунтом ChatGPT или Gemini, своим ключом или с локальной Ollama платить нам не за что. Платное только наше облако, в нём ничего не нужно настраивать.</p></details>
+      <details><summary data-i18n="faq.2.q">Нужны ли ключи API?</summary><p data-i18n="faq.2.a">Необязательно. Можно войти в свой ChatGPT или Gemini, поставить модель на компьютер или подключить Jarvis Cloud по подписке. Свой ключ тоже подойдёт. Речь распознаётся на компьютере.</p></details>
       <details><summary data-i18n="faq.3.q">Работает без интернета?</summary><p data-i18n="faq.3.a">Распознавание речи (TinyASR или GigaAM v4) и голос Pokka работают на компьютере. Для умных ответов без сети настройки ставят маленькую Qwen через Ollama. Громкость, музыка, таймеры, простые напоминания, открытие приложений и короткие списки окон или вкладок выполняются вообще без модели. Поиск, свежая погода и облачные голоса требуют интернет.</p></details>
       <details><summary data-i18n="faq.4.q">Какие языки он понимает?</summary><p data-i18n="faq.4.a">Голосом пока только русский. В чате подойдёт любой язык, который понимает выбранная модель. Английский и казахский голос следующие в планах.</p></details>
       <details><summary data-i18n="faq.5.q">Он не сделает лишнего?</summary><p data-i18n="faq.5.a">Чтение выполняется сразу, изменения идут с подтверждением, а удаление, установка, отправка и покупки всегда ждут вашего «Разрешить», даже в режиме автопилота. Каждое рискованное действие записывается в локальный журнал.</p></details>
       <details><summary data-i18n="faq.6.q">Windows предупреждает о неизвестном издателе</summary><p data-i18n="faq.6.a">Сборки пока не подписаны сертификатом: подпись через SignPath Foundation подключается. До этого нажмите «Подробнее», затем «Выполнить в любом случае». Исходный код открыт на GitHub.</p></details>
-      <details><summary data-i18n="faq.7.q">Как отменить Pro?</summary><p data-i18n="faq.7.a">В письме об оплате есть ссылка на кабинет покупателя: отмена в один клик, Pro работает до конца оплаченного периода. Free остаётся с вами.</p></details>
+      <details><summary data-i18n="faq.7.q">Как отменить подписку?</summary><p data-i18n="faq.7.a">В настройках Telegram, в разделе со звёздами. Облако работает до конца оплаченного срока, а приложение остаётся с вами.</p></details>
     </div>
   </section>
 

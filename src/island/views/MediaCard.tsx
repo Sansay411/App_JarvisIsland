@@ -1,15 +1,7 @@
-import {
-  type KeyboardEvent,
-  type PointerEvent,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type WheelEvent,
-} from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import { errorMessage, ipc, isTauri } from "../../lib/ipc";
 import type { MediaAction, MediaState } from "../../lib/types";
-import { getLastTrack, onLastTrack, useSystem } from "../../store/system";
+import { useSystem } from "../../store/system";
 import { Icon } from "../../ui/Icon";
 
 export type MediaSourceKind =
@@ -300,7 +292,7 @@ export function Artwork({
 }
 
 /** Scrubbable timeline bar matching Reference 5 (`1:42 [====●---] -0:24`). */
-function ScrubTimeline({ posMs, durationMs }: { posMs: number; durationMs: number }) {
+export function ScrubTimeline({ posMs, durationMs }: { posMs: number; durationMs: number }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragMs, setDragMs] = useState<number | null>(null);
   const seekMedia = useSystem((s) => s.seekMedia);
@@ -370,168 +362,60 @@ function ScrubTimeline({ posMs, durationMs }: { posMs: number; durationMs: numbe
   );
 }
 
-export function MediaCard({ media }: { media: MediaState }) {
-  const [, tick] = useState(0);
+/** The buttons of the player: what they send and how the cover answers. */
+export function useTransport() {
   const [busy, setBusy] = useState<MediaAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nudge, setNudge] = useState<"next" | "previous" | null>(null);
-  const wheelVolume = useWheelVolume();
-
-  useEffect(() => {
-    if (media.status !== "playing") return;
-    const id = window.setInterval(() => tick((n) => n + 1), 500);
-    return () => window.clearInterval(id);
-  }, [media.status]);
-
-  const pos = livePosition(media);
-  const playing = media.status === "playing";
 
   const run = async (action: MediaAction) => {
+    if (action === "next" || action === "previous") {
+      setNudge(action);
+      window.setTimeout(() => setNudge(null), 420);
+    }
     if (!isTauri()) {
       useSystem.setState((s) => {
         if (!s.media) return s;
-        if (action === "play_pause") {
-          const nextStatus = s.media.status === "playing" ? "paused" : "playing";
-          return {
-            media: {
-              ...s.media,
-              status: nextStatus,
-              positionMs: livePosition(s.media) ?? s.media.positionMs,
-              positionSampledAt: Date.now(),
-            },
-          };
-        }
+        const skip = action !== "play_pause";
         return {
           media: {
             ...s.media,
-            positionMs: 0,
+            status: skip ? s.media.status : s.media.status === "playing" ? "paused" : "playing",
+            positionMs: skip ? 0 : (livePosition(s.media) ?? s.media.positionMs),
             positionSampledAt: Date.now(),
           },
         };
       });
       return;
     }
-    if (action === "next" || action === "previous") {
-      setNudge(action);
-      window.setTimeout(() => setNudge(null), 420);
-    }
     setBusy(action);
     setError(null);
     try {
       const out = await ipc.media.control(action);
       if (out.state.available) useSystem.setState({ media: out.state });
+      else if (action === "play") setError("Плеер закрыт. Включите музыку в нём");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(null);
     }
   };
-
-  const source = mediaSourceName(media.sourceApp, media.site);
-  const subtitle = error ?? (media.artist || media.album || source);
-
-  return (
-    <div className={`pk-media${playing ? " is-playing" : ""}`} onWheel={wheelVolume.onWheel}>
-      {wheelVolume.pill}
-      <Artwork size={112} radius={26} showBadge nudge={nudge} />
-      <div className="pk-media-info" key={media.trackKey}>
-        <div className="pk-title" title={media.title}>
-          {media.title || "Без названия"}
-        </div>
-        <div className="pk-artist" title={subtitle}>
-          {subtitle}
-        </div>
-        {!error && media.artist && media.album && media.album !== media.title && (
-          <div className="pk-album" title={media.album}>
-            {media.album}
-          </div>
-        )}
-        <div className="pk-transport">
-          <button
-            type="button"
-            className="pk-play"
-            aria-label="Предыдущий трек"
-            disabled={!media.canPrevious || busy !== null}
-            onClick={() => void run("previous")}
-          >
-            <Icon name="previous" size={19} />
-          </button>
-          <button
-            type="button"
-            className="pk-play is-main"
-            aria-label={playing ? "Пауза" : "Воспроизвести"}
-            disabled={!media.canToggle || busy !== null}
-            onClick={() => void run("play_pause")}
-          >
-            <Icon name={playing ? "pause" : "play"} size={23} />
-          </button>
-          <button
-            type="button"
-            className="pk-play"
-            aria-label="Следующий трек"
-            disabled={!media.canNext || busy !== null}
-            onClick={() => void run("next")}
-          >
-            <Icon name="next" size={19} />
-          </button>
-        </div>
-        {pos !== null && media.durationMs && media.durationMs > 0 ? (
-          <ScrubTimeline posMs={pos} durationMs={media.durationMs} />
-        ) : null}
-      </div>
-    </div>
-  );
+  return { run, busy, error, nudge };
 }
 
-/** Nothing is playing: the player stays with the last track Windows showed
- *  (dimmed, ready to go on). «Продолжить» asks that player to play again —
- *  only the system player, never a site in the browser. */
-export function IdlePlayer() {
-  const last = useSyncExternalStore(onLastTrack, getLastTrack);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-
-  const go = async () => {
-    setBusy(true);
-    setNote(null);
-    try {
-      const out = await ipc.media.control("play");
-      if (out.state.available) useSystem.setState({ media: out.state });
-      else setNote("Плеер закрыт. Включите музыку в нём");
-    } catch (e) {
-      setNote(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // A slim row, never a big empty card: the last track if Windows showed one,
-  // otherwise just a quiet «музыка» toggle.
-  const sub = note ?? (last ? last.artist || sourceLabel(last.sourceApp) : null);
-  return (
-    <button
-      type="button"
-      className="idle-track"
-      disabled={busy}
-      onClick={() => void go()}
-      title={last ? "Продолжить" : "Включить музыку"}
-    >
-      <span className="idle-track-art" aria-hidden="true">
-        {last?.art ? <img src={last.art} alt="" draggable={false} /> : <Icon name="music" size={12} />}
-      </span>
-      <span className="idle-track-text">
-        <span className="idle-track-title">{last ? last.title || "Без названия" : "Музыка"}</span>
-        {sub && <span className="idle-track-sub">{sub}</span>}
-      </span>
-      <span className="idle-track-play" aria-hidden="true">
-        <Icon name="play" size={10} />
-      </span>
-    </button>
-  );
+/** Where the track is now, moving while it plays. */
+export function usePosition(media: MediaState): number | null {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (media.status !== "playing") return;
+    const id = window.setInterval(() => tick((n) => n + 1), 500);
+    return () => window.clearInterval(id);
+  }, [media.status]);
+  return livePosition(media);
 }
 
 /** Wheel over the player = system volume, with a small pill that says how loud. */
-function useWheelVolume() {
+export function useWheelVolume() {
   const volume = useSystem((s) => s.audio?.volume ?? null);
   const setVolume = useSystem((s) => s.setVolume);
   const [shown, setShown] = useState(false);

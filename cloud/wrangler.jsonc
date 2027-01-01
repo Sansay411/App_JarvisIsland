@@ -3,7 +3,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "jarvis-cloud",
-  "main": "src/index.ts",
+  "main": "src/main.ts",
   "compatibility_date": "2026-11-23",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
@@ -17,14 +17,19 @@
   ],
   "secrets": { "required": ["DEEPSEEK_KEY", "YANDEX_KEY", "TOKEN_SECRET"] },
   "vars": {
-    // Per device and UTC day.
-    "LIMIT_CHAT": "300",
+    // Per subscription and UTC day. A request costs about $0.001, so 200 a day
+    // for a whole month is about $6: keep the price above that.
+    "LIMIT_CHAT": "200",
+    // A search costs as much as five requests.
+    "LIMIT_WEB": "40",
     "LIMIT_TTS": "300",
     "LIMIT_STT_SECONDS": "1200",
     // New devices per IP and day.
     "LIMIT_REGISTRATIONS": "5",
-    // The whole service per day.
+    // The whole service per day: this much, or so much for every paid plan,
+    // whichever is more. 0.4 covers a plan that uses up both limits.
     "BUDGET_USD": "3",
+    "BUDGET_USD_PER_PLAN": "0.4",
     "BUDGET_TENGE": "1500",
     // DeepSeek peak prices, USD per 1M tokens; a web tool call.
     "PRICE_IN_MISS": "0.3",

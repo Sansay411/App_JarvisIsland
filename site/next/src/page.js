@@ -1,16 +1,38 @@
+import { desk } from "./desk.js";
+import { marks } from "./marks.js";
 import { fields, historyHtml, notesHtml } from "./release-view.js";
 
 const SITE = "https://jarvis-island-next.vercel.app";
 const REPO = "https://github.com/Sansay411/App_JarvisIsland";
-const mark = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="17" fill="#000"/><path d="M38.5 19.5V36a10.5 10.5 0 0 1-21 0" fill="none" stroke="#ffc700" stroke-width="9" stroke-linecap="round"/></svg>`;
+const SUBSCRIBE = "https://t.me/desk_voice_bot?start=pro";
 const down = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 5-5m-5 5-5-5M5 20h14"/></svg>`;
 const eyes = `<span class="eyes" aria-hidden="true"><i></i><i></i></span>`;
+
+/** Words that come up one after another, kept whole for screen readers. */
+const words = (text, from = 0) =>
+  text
+    .split(" ")
+    .map((w, i) => `<span class="w"><span style="--i:${from + i}">${w}</span></span>`)
+    .join(" ");
+
+/** Real size of each island state in the app, in its own pixels. */
+export const STATES = { nook: [640, 280], tray: [640, 280], work: [640, 449], event: [548, 108] };
+
 export function page({ t, lang, releases, assets }) {
   const f = fields(releases, t.release, lang);
   const r = (key, tag = "span", cls = "") => `<${tag}${cls ? ` class="${cls}"` : ""} data-release="${key}">${f[key] ?? ""}</${tag}>`;
   const url = `${SITE}${lang === "ru" ? "/" : "/en/"}`;
-  const { story, parts, phrases, ask, download } = t;
-  const client = { lang, frames: assets.bee, release: t.release, hero: t.hero, fresh: download.fresh, card: ask.card };
+  const { beats, phrases, show, does, plans, safe, download } = t;
+  const client = { lang, film: assets.film, release: t.release, hero: t.hero, fresh: download.fresh, card: safe.card, work: safe.work, empty: does.empty };
+  const frame = (n, lazy, alt = "") =>
+    `<picture><source media="(max-aspect-ratio: 7/5)" srcset="${assets.film}/t/${n}.webp"><img src="${assets.film}/w/${n}.webp" alt="${alt}" width="2048" height="1152"${lazy ? ' loading="lazy"' : ' fetchpriority="high"'}></picture>`;
+  const spin = (id) => `<i class="spin" style="background-image:url(${assets.art}/${id}.webp)" aria-hidden="true"></i>`;
+  const cross = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`;
+  const proof = [
+    `<div class="marks">${marks.openai}${marks.gemini}${marks.claude}${marks.ollama}</div>`,
+    `<ul class="memory" id="memory">${does.memory.map((m) => `<li><span>${m}</span><button type="button" aria-label="${does.erase}: ${m}">${cross}</button></li>`).join("")}</ul><p class="empty" id="empty" role="status"></p>`,
+    `<a class="code" href="${REPO}">${marks.github}<span>${does.code}</span></a>`,
+  ];
 
   return `<!doctype html>
 <html lang="${lang}">
@@ -19,7 +41,7 @@ export function page({ t, lang, releases, assets }) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${t.title}</title>
 <meta name="description" content="${t.description}">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#c4dff7">
 <link rel="canonical" href="${url}">
 <link rel="alternate" hreflang="ru" href="${SITE}/">
 <link rel="alternate" hreflang="en" href="${SITE}/en/">
@@ -29,13 +51,13 @@ export function page({ t, lang, releases, assets }) {
 <meta property="og:locale" content="${lang === "ru" ? "ru_RU" : "en_US"}">
 <meta property="og:title" content="${t.title}">
 <meta property="og:description" content="${t.description}">
-<meta property="og:image" content="${SITE}${assets["share.png"]}">
+<meta property="og:image" content="${SITE}${assets[`share-${lang}.jpg`]}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="${assets["icon.svg"]}">
+<link rel="preload" href="${assets["display.woff2"]}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="${assets[lang === "ru" ? "onest-cyrillic.woff2" : "onest-latin.woff2"]}" as="font" type="font/woff2" crossorigin>
-<link rel="preload" as="image" href="${assets.bee}/l/hero-000.webp" media="(min-width: 700px)" type="image/webp">
 <link rel="stylesheet" href="${assets["styles.css"]}">
 <script type="module" src="${assets["app.js"]}"></script>
 </head>
@@ -50,44 +72,25 @@ export function page({ t, lang, releases, assets }) {
 
 <main id="main">
 <div class="stage" id="top">
-  <div class="stage-pin">
-    <section class="story" id="story">
-      <div class="lines" role="group">${story.steps.map((x, i) => `<${i ? "p" : "h2"} class="line">${x}</${i ? "p" : "h2"}>`).join("")}</div>
-      <div class="app" id="app" aria-hidden="true">
-        <div class="app-bar"><b>${story.app.title}</b><span>${story.app.share}</span><span class="target" id="target">${story.app.target}</span></div>
-        <div class="app-body">
-          <div class="app-side">${story.app.side.map((x, i) => `<span${i === 2 ? ' class="on"' : ""}>${x}</span>`).join("")}</div>
-          <div class="app-doc"><div class="chart">${[38, 55, 47, 72, 64, 90].map((h) => `<i style="--v:${h}%"></i>`).join("")}</div><u></u><u></u><u></u></div>
-        </div>
-      </div>
-      <svg class="trail" id="trail" aria-hidden="true"><path class="dots"/><path class="ring"/></svg>
-      <canvas class="flyer" id="flyer" width="256" height="256" aria-hidden="true"></canvas>
-    </section>
+  <div class="stage-pin" id="pin">
+    <div class="film" id="film">${frame("029", false, t.hero.picture)}<canvas id="reel" aria-hidden="true"></canvas></div>
     <section class="hero" id="hero">
-      <h1><span class="sr">${t.hero.h1}</span><span class="word" id="word" aria-hidden="true">JARVIS</span></h1>
-      <div class="bee" id="bee"><img id="poster" src="${assets.bee}/l/hero-000.webp" srcset="${assets.bee}/s/hero-000.webp 800w, ${assets.bee}/l/hero-000.webp 1408w" sizes="(max-width: 699px) 160vw, 100vw" width="1408" height="880" alt="${t.hero.bee}" fetchpriority="high"><canvas id="dive" aria-hidden="true"></canvas></div>
-      <div class="hero-foot" id="hero-foot">
-        <div><p class="line-1">${t.hero.line}</p><p class="lead">${t.hero.lead}</p></div>
-        <div class="get">
-          <a class="btn" id="cta" href="/download/windows">${down}<span>${t.hero.cta}</span></a>
-          <p class="meta">${r("meta")}<a href="#download">${t.hero.others}</a></p>
-        </div>
+      <h1>${t.hero.h1.map((x, i) => `<span class="row">${words(x, i * 2)}</span>`).join(" ")}</h1>
+      <div class="hero-side">
+        <p class="lead">${t.hero.lead}</p>
+        <a class="btn" id="cta" href="/download/windows">${down}<span>${t.hero.cta}</span></a>
+        <p class="meta">${r("meta")}<a href="#download">${t.hero.others}</a></p>
       </div>
     </section>
-    <div class="visor" id="visor" aria-hidden="true"><i></i><i></i></div>
+    <ol class="beats" id="beats">${beats
+      .map((b, i) => `<li>${frame(["052", "080", "106"][i], true)}<h2>${words(b.t)}</h2><p class="lead">${b.p}</p></li>`)
+      .join("")}</ol>
+    <div class="flood" id="flood" aria-hidden="true"></div>
   </div>
 </div>
 
-<section class="parts on-black" id="parts">
-  <div class="parts-pin">
-    <h2>${parts.h2}</h2>
-    <div class="parts-view"><img src="${assets.bee}/l/parts-047.webp" loading="lazy" width="1700" height="850" alt=""><canvas id="apart" aria-hidden="true"></canvas></div>
-    <svg class="leads" id="leads" aria-hidden="true">${parts.list.map(() => "<path/>").join("")}</svg>
-    <ul id="labels">${parts.list.map((x) => `<li><h3>${x.t}</h3><p>${x.p}</p></li>`).join("")}</ul>
-  </div>
-</section>
-
 <section class="phrases" id="phrases">
+  <p class="belt" id="belt" aria-hidden="true">${phrases.belt.map((x) => `<span>${x}</span>`).join("")}</p>
   <div class="phrases-text">
     <h2>${phrases.h2}</h2>
     <p class="lead">${phrases.lead}</p>
@@ -100,62 +103,112 @@ export function page({ t, lang, releases, assets }) {
     <p class="note">${phrases.note}</p>
   </div>
   <div class="scene-wrap">
-    <div class="scene" id="scene" data-scene="tile" role="img" aria-label="${phrases.scene.label}">
-      <div class="s-island">${eyes}<b class="s-vol"><i></i></b><b class="s-time">25:00</b></div>
-      <div class="win win-a"><div class="bar"><i></i><i></i></div><div class="code"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-      <div class="win win-b"><div class="bar"><i></i><i></i></div><div class="view"><div class="web"><div class="pic"></div><i></i><i></i>
-        <div class="btns">${phrases.scene.buttons.map((b, i) => `<span${i === 2 ? ' class="third"' : ""}>${b}<em>${i + 1}</em></span>`).join("")}</div>
-        <div class="pic two"></div><i></i><i></i><i></i></div></div></div>
+    ${desk({ t: phrases.scene, name: phrases.cursor, label: phrases.label, assets })}
+  </div>
+</section>
+
+<section class="show" id="show">
+  <div class="show-pin" style="background-image:url(${assets.art}/sky.webp)">
+    <div class="notch" id="notch" style="--w:${STATES.nook[0]};--h:${STATES.nook[1]}">
+      ${eyes}
+      <div class="notch-in">${show.list
+        .map(
+          (s, i) =>
+            `<img src="${assets.art}/ui-${s.id}.webp" data-w="${STATES[s.id][0]}" data-h="${STATES[s.id][1]}" width="${STATES[s.id][0]}" height="${STATES[s.id][1]}" alt="${show.picture}: ${s.t}" loading="lazy"${i ? "" : ' class="on"'}>`,
+        )
+        .join("")}</div>
+    </div>
+    <div class="show-text">
+      <h2>${show.h2}</h2>
+      <ul id="states">${show.list
+        .map((s, i) => `<li${i ? "" : ' class="on"'}><button type="button" aria-pressed="${!i}">${s.t}</button><p>${s.p}</p></li>`)
+        .join("")}</ul>
+      <p class="note">${show.note}</p>
     </div>
   </div>
 </section>
 
-<section class="ask" id="ask">
-  <div><h2>${ask.h2}</h2><p class="lead">${ask.lead}</p></div>
-  <div class="confirm" id="confirm">
+<section class="does" id="does">
+  <h2 class="sr">${does.h2}</h2>
+  <p class="manifest" id="manifest">${does.text
+    .split(" ")
+    .map((w) => (/^\{/.test(w) ? spin(w.slice(1, -1)) : `<span>${w}</span>`))
+    .join(" ")}</p>
+  <div class="facts">${does.notes
+    .map((n, i) => `<div><h3>${n.t}</h3><p>${n.p}</p>${proof[i]}</div>`)
+    .join("")}</div>
+</section>
+
+<section class="plans" id="plans">
+  <h2>${plans.h2}</h2>
+  <div class="plan">
+    <h3>${plans.free.t}</h3><p>${plans.free.p}</p>
+    <ul>${plans.free.list.map((x) => `<li>${x}</li>`).join("")}</ul>
+    <a class="btn" href="#download">${plans.free.cta}</a>
+  </div>
+  <div class="plan plan-cloud">
     ${eyes}
-    <div class="confirm-q"><p class="confirm-t">${ask.card.t}</p><p class="confirm-p">${ask.card.p}</p></div>
-    <p class="confirm-done" role="status"></p>
-    <div class="confirm-b"><button type="button" data-answer="deny">${ask.card.deny}</button><button type="button" data-answer="allow" class="solid">${ask.card.allow}</button></div>
+    <h3>${plans.cloud.t}</h3><p>${plans.cloud.p}</p>
+    <p class="price"><b>${plans.cloud.price}</b> ${plans.cloud.per}</p>
+    <ul>${plans.cloud.list.map((x) => `<li>${x}</li>`).join("")}</ul>
+    <a class="btn" href="${SUBSCRIBE}">${plans.cloud.cta}</a>
+    <p class="note">${plans.cloud.note}</p>
+  </div>
+</section>
+
+<section class="safe" id="safe">
+  <h2>${safe.h2}</h2>
+  <div class="ask">
+    <h3>${safe.ask.t}</h3><p>${safe.ask.p}</p>
+    <div class="confirm" id="confirm">
+      ${eyes}
+      <div class="confirm-q"><p class="confirm-t">${safe.card.t}</p><p class="confirm-p">${safe.card.p}<br>${safe.card.size}</p></div>
+      <p class="confirm-done" role="status"></p>
+      <div class="confirm-b"><button type="button" data-answer="deny">${safe.card.deny}</button><button type="button" data-answer="allow" class="solid">${safe.card.allow}</button></div>
+    </div>
+  </div>
+  <button type="button" class="key" id="key" aria-label="${safe.work.key}"><i style="background-image:url(${assets.art}/key.webp)"></i></button>
+  <div class="stop">
+    <h3>${safe.stop.t}</h3><p>${safe.stop.p}</p>
+    <div class="pill" id="pill">${eyes}<span id="pill-text" role="status">${safe.work.t}</span><b id="pill-count"></b><button type="button" id="pill-stop">${safe.work.stop}</button></div>
   </div>
 </section>
 
 <section class="download" id="download">
-  <div class="dl-head">
-    <h2>${download.h2} ${r("version")}</h2>
-    <p class="lead">${download.from} ${r("date")}. <span id="fresh" role="status"></span></p>
+  <div class="dl-in" id="grow">
+    <div class="dl-head">
+      <h2>${download.h2} ${r("version")}</h2>
+      <p class="lead">${download.from} ${r("date")}. <span id="fresh" role="status"></span></p>
+    </div>
+    <ul class="platforms">${Object.entries(download.platforms)
+      .map(
+        ([id, p]) =>
+          `<li data-platform="${id}"><a href="/download/${id}"><i class="p-i">${/^mac/.test(id) ? marks.apple : marks.windows}</i><span class="p-t">${p.t}</span><span class="p-p">${p.p}, ${r(`file-${id}`)}</span>${down}</a></li>`,
+      )
+      .join("")}</ul>
+    <div class="face" id="face" aria-hidden="true"><img src="${assets.art}/face.webp" alt="" width="2600" height="1000" loading="lazy">${eyes}</div>
   </div>
-  <img class="rest" src="${assets.bee}/l/rest-000.webp" srcset="${assets.bee}/s/rest-000.webp 800w, ${assets.bee}/l/rest-000.webp 1600w" sizes="(max-width: 899px) 130vw, 66vw" loading="lazy" width="1600" height="1000" alt="">
-  <ul class="platforms">${Object.entries(download.platforms)
-    .map(
-      ([id, p]) =>
-        `<li data-platform="${id}"><a href="/download/${id}"><span class="p-t">${p.t}</span><span class="p-p">${p.p}, ${r(`file-${id}`)}</span>${down}</a></li>`,
-    )
-    .join("")}</ul>
 </section>
 
-<section class="about on-black">
-  <div class="dl-body">
-    <div class="notes-wrap">
-      <h3>${download.notes}</h3>
-      <div class="notes" id="notes" lang="ru" data-release-html="notes">${notesHtml(releases)}</div>
-      <button class="more" id="more" type="button" aria-controls="notes" aria-expanded="false" hidden>${download.more}</button>
-    </div>
-    <div>
-      <h3>${download.history}</h3>
-      <ul class="history" data-release-html="history">${historyHtml(releases, t.release, lang)}</ul>
-      <p><a class="link" href="${REPO}/releases">${download.all}</a></p>
-      <h3>${download.check}</h3>
-      <p class="note">${download.checkText}</p>
-      <p>${r("sha", "code")}</p>
-    </div>
+<section class="about">
+  <div class="notes-wrap">
+    <h3>${download.notes}</h3>
+    <div class="notes" id="notes" lang="ru" data-release-html="notes">${notesHtml(releases)}</div>
+    <button class="more" id="more" type="button" aria-controls="notes" aria-expanded="false" hidden>${download.more}</button>
+  </div>
+  <div>
+    <h3>${download.history}</h3>
+    <ul class="history" data-release-html="history">${historyHtml(releases, t.release, lang)}</ul>
+    <p><a class="link" href="${REPO}/releases">${download.all}</a></p>
+    <h3>${download.check}</h3>
+    <p class="note">${download.checkText}</p>
+    <p>${r("sha", "code")}</p>
   </div>
 </section>
 </main>
 
-<footer class="footer on-black">
-  <a class="f-mark" href="#top" aria-label="${t.footer.top}">${mark}</a>
-  <nav aria-label="GitHub"><a href="${REPO}">${t.footer.source}</a><a href="${REPO}/blob/main/PRIVACY.md">${t.footer.privacy}</a><a href="${REPO}/issues/new">${t.footer.bug}</a><a href="${t.other.href}" hreflang="${t.other.lang}" lang="${t.other.lang}">${t.other.name}</a></nav>
+<footer class="footer">
+  <nav aria-label="GitHub"><a href="${REPO}">${t.footer.source}</a><a href="${REPO}/blob/main/PRIVACY.md">${t.footer.privacy}</a><a href="${REPO}/issues/new">${t.footer.bug}</a><a href="${t.other.href}" hreflang="${t.other.lang}" lang="${t.other.lang}">${t.other.name}</a><a href="#top">${t.footer.top}</a></nav>
   <p class="note">${t.footer.license}</p>
 </footer>
 

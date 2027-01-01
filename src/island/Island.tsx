@@ -30,7 +30,9 @@ import { useTts } from "../store/tts";
 import { useUpdates } from "../store/updates";
 import { inputLevel, outputLevel, toggleVoice, useVoice, type VoiceState } from "../store/voice";
 import { useWeather } from "../store/weather";
+import { useWidgets } from "../store/widgets";
 import { duration, easeOut, instant, springs, useInterfaceReducedMotion } from "../styles/motion";
+import { boardRows } from "../widgets/model";
 import { WorkspaceView } from "../workspace/WorkspaceView";
 import { dropGoesToSend, isOwnDrag } from "./dragGuard";
 import { type EyeMood, Eyes } from "./Eyes";
@@ -410,6 +412,9 @@ export function Island() {
   const hovered = useIsland((s) => s.hovered);
   const topCovered = useIsland((s) => s.topCovered);
   const peekDeck = useIsland((s) => s.peekDeck);
+  const boardEditing = useWidgets((s) => s.editing);
+  const boardHidden = usePrefs((s) => s.board === "hidden");
+  const rows = useWidgets((s) => (boardHidden && !s.editing ? 0 : boardRows(s.list)));
   const workspaceOpen = useIsland((s) => s.workspaceOpen);
   const voiceOpen = useIsland((s) => s.voiceOpen);
   const dragOver = useIsland((s) => s.dragOver);
@@ -462,7 +467,8 @@ export function Island() {
     voiceOpen,
     dragOver,
     clipsOpen,
-    pinned,
+    // Arranging the widgets holds the island open: the pointer may slip off.
+    pinned: pinned || boardEditing,
     answerOpen,
     inputFocused,
   });
@@ -514,6 +520,8 @@ export function Island() {
         ttsSpeaking,
         missionActive: mode === "peek" && missionActive && askH === undefined,
         peekDeck,
+        boardRows: rows,
+        boardEditing,
         jobRows,
         clockRows,
         voiceClock,
@@ -535,6 +543,8 @@ export function Island() {
       pendingArea,
       topCovered,
       peekDeck,
+      rows,
+      boardEditing,
       focusActive,
       ttsSpeaking,
       missionActive,

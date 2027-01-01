@@ -29,6 +29,10 @@ pub fn pick<'a>(
     if let Ok(n) = s.parse::<usize>() {
         return list.get(n.checked_sub(1)?);
     }
+    // The name that tool results show, `\\.\DISPLAY2`.
+    if let Some(m) = list.iter().find(|m| m.name.to_lowercase() == s) {
+        return Some(m);
+    }
     let has = |words: &[&str]| words.iter().any(|w| s.starts_with(w));
     let x = |m: &&MonitorInfo| m.bounds.center().0;
     let y = |m: &&MonitorInfo| m.bounds.center().1;
@@ -151,6 +155,7 @@ mod tests {
         assert_eq!(p("третий", None), Some(3));
         assert_eq!(p("другой", Some(5)), Some(7));
         assert_eq!(p("other", Some(3)), Some(5));
+        assert_eq!(p("d3", None), Some(3));
         assert_eq!(p("somewhere", None), None);
         assert_eq!(pick(&l[..1], "other", Some(5)).map(|m| m.id), None);
     }

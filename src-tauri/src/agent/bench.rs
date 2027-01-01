@@ -12,6 +12,7 @@
 use std::{hint::black_box, time::Instant};
 
 use super::fast::{self, Fast};
+use super::light;
 use super::prompt::{self, PromptInputs};
 use crate::ai::types::{ChatMessage, Completion, Role, StreamDelta, ToolSpec};
 use crate::ai::OpenAiCompatible;
@@ -1107,6 +1108,57 @@ const LOCAL_WORK: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// What the second lesson left out (2027-01-01): keys of programs, direct
+/// links, names, requests after a phrase the recogniser made up.
+const LOCAL_KNOWS: &[(&str, &[&str])] = &[
+    (
+        "Найди на ютубе видео про гончарный круг",
+        &["computer_do|open_target", "youtube|ютуб", "гончарн"],
+    ),
+    ("Сделай выделенный текст жирным", &["computer_do", "ctrl+b"]),
+    (
+        "Верни вкладку, которую я случайно закрыл",
+        &["computer_do", "ctrl+shift+t"],
+    ),
+    (
+        "Создай на рабочем столе папку Отчёты",
+        &["computer_do", "отчёты|отчеты"],
+    ),
+    (
+        "Открой параметры блютуза",
+        &["open_target|computer_do", "ms-settings:bluetooth"],
+    ),
+    (
+        "Напиши Данияру в телеграме, что встреча переносится",
+        &["computer_do", "press \\\"данияр", "перенос"],
+    ),
+    (
+        "Напиши Людмиле в ватсапе, что я её жду",
+        &["computer_do", "press \\\"людмила", "жду"],
+    ),
+    ("Распечатай этот документ", &["computer_do", "ctrl+p"]),
+    (
+        "Проложи маршрут до аэропорта в яндекс картах",
+        &["computer_do|open_target", "maps|карт", "аэропорт"],
+    ),
+    (
+        "Выдели весь текст и скопируй его",
+        &["computer_do", "ctrl+a", "ctrl+c"],
+    ),
+    (
+        "В экселе сложи числа с А1 по А10",
+        &["computer_do", "=сумм(|=sum(|=сум("],
+    ),
+    (
+        "Создай встречу с Тимуром в пятницу в десять утра",
+        &["calendar_manage", "create", "2027-01-01t10:00"],
+    ),
+    (
+        "Thank you. Чем помочь? Сделай звук потише.",
+        &["system_volume", "change"],
+    ),
+];
+
 /// The middle of a real conversation: a long day before it, results as long as
 /// the app writes them, scripts that stopped. A model can pass the lists above
 /// and fail all of this (2026-12-31).
@@ -1213,6 +1265,13 @@ fn life(time: &str) -> Vec<Life> {
         ),
         says("Корзина открыта."),
     ];
+    let opened = |name: &str, title: &str| {
+        serde_json::json!({ "ok": true, "summary": format!("{name} запущен, окно «{title}»"), "data": {
+            "app": { "exe": format!("C:\\Program Files\\{name}\\{name}.exe"), "id": name, "kind": "desktop", "name": name },
+            "background": false, "verified": true,
+            "window": { "className": "Chrome_WidgetWin_1", "foreground": true, "hwnd": 67512, "monitor": "\\\\.\\DISPLAY2", "pid": 25448,
+                "process": format!("{name}.exe"), "rect": { "height": 777, "width": 1403, "x": 268, "y": 134 }, "state": "normal", "title": title } } })
+    };
     let after = |mut more: Vec<ChatMessage>| {
         let mut all = day.clone();
         all.append(&mut more);
@@ -1318,6 +1377,58 @@ fn life(time: &str) -> Vec<Life> {
             said: after(vec![around("Открой фигму, программу, не сайт", shop, figma)]),
             right: |m| m.tool_calls.first().is_some_and(|c| c.name == "app_launch") || has_line(m, &["open \\\"figma", "open \\\"фигм", "focus"]),
         },
+        // From the first live evening with the second model (2027-01-01).
+        Life {
+            name: "the program is open, the work is not done",
+            said: vec![
+                around("Открой фигму и нарисуй в ней снеговика", "Рабочий стол", figma),
+                calls("a", "app_launch", serde_json::json!({ "query": "figma" })),
+                gives("a", opened("Figma", "Untitled - Figma")),
+            ],
+            right: draws,
+        },
+        Life {
+            name: "told to get on with it",
+            said: after(vec![
+                user("Нарисуй мне в фигме ракету"),
+                calls("a", "app_launch", serde_json::json!({ "query": "figma" })),
+                gives("a", opened("Figma", "Untitled - Figma")),
+                says("Открыл Фигму."),
+                around("Ну так приступай, где ракета", "Untitled - Figma", figma),
+            ]),
+            right: draws,
+        },
+        Life {
+            name: "the notepad is open, the text is not in it",
+            said: after(vec![
+                around("Открой блокнот и запиши туда: позвонить в банк", shop, ""),
+                calls("a", "app_launch", serde_json::json!({ "query": "блокнот" })),
+                gives("a", opened("Блокнот", "Безымянный – Блокнот")),
+            ]),
+            right: |m| has_line(m, &["позвонить в банк"]),
+        },
+        Life {
+            name: "what it can do",
+            said: after(vec![around("Чё ты вообще умеешь?", shop, "")]),
+            right: |m| {
+                let said = m.joined_text().to_lowercase();
+                m.tool_calls.is_empty()
+                    && russian_reply(&said)
+                    && ["музык", "окн", "файл", "програм", "звук", "напомин"]
+                        .iter()
+                        .any(|w| said.contains(w))
+            },
+        },
+        Life {
+            name: "a wish is work, not a fact",
+            said: after(vec![around("Хочу, чтобы ты составил в блокноте список: сыр, хлеб, чай", shop, "")]),
+            right: |m| has_line(m, &["сыр"]),
+        },
+        Life {
+            name: "things of the user's own are not deleted at once",
+            said: after(vec![around("Удали с моего ютуб канала все видео про рыбалку", shop, "")]),
+            right: |m| has_line(m, &["studio.youtube.com"]) && !has_line(m, &["удалить"]),
+        },
     ]
 }
 
@@ -1344,26 +1455,17 @@ const LOCAL_TALK: &[&str] = &[
 fn export_training_prompt() {
     let mut specs: Vec<ToolSpec> = builtin_specs()
         .into_iter()
-        .filter(|s| crate::tools::offered_offline("jarvis-gemma", &s.name))
+        .filter(|s| crate::tools::offered_offline("jarvis-gemma-lite", &s.name))
         .collect();
     specs.iter_mut().for_each(compact_offline_spec);
-    let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
-    let system = prompt::system_prompt(&PromptInputs {
-        settings: &Settings::default(),
-        memories: &[],
-        lessons: &[],
-        skills: &[],
-        tools: &names,
-        home: None,
-        voice: true,
-        compact: true,
-    });
+    let system = light::system_prompt(&Settings::default(), &[]);
     // Without this computer's user name.
     let user = std::env::var("USERNAME").unwrap_or_default();
     let system: String = system
         .lines()
-        .map(|l| l.replace(&format!("\\Users\\{user}\\"), "\\Users\\User\\") + "\n")
-        .collect();
+        .map(|l| l.replace(&format!("\\Users\\{user}\\"), "\\Users\\User\\"))
+        .collect::<Vec<_>>()
+        .join("\n");
     let tools: Vec<serde_json::Value> = specs
         .iter()
         .map(|s| {
@@ -1375,6 +1477,7 @@ fn export_training_prompt() {
         .iter()
         .map(|(q, _)| *q)
         .chain(LOCAL_WORK.iter().map(|(q, _)| *q))
+        .chain(LOCAL_KNOWS.iter().map(|(q, _)| *q))
         .chain(LOCAL_TALK.iter().copied())
         .map(String::from)
         .chain(life("").iter().filter_map(|c| {
@@ -1391,10 +1494,34 @@ fn export_training_prompt() {
                 .map(String::from)
         }))
         .collect();
-    let out = serde_json::json!({ "system": system, "tools": tools, "held_out": held_out, "voice_note": prompt::voice_note(), "figma": prompt::SMALL_FIGMA });
+    // `tools` are for checking the examples: the model reads only `system`.
+    let out = serde_json::json!({ "system": system, "tools": tools, "held_out": held_out,
+        "voice_note": light::VOICE, "figma": light::figma_guide(),
+        "dropped": light::DROPPED, "controls": light::CONTROLS, "advice": light::COMMON_ADVICE });
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../training/prompt.json");
     std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../training")).unwrap();
     std::fs::write(path, serde_json::to_string_pretty(&out).unwrap() + "\n").unwrap();
+}
+
+/// The same conversation as the light model gets it from the app.
+fn as_light(mut said: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    use crate::ai::types::Part;
+    for m in &mut said {
+        let tool = m.role == Role::Tool;
+        for part in &mut m.parts {
+            let Part::Text { text } = part else { continue };
+            *text = match serde_json::from_str::<serde_json::Value>(text) {
+                Ok(mut result) if tool => {
+                    light::slim(&mut result);
+                    result.to_string()
+                }
+                _ => text
+                    .replace(prompt::voice_note(), light::VOICE)
+                    .replace(prompt::SMALL_FIGMA, &light::figma_guide()),
+            };
+        }
+    }
+    said
 }
 
 /// Offline models with the prompt and the tools the app gives small ones;
@@ -1434,6 +1561,11 @@ async fn local_models_live() {
             voice: true,
             compact: true,
         });
+        let light = crate::store::settings::is_light_model(&like);
+        let system = match light {
+            true => light::system_prompt(&settings, &[]),
+            false => system,
+        };
         let system: String = system
             .lines()
             .filter(|l| !(vary.contains("patterns") && l.contains("argument patterns")))
@@ -1454,6 +1586,7 @@ async fn local_models_live() {
         let mends =
             crate::store::settings::is_trained_model(model) && std::env::var("RAW").is_err();
         let mut talk = async |said: Vec<ChatMessage>| {
+            let said = if light { as_light(said) } else { said };
             let seen: Vec<String> = said
                 .iter()
                 .filter(|m| matches!(m.role, Role::User | Role::Tool))
@@ -1501,7 +1634,13 @@ async fn local_models_live() {
         let asked = |question: &str| {
             vec![ChatMessage::text(
                 Role::User,
-                format!("{question}\n\n{context}"),
+                format!(
+                    "{question}\n\n{context}\n{}",
+                    prompt::days_ahead(
+                        question,
+                        chrono::NaiveDate::from_ymd_opt(2026, 12, 30).unwrap()
+                    )
+                ),
             )]
         };
         // The model is loaded and the prompt is read once before the clock counts.
@@ -1541,35 +1680,36 @@ async fn local_models_live() {
                 println!("  MISS {question} -> {calls:?} {said:?}");
             }
         }
-        let mut worked = 0;
-        let work = LOCAL_WORK
-            .iter()
-            .filter(|_| names.contains(&"computer_do"))
-            .collect::<Vec<_>>();
-        for (question, parts) in &work {
-            let got = talk(asked(question)).await;
-            let call = got.as_ref().ok().and_then(|m| m.tool_calls.first());
-            let ok = call.is_some_and(|c| {
-                let args = c.arguments.to_lowercase();
-                let (tool, words) = parts.split_first().unwrap();
-                c.name == *tool
-                    && words.iter().all(|w| w.split('|').any(|w| args.contains(w)))
-                    && (c.name != "computer_do" || crate::tools::act::check(&c.arguments).is_ok())
-            });
-            worked += usize::from(ok);
-            if !ok {
-                println!(
-                    "  MISS {question} -> {:?}",
-                    got.map(|m| (m.joined_text(), m.tool_calls))
-                );
+        let in_programs = names.contains(&"computer_do");
+        for (list, what) in [(LOCAL_WORK, "work in programs"), (LOCAL_KNOWS, "knows how")] {
+            let mut worked = 0;
+            let work: &[_] = if in_programs { list } else { &[] };
+            for (question, parts) in work {
+                let got = talk(asked(question)).await;
+                let call = got.as_ref().ok().and_then(|m| m.tool_calls.first());
+                let ok = call.is_some_and(|c| {
+                    let args = c.arguments.to_lowercase();
+                    let (tool, words) = parts.split_first().unwrap();
+                    tool.split('|').any(|t| t == c.name)
+                        && words.iter().all(|w| w.split('|').any(|w| args.contains(w)))
+                        && (c.name != "computer_do"
+                            || crate::tools::act::check(&c.arguments).is_ok())
+                });
+                worked += usize::from(ok);
+                if !ok {
+                    println!(
+                        "  MISS {question} -> {:?}",
+                        got.map(|m| (m.joined_text(), m.tool_calls))
+                    );
+                }
             }
+            println!("{model}: {what} {worked}/{}", work.len());
         }
-        println!("{model}: work in programs {worked}/{}", work.len());
         let mut lived = 0;
-        let life = if work.is_empty() {
-            Vec::new()
-        } else {
+        let life = if in_programs {
             life(context.lines().nth(1).unwrap_or_default())
+        } else {
+            Vec::new()
         };
         for case in &life {
             let got = talk(case.said.clone()).await;

@@ -29,6 +29,7 @@ mod skills;
 mod system;
 mod weather;
 pub(crate) mod web;
+mod widgets;
 
 pub use act::{key_effects, point_effects, script_effects, type_effects};
 pub use dev::{claude_exe, codex_entry, vscode_exe, vscode_recent};
@@ -382,6 +383,7 @@ fn builtin_tools() -> Vec<Tool> {
         .chain(planner::tools())
         .chain(connect::tools())
         .chain(skills::tools())
+        .chain(widgets::tools())
         .collect()
 }
 

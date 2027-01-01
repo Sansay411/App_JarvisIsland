@@ -1168,10 +1168,9 @@ async fn guide_step(ctx: ToolCtx, args: Value) -> AppResult<ToolOutput> {
 fn element_schema() -> Value {
     json!({
         "type": "object",
-        "description": "Locate UIA control in foreground/`window`",
         "properties": {
             "name": { "type": "string" },
-            "control_type": { "type": "string", "description": "button, menuitem, edit, link" },
+            "control_type": { "type": "string" },
             "automation_id": { "type": "string" },
             "snapshot_id": { "type": "integer" },
             "element_id": { "type": "integer" },
@@ -1189,8 +1188,8 @@ pub fn tools() -> Vec<Tool> {
             schema: object(
                 json!({
                     "element": element_schema(),
-                    "x": { "type": "number", "description": "X (left if w/h, else center)" },
-                    "y": { "type": "number", "description": "Y (top if w/h, else center)" },
+                    "x": { "type": "number", "description": "left, or center without w" },
+                    "y": { "type": "number" },
                     "w": { "type": "number" },
                     "h": { "type": "number" },
                     "space": { "type": "string", "enum": ["image", "screen"] },
@@ -1230,10 +1229,10 @@ pub fn tools() -> Vec<Tool> {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "text": { "type": "string", "description": "Exact words shown on screen (best for text, messages, links)" },
+                                "text": { "type": "string", "description": "Exact words on screen, best aim" },
                                 "element": element_schema(),
-                                "x": { "type": "number", "description": "X (left if w/h, else center)" },
-                                "y": { "type": "number", "description": "Y (top if w/h, else center)" },
+                                "x": { "type": "number", "description": "left, or center without w" },
+                                "y": { "type": "number" },
                                 "w": { "type": "number" },
                                 "h": { "type": "number" },
                                 "shape": { "type": "string", "enum": ["circle", "underline", "box", "arrow"] },
@@ -1280,7 +1279,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Teach mode: highlight one control («Шаг N из M»), wait for the user's click (wait='click'); finish on step==total or done=true.",
             schema: object(
                 json!({
-                    "text": { "type": "string", "description": "Short Russian instruction for this step" },
+                    "text": { "type": "string", "description": "Short, in Russian" },
                     "step": { "type": "integer", "minimum": 1 },
                     "total": { "type": "integer", "minimum": 1 },
                     "element": element_schema(),

@@ -85,7 +85,7 @@ const FALLBACK_SETTINGS: Settings = {
     micGainDb: 0,
     noiseSuppression: "auto",
   },
-  appearance: { skin: "octopus", theme: "system" },
+  appearance: { skin: "octopus", theme: "system", board: "cards" },
   persona: { userName: "", address: "ty", style: "witty", humor: 65 },
   shortcuts: { workspace: "Ctrl+Alt+J", voice: "Ctrl+Alt+K", clipboard: "Ctrl+Alt+V", area: "Ctrl+Alt+A" },
   privacy: { storeHistory: true, allowScreen: true, allowClipboardRead: false },
@@ -1192,11 +1192,17 @@ export default function WelcomeApp({
               <div className="w-done">
                 <div className="w-title-block is-center">
                   <h1>{trimmedName ? `Готово, ${trimmedName}!` : "Всё готово!"}</h1>
-                  <p className="w-sub">
-                    {vy
-                      ? "Я запомнил ваши настройки. Попробуйте первую команду:"
-                      : "Я запомнил твои настройки. Попробуй первую команду:"}
-                  </p>
+                  <p className="w-sub">Осталось выбрать модель, и можно давать первую команду.</p>
+                </div>
+
+                <div className="w-answers">
+                  <div className="w-tip-body">
+                    <strong>{vy ? "Выберите, кто отвечает" : "Выбери, кто отвечает"}</strong>
+                    <span>Свой ChatGPT или Gemini, ключ, модель на компьютере или Jarvis Cloud по подписке</span>
+                  </div>
+                  <button type="button" className="w-btn w-btn-primary" onClick={() => void ipc.settings.open("model")}>
+                    Выбрать
+                  </button>
                 </div>
 
                 <ul className="w-tips">
@@ -1241,16 +1247,6 @@ export default function WelcomeApp({
                       <span>Поиск по скопированным текстам и вставка по Enter</span>
                     </div>
                     <Keycaps value={baseSettings.shortcuts.clipboard} />
-                  </li>
-                  <li>
-                    <span className="w-tip-icon">
-                      <Icon name="area" size={16} />
-                    </span>
-                    <div className="w-tip-body">
-                      <strong>Спроси про область</strong>
-                      <span>Выделите область экрана или окно, чтобы задать вопрос</span>
-                    </div>
-                    <Keycaps value={baseSettings.shortcuts.area} />
                   </li>
                 </ul>
 

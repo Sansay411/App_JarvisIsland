@@ -10,6 +10,7 @@ export type Section =
   | "privacy"
   | "memory"
   | "skills"
+  | "widgets"
   | "mcp";
 
 export const SECTION_IDS: readonly Section[] = [
@@ -24,6 +25,7 @@ export const SECTION_IDS: readonly Section[] = [
   "privacy",
   "memory",
   "skills",
+  "widgets",
   "mcp",
 ];
 
@@ -165,6 +167,7 @@ const SECTION_KEYWORDS: Record<Section, readonly string[]> = {
     "история",
   ],
   skills: ["навыки", "рутины", "instructions", "prompts", "workflows", "инструкции", "сценарии", "умения"],
+  widgets: ["обзор", "остров", "рабочий стол", "плитки", "часы", "погода", "заметка", "плеер", "desktop", "tiles"],
   mcp: ["integrations", "plugins", "servers", "home assistant", "интеграции", "серверы", "плагины", "умный дом"],
 };
 

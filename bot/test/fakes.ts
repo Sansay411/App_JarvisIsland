@@ -41,7 +41,8 @@ class Statement {
 
 export function database(): D1Database {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  for (const name of ["0001_init", "0002_payments", "0003_club"])
+    db.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
   return {
     prepare: (sql: string) => new Statement(db, sql),
     batch: async (list: Statement[]) => list.map((s) => s.exec()),
@@ -178,6 +179,10 @@ export class FakeTelegram {
           if (!(body[s.sticker.slice(9)] instanceof Blob)) return no("Bad Request: file missing");
         this.stickers = body.stickers.map((s: Body) => s.sticker.slice(9));
         return ok(true);
+      case "createChatInviteLink":
+        return ok({ invite_link: `https://t.me/+club${body.chat_id}` });
+      case "createInvoiceLink":
+        return ok(`https://t.me/$invoice-${body.payload}`);
       case "getFile":
         return ok({ file_path: "voice/1.oga" });
       default:
@@ -209,6 +214,20 @@ export async function world(ai: Ai = { run: async () => sse("Готово.") }) 
   forgetEmoji();
   forgetReleases();
   const tg = new FakeTelegram();
+  const cloud = {
+    plans: new Map<string, number>(),
+    down: false,
+    left: 20,
+    balance: async () => {
+      if (cloud.down) throw new Error("cloud is down");
+      return cloud.left;
+    },
+    grant: async (source: string, until: number) => {
+      if (cloud.down) throw new Error("cloud is down");
+      cloud.plans.set(source, until);
+      return `JV-${source}`;
+    },
+  };
   const store = new Store(database());
   await store.set("releases", JSON.stringify(RELEASES));
   const bot = new Bot(new Telegram("TOKEN", tg.fetch as typeof fetch), store, ai, {
@@ -218,6 +237,8 @@ export async function world(ai: Ai = { run: async () => sse("Готово.") }) 
     file: async (path) => new Blob([path]),
     askPerPerson: 3,
     askPerDay: 100,
+    stars: 400,
+    cloud,
   });
   let update = 1;
   const person = (id: number, language_code = "ru") => {
@@ -236,6 +257,20 @@ export async function world(ai: Ai = { run: async () => sse("Готово.") }) 
             ...(typeof message === "string" ? { text: message } : message),
           },
         }),
+      /** The last step before paying: what Telegram is told. */
+      checkout: async (stars = 400) => {
+        await bot.handle({
+          update_id: update++,
+          pre_checkout_query: {
+            id: "c",
+            from,
+            currency: "XTR",
+            total_amount: stars,
+            invoice_payload: `cloud:${stars}`,
+          },
+        });
+        return tg.calls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1)?.body;
+      },
       /** Presses a button that is really on the screen. */
       press: async (data: string) => {
         const holder = tg.seen(id).find((m) => m.keys.flat().some((k) => k.callback_data === data));
@@ -264,5 +299,20 @@ export async function world(ai: Ai = { run: async () => sse("Готово.") }) 
       },
     };
   };
-  return { tg, store, bot, person };
+  /** The bot's own rights in a group change. */
+  const group = (from: number, member: Body, chat: Body = {}) =>
+    bot.handle({
+      update_id: update++,
+      my_chat_member: {
+        chat: { id: -100, type: "supergroup", ...chat },
+        from: { id: from, first_name: "x" },
+        new_chat_member: member,
+      },
+    });
+  const knock = (from: number, chat = -100) =>
+    bot.handle({
+      update_id: update++,
+      chat_join_request: { chat: { id: chat, type: "supergroup" }, from: { id: from, first_name: "x" } },
+    });
+  return { tg, store, bot, person, cloud, group, knock };
 }

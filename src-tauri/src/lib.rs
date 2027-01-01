@@ -37,6 +37,7 @@ mod ipc_planner;
 mod ipc_recipes;
 mod ipc_skills;
 pub mod ipc_tts;
+mod ipc_widgets;
 pub mod jobs;
 pub mod learn;
 mod logging;
@@ -61,6 +62,7 @@ pub mod tools;
 pub mod updater;
 pub mod util;
 pub mod voice;
+pub mod widgets;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -309,6 +311,11 @@ pub(crate) fn sync_autostart(app: &tauri::AppHandle, on: bool) -> Result<(), Str
     res.map_err(|e| e.to_string())
 }
 
+/// The app's own context, once: the live test of widgets starts an app too.
+pub(crate) fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 pub fn run() {
     // `--probe-mic NAME`: a helper process started by the running app to
     // check the microphone outside its own audio stack (voice::heal_audio).
@@ -337,8 +344,15 @@ pub fn run() {
         ))
         .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .register_uri_scheme_protocol(widgets::page::SCHEME, |ctx, request| {
+            widgets::page::serve(ctx.app_handle(), &request)
+        })
         .setup(|app| {
             let data_dir = app.path().app_local_data_dir()?;
+            app.manage(widgets::Widgets::open(
+                data_dir.join("widgets"),
+                Some(app.handle().clone()),
+            ));
             let store = Arc::new(store::Store::open(&data_dir.join("jarvis.db"))?);
             {
                 let fts_store = store.clone();
@@ -448,6 +462,17 @@ pub fn run() {
             }
 
             window.show()?;
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    let _ = platform::blocking(move || {
+                        widgets::window::sync(&handle);
+                        Ok(())
+                    })
+                    .await;
+                });
+            }
             mentor.spawn_seed();
             island.spawn_tracker();
             platform::watcher::spawn(island.clone(), history);
@@ -479,6 +504,7 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_menu_event(|app, event| ipc_widgets::on_menu(app, event.id.as_ref()))
         .on_window_event(|window, event| {
             if window.label() == "settings" {
                 if matches!(
@@ -508,6 +534,16 @@ pub fn run() {
                 }
                 return;
             }
+            if widgets::window::id_of(window.label()).is_some() {
+                match event {
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                        widgets::window::on_geometry(window)
+                    }
+                    WindowEvent::Destroyed => widgets::window::on_destroyed(window.label()),
+                    _ => {}
+                }
+                return;
+            }
             if window.label() != island::LABEL {
                 return;
             }
@@ -520,7 +556,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(widgets::guard(tauri::generate_handler![
             brain::brain_status,
             brain::brain_init,
             shortcuts::island_frontend_ready,
@@ -613,6 +649,7 @@ pub fn run() {
             ipc_agent::ollama_pull_cancel,
             ipc_agent::ollama_open_download,
             ipc_agent::cloud_status,
+            ipc_agent::cloud_activate,
             ipc_agent::chatgpt_account,
             ipc_agent::chatgpt_login,
             ipc_agent::chatgpt_login_cancel,
@@ -725,8 +762,17 @@ pub fn run() {
             overlay::overlay_dismiss_item,
             overlay::overlay_cancel_guide,
             overlay::overlay_stop_control,
-        ])
-        .build(tauri::generate_context!())
+            ipc_widgets::widgets_list,
+            ipc_widgets::widget_get,
+            ipc_widgets::widget_create,
+            ipc_widgets::widget_update,
+            ipc_widgets::widget_menu,
+            ipc_widgets::widget_delete,
+            ipc_widgets::widgets_reorder,
+            ipc_widgets::widget_save_data,
+            ipc_widgets::widget_report,
+        ]))
+        .build(context())
         .expect("error while building JARVIS")
         .run({
             let mut log_guard = Some(log_guard);

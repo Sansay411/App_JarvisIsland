@@ -243,7 +243,7 @@ pub fn needed_tokens_for(
         voice: false,
         compact,
     });
-    let ctx = prompt::turn_context(&settings, &state.history, Heard::Addressed, "", false);
+    let ctx = prompt::turn_context(&settings, &state.history, Heard::Addressed, "", None);
     estimate_needed_tokens(&sys, &ctx, &specs)
 }
 

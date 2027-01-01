@@ -558,6 +558,21 @@ body.welcome-window {
 .w-done .w-sub {
   font-size: 12.5px;
 }
+.w-answers {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: rgba(var(--live-rgb), 0.1);
+}
+.w-done .w-answers .w-tip-body span {
+  white-space: normal;
+  color: var(--text-2);
+}
+.w-answers .w-btn {
+  flex: none;
+}
 .w-tips {
   list-style: none;
   margin: 0;
