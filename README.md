@@ -98,16 +98,16 @@ Your own ChatGPT or Gemini account, your own API key, fully local with Ollama, o
 ## Download
 
 <!-- downloads:start -->
-Latest release: **v0.15.1**, 31 December 2026
+Latest release: **v0.16.0**, 1 January 2027
 
 | Platform | Download | Size |
 |---|---|---|
-| Windows 10/11, installer | [Jarvis-0.15.1-Setup.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/Jarvis-0.15.1-Setup.exe) | 21.4 MB |
-| Windows, portable | [jarvis-portable.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/jarvis-portable.exe) | 63.6 MB |
-| macOS, Apple Silicon | [Jarvis_0.15.1_aarch64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/Jarvis_0.15.1_aarch64.dmg) | 28.0 MB |
-| macOS, Intel | [Jarvis_0.15.1_x64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/Jarvis_0.15.1_x64.dmg) | 29.7 MB |
+| Windows 10/11, installer | [Jarvis-0.16.0-Setup.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/Jarvis-0.16.0-Setup.exe) | 21.7 MB |
+| Windows, portable | [jarvis-portable.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/jarvis-portable.exe) | 64.3 MB |
+| macOS, Apple Silicon | [Jarvis_0.16.0_aarch64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/Jarvis_0.16.0_aarch64.dmg) | 28.4 MB |
+| macOS, Intel | [Jarvis_0.16.0_x64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/Jarvis_0.16.0_x64.dmg) | 30.1 MB |
 
-[Checksums](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/SHA256SUMS.txt) · [All releases](https://github.com/Sansay411/App_JarvisIsland/releases)
+[Checksums](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/SHA256SUMS.txt) · [All releases](https://github.com/Sansay411/App_JarvisIsland/releases)
 <!-- downloads:end -->
 
 The Windows installer is not publisher-signed yet, so SmartScreen may warn you. Take it only from this repository.
@@ -117,16 +117,16 @@ The Windows installer is not publisher-signed yet, so SmartScreen may warn you. 
 ## What's new
 
 <!-- news:start -->
-**v0.15.1** · 31 December 2026 · [Full notes](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.1)
+**v0.16.0** · 1 January 2027 · [Full notes](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.16.0)
 
 <details>
 <summary>Earlier releases</summary>
 
+- [**v0.15.1**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.1), 31 December 2026
 - [**v0.15.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.0), 31 December 2026
 - [**v0.14.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0), 29 December 2026
 - [**v0.13.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.13.0), 28 December 2026
 - [**v0.12.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0), 8 December 2026
-- [**v0.11.2**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.2), 6 December 2026
 
 </details>
 <!-- news:end -->

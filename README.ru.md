@@ -98,16 +98,16 @@ MCP-серверы, Home Assistant, Telegram-бот и свои навыки.
 ## Скачать
 
 <!-- downloads:start -->
-Последний релиз: **v0.15.1**, 31 декабря 2026 г.
+Последний релиз: **v0.16.0**, 1 января 2027 г.
 
 | Платформа | Скачать | Размер |
 |---|---|---|
-| Windows 10/11, установщик | [Jarvis-0.15.1-Setup.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/Jarvis-0.15.1-Setup.exe) | 21,4 МБ |
-| Windows, без установки | [jarvis-portable.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/jarvis-portable.exe) | 63,6 МБ |
-| macOS, Apple Silicon | [Jarvis_0.15.1_aarch64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/Jarvis_0.15.1_aarch64.dmg) | 28,0 МБ |
-| macOS, Intel | [Jarvis_0.15.1_x64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/Jarvis_0.15.1_x64.dmg) | 29,7 МБ |
+| Windows 10/11, установщик | [Jarvis-0.16.0-Setup.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/Jarvis-0.16.0-Setup.exe) | 21,7 МБ |
+| Windows, без установки | [jarvis-portable.exe](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/jarvis-portable.exe) | 64,3 МБ |
+| macOS, Apple Silicon | [Jarvis_0.16.0_aarch64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/Jarvis_0.16.0_aarch64.dmg) | 28,4 МБ |
+| macOS, Intel | [Jarvis_0.16.0_x64.dmg](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/Jarvis_0.16.0_x64.dmg) | 30,1 МБ |
 
-[Контрольные суммы](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.15.1/SHA256SUMS.txt) · [Все релизы](https://github.com/Sansay411/App_JarvisIsland/releases)
+[Контрольные суммы](https://github.com/Sansay411/App_JarvisIsland/releases/download/v0.16.0/SHA256SUMS.txt) · [Все релизы](https://github.com/Sansay411/App_JarvisIsland/releases)
 <!-- downloads:end -->
 
 Установщик Windows пока не подписан издателем, поэтому SmartScreen может предупредить. Скачивайте только из этого репозитория.
@@ -117,21 +117,21 @@ MCP-серверы, Home Assistant, Telegram-бот и свои навыки.
 ## Что нового
 
 <!-- news:start -->
-**v0.15.1** · 31 декабря 2026 г. · [Полное описание](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.1)
+**v0.16.0** · 1 января 2027 г. · [Полное описание](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.16.0)
 
-- **Меньше поводов для антивируса**: Модель сделала виджет скрытым скриптом PowerShell, Kaspersky остановил его, а потом удалил и самого Джарвиса.
-- **Курсор Джарвиса виден всегда, когда он за компьютером**: В браузере, Figma и других программах он не появлялся, если шли одни клавиши или открытие страниц, а вместе с ним пропадала и плашка со «Стоп».
-- **Сценарии карточками**: Настройки, «Действия» → «Сценарии»: у каждого своя картинка и кнопка «Запустить», нажатие на карточку открывает правку на месте.
-- **Подключения с логотипами**: Сервисы стоят карточками: что подключено и работает, что можно добавить и что для этого нужно.
+- **Виджеты на острове**: «Обзор» собирается из блоков: плеер, погода, часы, день, фокус, заметка и обратный отсчёт.
+- **Те же виджеты на рабочем столе**: Отдельное окно тянется за любой край, выравнивается по экрану и соседям, закрепляется и настраивается через «Меню».
+- **Виджет по вашему описанию**: Скажите «сделай виджет с курсом валют», и Джарвис напишет его сам.
+- **Jarvis Cloud по подписке**: Облачная модель без ключей и настройки стоит 400 звёзд Telegram в месяц, оформить можно в @desk_voice_bot.
 
 <details>
 <summary>Предыдущие релизы</summary>
 
+- [**v0.15.1**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.1), 31 декабря 2026 г.
 - [**v0.15.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.15.0), 31 декабря 2026 г.
 - [**v0.14.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.14.0), 29 декабря 2026 г.
 - [**v0.13.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.13.0), 28 декабря 2026 г.
 - [**v0.12.0**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.12.0), 8 декабря 2026 г.
-- [**v0.11.2**](https://github.com/Sansay411/App_JarvisIsland/releases/tag/v0.11.2), 6 декабря 2026 г.
 
 </details>
 <!-- news:end -->
